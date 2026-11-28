@@ -145,6 +145,7 @@ struct NoInternetView: View {
 
     private var retryButton: some View {
         Button(action: {
+            HapticManager.medium()
             withAnimation(.easeOut(duration: 0.15)) { showRetryFlash = true }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                 withAnimation { showRetryFlash = false }
@@ -154,29 +155,15 @@ struct NoInternetView: View {
                 Image(systemName: "arrow.clockwise")
                     .font(.system(size: 14, weight: .bold))
                 Text("RETRY CONNECTION")
-                    .font(.system(size: 13, weight: .black, design: .monospaced))
-                    .tracking(1.5)
+                    .tracking(1.3)
             }
-            .foregroundColor(.white)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 16)
-            .background(retryButtonBackground)
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.red.opacity(0.35), lineWidth: 1))
-            .shadow(color: .red.opacity(0.2), radius: 12)
         }
-    }
-
-    private var retryButtonBackground: some View {
-        RoundedRectangle(cornerRadius: 14)
-            .fill(
-                showRetryFlash
-                    ? AnyShapeStyle(Color.red.opacity(0.5))
-                    : AnyShapeStyle(LinearGradient(
-                        colors: [Color(red: 0.55, green: 0.05, blue: 0.05),
-                                 Color(red: 0.35, green: 0.02, blue: 0.02)],
-                        startPoint: .topLeading, endPoint: .bottomTrailing
-                    ))
+        .buttonStyle(
+            RPGPrimaryButtonStyle(
+                colors: [Color(red: 0.65, green: 0.10, blue: 0.12), Color(red: 0.35, green: 0.03, blue: 0.04)],
+                cornerRadius: 16
             )
+        )
     }
 }
 

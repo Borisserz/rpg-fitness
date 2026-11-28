@@ -137,6 +137,7 @@ struct CameraTrackingView: View {
                         
                         // START TRAINING CTA
                         Button(action: {
+                            HapticManager.medium()
                             withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) {
                                 isWorkoutStarted = true
                             }
@@ -144,22 +145,10 @@ struct CameraTrackingView: View {
                             HStack(spacing: 10) {
                                 Image(systemName: "play.fill")
                                 Text("START TRAINING")
-                                    .fontWeight(.black)
-                                    .tracking(1.5)
+                                    .tracking(1.4)
                             }
-                            .font(.system(.subheadline, design: .monospaced))
-                            .frame(maxWidth: .infinity)
-                            .padding()
-                            .background(viewModel.selectedClass.themeColor)
-                            .foregroundColor(.white)
-                            .cornerRadius(14)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 14)
-                                    .stroke(Color.white.opacity(0.15), lineWidth: 1)
-                            )
-                            .glow(color: viewModel.selectedClass.themeColor.opacity(0.4), radius: 8)
                         }
-                        .buttonStyle(TactileButtonStyle())
+                        .buttonStyle(RPGPrimaryButtonStyle(colors: viewModel.selectedClass.gradientColors))
                         .padding(.horizontal)
                         .padding(.top, 10)
                     }
@@ -356,11 +345,17 @@ struct CameraTrackingView: View {
                                 .frame(height: 3)
                                 .shadow(color: Theme.healerColor.opacity(0.6), radius: 4)
                             
-                            // Bottom Half: User Camera
+                            // Bottom Half: User Camera or Simulator Fallback
                             ZStack(alignment: .bottom) {
-                                CameraPreview(session: viewModel.cameraManager.session)
-                                    .frame(height: geo.size.height * 0.55)
-                                    .clipped()
+                                if viewModel.cameraManager.isSimulator || !viewModel.cameraManager.isAuthorized {
+                                    SimulatedCameraFeed()
+                                        .frame(height: geo.size.height * 0.55)
+                                        .clipped()
+                                } else {
+                                    CameraPreview(session: viewModel.cameraManager.session)
+                                        .frame(height: geo.size.height * 0.55)
+                                        .clipped()
+                                }
                                 
                                 PoseOverlayView(joints: viewModel.rawJoints, themeColor: viewModel.selectedClass.themeColor)
                                     .frame(height: geo.size.height * 0.55)
@@ -380,8 +375,13 @@ struct CameraTrackingView: View {
                     } else {
                         // Normal Training Layout
                         ZStack {
-                            CameraPreview(session: viewModel.cameraManager.session)
-                                .ignoresSafeArea()
+                            if viewModel.cameraManager.isSimulator || !viewModel.cameraManager.isAuthorized {
+                                SimulatedCameraFeed()
+                                    .ignoresSafeArea()
+                            } else {
+                                CameraPreview(session: viewModel.cameraManager.session)
+                                    .ignoresSafeArea()
+                            }
                                 
                             PoseOverlayView(joints: viewModel.rawJoints, themeColor: viewModel.selectedClass.themeColor)
                             
@@ -615,37 +615,12 @@ struct CameraTrackingView: View {
                             dismiss()
                         }) {
                             Text("RETURN TO HUB")
-                                .font(.system(.subheadline, design: .monospaced))
-                                .fontWeight(.black)
-                                .foregroundColor(.white)
-                                .padding()
-                                .frame(maxWidth: .infinity)
-                                .background(Theme.primary)
-                                .cornerRadius(14)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 14)
-                                        .stroke(Color.white.opacity(0.15), lineWidth: 1)
-                                )
-                                .glow(color: Theme.primary.opacity(0.4), radius: 8)
+                                .tracking(1.2)
                         }
-                        .buttonStyle(TactileButtonStyle())
+                        .buttonStyle(RPGPrimaryButtonStyle(colors: [Theme.primary, Theme.accent]))
                         .padding(.horizontal)
                     }
-                    .padding(24)
-                    .background(Theme.cardBackground.opacity(0.92))
-                    .cornerRadius(20)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 20)
-                            .stroke(
-                                LinearGradient(
-                                    colors: [Theme.warning.opacity(0.5), Color.clear],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
-                                lineWidth: 2
-                            )
-                    )
-                    .glow(color: Theme.warning.opacity(0.15), radius: 15)
+                    .obsidianCard(cornerRadius: 24, padding: 24, accentColor: Theme.warning)
                     .padding(.horizontal, 28)
                 }
                 .transition(.opacity)
@@ -657,7 +632,16 @@ struct CameraTrackingView: View {
             if FirebaseService.shared.activeBattle != nil || viewModel.bossMaxHP > 0 {
                 isWorkoutStarted = true
             }
-            viewModel.cameraManager.checkPermission()
+            if isWorkoutStarted {
+                viewModel.cameraManager.checkPermission()
+            }
+        }
+        .onChange(of: isWorkoutStarted) { _, started in
+            if started {
+                viewModel.cameraManager.checkPermission()
+            } else {
+                viewModel.cameraManager.stopSession()
+            }
         }
         .onDisappear {
             viewModel.cameraManager.stopSession()
@@ -705,12 +689,7 @@ struct CameraTrackingView: View {
     }
     
     private func classEmblem(for cls: CharacterClass) -> String {
-        switch cls {
-        case .archer: return "arrow.up.forward.app.fill"
-        case .mage: return "bolt.heart.fill"
-        case .swordsman: return "hammer.fill"
-        case .healer: return "cross.case.fill"
-        }
+        cls.iconName
     }
 
     // MARK: - Extracted HUD Components
@@ -809,12 +788,7 @@ struct CameraTrackingView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(.ultraThinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(Theme.danger.opacity(0.3), lineWidth: 1)
-        )
+        .background(ObsidianSurfaceBackground(cornerRadius: 16, accentColor: Theme.danger, opacity: 0.88))
         .offset(x: viewModel.hpBarShake ? CGFloat.random(in: -5...5) : 0, y: viewModel.hpBarShake ? CGFloat.random(in: -5...5) : 0)
         .padding(.horizontal, 14)
     }
@@ -1058,31 +1032,32 @@ struct CameraTrackingView: View {
     private var finishWorkoutCTA: some View {
         if viewModel.bossMaxHP == 0 && FirebaseService.shared.activeBattle == nil {
             Button(action: {
-                let earned = FirebaseService.shared.awardWorkoutRewards(reps: viewModel.repCount)
-                withAnimation {
-                    workoutCompletionRewards = earned
+                if viewModel.repCount == 0 {
+                    dismiss()
+                } else {
+                    HapticManager.success()
+                    let earned = FirebaseService.shared.awardWorkoutRewards(reps: viewModel.repCount)
+                    withAnimation(.spring()) {
+                        workoutCompletionRewards = earned
+                    }
                 }
             }) {
                 HStack(spacing: 8) {
-                    Image(systemName: "checkmark.circle.fill")
-                    Text("FINISH WORKOUT")
-                        .fontWeight(.black)
+                    Image(systemName: viewModel.repCount > 0 ? "checkmark.circle.fill" : "xmark.circle.fill")
+                    Text(viewModel.repCount > 0 ? "FINISH WORKOUT" : "END SESSION")
                         .tracking(1)
                 }
-                .font(.system(.subheadline, design: .monospaced))
-                .padding(.vertical, 14)
-                .padding(.horizontal, 32)
-                .background(Theme.success)
-                .foregroundColor(.white)
-                .cornerRadius(20)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 20)
-                        .stroke(Color.white.opacity(0.15), lineWidth: 1)
-                )
-                .glow(color: Theme.success.opacity(0.4), radius: 8)
             }
-            .buttonStyle(TactileButtonStyle())
-            .padding(.bottom, 20)
+            .buttonStyle(
+                RPGPrimaryButtonStyle(
+                    colors: viewModel.repCount > 0 ? [Theme.success, Color(hex: "059669")] : [Theme.secondaryCard, Theme.cardBackground],
+                    cornerRadius: 18,
+                    textColor: .white,
+                    verticalPadding: 14
+                )
+            )
+            .padding(.horizontal, 36)
+            .padding(.bottom, 16)
         }
     }
     

@@ -17,7 +17,6 @@ struct TeamLobbyView: View {
         ZStack {
             // Background
             AnimatedBackgroundView(backgroundType: .arena)
-            Color.black.opacity(0.55).ignoresSafeArea()
             
             VStack(spacing: 0) {
                 // Header
@@ -66,42 +65,23 @@ struct TeamLobbyView: View {
                 // Buttons
                 VStack(spacing: 12) {
                     Button {
+                        HapticManager.heavy()
                         startBattle()
                     } label: {
                         HStack(spacing: 10) {
                             Image(systemName: "bolt.fill")
                             Text("START BATTLE NOW")
-                                .fontWeight(.black)
+                                .tracking(1.0)
                         }
-                        .font(.system(.headline, design: .monospaced))
-                        .foregroundStyle(.black)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 18)
-                        .background(
-                            LinearGradient(
-                                colors: [Theme.warning, .orange],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 16))
-                        .scaleEffect(showingStartPulse ? 1.03 : 1.0)
-                        .shadow(color: Theme.warning.opacity(0.4), radius: showingStartPulse ? 16 : 6)
                     }
-                    .buttonStyle(TactileButtonStyle())
+                    .buttonStyle(RPGPrimaryButtonStyle(colors: [Theme.gold, Color(hex: "EA580C")], textColor: .black))
                     
                     Button {
                         cancelLobby()
                     } label: {
                         Text("Cancel Lobby")
-                            .font(.system(.subheadline, design: .monospaced))
-                            .foregroundStyle(Theme.textSecondary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(.thinMaterial)
-                            .clipShape(RoundedRectangle(cornerRadius: 16))
                     }
-                    .buttonStyle(TactileButtonStyle())
+                    .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger))
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 48)
@@ -194,13 +174,7 @@ struct TeamSlotCard: View {
                     .foregroundStyle(.green)
             }
         }
-        .padding(16)
-        .background(.ultraThinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(statusColor.opacity(0.4), lineWidth: 1.5)
-        )
+        .obsidianCard(cornerRadius: 16, padding: 16, accentColor: statusColor)
     }
     
     private var statusColor: Color {
@@ -260,12 +234,11 @@ struct BotSlotCard: View {
             Spacer()
         }
         .padding(16)
-        .background(.thinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .background(ObsidianSurfaceBackground(cornerRadius: 16, opacity: 0.72))
         .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(Theme.border.opacity(0.3), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [6, 4]))
+                .foregroundColor(Theme.borderHighlight.opacity(0.4))
         )
     }
 }

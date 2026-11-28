@@ -428,12 +428,7 @@ struct BossSelectionScreen: View {
     }
 
     private func classIcon(_ cls: CharacterClass) -> String {
-        switch cls {
-        case .archer: return "arrow.up.forward.app.fill"
-        case .mage: return "bolt.heart.fill"
-        case .swordsman: return "hammer.fill"
-        case .healer: return "cross.case.fill"
-        }
+        cls.iconName
     }
 }
 

@@ -390,52 +390,52 @@ struct PvPModeSelectorView: View {
                         subtitle: "20 Islands · Epic Bosses",
                         detail: "CO-OP / SOLO",
                         icon: "map.fill",
-                        gradient: [Color(hex: "1A4D2E"), Color(hex: "071C10")],
+                        gradient: [Color(hex: "143B27"), Color(hex: "091A12")],
                         accentColor: Color(hex: "34D399"),
                         badge: "CO-OP",
                         badgeColor: Color(hex: "34D399"),
                         animDelay: 0.08,
                         appear: appear,
-                        action: selectStory
+                        action: { HapticManager.medium(); selectStory() }
                     )
                     ArenaHeroCard(
                         title: "1V1\nSPEED DUEL",
                         subtitle: "60s Exercise Race",
                         detail: "PVP · RANKED",
-                        icon: "figure.martial.arts",
-                        gradient: [Color(hex: "7F1D1D"), Color(hex: "2D0A0A")],
+                        icon: "bolt.shield.fill",
+                        gradient: [Color(hex: "5E1418"), Color(hex: "22080A")],
                         accentColor: Color(hex: "F87171"),
                         badge: "PVP",
                         badgeColor: Color(hex: "F87171"),
                         animDelay: 0.14,
                         appear: appear,
-                        action: select1v1
+                        action: { HapticManager.medium(); select1v1() }
                     )
                     ArenaHeroCard(
                         title: "3V3\nCO-OP",
                         subtitle: "Team Attacks & Heals",
                         detail: "INVITE FRIENDS",
                         icon: "person.3.fill",
-                        gradient: [Color(hex: "1E3A5F"), Color(hex: "071424")],
+                        gradient: [Color(hex: "183152"), Color(hex: "081324")],
                         accentColor: Color(hex: "60A5FA"),
                         badge: "TEAM",
                         badgeColor: Color(hex: "60A5FA"),
                         animDelay: 0.20,
                         appear: appear,
-                        action: select3v3
+                        action: { HapticManager.medium(); select3v3() }
                     )
                     ArenaHeroCard(
                         title: "BOSS\nRAID",
                         subtitle: "Reps = Direct Damage",
                         detail: "WORLD BOSS",
                         icon: "flame.fill",
-                        gradient: [Color(hex: "7C2D12"), Color(hex: "2A0D04")],
+                        gradient: [Color(hex: "63220E"), Color(hex: "230B05")],
                         accentColor: Color(hex: "FB923C"),
                         badge: "RAID",
                         badgeColor: Color(hex: "FB923C"),
                         animDelay: 0.26,
                         appear: appear,
-                        action: selectBossRaid
+                        action: { HapticManager.medium(); selectBossRaid() }
                     )
                 }
                 .padding(.horizontal, 16)
@@ -1367,8 +1367,7 @@ struct CombatArenaView: View {
                                 }
                             }
                             .padding(8)
-                            .background(.ultraThinMaterial)
-                            .cornerRadius(10)
+                            .background(ObsidianSurfaceBackground(cornerRadius: 12, accentColor: cameraVM.selectedClass.themeColor, opacity: 0.88))
                             .padding(.leading, 12)
                             .padding(.top, 12)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -2025,27 +2024,18 @@ struct DuelResultOverlay: View {
                 .background(Theme.secondaryCard)
                 .cornerRadius(12)
                 
-                Button(action: closeAction) {
+                Button(action: {
+                    HapticManager.medium()
+                    closeAction()
+                }) {
                     Text("CONFIRM & CLOSE")
-                        .font(.subheadline)
-                        .fontWeight(.bold)
-                        .foregroundColor(.white)
-                        .padding()
-                        .frame(maxWidth: .infinity)
-                        .background(Theme.primary)
-                        .cornerRadius(10)
+                        .tracking(1.0)
                 }
-                .buttonStyle(TactileButtonStyle())
+                .buttonStyle(RPGPrimaryButtonStyle(colors: [Theme.primary, Theme.accent]))
                 .padding(.horizontal)
             }
-            .padding(24)
-            .background(Theme.cardBackground)
-            .cornerRadius(20)
-            .overlay(
-                RoundedRectangle(cornerRadius: 20)
-                    .stroke(Theme.border, lineWidth: 2)
-            )
-            .padding(.horizontal, 32)
+            .obsidianCard(cornerRadius: 24, padding: 24, accentColor: winnerTitle == "VICTORY!" ? Theme.success : Theme.danger)
+            .padding(.horizontal, 28)
         }
     }
 }
@@ -2057,25 +2047,21 @@ struct BossRaidResultOverlay: View {
     
     var body: some View {
         ZStack {
-            Color.black.opacity(0.85)
+            Color.black.opacity(0.84)
                 .ignoresSafeArea()
             
-            VStack(spacing: 24) {
+            VStack(spacing: 22) {
                 Text(winnerTitle)
-                    .font(.system(size: 36, weight: .black, design: .monospaced))
+                    .font(.system(size: 34, weight: .black, design: .rounded))
                     .foregroundColor(winnerTitle == "VICTORY!" ? Theme.success : Theme.danger)
-                    .glow(color: winnerTitle == "VICTORY!" ? Theme.success.opacity(0.5) : Theme.danger.opacity(0.5), radius: 10)
+                    .glow(color: (winnerTitle == "VICTORY!" ? Theme.success : Theme.danger).opacity(0.55), radius: 12)
                 
                 VStack(spacing: 12) {
-                    Text(winnerTitle == "VICTORY!" ? "BOSS DEFEATED" : "YOU DIED")
-                        .font(.caption)
+                    Text(winnerTitle == "VICTORY!" ? "BOSS DEFEATED" : "YOU FELL IN BATTLE")
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
                         .foregroundColor(Theme.textMuted)
-                        .fontWeight(.semibold)
                     
                     if winnerTitle == "VICTORY!" {
-                        // We don't have the boss's exact xp/gold here easily without passing it,
-                        // so we can just show a generic "Bounty Claimed" or pass it.
-                        // For now just show "Bounty Claimed"
                         HStack(spacing: 24) {
                             RewardBadge(icon: "star.fill", value: "XP BTY", color: Theme.success)
                             RewardBadge(icon: "centsign.circle.fill", value: "GOLD BTY", color: Theme.healerColor)
@@ -2084,35 +2070,33 @@ struct BossRaidResultOverlay: View {
                         if let droppedLoot = engine.droppedLoot {
                             Divider()
                                 .background(Theme.border)
-                                .padding(.vertical, 8)
+                                .padding(.vertical, 6)
                             
-                            Text("EPIC LOOT SECURED")
+                            Text("LOOT SECURED")
                                 .font(.system(.caption, design: .monospaced))
                                 .foregroundColor(droppedLoot.rarity.color)
-                                .fontWeight(.bold)
+                                .fontWeight(.black)
                                 .glow(color: droppedLoot.rarity.color.opacity(0.5), radius: 4)
                             
-                            HStack(spacing: 16) {
+                            HStack(spacing: 14) {
                                 ZStack {
-                                    RoundedRectangle(cornerRadius: 12)
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
                                         .fill(Theme.cardBackground)
                                         .frame(width: 50, height: 50)
                                         .overlay(
-                                            RoundedRectangle(cornerRadius: 12)
+                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
                                                 .stroke(droppedLoot.rarity.color, lineWidth: 2)
                                         )
                                         .glow(color: droppedLoot.rarity.color.opacity(0.4), radius: 6)
                                     
                                     ItemIconView(item: droppedLoot, fallbackIcon: "questionmark")
-                                        .frame(width: 28, height: 28)
-                                        .font(.title2)
+                                        .frame(width: 30, height: 30)
                                         .foregroundColor(droppedLoot.rarity.color)
                                 }
                                 
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(droppedLoot.name)
-                                        .font(.subheadline)
-                                        .fontWeight(.bold)
+                                        .font(.subheadline.weight(.bold))
                                         .foregroundColor(Theme.textPrimary)
                                     Text("\(droppedLoot.rarity.rawValue) \(droppedLoot.slot.rawValue)")
                                         .font(.caption2)
@@ -2120,43 +2104,34 @@ struct BossRaidResultOverlay: View {
                                 }
                                 Spacer()
                             }
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 12)
-                            .background(Color.black.opacity(0.4))
-                            .cornerRadius(12)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .background(Color.white.opacity(0.05))
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
                     } else {
-                        Text("The Boss proved too powerful. Train harder.")
+                        Text("The Boss proved too powerful. Train harder and challenge again.")
                             .font(.caption)
                             .foregroundColor(Theme.textSecondary)
                             .multilineTextAlignment(.center)
                     }
                 }
-                .padding()
-                .background(Theme.secondaryCard)
-                .cornerRadius(12)
+                .padding(16)
+                .background(Theme.secondaryCard.opacity(0.75))
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 
-                Button(action: closeAction) {
+                Button(action: {
+                    HapticManager.medium()
+                    closeAction()
+                }) {
                     Text("CONFIRM & CLOSE")
-                        .font(.subheadline)
-                        .fontWeight(.bold)
-                        .foregroundColor(.white)
-                        .padding()
-                        .frame(maxWidth: .infinity)
-                        .background(Theme.primary)
-                        .cornerRadius(10)
+                        .tracking(1.0)
                 }
-                .buttonStyle(TactileButtonStyle())
+                .buttonStyle(RPGPrimaryButtonStyle(colors: [Theme.primary, Theme.accent]))
                 .padding(.horizontal)
             }
-            .padding(24)
-            .background(Theme.cardBackground)
-            .cornerRadius(20)
-            .overlay(
-                RoundedRectangle(cornerRadius: 20)
-                    .stroke(Theme.border, lineWidth: 2)
-            )
-            .padding(.horizontal, 32)
+            .obsidianCard(cornerRadius: 24, padding: 24, accentColor: winnerTitle == "VICTORY!" ? Theme.success : Theme.danger)
+            .padding(.horizontal, 28)
         }
     }
 }
@@ -2866,7 +2841,6 @@ struct StoryStagePrepView: View {
         ZStack {
             // Background
             AnimatedBackgroundView(backgroundType: .mountain)
-            Color.black.opacity(0.4).ignoresSafeArea()
             
             // Subtle animated glow in background
             RadialGradient(
@@ -2883,9 +2857,9 @@ struct StoryStagePrepView: View {
                         // Header
                         VStack(spacing: 6) {
                             HStack(spacing: 6) {
-                                Image(systemName: isBoss ? "flame.fill" : "swords.fill")
+                                Image(systemName: isBoss ? "flame.fill" : "bolt.shield.fill")
                                 Text(isBoss ? "BOSS PREPARATION" : "PREPARATION ARENA")
-                                Image(systemName: isBoss ? "flame.fill" : "swords.fill")
+                                Image(systemName: isBoss ? "flame.fill" : "bolt.shield.fill")
                             }
                             .font(.system(size: 11, design: .monospaced))
                             .fontWeight(.black)
@@ -2985,7 +2959,7 @@ struct StoryStagePrepView: View {
                                                         .fill(cls.themeColor.opacity(isSelected ? 0.2 : 0.05))
                                                         .frame(width: 32, height: 32)
                                                     
-                                                    Image(systemName: classIcon(for: cls))
+                                                    Image(systemName: cls.iconName)
                                                         .font(.system(size: 14, weight: .bold))
                                                         .foregroundColor(cls.themeColor)
                                                 }
@@ -3041,7 +3015,7 @@ struct StoryStagePrepView: View {
                             if isCoop {
                                 HStack {
                                     Spacer()
-                                    Text("🤝 +25% Co-op Damage Buff Active")
+                                    Label("+25% Co-op Damage Buff Active", systemImage: "person.2.fill")
                                         .font(.system(size: 10, weight: .bold, design: .monospaced))
                                         .foregroundColor(Theme.success)
                                         .padding(.top, 4)
@@ -3059,26 +3033,15 @@ struct StoryStagePrepView: View {
                     let activeClass = eligibleExercises[selectedExerciseIndex]
                     
                     Button(action: {
+                        HapticManager.medium()
                         startWorkout()
                     }) {
                         HStack(spacing: 8) {
                             Image(systemName: "bolt.fill")
                             Text("SKIP & START WORKOUT")
                         }
-                        .font(.system(size: 15, weight: .black, design: .monospaced))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 18)
-                        .background(
-                            LinearGradient(
-                                colors: [activeClass.themeColor, activeClass.themeColor.opacity(0.7)],
-                                startPoint: .topLeading, endPoint: .bottomTrailing
-                            )
-                        )
-                        .foregroundColor(.white)
-                        .cornerRadius(16)
-                        .shadow(color: activeClass.themeColor.opacity(0.4), radius: 12, y: 6)
                     }
-                    .buttonStyle(TactileButtonStyle())
+                    .buttonStyle(RPGPrimaryButtonStyle(colors: activeClass.gradientColors))
                     
                     Button(action: {
                         dismiss()
@@ -3126,12 +3089,7 @@ struct StoryStagePrepView: View {
     }
     
     private func classIcon(for cls: CharacterClass) -> String {
-        switch cls {
-        case .archer: return "arrow.up.forward.app.fill"
-        case .mage: return "bolt.heart.fill"
-        case .swordsman: return "hammer.fill"
-        case .healer: return "cross.case.fill"
-        }
+        cls.iconName
     }
     
     private func stageName(for stage: Int) -> String {
@@ -3231,7 +3189,6 @@ struct MatchmakingClassPickerSheet: View {
     var body: some View {
         ZStack {
             AnimatedBackgroundView(backgroundType: .arena)
-            Color.black.opacity(0.4).ignoresSafeArea()
             
             VStack(spacing: 20) {
                 // Header
@@ -3270,7 +3227,7 @@ struct MatchmakingClassPickerSheet: View {
                                         .fill(charClass.themeColor.opacity(isSelected ? 0.25 : 0.08))
                                         .frame(width: 44, height: 44)
                                     
-                                    Image(systemName: classIcon(for: charClass))
+                                    Image(systemName: charClass.iconName)
                                         .font(.title3)
                                         .foregroundColor(charClass.themeColor)
                                 }
@@ -3321,21 +3278,14 @@ struct MatchmakingClassPickerSheet: View {
                 
                 // Start button
                 Button(action: {
+                    HapticManager.medium()
                     dismiss()
                     onSelected(tempClassSelection)
                 }) {
                     Text("FIND EQUAL-EXERCISE MATCH")
-                        .font(.system(.subheadline, design: .monospaced))
-                        .fontWeight(.black)
-                        .tracking(1.5)
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                        .background(tempClassSelection.themeColor)
-                        .foregroundColor(.white)
-                        .cornerRadius(14)
-                        .glow(color: tempClassSelection.themeColor.opacity(0.4), radius: 8)
+                        .tracking(1.2)
                 }
-                .buttonStyle(TactileButtonStyle())
+                .buttonStyle(RPGPrimaryButtonStyle(colors: tempClassSelection.gradientColors))
                 .padding(.horizontal, 24)
                 .padding(.bottom, 24)
             }
@@ -3348,12 +3298,7 @@ struct MatchmakingClassPickerSheet: View {
     }
     
     private func classIcon(for cls: CharacterClass) -> String {
-        switch cls {
-        case .archer: return "arrow.up.forward.app.fill"
-        case .mage: return "bolt.heart.fill"
-        case .swordsman: return "hammer.fill"
-        case .healer: return "cross.case.fill"
-        }
+        cls.iconName
     }
 }
 

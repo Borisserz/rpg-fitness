@@ -36,32 +36,24 @@ struct InventoryView: View {
     var body: some View {
         ZStack {
             AnimatedBackgroundView(backgroundType: .shop)
-            Color.black.opacity(0.5).ignoresSafeArea()
             
             VStack(spacing: 0) {
                 // Header
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("MY INVENTORY")
-                            .font(.system(.title3, design: .monospaced))
+                            .font(.system(.title3, design: .rounded))
                             .fontWeight(.black)
                             .foregroundColor(Theme.textPrimary)
-                            .tracking(1.5)
+                            .tracking(1.0)
                         
                         Text("\(ownedWeapons.count + ownedArmors.count + ownedRings.count + ownedAmulets.count) ITEMS")
-                            .font(.system(.subheadline, design: .monospaced))
+                            .font(.system(.caption, design: .monospaced))
                             .foregroundColor(Theme.textSecondary)
                     }
                     Spacer()
                     
-                    Button(action: { dismiss() }) {
-                        Image(systemName: "xmark")
-                            .font(.headline)
-                            .foregroundColor(.white)
-                            .frame(width: 38, height: 38)
-                            .background(Theme.secondaryCard)
-                            .clipShape(Circle())
-                    }
+                    RPGCloseButton(action: { dismiss() })
                 }
                 .padding(.horizontal)
                 .padding(.top, 20)

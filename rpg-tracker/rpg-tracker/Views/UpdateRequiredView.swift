@@ -55,20 +55,12 @@ struct UpdateRequiredView: View {
                 
                 // Primary Action Button
                 Button(action: {
+                    HapticManager.medium()
                     openURL(appStoreURL)
                 }) {
                     Text("Ascend Now")
-                        .font(.headline)
-                        .fontWeight(.bold)
-                        .foregroundColor(.black)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                        .background(
-                            LinearGradient(gradient: Gradient(colors: [.yellow, .orange]), startPoint: .topLeading, endPoint: .bottomTrailing)
-                        )
-                        .cornerRadius(12)
-                        .shadow(color: .orange.opacity(0.4), radius: 8, x: 0, y: 4)
                 }
+                .buttonStyle(RPGPrimaryButtonStyle(colors: [Theme.goldBright, Theme.gold], cornerRadius: 16, textColor: .black))
                 .padding(.horizontal, 40)
                 
                 // Secondary Action Button (Only for Soft Update)

@@ -13,9 +13,6 @@ struct FriendBattlePrepSheet: View {
             // Epic DND combat arena background
             AnimatedBackgroundView(backgroundType: .arena)
             
-            Color.black.opacity(0.4)
-                .ignoresSafeArea()
-            
             // Subtle ambient glows behind sections
             VStack {
                 HStack {
@@ -76,12 +73,7 @@ struct FriendBattlePrepSheet: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
                         .padding(.horizontal, 4)
-                        .background(.thinMaterial)
-                        .clipShape(RoundedRectangle(cornerRadius: 16))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 16)
-                                .stroke(playerClass.themeColor.opacity(0.25), lineWidth: 1)
-                        )
+                        .background(ObsidianSurfaceBackground(cornerRadius: 16, accentColor: playerClass.themeColor, opacity: 0.88))
                         
                         // VS Badge
                         ZStack {
@@ -121,12 +113,7 @@ struct FriendBattlePrepSheet: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
                         .padding(.horizontal, 4)
-                        .background(.thinMaterial)
-                        .clipShape(RoundedRectangle(cornerRadius: 16))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 16)
-                                .stroke(friendClass.themeColor.opacity(0.25), lineWidth: 1)
-                        )
+                        .background(ObsidianSurfaceBackground(cornerRadius: 16, accentColor: friendClass.themeColor, opacity: 0.88))
                     }
                     .padding(.horizontal)
                     
@@ -276,34 +263,20 @@ struct FriendBattlePrepSheet: View {
                             .foregroundColor(Theme.textSecondary)
                             .lineSpacing(3)
                     }
-                    .padding()
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.thinMaterial)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14)
-                            .stroke(Theme.border, lineWidth: 1)
-                    )
+                    .obsidianCard(cornerRadius: 16, padding: 16)
                     .padding(.horizontal)
                     
                     // Action Buttons
                     VStack(spacing: 8) {
                         Button(action: {
+                            HapticManager.heavy()
                             dismiss()
                             onStart()
                         }) {
                             Text("LAUNCH DUEL")
-                                .font(.system(.subheadline, design: .monospaced))
-                                .fontWeight(.black)
-                                .tracking(1.5)
-                                .frame(maxWidth: .infinity)
-                                .padding()
-                                .background(playerClass.themeColor)
-                                .foregroundColor(.white)
-                                .cornerRadius(14)
-                                .glow(color: playerClass.themeColor.opacity(0.4), radius: 8)
+                                .tracking(1.3)
                         }
-                        .buttonStyle(TactileButtonStyle())
+                        .buttonStyle(RPGPrimaryButtonStyle(colors: playerClass.gradientColors))
                         
                         Button(action: { dismiss() }) {
                             Text("CANCEL CHALLENGE")
@@ -323,11 +296,6 @@ struct FriendBattlePrepSheet: View {
     }
     
     private func classIcon(for cls: CharacterClass) -> String {
-        switch cls {
-        case .archer: return "arrow.up.forward.app.fill"
-        case .mage: return "bolt.heart.fill"
-        case .swordsman: return "hammer.fill"
-        case .healer: return "cross.case.fill"
-        }
+        cls.iconName
     }
 }

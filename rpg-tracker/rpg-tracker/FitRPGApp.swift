@@ -66,73 +66,50 @@ struct FitRPGApp: App {
     
     @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding: Bool = false
 
+    #if DEBUG
+    private var previewRoute: String? {
+        let args = ProcessInfo.processInfo.arguments
+        guard let idx = args.firstIndex(of: "-preview_route"), idx + 1 < args.count else { return nil }
+        return args[idx + 1]
+    }
+    #endif
+
     var body: some Scene {
         WindowGroup {
             ZStack {
-                if !networkMonitor.isConnected {
-                    // No internet — show blocking screen
-                    NoInternetView()
-                        .transition(.opacity)
-                        .zIndex(1000)
-                } else if authManager.currentUser == nil {
-                    // Waiting for Firebase anonymous auth
-                    ZStack {
-                        Color(red: 0.04, green: 0.04, blue: 0.10).ignoresSafeArea()
-                        VStack(spacing: 20) {
-                            Image(systemName: "shield.lefthalf.filled")
-                                .font(.system(size: 56, weight: .ultraLight))
-                                .foregroundStyle(
-                                    LinearGradient(colors: [Color(red: 0.5, green: 0.8, blue: 1.0), Color(red: 0.3, green: 0.5, blue: 0.9)],
-                                                   startPoint: .top, endPoint: .bottom)
-                                )
-                                .shadow(color: .blue.opacity(0.5), radius: 20)
-                            ProgressView()
-                                .tint(.white.opacity(0.6))
-                            Text("Connecting to servers...")
-                                .font(.system(.caption, design: .monospaced))
-                                .foregroundColor(Color(white: 0.45))
-                                .tracking(1)
-                        }
-                    }
-                    .transition(.opacity)
-                } else if !hasCompletedOnboarding {
-                    // Show premium RPG onboarding
-                    RPGOnboardingView {
-                        withAnimation(.easeInOut(duration: 0.6)) {
-                            hasCompletedOnboarding = true
-                        }
-                    }
-                    .transition(.asymmetric(insertion: .opacity, removal: .move(edge: .top).combined(with: .opacity)))
+                #if DEBUG
+                if let route = previewRoute {
+                    DebugRoutePreviewHost(route: route)
                 } else {
-                    MainHubView()
-                        .environmentObject(authManager)
-                        .environmentObject(firebaseService)
-                        .transition(.opacity)
+                    mainRouterView
                 }
-
-                if versionManager.updateRequirement == .hardUpdate ||
-                  (versionManager.updateRequirement == .softUpdate && !versionManager.hasDismissedSoftUpdate) {
-                    UpdateRequiredView()
-                        .transition(.opacity)
-                        .zIndex(100)
-                }
+                #else
+                mainRouterView
+                #endif
             }
+            .preferredColorScheme(.dark)
             .animation(.easeInOut(duration: 0.35), value: networkMonitor.isConnected)
             .animation(.easeInOut(duration: 0.35), value: authManager.currentUser == nil)
             .task {
+                #if DEBUG
+                if previewRoute != nil { return }
+                #endif
                 await RemoteConfigManager.shared.fetchCloudValues()
                 await versionManager.checkVersion()
+            }
+            .task(id: "\(hasCompletedOnboarding)_\(firebaseService.currentCharacter != nil)") {
+                #if DEBUG
+                if previewRoute != nil { return }
+                #endif
+                guard hasCompletedOnboarding, firebaseService.currentCharacter != nil else { return }
 
-                // Initialize Notifications
                 NotificationManager.shared.requestAuthorization()
                 NotificationManager.shared.scheduleDailyReminder()
 
-                // Request HealthKit authorization automatically on launch
                 let healthService = HealthKitService.shared
                 if healthService.isAvailable && !healthService.isAuthorized {
                     try? await healthService.requestAuthorization()
                 }
-                // Auto-sync health data if authorized and user has a character
                 if healthService.isAuthorized,
                    let char = firebaseService.currentCharacter {
                     let result = try? await healthService.syncHealthData(since: char.lastHealthSyncDate)
@@ -150,6 +127,216 @@ struct FitRPGApp: App {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var mainRouterView: some View {
+        ZStack {
+            if !networkMonitor.isConnected {
+                NoInternetView()
+                    .transition(.opacity)
+                    .zIndex(1000)
+            } else if authManager.currentUser == nil {
+                FitRPGConnectingView()
+                    .transition(.opacity)
+            } else if !hasCompletedOnboarding {
+                RPGOnboardingView {
+                    withAnimation(.easeInOut(duration: 0.6)) {
+                        hasCompletedOnboarding = true
+                    }
+                }
+                .transition(.asymmetric(insertion: .opacity, removal: .move(edge: .top).combined(with: .opacity)))
+            } else {
+                MainHubView()
+                    .environmentObject(authManager)
+                    .environmentObject(firebaseService)
+                    .transition(.opacity)
+            }
+
+            if versionManager.updateRequirement == .hardUpdate ||
+              (versionManager.updateRequirement == .softUpdate && !versionManager.hasDismissedSoftUpdate) {
+                UpdateRequiredView()
+                    .transition(.opacity)
+                    .zIndex(100)
+            }
+        }
+    }
+}
+
+#if DEBUG
+private struct DebugRoutePreviewHost: View {
+    let route: String
+    @StateObject private var firebaseService = FirebaseService.shared
+    @StateObject private var authManager = AuthManager.shared
+    @State private var dummyTab: Int = 0
+
+    init(route: String) {
+        self.route = route
+        let previewChar = Character(
+            id: "preview_hero",
+            username: "FitWarrior",
+            selectedClass: .swordsman,
+            level: 25,
+            xp: 1250,
+            gold: 3200,
+            energy: 95,
+            maxEnergy: 120,
+            basePower: 420,
+            statPoints: 4,
+            baseStrength: 28,
+            baseDexterity: 18,
+            baseIntelligence: 15,
+            baseVitality: 22,
+            stats: CharacterStats(totalSquats: 140, totalPushups: 120, totalPullups: 85, totalDips: 60),
+            equippedWeaponId: "w_swor_1",
+            equippedArmorId: "arm_epi_1",
+            equippedRingId: "rng_epi_1",
+            equippedAmuletId: "amu_leg_1",
+            ownedEquipmentIds: ["w_swor_1", "a_swor_1", "arm_epi_1", "rng_epi_1", "amu_leg_1"],
+            pvpWins: 12,
+            pvpTrophies: 1450,
+            lastActive: Date(),
+            avatarName: "avatar_knight"
+        )
+        FirebaseService.shared.currentCharacter = previewChar
+    }
+
+    var body: some View {
+        ZStack {
+            switch route {
+            case "onboarding":
+                RPGOnboardingView {}
+            case "class_selection":
+                ClassSelectionView {}
+            case "tab_0":
+                ZStack {
+                    AnimatedBackgroundView(backgroundType: .tavern)
+                    ZStack(alignment: .bottom) {
+                        HomeDashboardView(showClassSelection: .constant(false), showProfile: .constant(false), toastMessage: .constant(nil), showNotifications: .constant(false))
+                        CustomBottomNavBar(currentTab: .constant(0), activeColor: Theme.swordsmanColor)
+                    }
+                }
+            case "tab_1":
+                ZStack {
+                    AnimatedBackgroundView(backgroundType: .trainingRuins)
+                    ZStack(alignment: .bottom) {
+                        TrainingSelectionView()
+                        CustomBottomNavBar(currentTab: .constant(1), activeColor: Theme.swordsmanColor)
+                    }
+                }
+            case "tab_2":
+                ZStack {
+                    AnimatedBackgroundView(backgroundType: .arena)
+                    ZStack(alignment: .bottom) {
+                        BattleArenaView()
+                        CustomBottomNavBar(currentTab: .constant(2), activeColor: Theme.swordsmanColor)
+                    }
+                }
+            case "tab_3":
+                ZStack {
+                    AnimatedBackgroundView(backgroundType: .clanHall)
+                    ZStack(alignment: .bottom) {
+                        ClanDashboardView(currentTab: $dummyTab)
+                        CustomBottomNavBar(currentTab: .constant(3), activeColor: Theme.swordsmanColor)
+                    }
+                }
+            case "tab_4":
+                ZStack {
+                    AnimatedBackgroundView(backgroundType: .mountain)
+                    ZStack(alignment: .bottom) {
+                        WorldBossDashboardView(currentTab: $dummyTab)
+                        CustomBottomNavBar(currentTab: .constant(4), activeColor: Theme.swordsmanColor)
+                    }
+                }
+            case "shop":
+                ArmoryShopView(initialSlot: .armor)
+            case "profile":
+                if let char = firebaseService.currentCharacter {
+                    PlayerProfileView(character: char)
+                }
+            case "constellations":
+                ConstellationSkillTreeView()
+            case "camp":
+                CameraTrackingView(selectedClass: .swordsman)
+            default:
+                RPGOnboardingView {}
+            }
+        }
+        .environmentObject(authManager)
+        .environmentObject(firebaseService)
+    }
+}
+#endif
+
+private struct FitRPGConnectingView: View {
+    @State private var pulse = false
+    @State private var ringRotation: Double = 0
+
+    var body: some View {
+        ZStack {
+            AnimatedBackgroundView(backgroundType: .general)
+
+            VStack(spacing: 24) {
+                ZStack {
+                    Circle()
+                        .stroke(
+                            AngularGradient(
+                                colors: [Theme.cyan.opacity(0.85), Theme.accent.opacity(0.35), Theme.gold.opacity(0.65), Theme.cyan.opacity(0.85)],
+                                center: .center
+                            ),
+                            lineWidth: 2
+                        )
+                        .frame(width: 112, height: 112)
+                        .rotationEffect(.degrees(ringRotation))
+
+                    Circle()
+                        .fill(Theme.cardSurface.opacity(0.82))
+                        .frame(width: 90, height: 90)
+                        .overlay(
+                            Circle().stroke(Color.white.opacity(0.18), lineWidth: 1)
+                        )
+                        .scaleEffect(pulse ? 1.04 : 0.96)
+
+                    Image(systemName: "shield.lefthalf.filled")
+                        .font(.system(size: 40, weight: .semibold))
+                        .foregroundStyle(
+                            LinearGradient(
+                                colors: [Theme.cyan, Theme.primary],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .glow(color: Theme.cyan, radius: 12)
+                }
+
+                VStack(spacing: 8) {
+                    Text("ENTERING THE REALM")
+                        .font(.system(size: 15, weight: .black, design: .rounded))
+                        .tracking(2.5)
+                        .foregroundColor(Theme.textPrimary)
+
+                    HStack(spacing: 10) {
+                        ProgressView()
+                            .tint(Theme.cyan)
+                            .scaleEffect(0.85)
+                        Text("Connecting to tavern servers...")
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundColor(Theme.textSecondary)
+                    }
+                }
+            }
+            .padding(32)
+            .obsidianCard(cornerRadius: 24, padding: 28, accentColor: Theme.cyan)
+            .padding(.horizontal, 36)
+        }
+        .onAppear {
+            withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
+                pulse = true
+            }
+            withAnimation(.linear(duration: 8.0).repeatForever(autoreverses: false)) {
+                ringRotation = 360
             }
         }
     }

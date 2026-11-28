@@ -10,6 +10,7 @@ class BattleEngine: ObservableObject {
     @Published var droppedLoot: EquipmentItem?
     
     private var battleTimer: Timer?
+    private var initialDuration: Int = 120
     
     private init() {}
     
@@ -23,6 +24,7 @@ class BattleEngine: ObservableObject {
             avatarName: player.avatarName
         )
         
+        self.initialDuration = 120
         let newBattle = Battle(
             id: "raid_\(UUID().uuidString.prefix(6))",
             type: .bossRaid,
@@ -69,6 +71,7 @@ class BattleEngine: ObservableObject {
             avatarName: scaledBot.avatarName
         )
         
+        self.initialDuration = 60
         let newBattle = Battle(
             id: "bot_duel_\(UUID().uuidString.prefix(6))",
             type: type,
@@ -108,8 +111,8 @@ class BattleEngine: ObservableObject {
         
         // Use a persistent property or just math to find if it's time to attack
         // To avoid state, check if elapsed crossed a multiple of currentInterval
-        let totalElapsed = 120 - battle.secondsRemaining
-        let prevElapsed = 120 - (battle.secondsRemaining + 1)
+        let totalElapsed = max(0, initialDuration - battle.secondsRemaining)
+        let prevElapsed = max(0, initialDuration - (battle.secondsRemaining + 1))
         
         if totalElapsed > 0 && Int(Double(totalElapsed) / currentInterval) > Int(Double(prevElapsed) / currentInterval) {
             performBossAttack(boss: &boss, battle: &battle, isEnraged: isEnraged)
@@ -165,7 +168,8 @@ class BattleEngine: ObservableObject {
                 // Server-Side Loot & Rewards resolution
                 FirebaseService.shared.resolvePvEBattle(won: true, bossLootChance: boss.lootDropChance, xp: boss.xpReward, gold: boss.goldReward) { droppedId in
                     DispatchQueue.main.async {
-                        if let id = droppedId, let item = EquipmentItem.findArmor(by: id) ?? EquipmentItem.findWeapon(by: id) {
+                        DailyQuestStore.shared.recordGoldEarned(boss.goldReward)
+                        if let id = droppedId, let item = EquipmentItem.findAny(by: id) {
                             self.droppedLoot = item
                             // The server already granted XP, Gold, and the Item.
                             // The local Firestore snapshot listener will automatically update `currentCharacter`.

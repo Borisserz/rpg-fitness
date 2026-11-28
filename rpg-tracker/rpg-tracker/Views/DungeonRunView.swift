@@ -1322,20 +1322,11 @@ struct HolographicLootCard: View {
         .padding(14)
         .background(
             ZStack {
-                Color.black.opacity(0.8)
-                Blur(style: .systemThinMaterialDark)
-                
-                // Rarity radial ambient glow
-                RadialGradient(
-                    colors: [loot.rarity.color.opacity(0.12), Color.clear],
-                    center: .topLeading,
-                    startRadius: 0,
-                    endRadius: 100
-                )
+                ObsidianSurfaceBackground(cornerRadius: 16, accentColor: loot.rarity.color, opacity: 0.90)
                 
                 // Holographic reflection shine sweep
                 LinearGradient(
-                    colors: [.clear, loot.rarity.color.opacity(0.2), .clear],
+                    colors: [.clear, loot.rarity.color.opacity(0.22), .clear],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
@@ -1343,6 +1334,7 @@ struct HolographicLootCard: View {
                 .rotationEffect(.degrees(30))
                 .offset(x: shineOffset)
             }
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         )
         .cornerRadius(16)
         .overlay(

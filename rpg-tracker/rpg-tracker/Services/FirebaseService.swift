@@ -11,6 +11,7 @@ class FirebaseService: ObservableObject {
     @Published var leaderboards: [String: [Character]] = [:]
     @Published var friends: [String] = []
     @Published var activeWorldBoss: WorldBoss?
+    @Published var worldBossAttackers: [String: Character] = [:]
     
     private var cancellables = Set<AnyCancellable>()
     private var battleTimer: Timer?
@@ -46,7 +47,10 @@ class FirebaseService: ObservableObject {
                 guard let self = self else { return }
                 if let doc = snapshot?.documents.first,
                    let boss = try? doc.data(as: WorldBoss.self) {
-                    DispatchQueue.main.async { self.activeWorldBoss = boss }
+                    DispatchQueue.main.async {
+                        self.activeWorldBoss = boss
+                        self.resolveWorldBossAttackers(boss.topAttackers)
+                    }
                 } else {
                     // No active world boss – create one locally so raids still work
                     DispatchQueue.main.async { self.ensureWorldBossExists() }
@@ -87,30 +91,32 @@ class FirebaseService: ObservableObject {
 
                 if snapshot.exists {
                     do {
-                        let char = try snapshot.data(as: Character.self)
+                        var char = try snapshot.data(as: Character.self)
                         DispatchQueue.main.async {
+                            let didNormalize = char.normalizeProgression()
                             self.currentCharacter = char
                             
-                            // Migration: ensure all required fields exist in Firestore
+                            // Migration & progression normalization: ensure required fields exist & overflow XP levels up cleanly
                             let rawData = snapshot.data() ?? [:]
-                            let needsMigration = char.pvpTrophies == nil
+                            let needsMigration = didNormalize
+                                || char.pvpTrophies == nil
                                 || char.currentLevel != char.level
                                 || char.classTrophies == nil
+                                || char.lastActive == nil
                                 || rawData["usernameLower"] == nil
                             if needsMigration {
                                 var updated = char
-                                // Ensure pvpTrophies exists
                                 if updated.pvpTrophies == nil {
                                     updated.pvpTrophies = 0
                                 }
-                                // Keep currentLevel in sync for server-side leaderboard sort
                                 updated.currentLevel = updated.level
-                                // Initialize per-class trophies if missing
+                                if updated.lastActive == nil {
+                                    updated.lastActive = Date()
+                                }
                                 if updated.classTrophies == nil {
                                     var dict = Dictionary(
                                         uniqueKeysWithValues: CharacterClass.allCases.map { ($0.rawValue, 0) }
                                     )
-                                    // Carry over existing pvpTrophies to the current class
                                     dict[updated.selectedClass.rawValue] = updated.pvpTrophies ?? 0
                                     updated.classTrophies = dict
                                 }
@@ -221,6 +227,7 @@ class FirebaseService: ObservableObject {
     func syncCharacter(_ character: Character) {
         var updated = character
         updated.currentLevel = updated.level
+        updated.lastActive = Date()
         self.currentCharacter = updated
         // Write to Firestore — the snapshot listener will update currentCharacter reactively
         // Also write usernameLower for server-side prefix search
@@ -268,6 +275,12 @@ class FirebaseService: ObservableObject {
         }
         self.currentCharacter = char
         syncCharacter(char)
+
+        let wonPvP = isPvP && (isPvPWinner == true)
+        Task { @MainActor in
+            if gold > 0 { DailyQuestStore.shared.recordGoldEarned(gold) }
+            if wonPvP { DailyQuestStore.shared.recordPvPWin() }
+        }
         
         // If in clan, contribute reps via increment to avoid overwriting
         if let clan = userClan {
@@ -307,6 +320,12 @@ class FirebaseService: ObservableObject {
         
         self.currentCharacter = char
         syncCharacter(char)
+
+        Task { @MainActor in
+            if goldReward > 0 {
+                DailyQuestStore.shared.recordGoldEarned(goldReward)
+            }
+        }
         
         // If in a clan, contribute these reps to the member contribution & total clan reps
         if reps > 0, let clan = userClan {
@@ -559,33 +578,85 @@ class FirebaseService: ObservableObject {
     
     func handleHealthSync(result: HealthSyncResult) {
         guard var char = currentCharacter else { return }
-        
-        var prog = char.progressions[char.selectedClass.rawValue] ?? ClassProgression()
-        
-        prog.xp += result.xpGained
+
+        let leveledUp = char.addXP(result.xpGained)
         char.energy = min(char.maxEnergy, char.energy + result.energyGained)
         char.gold += result.goldGained
         char.lastHealthSyncDate = Date()
-        
-        var leveledUp = false
-        while prog.xp >= (prog.level * 150) {
-            prog.xp -= (prog.level * 150)
-            prog.level += 1
-            char.maxEnergy += 10
-            char.energy = char.maxEnergy
-            leveledUp = true
+
+        Task { @MainActor in
+            DailyQuestStore.shared.syncHealthMetrics(steps: result.steps, calories: Double(result.activeCalories))
+            if result.goldGained > 0 {
+                DailyQuestStore.shared.recordGoldEarned(result.goldGained)
+            }
         }
-        
-        char.progressions[char.selectedClass.rawValue] = prog
-        
+
         if result.damageDealt > 0 {
             attackWorldBoss(damage: result.damageDealt)
         }
-        
+
         syncCharacter(char)
-        
+
         if leveledUp {
-            print("Leveled up to \(prog.level)!")
+            print("Leveled up to \(char.level)!")
+        }
+    }
+
+    func claimDailyQuestReward(xp: Int, gold: Int) {
+        guard var char = currentCharacter else { return }
+        _ = char.addXP(xp)
+        char.gold += gold
+        syncCharacter(char)
+        if gold > 0 {
+            Task { @MainActor in
+                DailyQuestStore.shared.recordGoldEarned(gold)
+            }
+        }
+    }
+
+    func recordClassRepOnly(for cls: CharacterClass, count: Int = 1) {
+        guard var char = currentCharacter, count > 0 else { return }
+        char.recordReps(for: cls, count: count)
+        syncCharacter(char)
+        if let clan = userClan {
+            Firestore.firestore().collection("clans").document(clan.id).updateData([
+                "totalReps": FieldValue.increment(Int64(count))
+            ])
+            var updatedClan = clan
+            if let index = updatedClan.members.firstIndex(where: { $0.id == char.id }) {
+                updatedClan.members[index].repsContributed += count
+                updatedClan.totalReps += count
+                self.userClan = updatedClan
+            }
+        }
+    }
+
+    func unlockConstellationNode(id: String, stat: String) {
+        guard var char = currentCharacter, char.statPoints > 0 else { return }
+        var unlocked = char.unwrappedConstellations
+        guard !unlocked.contains(id) else { return }
+        unlocked.append(id)
+        char.unlockedConstellationIds = unlocked
+        char.allocateStatPoint(stat: stat)
+        syncCharacter(char)
+    }
+
+    private func resolveWorldBossAttackers(_ attackers: [String: Int]) {
+        let topIds = attackers.sorted { $0.value > $1.value }.prefix(15).map { $0.key }
+        let globalPlayers = leaderboards["global"] ?? []
+        let missingIds = topIds.filter { uid in
+            !globalPlayers.contains(where: { $0.id == uid }) && worldBossAttackers[uid] == nil
+        }
+        guard !missingIds.isEmpty else { return }
+        let db = Firestore.firestore()
+        for uid in missingIds {
+            db.collection("users").document(uid).getDocument { [weak self] doc, _ in
+                guard let self = self, let doc = doc, doc.exists,
+                      let resolved = try? doc.data(as: Character.self) else { return }
+                DispatchQueue.main.async {
+                    self.worldBossAttackers[uid] = resolved
+                }
+            }
         }
     }
     
@@ -613,28 +684,39 @@ class FirebaseService: ObservableObject {
     
     func joinClan(_ clan: Clan) {
         guard let char = currentCharacter else { return }
-        // Person can only be in one clan: enforce leaving first if they belong to one
-        if char.clanId != nil {
-            leaveClan()
-        }
-        
         var updatedClan = clan
-        // Enforce membership limits
         guard updatedClan.members.count < updatedClan.maxMembers else { return }
-        
-        let member = ClanMember(
-            id: char.id,
-            username: char.username,
-            level: char.level,
-            characterClass: char.selectedClass,
-            role: .member
-        )
-        
-        updatedClan.members.append(member)
+
+        // Remove cleanly from previous clan if switching clans without clobbering clanId
+        if let oldClanId = char.clanId, oldClanId != clan.id, var oldClan = userClan, oldClan.id == oldClanId {
+            oldClan.members.removeAll(where: { $0.id == char.id })
+            if oldClan.members.isEmpty {
+                Firestore.firestore().collection("clans").document(oldClan.id).delete()
+            } else {
+                if oldClan.leaderId == char.id, let nextLeader = oldClan.members.first {
+                    oldClan.leaderId = nextLeader.id
+                    if let idx = oldClan.members.firstIndex(where: { $0.id == nextLeader.id }) {
+                        oldClan.members[idx].role = .leader
+                    }
+                }
+                syncClan(oldClan)
+            }
+        }
+
+        if !updatedClan.members.contains(where: { $0.id == char.id }) {
+            let member = ClanMember(
+                id: char.id,
+                username: char.username,
+                level: char.level,
+                characterClass: char.selectedClass,
+                role: .member
+            )
+            updatedClan.members.append(member)
+        }
         self.userClan = updatedClan
         self.syncClan(updatedClan)
-        
-        var updatedChar = currentCharacter ?? char
+
+        var updatedChar = char
         updatedChar.clanId = updatedClan.id
         syncCharacter(updatedChar)
     }
@@ -923,6 +1005,9 @@ class FirebaseService: ObservableObject {
             char.equipAmulet(itemId: itemId)
         }
         syncCharacter(char)
+        Task { @MainActor in
+            DailyQuestStore.shared.recordEquip()
+        }
     }
     
     // MARK: - FCM Token

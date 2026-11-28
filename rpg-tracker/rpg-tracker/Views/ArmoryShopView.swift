@@ -22,7 +22,6 @@ struct ArmoryShopView: View {
         ZStack(alignment: .top) {
             // Background
             AnimatedBackgroundView(backgroundType: .shop)
-            Color.black.opacity(0.35).ignoresSafeArea()
 
             VStack(spacing: 0) {
                 // ── Header ──────────────────────────────────────────────
@@ -51,7 +50,10 @@ struct ArmoryShopView: View {
                     onAction: handleItemAction
                 )
             }
-            .onAppear { selectedSlot = initialSlot }
+            .onAppear {
+                selectedSlot = initialSlot
+                DailyQuestStore.shared.recordShopVisit()
+            }
 
             // ── Toast ────────────────────────────────────────────────────
             if let msg = toastMessage {
@@ -155,47 +157,43 @@ private struct ArmoryHeaderView: View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("ARMORY & SHOP")
-                    .font(.system(.title3, design: .monospaced))
+                    .font(.system(.title3, design: .rounded))
                     .fontWeight(.black)
                     .foregroundColor(Theme.textPrimary)
-                    .tracking(1.5)
+                    .tracking(1.0)
 
                 HStack(spacing: 6) {
-                    Image(systemName: "centsign.circle.fill")
-                        .foregroundColor(Theme.healerColor)
+                    Image(systemName: "dollarsign.circle.fill")
+                        .foregroundColor(Theme.goldBright)
                     Text("\(character.gold) GOLD")
                         .font(.system(.subheadline, design: .monospaced))
-                        .fontWeight(.bold)
-                        .foregroundColor(Theme.healerColor)
+                        .fontWeight(.black)
+                        .foregroundColor(Theme.gold)
                 }
             }
 
             Spacer()
 
-            VStack(alignment: .trailing, spacing: 8) {
-                Button(action: dismiss) {
-                    Image(systemName: "xmark")
-                        .font(.headline)
-                        .foregroundColor(.white)
-                        .frame(width: 36, height: 36)
-                        .background(Theme.secondaryCard)
-                        .clipShape(Circle())
-                }
+            VStack(alignment: .trailing, spacing: 10) {
+                RPGCloseButton(action: dismiss)
 
-                // Class filter toggle
-                Toggle("", isOn: $filterByClass)
-                    .labelsHidden()
-                    .toggleStyle(SwitchToggleStyle(tint: character.selectedClass.themeColor))
-                    .overlay(
-                        Text("MY CLASS")
-                            .font(.system(size: 7, weight: .black, design: .monospaced))
-                            .foregroundColor(filterByClass ? character.selectedClass.themeColor : Theme.textMuted)
-                            .offset(x: -48)
-                    )
+                // Non-overlapping class filter pill
+                HStack(spacing: 8) {
+                    Text("MY CLASS")
+                        .font(.system(size: 9, weight: .black, design: .monospaced))
+                        .foregroundColor(filterByClass ? character.selectedClass.themeColor : Theme.textMuted)
+                    Toggle("", isOn: $filterByClass)
+                        .labelsHidden()
+                        .tint(character.selectedClass.themeColor)
+                        .scaleEffect(0.82)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(ObsidianSurfaceBackground(cornerRadius: 12, accentColor: filterByClass ? character.selectedClass.themeColor : nil, opacity: 0.85))
             }
         }
         .padding(.horizontal)
-        .padding(.top, 20)
+        .padding(.top, 16)
         .padding(.bottom, 8)
     }
 }
@@ -255,9 +253,7 @@ private struct EquippedPreviewStrip: View {
             }
         }
         .padding(12)
-        .background(.thinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.border, lineWidth: 1))
+        .background(ObsidianSurfaceBackground(cornerRadius: 16, accentColor: character.selectedClass.themeColor, opacity: 0.88))
     }
 
     private func slotIcon(_ slot: EquipmentSlot) -> String {

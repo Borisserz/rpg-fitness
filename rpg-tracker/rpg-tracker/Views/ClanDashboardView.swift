@@ -79,46 +79,29 @@ struct NoClanView: View {
                     .padding(.horizontal)
                 
                 Button(action: {
+                    HapticManager.medium()
                     showCreateClanSheet = true
                 }) {
                     HStack(spacing: 8) {
-                        Image(systemName: "shield.fill")
+                        Image(systemName: "shield.lefthalf.filled")
                         Text("CREATE A NEW CLAN")
-                            .font(.system(.subheadline, design: .monospaced))
-                            .fontWeight(.black)
+                            .tracking(1.0)
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding()
-                    .background(Theme.primary)
-                    .foregroundColor(.white)
-                    .cornerRadius(14)
-                    .shadow(color: Theme.primary.opacity(0.35), radius: 8, y: 4)
                 }
-                .buttonStyle(TactileButtonStyle())
+                .buttonStyle(RPGPrimaryButtonStyle(colors: [Theme.primary, Theme.accent]))
                 .padding(.horizontal)
-                .padding(.bottom, 10)
+                .padding(.bottom, 6)
             }
-            .padding(18)
-            .background(
-                RoundedRectangle(cornerRadius: 18)
-                    .fill(Theme.cardBackground.opacity(0.8))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 18)
-                    .stroke(LinearGradient(
-                        colors: [Theme.primary.opacity(0.25), Color.clear],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ), lineWidth: 1.5)
-            )
+            .obsidianCard(cornerRadius: 22, padding: 18, accentColor: Theme.primary)
+            .dndBorder(color: Theme.primary.opacity(0.45), length: 14, lineWidth: 1.5)
             .padding(.horizontal)
-            .padding(.top, 16)
+            .padding(.top, 14)
             .sheet(isPresented: $showCreateClanSheet) {
                 CreateClanSheetView(viewModel: viewModel)
             }
             
             // Join Clan Section (Recommended clans list)
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 14) {
                 Text("RECOMMENDED CLANS")
                     .font(.system(size: 10, weight: .bold, design: .monospaced))
                     .foregroundColor(Theme.textSecondary)
@@ -129,13 +112,14 @@ struct NoClanView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(spacing: 12) {
                             ClanEmblemView(emblem: clan.emblem, size: 44)
-                                .glow(color: Theme.primary.opacity(0.2), radius: 4)
+                                .glow(color: Theme.primary.opacity(0.25), radius: 5)
                             
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(clan.name.uppercased())
-                                    .font(.system(.subheadline, design: .default))
-                                    .fontWeight(.bold)
+                                    .font(.system(.subheadline, design: .rounded))
+                                    .fontWeight(.black)
                                     .foregroundColor(Theme.textPrimary)
+                                    .lineLimit(1)
                                 
                                 Text(clan.description)
                                     .font(.caption2)
@@ -145,18 +129,21 @@ struct NoClanView: View {
                             
                             Spacer()
                             
-                            Button(action: { viewModel.joinClan(clan) }) {
+                            Button(action: {
+                                HapticManager.success()
+                                viewModel.joinClan(clan)
+                            }) {
                                 Text("JOIN")
                                     .font(.system(.caption, design: .monospaced))
                                     .fontWeight(.black)
                                     .padding(.horizontal, 16)
                                     .padding(.vertical, 8)
-                                    .background(Theme.primary.opacity(0.15))
-                                    .foregroundColor(Theme.primary)
-                                    .cornerRadius(8)
+                                    .background(Theme.primary.opacity(0.22))
+                                    .foregroundColor(Theme.cyan)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                                     .overlay(
-                                        RoundedRectangle(cornerRadius: 8)
-                                            .stroke(Theme.primary.opacity(0.3), lineWidth: 1)
+                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            .stroke(Theme.primary.opacity(0.5), lineWidth: 1)
                                     )
                             }
                             .buttonStyle(TactileButtonStyle())
@@ -170,18 +157,12 @@ struct NoClanView: View {
                             Spacer()
                             Label("\(clan.trophies)", systemImage: "trophy.fill")
                                 .foregroundColor(Theme.healerColor)
-                                .glow(color: Theme.healerColor.opacity(0.3), radius: 4)
+                                .glow(color: Theme.healerColor.opacity(0.35), radius: 4)
                         }
                         .font(.system(size: 10, design: .monospaced))
                         .foregroundColor(Theme.textSecondary)
                     }
-                    .padding()
-                    .background(Theme.cardBackground.opacity(0.85))
-                    .cornerRadius(16)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16)
-                            .stroke(Theme.border, lineWidth: 1)
-                    )
+                    .obsidianCard(cornerRadius: 18, padding: 16, accentColor: Theme.primary.opacity(0.7))
                     .padding(.horizontal)
                 }
             }
@@ -1657,59 +1638,51 @@ struct ClanTreasuryCard: View {
             // Progress Bar
             let treasury = Double(clan.treasuryGold ?? 0)
             let progress = min(1.0, treasury / 100000.0)
-            ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(Color.white.opacity(0.1))
-                    .frame(height: 8)
-                GeometryReader { gr in
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(Theme.healerColor)
-                        .frame(width: gr.size.width * CGFloat(progress), height: 8)
-                        .glow(color: Theme.healerColor.opacity(0.4), radius: 3)
-                }
-                .frame(height: 8)
-            }
-            .frame(maxWidth: .infinity)
+            RPGAnimatedProgressBar(
+                progress: progress,
+                colors: [Theme.goldBright, Theme.gold],
+                height: 8
+            )
             
             // Deposit Buttons
             HStack(spacing: 12) {
                 let playerGold = FirebaseService.shared.currentCharacter?.gold ?? 0
                 
                 Button(action: {
+                    HapticManager.medium()
                     viewModel.depositGold(amount: 100)
                 }) {
                     Text("+100 GOLD")
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .padding(.vertical, 8)
+                        .font(.system(size: 10, weight: .black, design: .monospaced))
+                        .padding(.vertical, 10)
                         .frame(maxWidth: .infinity)
-                        .background(playerGold >= 100 ? Theme.healerColor.opacity(0.2) : Color.white.opacity(0.05))
-                        .foregroundColor(playerGold >= 100 ? Theme.healerColor : Theme.textMuted)
-                        .cornerRadius(8)
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(playerGold >= 100 ? Theme.healerColor.opacity(0.4) : Color.clear, lineWidth: 1))
+                        .background(playerGold >= 100 ? Theme.gold.opacity(0.22) : Color.white.opacity(0.05))
+                        .foregroundColor(playerGold >= 100 ? Theme.goldBright : Theme.textMuted)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(playerGold >= 100 ? Theme.gold.opacity(0.5) : Color.clear, lineWidth: 1))
                 }
                 .disabled(playerGold < 100)
                 .buttonStyle(TactileButtonStyle())
                 
                 Button(action: {
+                    HapticManager.medium()
                     viewModel.depositGold(amount: 500)
                 }) {
                     Text("+500 GOLD")
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .padding(.vertical, 8)
+                        .font(.system(size: 10, weight: .black, design: .monospaced))
+                        .padding(.vertical, 10)
                         .frame(maxWidth: .infinity)
-                        .background(playerGold >= 500 ? Theme.healerColor.opacity(0.2) : Color.white.opacity(0.05))
-                        .foregroundColor(playerGold >= 500 ? Theme.healerColor : Theme.textMuted)
-                        .cornerRadius(8)
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(playerGold >= 500 ? Theme.healerColor.opacity(0.4) : Color.clear, lineWidth: 1))
+                        .background(playerGold >= 500 ? Theme.gold.opacity(0.22) : Color.white.opacity(0.05))
+                        .foregroundColor(playerGold >= 500 ? Theme.goldBright : Theme.textMuted)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(playerGold >= 500 ? Theme.gold.opacity(0.5) : Color.clear, lineWidth: 1))
                 }
                 .disabled(playerGold < 500)
                 .buttonStyle(TactileButtonStyle())
             }
         }
-        .padding(14)
-        .background(Theme.secondaryCard.opacity(0.85))
-        .cornerRadius(14)
-        .dndBorder()
+        .obsidianCard(cornerRadius: 18, padding: 16, accentColor: Theme.gold)
+        .dndBorder(color: Theme.gold.opacity(0.5), length: 12, lineWidth: 1.4)
         .padding(.horizontal)
     }
 }
@@ -1798,6 +1771,12 @@ struct ClanBuffsCard: View {
 
 struct ClanRaidBossCard: View {
     let clan: Clan
+
+    private let dailyTargetReps = 500
+    private var cycleReps: Int { clan.totalReps % dailyTargetReps }
+    private var bossMaxHP: Int { dailyTargetReps * 400 }
+    private var bossRemainingHP: Int { max(0, bossMaxHP - (cycleReps * 400)) }
+    private var bossHPFraction: Double { Double(bossRemainingHP) / Double(max(1, bossMaxHP)) }
     
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -1814,60 +1793,51 @@ struct ClanRaidBossCard: View {
             }
             
             HStack(spacing: 14) {
-                // Mini boss image or symbol
                 ZStack {
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(Theme.danger.opacity(0.1))
-                        .frame(width: 54, height: 54)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(Theme.danger.opacity(0.14))
+                        .frame(width: 56, height: 56)
                         .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .stroke(Theme.danger.opacity(0.3), lineWidth: 1)
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(Theme.danger.opacity(0.4), lineWidth: 1)
                         )
-                    Image(systemName: "shield.fill")
-                        .font(.title2)
-                        .foregroundColor(Theme.danger)
+                    Image("boss_ice_colossus")
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 52, height: 52)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
-                .glow(color: Theme.danger.opacity(0.3), radius: 5)
+                .glow(color: Theme.danger.opacity(0.35), radius: 6)
                 
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 5) {
                     Text("ICE DRAGON OVERLORD")
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                        .foregroundColor(.white)
+                        .font(.system(size: 12, weight: .black, design: .rounded))
+                        .foregroundColor(Theme.textPrimary)
                     
-                    Text("HP: 142,500 / 200,000")
-                        .font(.system(size: 9, design: .monospaced))
+                    Text("HP: \(bossRemainingHP) / \(bossMaxHP)")
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
                         .foregroundColor(Theme.textSecondary)
                     
-                    // HP Bar
-                    ZStack(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: 2)
-                            .fill(Color.white.opacity(0.12))
-                            .frame(height: 5)
-                        GeometryReader { gr in
-                            RoundedRectangle(cornerRadius: 2)
-                                .fill(Theme.danger)
-                                .frame(width: gr.size.width * CGFloat(142500.0 / 200000.0), height: 5)
-                                .glow(color: Theme.danger.opacity(0.4), radius: 2)
-                        }
-                        .frame(height: 5)
-                    }
+                    RPGAnimatedProgressBar(
+                        progress: bossHPFraction,
+                        colors: [Theme.danger, Color(hex: "F97316")],
+                        height: 6
+                    )
                 }
             }
             
             HStack {
-                Text("Today's Clan Reps:")
-                    .font(.system(size: 9, design: .monospaced))
+                Text("Cycle Clan Reps:")
+                    .font(.system(size: 10, design: .monospaced))
                     .foregroundColor(Theme.textSecondary)
                 Spacer()
-                Text("\(clan.totalReps) / 500 Reps")
-                    .font(.system(size: 9, weight: .bold, design: .monospaced))
-                    .foregroundColor(Theme.accent)
+                Text("\(cycleReps) / \(dailyTargetReps) Reps")
+                    .font(.system(size: 10, weight: .black, design: .monospaced))
+                    .foregroundColor(Theme.cyan)
             }
         }
-        .padding(14)
-        .background(Theme.secondaryCard.opacity(0.85))
-        .cornerRadius(14)
-        .dndBorder()
+        .obsidianCard(cornerRadius: 18, padding: 16, accentColor: Theme.danger)
+        .dndBorder(color: Theme.danger.opacity(0.45), length: 12, lineWidth: 1.4)
         .padding(.horizontal)
     }
 }
@@ -2147,50 +2117,44 @@ struct ClanTavernMemberDetailModal: View {
     
     var body: some View {
         ZStack {
-            Color.black.opacity(0.6)
+            Color.black.opacity(0.68)
                 .ignoresSafeArea()
                 .onTapGesture { onClose() }
             
             VStack(spacing: 16) {
                 HStack {
                     Spacer()
-                    Button(action: onClose) {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.title2)
-                            .foregroundColor(Theme.textMuted)
-                    }
-                    .buttonStyle(TactileButtonStyle())
+                    RPGCloseButton(action: onClose)
                 }
                 
                 // Avatar
                 ZStack {
-                    let avatar = avatarName(for: member)
+                    let avatar = member.characterClass.defaultAvatarName
                     if let uiImage = loadLocalAvatar(named: avatar) {
                         Image(platformImage: uiImage)
                             .resizable()
                             .aspectRatio(contentMode: .fill)
-                            .frame(width: 72, height: 72)
+                            .frame(width: 76, height: 76)
                             .clipShape(Circle())
                     }
                     Circle()
                         .stroke(member.characterClass.themeColor, lineWidth: 2)
-                        .frame(width: 76, height: 76)
-                        .glow(color: member.characterClass.themeColor.opacity(0.4), radius: 6)
+                        .frame(width: 80, height: 80)
+                        .glow(color: member.characterClass.themeColor.opacity(0.45), radius: 7)
                 }
                 
                 VStack(spacing: 4) {
                     Text(member.username.uppercased())
-                        .font(.title3)
-                        .fontWeight(.black)
+                        .font(.system(.title3, design: .rounded).weight(.black))
                         .foregroundColor(Theme.textPrimary)
                     
                     Text("RANK: \(member.role.rawValue.uppercased())")
                         .font(.system(size: 9, weight: .bold, design: .monospaced))
                         .foregroundColor(member.characterClass.themeColor)
-                        .padding(.horizontal, 8)
+                        .padding(.horizontal, 9)
                         .padding(.vertical, 3)
-                        .background(member.characterClass.themeColor.opacity(0.12))
-                        .cornerRadius(6)
+                        .background(member.characterClass.themeColor.opacity(0.14))
+                        .clipShape(Capsule())
                 }
                 
                 Divider()
@@ -2203,44 +2167,23 @@ struct ClanTavernMemberDetailModal: View {
                     detailRow(title: "TOTAL REPS CONTRIBUTED", value: "\(member.repsContributed)", color: Theme.success)
                     detailRow(title: "WAR SCORE CONTRIBUTION", value: "\(member.warScoreContributed)", color: Theme.warning)
                 }
-                .padding(.horizontal, 6)
+                .padding(.horizontal, 4)
             }
-            .padding(24)
-            .frame(width: 300)
-            .background(
-                ZStack {
-                    Color.black.opacity(0.85)
-                    Blur(style: .systemThinMaterialDark)
-                }
-            )
-            .cornerRadius(24)
-            .overlay(
-                RoundedRectangle(cornerRadius: 24)
-                    .stroke(member.characterClass.themeColor.opacity(0.5), lineWidth: 1.5)
-            )
-            .shadow(color: member.characterClass.themeColor.opacity(0.25), radius: 15, y: 8)
-            .dndBorder(color: member.characterClass.themeColor.opacity(0.4), length: 14, lineWidth: 1.5)
+            .obsidianCard(cornerRadius: 24, padding: 22, accentColor: member.characterClass.themeColor)
+            .dndBorder(color: member.characterClass.themeColor.opacity(0.45), length: 14, lineWidth: 1.5)
+            .frame(width: 310)
         }
     }
     
     private func detailRow(title: String, value: String, color: Color) -> some View {
         HStack {
             Text(title)
-                .font(.system(size: 8, weight: .bold, design: .monospaced))
+                .font(.system(size: 9, weight: .bold, design: .monospaced))
                 .foregroundColor(Theme.textSecondary)
             Spacer()
             Text(value)
                 .font(.system(size: 11, weight: .bold, design: .monospaced))
                 .foregroundColor(color)
-        }
-    }
-    
-    private func avatarName(for member: ClanMember) -> String {
-        switch member.characterClass {
-        case .archer: return "avatar_archer"
-        case .mage: return "avatar_mage"
-        case .swordsman: return "avatar_knight"
-        case .healer: return "avatar_healer"
         }
     }
 }

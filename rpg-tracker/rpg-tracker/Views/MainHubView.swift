@@ -12,15 +12,15 @@ struct MainHubView: View {
     @State private var showTeamLobby: Bool = false
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ZStack {
                 switch currentTab {
                 case 0:
                     AnimatedBackgroundView(backgroundType: .tavern)
                 case 1:
-                    AnimatedBackgroundView(backgroundType: .arena)
-                case 2:
                     AnimatedBackgroundView(backgroundType: .trainingRuins)
+                case 2:
+                    AnimatedBackgroundView(backgroundType: .arena)
                 case 3:
                     AnimatedBackgroundView(backgroundType: .clanHall)
                 case 4:
@@ -82,74 +82,67 @@ struct MainHubView: View {
                 
                 // Incoming Duel Challenge Overlay
                 if let duelTicket = MultiplayerService.shared.incomingDuel {
-                    Color.black.opacity(0.85).ignoresSafeArea()
+                    Color.black.opacity(0.82).ignoresSafeArea()
                         .zIndex(200)
-                    
-                    VStack(spacing: 24) {
-                        Image(duelTicket.playerAvatar)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: 80, height: 80)
-                            .clipShape(Circle())
-                            .overlay(Circle().stroke(duelTicket.playerClass.themeColor, lineWidth: 3))
-                            .shadow(color: duelTicket.playerClass.themeColor, radius: 15)
-                        
-                        Text("\(duelTicket.playerName) challenged you to a Duel!")
-                            .font(.title2.bold())
-                            .foregroundColor(.white)
-                            .multilineTextAlignment(.center)
-                        
-                        Text("Class: \(duelTicket.playerClass.rawValue) | Level: \(duelTicket.playerLevel)")
-                            .font(.subheadline)
-                            .foregroundColor(Theme.textSecondary)
-                        
-                        HStack(spacing: 20) {
-                            Button(action: {
+
+                    VStack(spacing: 22) {
+                        ZStack {
+                            if let uiImg = loadLocalAvatar(named: duelTicket.playerAvatar) {
+                                Image(platformImage: uiImg)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 84, height: 84)
+                                    .clipShape(Circle())
+                            } else {
+                                Circle()
+                                    .fill(duelTicket.playerClass.themeColor.opacity(0.2))
+                                    .frame(width: 84, height: 84)
+                                Image(systemName: duelTicket.playerClass.iconName)
+                                    .font(.system(size: 32, weight: .bold))
+                                    .foregroundColor(duelTicket.playerClass.themeColor)
+                            }
+                        }
+                        .overlay(Circle().stroke(duelTicket.playerClass.themeColor, lineWidth: 3))
+                        .glow(color: duelTicket.playerClass.themeColor, radius: 14)
+
+                        VStack(spacing: 6) {
+                            Text("DUEL CHALLENGE")
+                                .font(.system(size: 11, weight: .black, design: .monospaced))
+                                .foregroundColor(duelTicket.playerClass.themeColor)
+                                .tracking(2.5)
+                            Text("\(duelTicket.playerName) challenges you!")
+                                .font(.system(.title3, design: .rounded).weight(.black))
+                                .foregroundColor(Theme.textPrimary)
+                                .multilineTextAlignment(.center)
+                            Text("\(duelTicket.playerClass.rawValue) · Level \(duelTicket.playerLevel)")
+                                .font(.system(.caption, design: .monospaced))
+                                .foregroundColor(Theme.textSecondary)
+                        }
+
+                        HStack(spacing: 14) {
+                            Button("Decline") {
                                 MultiplayerService.shared.declineDuel(duelTicket)
-                            }) {
-                                Text("Decline")
-                                    .font(.headline)
-                                    .foregroundColor(.white)
-                                    .padding(.vertical, 12)
-                                    .padding(.horizontal, 24)
-                                    .background(Color.red.opacity(0.8))
-                                    .cornerRadius(12)
                             }
-                            .buttonStyle(PlainButtonStyle())
-                            
-                            Button(action: {
+                            .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger))
+
+                            Button("Accept Duel!") {
                                 MultiplayerService.shared.acceptDuel(duelTicket)
-                                currentTab = 2 // Switch to Battle Arena tab
-                            }) {
-                                Text("Accept!")
-                                    .font(.headline.bold())
-                                    .foregroundColor(.white)
-                                    .padding(.vertical, 12)
-                                    .padding(.horizontal, 32)
-                                    .background(Color.green)
-                                    .cornerRadius(12)
-                                    .shadow(color: Color.green.opacity(0.5), radius: 10)
+                                currentTab = 2
                             }
-                            .buttonStyle(PlainButtonStyle())
+                            .buttonStyle(RPGPrimaryButtonStyle(colors: [Theme.success, Color(hex: "059669")]))
                         }
                     }
-                    .padding(30)
-                    .background(.ultraThinMaterial)
-                    .clipShape(RoundedRectangle(cornerRadius: 24))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 24)
-                            .stroke(duelTicket.playerClass.themeColor, lineWidth: 2)
-                    )
-                    .padding(.horizontal, 20)
+                    .obsidianCard(cornerRadius: 24, padding: 26, accentColor: duelTicket.playerClass.themeColor)
+                    .padding(.horizontal, 22)
                     .zIndex(201)
                     .transition(.scale.combined(with: .opacity))
                 }
-                
+
                 // Incoming 3v3 Team Invite Overlay
                 if let teamTicket = multiplayerService.incomingTeamInvite {
-                    Color.black.opacity(0.85).ignoresSafeArea()
+                    Color.black.opacity(0.82).ignoresSafeArea()
                         .zIndex(202)
-                    
+
                     VStack(spacing: 20) {
                         ZStack {
                             Circle()
@@ -159,62 +152,39 @@ struct MainHubView: View {
                                 .font(.system(size: 30))
                                 .foregroundColor(teamTicket.playerClass.themeColor)
                         }
-                        .shadow(color: teamTicket.playerClass.themeColor.opacity(0.5), radius: 15)
-                        
+                        .glow(color: teamTicket.playerClass.themeColor, radius: 12)
+
                         VStack(spacing: 6) {
                             Text("3V3 TEAM INVITE")
                                 .font(.system(size: 11, weight: .black, design: .monospaced))
                                 .foregroundColor(Theme.warning)
-                                .tracking(3)
-                            Text("\(teamTicket.playerName) wants you\non their team!")
-                                .font(.title3.bold())
-                                .foregroundColor(.white)
+                                .tracking(2.5)
+                            Text("\(teamTicket.playerName) wants you on their team!")
+                                .font(.system(.title3, design: .rounded).weight(.black))
+                                .foregroundColor(Theme.textPrimary)
                                 .multilineTextAlignment(.center)
-                            Text("\(teamTicket.playerClass.rawValue) • Level \(teamTicket.playerLevel)")
-                                .font(.system(size: 13, design: .monospaced))
+                            Text("\(teamTicket.playerClass.rawValue) · Level \(teamTicket.playerLevel)")
+                                .font(.system(.caption, design: .monospaced))
                                 .foregroundColor(Theme.textSecondary)
                         }
-                        
-                        HStack(spacing: 16) {
-                            Button(action: {
-                                withAnimation(.spring) {
+
+                        HStack(spacing: 14) {
+                            Button("Decline") {
+                                withAnimation(.spring()) {
                                     multiplayerService.declineTeamInvite(teamTicket)
                                 }
-                            }) {
-                                Text("Decline")
-                                    .font(.headline)
-                                    .foregroundColor(.white)
-                                    .padding(.vertical, 14)
-                                    .padding(.horizontal, 28)
-                                    .background(Color.red.opacity(0.75))
-                                    .cornerRadius(14)
                             }
-                            .buttonStyle(PlainButtonStyle())
-                            
-                            Button(action: {
+                            .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger))
+
+                            Button("Join Team!") {
                                 multiplayerService.acceptTeamInvite(teamTicket)
-                                currentTab = 1
-                            }) {
-                                Text("Join Team!")
-                                    .font(.headline.bold())
-                                    .foregroundColor(.black)
-                                    .padding(.vertical, 14)
-                                    .padding(.horizontal, 28)
-                                    .background(Color.green)
-                                    .cornerRadius(14)
-                                    .shadow(color: Color.green.opacity(0.4), radius: 10)
+                                currentTab = 2
                             }
-                            .buttonStyle(PlainButtonStyle())
+                            .buttonStyle(RPGPrimaryButtonStyle(colors: [Theme.success, Color(hex: "059669")]))
                         }
                     }
-                    .padding(28)
-                    .background(.ultraThinMaterial)
-                    .clipShape(RoundedRectangle(cornerRadius: 24))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 24)
-                            .stroke(teamTicket.playerClass.themeColor, lineWidth: 2)
-                    )
-                    .padding(.horizontal, 20)
+                    .obsidianCard(cornerRadius: 24, padding: 26, accentColor: teamTicket.playerClass.themeColor)
+                    .padding(.horizontal, 22)
                     .zIndex(203)
                     .transition(.scale.combined(with: .opacity))
                 }
@@ -488,89 +458,112 @@ struct DashboardNavBar: View {
     let onShop: () -> Void
     let onSwitchClass: () -> Void
     let onFriends: () -> Void
+    @ObservedObject private var notificationManager = NotificationManager.shared
+
+    private var hasUnread: Bool {
+        notificationManager.inAppNotifications.contains { !$0.isRead }
+    }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Button(action: { showProfile = true }) {
-                HStack(spacing: 11) {
+                HStack(spacing: 10) {
                     ZStack {
                         if let avatar = char.avatarName, let uiImage = loadLocalAvatar(named: avatar) {
                             Image(platformImage: uiImage)
                                 .resizable()
                                 .scaledToFill()
-                                .frame(width: 44, height: 44)
+                                .frame(width: 42, height: 42)
                                 .clipShape(Circle())
                         } else {
-                            Image(systemName: "person.crop.circle.fill")
-                                .font(.system(size: 34))
+                            Image(systemName: char.selectedClass.iconName)
+                                .font(.system(size: 18, weight: .bold))
                                 .foregroundColor(char.selectedClass.themeColor)
+                                .frame(width: 42, height: 42)
+                                .background(Theme.cardSurface)
+                                .clipShape(Circle())
                         }
                     }
-                    .overlay(Circle().stroke(char.selectedClass.themeColor.opacity(0.8), lineWidth: 2))
-                    .glow(color: char.selectedClass.themeColor.opacity(0.35), radius: 8)
+                    .overlay(Circle().stroke(char.selectedClass.themeColor.opacity(0.85), lineWidth: 2))
+                    .glow(color: char.selectedClass.themeColor.opacity(0.35), radius: 7)
 
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("LVL \(char.level) · \(char.selectedClass.rawValue.uppercased())")
-                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        Text("LV \(char.level) · \(char.selectedClass.rawValue.uppercased())")
+                            .font(.system(size: 9, weight: .black, design: .monospaced))
                             .foregroundColor(char.selectedClass.themeColor)
-                            .tracking(0.8)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+
                         Text(char.username)
-                            .font(.system(.callout, design: .default))
-                            .fontWeight(.black)
+                            .font(.system(size: 15, weight: .black, design: .rounded))
                             .foregroundColor(Theme.textPrimary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
-                        
-                        // XP Progression mini bar
-                        ZStack(alignment: .leading) {
-                            RoundedRectangle(cornerRadius: 2)
-                                .fill(Color.white.opacity(0.12))
-                                .frame(width: 80, height: 4)
-                            RoundedRectangle(cornerRadius: 2)
-                                .fill(char.selectedClass.themeColor)
-                                .frame(width: 80 * CGFloat(min(1.0, Double(char.xp) / Double(char.xpForNextLevel))), height: 4)
-                                .glow(color: char.selectedClass.themeColor.opacity(0.5), radius: 2)
-                        }
-                        .padding(.top, 1)
+
+                        RPGAnimatedProgressBar(
+                            progress: Double(char.xp) / Double(max(1, char.xpForNextLevel)),
+                            colors: char.selectedClass.gradientColors,
+                            height: 4
+                        )
+                        .frame(width: 88)
                     }
                 }
             }
             .buttonStyle(TactileButtonStyle())
+            .layoutPriority(1)
 
-            Spacer()
+            Spacer(minLength: 4)
 
             HStack(spacing: 5) {
-                Image(systemName: "centsign.circle.fill")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(Theme.healerColor)
+                Image(systemName: "dollarsign.circle.fill")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(Theme.goldBright)
                 Text("\(char.gold)")
-                    .font(.system(size: 13, weight: .black, design: .monospaced))
+                    .font(.system(size: 12, weight: .black, design: .monospaced))
                     .foregroundColor(Theme.textPrimary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
-            .padding(.horizontal, 11)
+            .padding(.horizontal, 9)
             .padding(.vertical, 7)
-            .background(Color.black.opacity(0.4))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.healerColor.opacity(0.25), lineWidth: 1))
+            .background(ObsidianSurfaceBackground(cornerRadius: 12, accentColor: Theme.gold, opacity: 0.90))
+            .fixedSize(horizontal: true, vertical: false)
 
-            navIconButton(systemName: "bell.fill", color: Theme.textPrimary, action: { showNotifications = true })
-            navIconButton(systemName: "person.2.fill", color: Theme.primary, action: { onFriends() })
-            navIconButton(systemName: "cart.fill", color: Theme.warning, action: { onShop() })
+            navIconButton(systemName: "bell.fill", color: Theme.textPrimary, showDot: hasUnread) {
+                showNotifications = true
+            }
+            navIconButton(systemName: "person.2.fill", color: Theme.cyan, showDot: false) {
+                onFriends()
+            }
+            navIconButton(systemName: "bag.fill", color: Theme.gold, showDot: false) {
+                onShop()
+            }
         }
-        .padding(.horizontal)
-        .padding(.top, 16)
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
     }
 
     @ViewBuilder
-    private func navIconButton(systemName: String, color: Color, action: @escaping () -> Void) -> some View {
+    private func navIconButton(systemName: String, color: Color, showDot: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 15, weight: .bold))
+                .font(.system(size: 14, weight: .bold))
                 .foregroundColor(color)
-                .frame(width: 36, height: 36)
-                .background(Color.black.opacity(0.4))
-                .clipShape(Circle())
-                .overlay(Circle().stroke(Theme.border, lineWidth: 1))
+                .frame(width: 34, height: 34)
+                .background(
+                    Circle()
+                        .fill(Theme.cardSurface.opacity(0.90))
+                        .overlay(Circle().stroke(Color.white.opacity(0.14), lineWidth: 1))
+                )
+                .overlay(alignment: .topTrailing) {
+                    if showDot {
+                        Circle()
+                            .fill(Theme.danger)
+                            .frame(width: 8, height: 8)
+                            .overlay(Circle().stroke(Theme.background, lineWidth: 1.5))
+                            .offset(x: 1, y: -1)
+                    }
+                }
         }
         .buttonStyle(TactileButtonStyle())
     }
@@ -588,168 +581,161 @@ struct HeroCard: View {
     let onRingTap: () -> Void
     let onAmuletTap: () -> Void
 
-    private var xpProgress: CGFloat {
+    private var xpProgress: Double {
         let cap = max(1, char.xpForNextLevel)
-        return min(CGFloat(char.xp) / CGFloat(cap), 1.0)
+        return min(Double(char.xp) / Double(cap), 1.0)
     }
-    private var energyProgress: CGFloat {
+    private var energyProgress: Double {
         guard char.maxEnergy > 0 else { return 0 }
-        return min(CGFloat(char.energy) / CGFloat(char.maxEnergy), 1.0)
+        return min(Double(char.energy) / Double(char.maxEnergy), 1.0)
     }
 
     var body: some View {
-        ZStack {
-            // Ambient class-colored glow breathing behind the card
-            Circle()
-                .fill(char.selectedClass.themeColor.opacity(0.18))
-                .frame(width: 260, height: 260)
-                .blur(radius: 40)
-                .offset(x: -80, y: -20)
-            
-            VStack(spacing: 0) {
-                HStack(alignment: .top, spacing: 18) {
-                    // Avatar with energy ring
+        VStack(spacing: 0) {
+            HStack(alignment: .center, spacing: 16) {
+                // Avatar with animated energy halo ring
+                ZStack {
+                    Circle()
+                        .stroke(Color.white.opacity(0.08), lineWidth: 4.5)
+                        .frame(width: 86, height: 86)
+                    Circle()
+                        .trim(from: 0, to: energyProgress)
+                        .stroke(
+                            AngularGradient(
+                                colors: char.selectedClass.gradientColors + [char.selectedClass.themeColor.opacity(0.4)],
+                                center: .center
+                            ),
+                            style: StrokeStyle(lineWidth: 4.5, lineCap: .round)
+                        )
+                        .frame(width: 86, height: 86)
+                        .rotationEffect(.degrees(-90))
+                        .glow(color: char.selectedClass.themeColor.opacity(0.55), radius: 6)
+
                     ZStack {
-                        Circle()
-                            .stroke(Theme.secondaryCard, lineWidth: 4)
-                            .frame(width: 84, height: 84)
-                        Circle()
-                            .trim(from: 0, to: energyProgress)
-                            .stroke(
-                                AngularGradient(
-                                    colors: [char.selectedClass.themeColor, char.selectedClass.themeColor.opacity(0.4)],
-                                    center: .center
-                                ),
-                                style: StrokeStyle(lineWidth: 4, lineCap: .round)
-                            )
-                            .frame(width: 84, height: 84)
-                            .rotationEffect(.degrees(-90))
-                            .glow(color: char.selectedClass.themeColor.opacity(0.5), radius: 5)
-
-                        ZStack {
-                            if let avatar = char.avatarName, let uiImage = loadLocalAvatar(named: avatar) {
-                                Image(platformImage: uiImage)
-                                    .resizable()
-                                    .scaledToFill()
-                                    .frame(width: 72, height: 72)
-                                    .clipShape(Circle())
-                            } else {
-                                Circle()
-                                    .fill(char.selectedClass.themeColor.opacity(0.14))
-                                    .frame(width: 72, height: 72)
-                                Image(systemName: heroClassIcon(char.selectedClass))
-                                    .font(.system(size: 30, weight: .bold))
-                                    .foregroundColor(char.selectedClass.themeColor)
-                                    .glow(color: char.selectedClass.themeColor.opacity(0.5), radius: 6)
-                            }
+                        if let avatar = char.avatarName, let uiImage = loadLocalAvatar(named: avatar) {
+                            Image(platformImage: uiImage)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 74, height: 74)
+                                .clipShape(Circle())
+                        } else {
+                            Circle()
+                                .fill(char.selectedClass.themeColor.opacity(0.16))
+                                .frame(width: 74, height: 74)
+                            Image(systemName: char.selectedClass.iconName)
+                                .font(.system(size: 30, weight: .bold))
+                                .foregroundColor(char.selectedClass.themeColor)
                         }
                     }
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: char.selectedClass.iconName)
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(.white)
+                            .frame(width: 22, height: 22)
+                            .background(Circle().fill(char.selectedClass.themeColor))
+                            .overlay(Circle().stroke(Theme.cardBackground, lineWidth: 2))
+                    }
+                }
 
-                    VStack(alignment: .leading, spacing: 10) {
-                        VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline) {
+                        VStack(alignment: .leading, spacing: 1) {
                             Text("COMBAT POWER")
-                                .font(.system(size: 8, weight: .bold, design: .monospaced))
+                                .font(.system(size: 9, weight: .bold, design: .monospaced))
                                 .foregroundColor(Theme.textMuted)
-                                .tracking(1)
+                                .tracking(1.1)
                             Text("\(char.combatPower)")
-                                .font(.system(size: 30, weight: .black, design: .monospaced))
+                                .font(.system(size: 31, weight: .black, design: .rounded))
                                 .foregroundColor(Theme.textPrimary)
-                                .glow(color: char.selectedClass.themeColor.opacity(0.3), radius: 5)
+                                .contentTransition(.numericText())
+                                .glow(color: char.selectedClass.themeColor.opacity(0.28), radius: 5)
                         }
 
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text("XP")
-                                    .font(.system(size: 8, weight: .bold, design: .monospaced))
-                                    .foregroundColor(Theme.textMuted)
-                                Spacer()
-                                Text("\(char.xp) / \(char.xpForNextLevel)")
-                                    .font(.system(size: 8, weight: .bold, design: .monospaced))
-                                    .foregroundColor(Theme.textSecondary)
-                            }
-                            GeometryReader { geo in
-                                ZStack(alignment: .leading) {
-                                    RoundedRectangle(cornerRadius: 4).fill(Theme.secondaryCard)
-                                    RoundedRectangle(cornerRadius: 4)
-                                        .fill(LinearGradient(
-                                            colors: [char.selectedClass.themeColor, char.selectedClass.themeColor.opacity(0.6)],
-                                            startPoint: .leading, endPoint: .trailing
-                                        ))
-                                        .frame(width: xpProgress * geo.size.width)
-                                        .glow(color: char.selectedClass.themeColor.opacity(0.4), radius: 3)
-                                }
-                            }
-                            .frame(height: 6)
+                        Spacer()
 
-                            HStack(spacing: 5) {
-                                Image(systemName: "bolt.fill")
+                        if char.statPoints > 0 {
+                            HStack(spacing: 4) {
+                                Image(systemName: "sparkles")
                                     .font(.system(size: 9, weight: .bold))
-                                    .foregroundColor(char.selectedClass.themeColor)
-                                Text("ENERGY \(char.energy)/\(char.maxEnergy)")
+                                Text("+\(char.statPoints) PTS")
                                     .font(.system(size: 9, weight: .black, design: .monospaced))
-                                    .foregroundColor(char.selectedClass.themeColor)
                             }
+                            .foregroundColor(.black)
                             .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(char.selectedClass.themeColor.opacity(0.1))
-                            .cornerRadius(8)
+                            .padding(.vertical, 4)
+                            .background(Theme.goldBright)
+                            .clipShape(Capsule())
+                            .glow(color: Theme.gold.opacity(0.5), radius: 5)
                         }
                     }
+
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack {
+                            Text("EXPERIENCE")
+                                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                .foregroundColor(Theme.textMuted)
+                            Spacer()
+                            Text("\(char.xp) / \(char.xpForNextLevel)")
+                                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                .foregroundColor(Theme.textSecondary)
+                        }
+
+                        RPGAnimatedProgressBar(
+                            progress: xpProgress,
+                            colors: char.selectedClass.gradientColors,
+                            height: 6
+                        )
+
+                        HStack(spacing: 5) {
+                            Image(systemName: "bolt.fill")
+                                .font(.system(size: 9, weight: .bold))
+                            Text("ENERGY \(char.energy)/\(char.maxEnergy)")
+                                .font(.system(size: 9, weight: .black, design: .monospaced))
+                        }
+                        .foregroundColor(char.selectedClass.themeColor)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(char.selectedClass.themeColor.opacity(0.14))
+                        .clipShape(Capsule())
+                    }
                 }
-                .padding(18)
-
-                Divider().background(Theme.border).padding(.horizontal, 14)
-
-                // Gear strip
-                HStack(spacing: 0) {
-                    GearSlotStrip(slot: "WEAPON", item: equippedWeapon, fallbackIcon: "bolt.slash.fill",
-                                  accentColor: char.selectedClass.themeColor, action: onWeaponTap)
-                        .frame(maxWidth: .infinity)
-
-                    Rectangle().fill(Theme.border).frame(width: 1, height: 52)
-
-                    GearSlotStrip(slot: "ARMOR", item: equippedArmor, fallbackIcon: "tshirt.fill",
-                                  accentColor: Theme.textMuted, action: onArmorTap)
-                        .frame(maxWidth: .infinity)
-
-                    Rectangle().fill(Theme.border).frame(width: 1, height: 52)
-
-                    GearSlotStrip(slot: "RING", item: equippedRing, fallbackIcon: "circle.dotted",
-                                  accentColor: equippedRing != nil ? equippedRing!.rarity.color : Theme.textMuted,
-                                  action: onRingTap)
-                        .frame(maxWidth: .infinity)
-
-                    Rectangle().fill(Theme.border).frame(width: 1, height: 52)
-
-                    GearSlotStrip(slot: "AMULET", item: equippedAmulet, fallbackIcon: "sparkles",
-                                  accentColor: equippedAmulet != nil ? equippedAmulet!.rarity.color : Theme.textMuted,
-                                  action: onAmuletTap)
-                        .frame(maxWidth: .infinity)
-                }
-                .padding(.vertical, 12)
             }
-            .background(Theme.cardBackground.opacity(0.85))
-            .clipShape(RoundedRectangle(cornerRadius: 22))
-            .overlay(
-                RoundedRectangle(cornerRadius: 22)
-                    .stroke(LinearGradient(
-                        colors: [char.selectedClass.themeColor.opacity(0.45), Color.clear],
-                        startPoint: .topLeading, endPoint: .bottomTrailing
-                    ), lineWidth: 1.5)
-            )
-            .shadow(color: char.selectedClass.themeColor.opacity(0.12), radius: 16, y: 6)
-            .dndBorder(color: char.selectedClass.themeColor.opacity(0.65), length: 18, lineWidth: 2)
-        }
-        .tilt(maxAngle: 12)
-    }
+            .padding(16)
 
-    private func heroClassIcon(_ c: CharacterClass) -> String {
-        switch c {
-        case .archer:    return "arrow.up.right.circle.fill"
-        case .mage:      return "wand.and.stars"
-        case .swordsman: return "shield.fill"
-        case .healer:    return "cross.case.fill"
+            Divider().background(Theme.border).padding(.horizontal, 14)
+
+            // Gear strip
+            HStack(spacing: 0) {
+                GearSlotStrip(slot: "WEAPON", item: equippedWeapon, fallbackIcon: char.selectedClass.iconName,
+                              accentColor: char.selectedClass.themeColor, action: onWeaponTap)
+                    .frame(maxWidth: .infinity)
+
+                Rectangle().fill(Theme.border).frame(width: 1, height: 50)
+
+                GearSlotStrip(slot: "ARMOR", item: equippedArmor, fallbackIcon: "shield.fill",
+                              accentColor: Theme.textSecondary, action: onArmorTap)
+                    .frame(maxWidth: .infinity)
+
+                Rectangle().fill(Theme.border).frame(width: 1, height: 50)
+
+                GearSlotStrip(slot: "RING", item: equippedRing, fallbackIcon: "circle.dotted",
+                              accentColor: equippedRing?.rarity.color ?? Theme.textMuted,
+                              action: onRingTap)
+                    .frame(maxWidth: .infinity)
+
+                Rectangle().fill(Theme.border).frame(width: 1, height: 50)
+
+                GearSlotStrip(slot: "AMULET", item: equippedAmulet, fallbackIcon: "sparkles",
+                              accentColor: equippedAmulet?.rarity.color ?? Theme.textMuted,
+                              action: onAmuletTap)
+                    .frame(maxWidth: .infinity)
+            }
+            .padding(.vertical, 11)
         }
+        .background(ObsidianSurfaceBackground(cornerRadius: 22, accentColor: char.selectedClass.themeColor, opacity: 0.90))
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .dndBorder(color: char.selectedClass.themeColor.opacity(0.65), length: 18, lineWidth: 1.8)
+        .tilt(maxAngle: 10)
     }
 }
 
@@ -839,6 +825,7 @@ struct DailyQuestsSection: View {
     let quests: [DailyQuest]
     let character: Character
     let animated: Bool
+    @ObservedObject private var questStore = DailyQuestStore.shared
 
     private var resetLabel: String {
         let secs = Int(DailyQuestEngine.secondsUntilReset)
@@ -849,7 +836,6 @@ struct DailyQuestsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            // Section header
             HStack {
                 HStack(spacing: 7) {
                     Image(systemName: "target")
@@ -869,24 +855,37 @@ struct DailyQuestsSection: View {
                         .font(.system(size: 9, weight: .bold, design: .monospaced))
                         .foregroundColor(Theme.textMuted)
                 }
-                .padding(.horizontal, 8)
+                .padding(.horizontal, 9)
                 .padding(.vertical, 4)
-                .background(Theme.secondaryCard.opacity(0.6))
-                .cornerRadius(8)
+                .background(Theme.cardSurface.opacity(0.85))
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(Color.white.opacity(0.1), lineWidth: 1))
             }
             .padding(.horizontal)
 
             VStack(spacing: 10) {
                 ForEach(Array(quests.enumerated()), id: \.element.id) { idx, quest in
-                    let progress = DailyQuestEngine.progress(for: quest, character: character)
-                    DailyQuestCard(quest: quest, progress: progress, index: idx, animated: animated)
+                    let progress = questStore.progress(for: quest)
+                    let value = questStore.currentValue(for: quest)
+                    let claimed = questStore.isClaimed(quest.id)
+                    DailyQuestCard(
+                        quest: quest,
+                        currentValue: value,
+                        progress: progress,
+                        isClaimed: claimed,
+                        index: idx,
+                        animated: animated
+                    ) {
+                        HapticManager.success()
+                        withAnimation(.spring(response: 0.4, dampingFraction: 0.72)) {
+                            _ = questStore.claimReward(for: quest)
+                        }
+                    }
                 }
             }
             .padding(.horizontal)
 
-            let completedCount = quests.filter {
-                DailyQuestEngine.progress(for: $0, character: character) >= 1.0
-            }.count
+            let completedCount = quests.filter { questStore.progress(for: $0) >= 1.0 }.count
             if completedCount > 0 {
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.seal.fill")
@@ -905,97 +904,102 @@ struct DailyQuestsSection: View {
 // MARK: - Daily Quest Card
 struct DailyQuestCard: View {
     let quest: DailyQuest
+    let currentValue: Int
     let progress: Double
+    let isClaimed: Bool
     let index: Int
     let animated: Bool
+    let onClaim: () -> Void
 
     private var isComplete: Bool { progress >= 1.0 }
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
             ZStack {
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(quest.iconColor.opacity(isComplete ? 0.22 : 0.13))
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(quest.iconColor.opacity(isComplete ? 0.24 : 0.14))
                     .frame(width: 46, height: 46)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 12)
-                            .stroke(quest.iconColor.opacity(isComplete ? 0.6 : 0.25), lineWidth: 1.5)
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(quest.iconColor.opacity(isComplete ? 0.7 : 0.3), lineWidth: 1.4)
                     )
-                if isComplete {
+                if isClaimed {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 22, weight: .bold))
-                        .foregroundColor(quest.iconColor)
-                        .glow(color: quest.iconColor.opacity(0.5), radius: 5)
+                        .foregroundColor(Theme.success)
+                        .glow(color: Theme.success.opacity(0.5), radius: 5)
                 } else {
                     Image(systemName: quest.icon)
-                        .font(.system(size: 20, weight: .bold))
+                        .font(.system(size: 19, weight: .bold))
                         .foregroundColor(quest.iconColor)
                 }
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text(quest.title)
-                    .font(.system(size: 13, weight: .black))
-                    .foregroundColor(isComplete ? Theme.textSecondary : Theme.textPrimary)
-                    .strikethrough(isComplete, color: Theme.textMuted)
-                    .lineLimit(1)
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    Text(quest.title)
+                        .font(.system(size: 13, weight: .black, design: .rounded))
+                        .foregroundColor(isClaimed ? Theme.textSecondary : Theme.textPrimary)
+                        .strikethrough(isClaimed, color: Theme.textMuted)
+                        .lineLimit(1)
+
+                    Spacer(minLength: 4)
+
+                    Text("\(min(currentValue, quest.targetCount))/\(quest.targetCount)")
+                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .foregroundColor(isComplete ? Theme.success : Theme.textMuted)
+                }
 
                 Text(quest.description)
-                    .font(.system(size: 10, design: .default))
-                    .foregroundColor(Theme.textMuted)
+                    .font(.system(size: 11, design: .rounded))
+                    .foregroundColor(Theme.textSecondary)
                     .lineLimit(1)
 
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: 3).fill(Theme.secondaryCard)
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(LinearGradient(
-                                colors: [quest.iconColor, quest.iconColor.opacity(0.6)],
-                                startPoint: .leading, endPoint: .trailing
-                            ))
-                            .frame(width: animated ? min(CGFloat(progress), 1.0) * geo.size.width : 0)
-                            .animation(.spring(response: 0.8, dampingFraction: 0.75).delay(Double(index) * 0.12), value: animated)
-                            .glow(color: quest.iconColor.opacity(0.4), radius: 3)
-                    }
-                }
-                .frame(height: 4)
+                RPGAnimatedProgressBar(
+                    progress: animated ? progress : 0,
+                    colors: isComplete ? [Theme.success, Color(hex: "34D399")] : [quest.iconColor, quest.iconColor.opacity(0.65)],
+                    height: 5
+                )
             }
 
-            VStack(alignment: .trailing, spacing: 4) {
-                Text("+\(quest.xpReward) XP")
-                    .font(.system(size: 9, weight: .black, design: .monospaced))
-                    .foregroundColor(Theme.primary)
-                    .padding(.horizontal, 6).padding(.vertical, 3)
-                    .background(Theme.primary.opacity(0.12))
-                    .cornerRadius(6)
-                Text("+\(quest.goldReward)g")
-                    .font(.system(size: 9, weight: .black, design: .monospaced))
-                    .foregroundColor(Theme.healerColor)
-                    .padding(.horizontal, 6).padding(.vertical, 3)
-                    .background(Theme.healerColor.opacity(0.12))
-                    .cornerRadius(6)
-            }
-        }
-        .padding(14)
-        .background(
-            ZStack {
-                if isComplete {
-                    quest.iconColor.opacity(0.12)
-                } else {
-                    Theme.cardBackground.opacity(0.7)
+            if isComplete && !isClaimed {
+                Button(action: onClaim) {
+                    Text("CLAIM")
+                        .font(.system(size: 10, weight: .black, design: .monospaced))
+                        .foregroundColor(.black)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 8)
+                        .background(
+                            LinearGradient(colors: [Theme.goldBright, Theme.gold], startPoint: .top, endPoint: .bottom)
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .glow(color: Theme.gold.opacity(0.65), radius: 7)
+                }
+                .buttonStyle(TactileButtonStyle())
+            } else {
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text(isClaimed ? "DONE" : "+\(quest.xpReward) XP")
+                        .font(.system(size: 9, weight: .black, design: .monospaced))
+                        .foregroundColor(isClaimed ? Theme.success : Theme.info)
+                        .padding(.horizontal, 6).padding(.vertical, 3)
+                        .background((isClaimed ? Theme.success : Theme.info).opacity(0.14))
+                        .cornerRadius(6)
+                    if !isClaimed && quest.goldReward > 0 {
+                        Text("+\(quest.goldReward)g")
+                            .font(.system(size: 9, weight: .black, design: .monospaced))
+                            .foregroundColor(Theme.gold)
+                            .padding(.horizontal, 6).padding(.vertical, 3)
+                            .background(Theme.gold.opacity(0.14))
+                            .cornerRadius(6)
+                    }
                 }
             }
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(isComplete ? quest.iconColor.opacity(0.3) : Theme.border, lineWidth: 1)
-        )
-        .shadow(color: isComplete ? quest.iconColor.opacity(0.08) : Color.black.opacity(0.07), radius: 8, y: 3)
-        .dndBorder(color: quest.iconColor.opacity(isComplete ? 0.65 : 0.25), length: 12, lineWidth: 1.2)
-        .scaleEffect(animated ? 1 : 0.94)
+        }
+        .obsidianCard(cornerRadius: 16, padding: 13, accentColor: isComplete ? (isClaimed ? Theme.success : Theme.gold) : nil)
+        .dndBorder(color: (isComplete ? Theme.gold : quest.iconColor).opacity(isComplete ? 0.6 : 0.2), length: 10, lineWidth: 1.1)
+        .scaleEffect(animated ? 1 : 0.95)
         .opacity(animated ? 1 : 0)
-        .animation(.spring(response: 0.5, dampingFraction: 0.78).delay(Double(index) * 0.08), value: animated)
+        .animation(.spring(response: 0.45, dampingFraction: 0.8).delay(Double(index) * 0.07), value: animated)
     }
 }
 
@@ -1006,49 +1010,50 @@ struct DungeonEntryCard: View {
 
     var body: some View {
         Button(action: {
+            HapticManager.medium()
             NotificationCenter.default.post(name: NSNotification.Name("ShowDungeonRun"), object: nil)
         }) {
             HStack(spacing: 16) {
                 ZStack {
                     Circle()
-                        .fill(Theme.danger.opacity(0.18))
+                        .fill(Theme.danger.opacity(0.24))
                         .frame(width: 52, height: 52)
                         .scaleEffect(pulse ? 1.18 : 1.0)
-                        .opacity(pulse ? 0.3 : 0.18)
-                        .animation(.easeInOut(duration: 1.3).repeatForever(autoreverses: true), value: pulse)
+                        .opacity(pulse ? 0.25 : 0.14)
+                        .animation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true), value: pulse)
                     Image(systemName: "flame.fill")
                         .font(.system(size: 24, weight: .bold))
                         .foregroundColor(Theme.danger)
-                        .glow(color: Theme.danger.opacity(0.6), radius: 8)
+                        .glow(color: Theme.danger.opacity(0.7), radius: 8)
                 }
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text("DUNGEON RUN")
-                        .font(.system(size: 13, weight: .black, design: .monospaced))
+                        .font(.system(size: 14, weight: .black, design: .rounded))
                         .foregroundColor(.white)
-                        .tracking(0.5)
-                    Text("3 waves · Endless combat · Loot drops")
-                        .font(.system(size: 10))
-                        .foregroundColor(.white.opacity(0.7))
+                        .tracking(0.6)
+                    Text("3 Waves · Endless Combat · Gear Loot Drops")
+                        .font(.system(size: 11, design: .rounded))
+                        .foregroundColor(.white.opacity(0.75))
                 }
 
                 Spacer()
 
                 Image(systemName: "chevron.right.circle.fill")
                     .font(.system(size: 24))
-                    .foregroundColor(.white.opacity(0.8))
+                    .foregroundColor(.white.opacity(0.85))
             }
             .padding(.vertical, 16)
             .padding(.horizontal, 18)
             .background(
                 LinearGradient(
-                    colors: [Color(hex: "9B1C1C"), Color(hex: "7F1D1D"), Color(hex: "450A0A")],
+                    colors: [Color(hex: "9B1C1C"), Color(hex: "6B1212"), Color(hex: "2B0909")],
                     startPoint: .topLeading, endPoint: .bottomTrailing
                 )
             )
-            .cornerRadius(20)
-            .overlay(RoundedRectangle(cornerRadius: 20).stroke(Theme.danger.opacity(0.4), lineWidth: 1.5))
-            .shadow(color: Theme.danger.opacity(0.35), radius: 12, y: 5)
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.danger.opacity(0.55), lineWidth: 1.5))
+            .shadow(color: Theme.danger.opacity(0.38), radius: 14, y: 6)
         }
         .buttonStyle(TactileButtonStyle())
         .onAppear { pulse = true }
@@ -1130,34 +1135,20 @@ struct CustomBottomNavBar: View {
     @Binding var currentTab: Int
     let activeColor: Color
     @Namespace private var activeTabNamespace
-    
+
     var body: some View {
-        HStack {
+        HStack(spacing: 4) {
             NavBarItem(icon: "house.fill", label: "HOME", tab: 0, currentTab: $currentTab, color: activeColor, namespace: activeTabNamespace)
-            Spacer()
-            NavBarItem(icon: "figure.cross.training", label: "TRAIN", tab: 1, currentTab: $currentTab, color: activeColor, namespace: activeTabNamespace)
-            Spacer()
-            NavBarItem(icon: "trophy.fill", label: "ARENA", tab: 2, currentTab: $currentTab, color: activeColor, namespace: activeTabNamespace)
-            Spacer()
+            NavBarItem(icon: "figure.strengthtraining.traditional", label: "TRAIN", tab: 1, currentTab: $currentTab, color: activeColor, namespace: activeTabNamespace)
+            NavBarItem(icon: "bolt.shield.fill", label: "ARENA", tab: 2, currentTab: $currentTab, color: activeColor, namespace: activeTabNamespace)
             NavBarItem(icon: "shield.lefthalf.filled", label: "CLAN", tab: 3, currentTab: $currentTab, color: activeColor, namespace: activeTabNamespace)
-            Spacer()
             NavBarItem(icon: "flame.fill", label: "RAIDS", tab: 4, currentTab: $currentTab, color: activeColor, namespace: activeTabNamespace)
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 10)
-        .background(.ultraThinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 24))
-        .shadow(color: activeColor.opacity(0.2), radius: 10, x: 0, y: 5)
-        .overlay(
-            RoundedRectangle(cornerRadius: 24)
-                .stroke(LinearGradient(
-                    colors: [activeColor.opacity(0.35), Color.clear],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ), lineWidth: 1.5)
-        )
-        .padding(.horizontal, 16)
-        .padding(.bottom, 8)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(ObsidianSurfaceBackground(cornerRadius: 26, accentColor: activeColor, opacity: 0.94))
+        .padding(.horizontal, 14)
+        .padding(.bottom, 6)
     }
 }
 
@@ -1168,44 +1159,39 @@ struct NavBarItem: View {
     @Binding var currentTab: Int
     let color: Color
     let namespace: Namespace.ID
-    
+
+    private var isSelected: Bool { currentTab == tab }
+
     var body: some View {
         Button(action: {
-            #if canImport(UIKit)
-            let generator = UIImpactFeedbackGenerator(style: .light)
-            generator.prepare()
-            generator.impactOccurred()
-            #endif
-            withAnimation(.spring(response: 0.38, dampingFraction: 0.72)) {
+            HapticManager.selection()
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.74)) {
                 currentTab = tab
             }
         }) {
-            VStack(spacing: 4) {
+            VStack(spacing: 3) {
                 Image(systemName: icon)
-                    .font(.system(size: 18, weight: .bold))
-                    .scaleEffect(currentTab == tab ? 1.15 : 1.0)
-                    .glow(color: currentTab == tab ? color.opacity(0.4) : .clear, radius: 4)
-                
+                    .font(.system(size: 17, weight: .bold))
+                    .scaleEffect(isSelected ? 1.12 : 1.0)
+                    .glow(color: isSelected ? color.opacity(0.55) : .clear, radius: 5)
+
                 Text(label)
                     .font(.system(size: 9, weight: .black, design: .monospaced))
+                    .lineLimit(1)
             }
-            .foregroundColor(currentTab == tab ? color : Theme.textSecondary)
-            .frame(width: 60, height: 44)
+            .foregroundColor(isSelected ? color : Theme.textSecondary)
+            .frame(maxWidth: .infinity)
+            .frame(height: 46)
             .background(
                 ZStack {
-                    if currentTab == tab {
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(color.opacity(0.12))
+                    if isSelected {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(color.opacity(0.16))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .stroke(color.opacity(0.35), lineWidth: 1)
+                            )
                             .matchedGeometryEffect(id: "activeTabBackground", in: namespace)
-                        
-                        VStack {
-                            Spacer()
-                            RoundedRectangle(cornerRadius: 1.5)
-                                .fill(color)
-                                .frame(width: 24, height: 3)
-                                .glow(color: color.opacity(0.5), radius: 3)
-                                .matchedGeometryEffect(id: "activeTabLine", in: namespace)
-                        }
                     }
                 }
             )
@@ -1217,34 +1203,33 @@ struct NavBarItem: View {
 struct ClassSwitcherPanel: View {
     @ObservedObject var firebaseService = FirebaseService.shared
     @Binding var toastMessage: String?
-    
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("SWITCH ACTIVE HERO CLASS")
-                .font(.system(size: 10, design: .monospaced))
-                .fontWeight(.bold)
+            Text("ACTIVE HERO CLASS")
+                .font(.system(size: 10, weight: .bold, design: .monospaced))
                 .foregroundColor(Theme.textSecondary)
-                .tracking(1.5)
+                .tracking(1.4)
                 .padding(.horizontal)
-            
+
             HStack(spacing: 8) {
                 ForEach(CharacterClass.allCases) { charClass in
                     let isSelected = firebaseService.currentCharacter?.selectedClass == charClass
                     let prog = firebaseService.currentCharacter?.progressions[charClass.rawValue]
                     let lvl = prog?.level ?? 1
-                    
+
                     Button(action: {
                         guard var char = firebaseService.currentCharacter else { return }
                         if char.selectedClass != charClass {
-                            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                            HapticManager.selection()
+                            withAnimation(.spring(response: 0.32, dampingFraction: 0.72)) {
                                 char.selectedClass = charClass
                                 firebaseService.syncCharacter(char)
-                                toastMessage = "Class changed to \(charClass.rawValue)!"
+                                toastMessage = "Switched to \(charClass.rawValue)!"
                             }
-                            
-                            // Auto-clear toast
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                                if toastMessage == "Class changed to \(charClass.rawValue)!" {
+
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
+                                if toastMessage == "Switched to \(charClass.rawValue)!" {
                                     withAnimation {
                                         toastMessage = nil
                                     }
@@ -1255,56 +1240,41 @@ struct ClassSwitcherPanel: View {
                         VStack(spacing: 6) {
                             ZStack {
                                 Circle()
-                                    .fill(charClass.themeColor.opacity(isSelected ? 0.25 : 0.08))
+                                    .fill(charClass.themeColor.opacity(isSelected ? 0.25 : 0.10))
                                     .frame(width: 38, height: 38)
-                                
-                                Image(systemName: classIcon(for: charClass))
-                                    .font(.system(size: 16, weight: .bold))
+
+                                Image(systemName: charClass.iconName)
+                                    .font(.system(size: 15, weight: .bold))
                                     .foregroundColor(charClass.themeColor)
                             }
-                            .glow(color: isSelected ? charClass.themeColor.opacity(0.3) : .clear, radius: 5)
-                            
+                            .glow(color: isSelected ? charClass.themeColor.opacity(0.45) : .clear, radius: 6)
+
                             VStack(spacing: 1) {
                                 Text(charClass.rawValue.uppercased())
                                     .font(.system(size: 8, weight: .black, design: .monospaced))
                                     .foregroundColor(isSelected ? Theme.textPrimary : Theme.textSecondary)
-                                
-                                Text("LVL \(lvl)")
-                                    .font(.system(size: 7, design: .monospaced))
+                                    .lineLimit(1)
+
+                                Text("LV \(lvl)")
+                                    .font(.system(size: 8, weight: .bold, design: .monospaced))
                                     .foregroundColor(isSelected ? charClass.themeColor : Theme.textMuted)
                             }
                         }
                         .padding(.vertical, 10)
                         .frame(maxWidth: .infinity)
                         .background(
-                            ZStack {
-                                if isSelected {
-                                    charClass.themeColor.opacity(0.18)
-                                } else {
-                                    Theme.cardBackground.opacity(0.4)
-                                }
-                            }
+                            ObsidianSurfaceBackground(
+                                cornerRadius: 14,
+                                accentColor: isSelected ? charClass.themeColor : nil,
+                                opacity: isSelected ? 0.94 : 0.65
+                            )
                         )
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .stroke(isSelected ? charClass.themeColor : Theme.border, lineWidth: isSelected ? 2 : 1)
-                        )
-                        .scaleEffect(isSelected ? 1.02 : 0.98)
+                        .scaleEffect(isSelected ? 1.03 : 0.97)
                     }
                     .buttonStyle(TactileButtonStyle())
                 }
             }
             .padding(.horizontal)
-        }
-    }
-    
-    private func classIcon(for cls: CharacterClass) -> String {
-        switch cls {
-        case .archer: return "arrow.up.forward.app.fill"
-        case .mage: return "bolt.heart.fill"
-        case .swordsman: return "hammer.fill"
-        case .healer: return "cross.case.fill"
         }
     }
 }

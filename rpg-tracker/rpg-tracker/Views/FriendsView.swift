@@ -16,7 +16,6 @@ struct FriendsView: View {
         ZStack {
             if !isEmbedded {
                 AnimatedBackgroundView(backgroundType: .tavern)
-                Color.black.opacity(0.45).ignoresSafeArea()
             }
             
             VStack(spacing: 0) {
@@ -28,7 +27,7 @@ struct FriendsView: View {
                                 .font(.title3.bold())
                                 .foregroundStyle(Theme.textPrimary)
                                 .padding(12)
-                                .background(.ultraThinMaterial)
+                                .background(ObsidianSurfaceBackground(cornerRadius: 24, opacity: 0.88))
                                 .clipShape(Circle())
                         }
                         .buttonStyle(TactileButtonStyle())
@@ -98,11 +97,12 @@ struct FriendsView: View {
                     }
                 }
                 .padding(14)
-                .background(.ultraThinMaterial)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14)
-                        .stroke(searchFocused ? Theme.primary.opacity(0.5) : Theme.border, lineWidth: 1.5)
+                .background(
+                    ObsidianSurfaceBackground(
+                        cornerRadius: 14,
+                        accentColor: searchFocused ? Theme.primary : nil,
+                        opacity: 0.90
+                    )
                 )
                 .padding(.horizontal)
                 .padding(.bottom, 12)
@@ -314,13 +314,7 @@ struct FriendsView: View {
                 .buttonStyle(TactileButtonStyle())
             }
         }
-        .padding(14)
-        .background(.ultraThinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(Theme.border, lineWidth: 1)
-        )
+        .obsidianCard(cornerRadius: 16, padding: 14, accentColor: player.selectedClass.themeColor)
     }
     
     // MARK: - Friend Request Row
@@ -370,46 +364,49 @@ struct FriendsView: View {
                 .buttonStyle(TactileButtonStyle())
             }
         }
-        .padding(14)
-        .background(
-            ZStack {
-                Theme.warning.opacity(0.06)
-            }
-            .background(.thinMaterial)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(Theme.warning.opacity(0.3), lineWidth: 1.5)
-        )
+        .obsidianCard(cornerRadius: 16, padding: 14, accentColor: Theme.warning)
     }
     
     // MARK: - Friend Row
     @ViewBuilder
     private func friendRow(char: Character) -> some View {
         HStack(spacing: 14) {
-            // Avatar with online indicator
+            // Avatar with real online indicator
             ZStack(alignment: .bottomTrailing) {
                 ZStack {
-                    Circle()
-                        .fill(char.selectedClass.themeColor.opacity(0.15))
-                        .frame(width: 52, height: 52)
-                    Image(systemName: "person.fill")
-                        .font(.title2)
-                        .foregroundStyle(char.selectedClass.themeColor)
+                    if let avatarName = char.avatarName, let uiImg = loadLocalAvatar(named: avatarName) {
+                        Image(platformImage: uiImg)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 52, height: 52)
+                            .clipShape(Circle())
+                    } else {
+                        Circle()
+                            .fill(char.selectedClass.themeColor.opacity(0.18))
+                            .frame(width: 52, height: 52)
+                        Image(systemName: char.selectedClass.iconName)
+                            .font(.title3.bold())
+                            .foregroundStyle(char.selectedClass.themeColor)
+                    }
                 }
-                // Online dot (always show as online for now — can add presence later)
+                .overlay(Circle().stroke(char.selectedClass.themeColor.opacity(0.7), lineWidth: 1.5))
+
                 Circle()
-                    .fill(.green)
+                    .fill(char.isOnline ? Theme.success : Theme.textMuted)
                     .frame(width: 12, height: 12)
                     .overlay(Circle().stroke(Theme.background, lineWidth: 2))
             }
             
             VStack(alignment: .leading, spacing: 3) {
-                Text(char.username)
-                    .font(.system(.subheadline, design: .default))
-                    .fontWeight(.bold)
-                    .foregroundStyle(Theme.textPrimary)
+                HStack(spacing: 6) {
+                    Text(char.username)
+                        .font(.system(.subheadline, design: .rounded))
+                        .fontWeight(.bold)
+                        .foregroundStyle(Theme.textPrimary)
+                    Text(char.isOnline ? "ONLINE" : "OFFLINE")
+                        .font(.system(size: 8, weight: .bold, design: .monospaced))
+                        .foregroundStyle(char.isOnline ? Theme.success : Theme.textMuted)
+                }
                 HStack(spacing: 4) {
                     Text("Lv. \(char.level)")
                         .font(.system(size: 11, weight: .semibold, design: .monospaced))
@@ -426,8 +423,8 @@ struct FriendsView: View {
             
             // Action buttons
             HStack(spacing: 10) {
-                // 1v1 Duel
                 Button {
+                    HapticManager.medium()
                     MultiplayerService.shared.challengeFriend(friendUid: char.id)
                     dismiss()
                 } label: {
@@ -440,13 +437,15 @@ struct FriendsView: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 9)
-                    .background(Theme.warning)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .background(
+                        LinearGradient(colors: [Theme.gold, Color(hex: "EA580C")], startPoint: .top, endPoint: .bottom)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(TactileButtonStyle())
                 
-                // 3v3 Invite
                 Button {
+                    HapticManager.medium()
                     pendingTeamInviteUids = [char.id]
                     MultiplayerService.shared.initTeamLobby()
                     MultiplayerService.shared.sendTeamInvite(uid: char.id)
@@ -461,18 +460,14 @@ struct FriendsView: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 9)
-                    .background(Theme.primary)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .background(
+                        LinearGradient(colors: [Theme.primary, Theme.accent], startPoint: .top, endPoint: .bottom)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(TactileButtonStyle())
             }
         }
-        .padding(14)
-        .background(.ultraThinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(Theme.border, lineWidth: 1)
-        )
+        .obsidianCard(cornerRadius: 16, padding: 14, accentColor: char.isOnline ? char.selectedClass.themeColor : nil)
     }
 }

@@ -160,12 +160,16 @@ class CameraTrackingVM: ObservableObject {
             }
         }
         
+        // Record daily quest reps across ALL workout & combat modes
+        DailyQuestStore.shared.recordReps(for: selectedClass, count: 1)
+
         // Record reps to character profile — skip PvP logic in dungeon mode
         if !isDungeonMode {
             if BattleEngine.shared.activeBattle != nil || MultiplayerService.shared.activeBattle != nil {
                 let isCritical = activeCombo >= 1.5
                 BattleEngine.shared.registerPlayerRepetition(isCorrectForm: self.isCorrectForm, isCritical: isCritical)
                 MultiplayerService.shared.registerRepetition(isCorrectForm: self.isCorrectForm, isCritical: isCritical)
+                firebaseService.recordClassRepOnly(for: selectedClass, count: 1)
             } else {
                 firebaseService.awardBattleRewards(xp: 15, gold: 5)
             }

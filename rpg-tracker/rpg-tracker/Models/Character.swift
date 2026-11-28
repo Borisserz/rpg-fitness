@@ -106,11 +106,13 @@ struct Character: Codable, Identifiable {
     var fcmToken: String? = nil
     var lastActive: Date? = nil
     var lastHealthSyncDate: Date? = nil
+    var unlockedConstellationIds: [String]? = []
     
     var unwrappedPvPWins: Int { pvpWins ?? 0 }
     var unwrappedPvPTrophies: Int { pvpTrophies ?? 0 }
     var unwrappedFriends: [String] { friends ?? [] }
     var unwrappedFriendRequests: [String] { friendRequests ?? [] }
+    var unwrappedConstellations: [String] { unlockedConstellationIds ?? [] }
     
     /// Returns trophies for the specified class. Falls back to the single pvpTrophies
     /// value if the per-class dict hasn't been populated yet (migration).
@@ -327,12 +329,11 @@ struct Character: Codable, Identifiable {
         statPoints -= 1
     }
     
-    mutating func addXP(_ amount: Int) -> Bool {
+    mutating func normalizeProgression() -> Bool {
         var prog = progressions[selectedClass.rawValue] ?? ClassProgression(level: 1, xp: 0, totalReps: 0, storyStage: 1)
-        prog.xp += amount
         var leveledUp = false
-        while prog.xp >= (prog.level * 150) {
-            prog.xp -= (prog.level * 150)
+        while prog.xp >= max(150, prog.level * 150) {
+            prog.xp -= max(150, prog.level * 150)
             prog.level += 1
             maxEnergy += 5
             energy = maxEnergy // Restore energy on level up
@@ -341,7 +342,16 @@ struct Character: Codable, Identifiable {
             leveledUp = true
         }
         progressions[selectedClass.rawValue] = prog
+        currentLevel = prog.level
         return leveledUp
+    }
+
+    mutating func addXP(_ amount: Int) -> Bool {
+        guard amount > 0 else { return false }
+        var prog = progressions[selectedClass.rawValue] ?? ClassProgression(level: 1, xp: 0, totalReps: 0, storyStage: 1)
+        prog.xp += amount
+        progressions[selectedClass.rawValue] = prog
+        return normalizeProgression()
     }
     
     mutating func recordReps(for cls: CharacterClass, count: Int) {

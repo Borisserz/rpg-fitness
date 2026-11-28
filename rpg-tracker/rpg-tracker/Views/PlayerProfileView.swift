@@ -56,24 +56,12 @@ struct PlayerProfileView: View {
             // Animated background representing grand castle clan hall
             AnimatedBackgroundView(backgroundType: .clanHall)
             
-            // Subtle darken filter overlay to ensure card readability
-            Color.black.opacity(0.4)
-                .ignoresSafeArea()
-            
             ScrollView {
                 VStack(spacing: 24) {
                     // Top close button
                     HStack {
                         Spacer()
-                        Button(action: { dismiss() }) {
-                            Image(systemName: "xmark")
-                                .font(.title3)
-                                .foregroundColor(.white)
-                                .frame(width: 44, height: 44)
-                                .background(Color.black.opacity(0.4))
-                                .clipShape(Circle())
-                        }
-                        .buttonStyle(TactileButtonStyle())
+                        RPGCloseButton(action: { dismiss() })
                     }
                     .padding(.horizontal)
                     .padding(.top, 16)
@@ -301,13 +289,32 @@ struct PlayerProfileView: View {
                         }
                         .buttonStyle(TactileButtonStyle())
                         
-                        Button(action: { showConstellations = true }) {
+                        Button(action: {
+                            HapticManager.medium()
+                            showInventory = true
+                        }) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "backpack.fill")
+                                Text("BAG")
+                            }
+                            .font(.system(size: 11, weight: .black, design: .monospaced))
+                            .foregroundColor(Theme.textPrimary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 12)
+                            .background(ObsidianSurfaceBackground(cornerRadius: 12, accentColor: Theme.gold, opacity: 0.90))
+                        }
+                        .buttonStyle(TactileButtonStyle())
+
+                        Button(action: {
+                            HapticManager.medium()
+                            showConstellations = true
+                        }) {
                             HStack(spacing: 8) {
                                 Image(systemName: "sparkles")
                                     .glow(color: .white, radius: 4)
-                                Text("SKILL CONSTELLATIONS")
+                                Text("CONSTELLATIONS")
                             }
-                            .font(.system(size: 12, design: .monospaced))
+                            .font(.system(size: 11, design: .monospaced))
                             .fontWeight(.black)
                             .foregroundColor(.white)
                             .frame(maxWidth: .infinity)
@@ -366,7 +373,7 @@ struct PlayerProfileView: View {
                                                 .fill(charClass.themeColor.opacity(isSelected ? 0.25 : 0.08))
                                                 .frame(width: 44, height: 44)
                                             
-                                            Image(systemName: classIcon(for: charClass))
+                                            Image(systemName: charClass.iconName)
                                                 .font(.title3)
                                                 .foregroundColor(charClass.themeColor)
                                         }
@@ -408,7 +415,7 @@ struct PlayerProfileView: View {
                             .tracking(1)
                         
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 16) {
-                            AttributeCard(name: "Strength (STR)", value: strength, icon: "figure.strength.strength", color: Theme.swordsmanColor)
+                            AttributeCard(name: "Strength (STR)", value: strength, icon: "figure.strengthtraining.traditional", color: Theme.swordsmanColor)
                             AttributeCard(name: "Dexterity (DEX)", value: dexterity, icon: "figure.run", color: Theme.archerColor)
                             AttributeCard(name: "Vitality (VIT)", value: vitality, icon: "heart.fill", color: Theme.healerColor)
                             AttributeCard(name: "Intelligence (INT)", value: intelligence, icon: "sparkles", color: Theme.mageColor)
@@ -449,10 +456,10 @@ struct PlayerProfileView: View {
                         
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 16) {
-                                AchievementBadge(title: "First Rep", desc: "Start journey", icon: "bolt.fill", unlocked: true)
+                                AchievementBadge(title: "First Rep", desc: "Start journey", icon: "bolt.fill", unlocked: character.stats.totalReps >= 1)
                                 AchievementBadge(title: "Squat Adept", desc: "50 squats", icon: "figure.walk", unlocked: character.stats.totalSquats >= 50)
                                 AchievementBadge(title: "Push Master", desc: "100 pushups", icon: "crown.fill", unlocked: character.stats.totalPushups >= 100)
-                                AchievementBadge(title: "Gladiator", desc: "First PvP win", icon: "suit.spade.fill", unlocked: true)
+                                AchievementBadge(title: "Gladiator", desc: "First PvP win", icon: "bolt.shield.fill", unlocked: character.unwrappedPvPWins >= 1)
                             }
                         }
                     }
@@ -494,12 +501,7 @@ struct PlayerProfileView: View {
     }
     
     private func classIcon(for cls: CharacterClass) -> String {
-        switch cls {
-        case .archer: return "arrow.up.forward.app.fill"
-        case .mage: return "bolt.heart.fill"
-        case .swordsman: return "hammer.fill"
-        case .healer: return "cross.case.fill"
-        }
+        cls.iconName
     }
     
 }

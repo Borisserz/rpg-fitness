@@ -26,10 +26,11 @@ struct DungeonBoss {
     var maxHP: Int
     var currentHP: Int
 
-    static func wave(_ wave: Int, charLevel: Int) -> DungeonBoss {
+    static func wave(_ wave: Int, charLevel: Int, combatPower: Int = 250) -> DungeonBoss {
+        let powerScale = max(12, combatPower / 8)
         switch wave {
         case 1:
-            let hp = 180 + charLevel * 8
+            let hp = 180 + charLevel * 10
             return DungeonBoss(
                 id: "goblin_brute",
                 name: "Goblin Brute",
@@ -38,12 +39,12 @@ struct DungeonBoss {
                 color: Color(hex: "34D399"),
                 attackInterval: 3.0,
                 attackDamage: 8 + charLevel,
-                repDamage: max(12, 200 / max(1, hp / 15)),
+                repDamage: max(18, powerScale),
                 maxHP: hp,
                 currentHP: hp
             )
         case 2:
-            let hp = 420 + charLevel * 14
+            let hp = 420 + charLevel * 16
             return DungeonBoss(
                 id: "shadow_reaper",
                 name: "Shadow Reaper",
@@ -52,12 +53,12 @@ struct DungeonBoss {
                 color: Color(hex: "A78BFA"),
                 attackInterval: 2.5,
                 attackDamage: 15 + charLevel,
-                repDamage: max(20, 350 / max(1, hp / 15)),
+                repDamage: max(26, Int(Double(powerScale) * 1.35)),
                 maxHP: hp,
                 currentHP: hp
             )
         default:
-            let hp = 900 + charLevel * 20
+            let hp = 900 + charLevel * 24
             return DungeonBoss(
                 id: "ancient_dragon",
                 name: "Ancient Dragon",
@@ -66,7 +67,7 @@ struct DungeonBoss {
                 color: Color(hex: "F97316"),
                 attackInterval: 2.0,
                 attackDamage: 25 + charLevel * 2,
-                repDamage: max(30, 600 / max(1, hp / 15)),
+                repDamage: max(36, Int(Double(powerScale) * 1.75)),
                 maxHP: hp,
                 currentHP: hp
             )
@@ -86,6 +87,7 @@ class DungeonVM: ObservableObject {
     @Published var playerHP: Int = 100
     @Published var playerMaxHP: Int = 100
     @Published var repCount: Int = 0
+    @Published var totalSessionReps: Int = 0
 
     // Visual feedback
     @Published var bossShake: Bool = false
@@ -125,12 +127,15 @@ class DungeonVM: ObservableObject {
     // MARK: – Public API
 
     func startDungeon() {
+        totalSessionReps = 0
         phase = .combat(wave: 1)
         startWave(wave: 1)
     }
 
     func advanceWave() {
         guard case .waveClear(let w) = phase else { return }
+        playerHP = min(playerMaxHP, playerHP + max(15, playerMaxHP / 4))
+        playerHPPercent = Double(playerHP) / Double(playerMaxHP)
         let next = w + 1
         phase = .combat(wave: next)
         startWave(wave: next)
@@ -153,6 +158,7 @@ class DungeonVM: ObservableObject {
         let dmg = Int(Double(b.repDamage) * max(1.0, combo))
         b.currentHP = max(0, b.currentHP - dmg)
         repCount += 1
+        totalSessionReps += 1
         boss = b
         bossHPPercent = Double(b.currentHP) / Double(b.maxHP)
 
@@ -176,7 +182,7 @@ class DungeonVM: ObservableObject {
     private func startWave(wave: Int) {
         guard let char = FirebaseService.shared.currentCharacter else { return }
         repCount = 0
-        var b = DungeonBoss.wave(wave, charLevel: char.level)
+        var b = DungeonBoss.wave(wave, charLevel: char.level, combatPower: char.combatPower)
         boss = b
         bossHPPercent = 1.0
         lastRepTime = .distantPast
@@ -249,11 +255,16 @@ class DungeonVM: ObservableObject {
 
     private func grantVictoryRewards() {
         xpEarned = 1000 + (boss?.maxHP ?? 0) / 10
-        goldEarned = 500 + repCount * 5
+        goldEarned = 500 + totalSessionReps * 5
+        if let cls = FirebaseService.shared.currentCharacter?.selectedClass, totalSessionReps > 0 {
+            FirebaseService.shared.recordClassRepOnly(for: cls, count: totalSessionReps)
+        }
+        DailyQuestStore.shared.recordDungeonClear()
+        DailyQuestStore.shared.recordGoldEarned(goldEarned)
         FirebaseService.shared.resolvePvEBattle(won: true, bossLootChance: 1.0, xp: xpEarned, gold: goldEarned) { droppedId in
             DispatchQueue.main.async {
                 if let id = droppedId,
-                   let item = EquipmentItem.findArmor(by: id) ?? EquipmentItem.findWeapon(by: id) {
+                   let item = EquipmentItem.findAny(by: id) {
                     self.droppedLoot = item
                 }
             }

@@ -1,172 +1,123 @@
 import SwiftUI
 
 struct NoInternetView: View {
-    @State private var isAnimating = false
-    @State private var pulseScale: CGFloat = 1.0
-    @State private var showRetryFlash = false
+    @ObservedObject private var networkMonitor = NetworkMonitor.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isChecking = false
+    @State private var statusHint: String = ""
 
     var body: some View {
         ZStack {
-            backgroundLayer
-            VStack(spacing: 0) {
-                Spacer()
-                iconSection
-                    .padding(.bottom, 40)
-                titleSection
-                    .padding(.bottom, 44)
-                statusCard
-                    .padding(.horizontal, 32)
-                    .padding(.bottom, 28)
-                retryButton
-                    .padding(.horizontal, 32)
-                Spacer()
-                Text("Waiting for connection...")
-                    .font(.caption2)
-                    .foregroundColor(Color(white: 0.3))
-                    .tracking(1)
-                    .padding(.bottom, 40)
+            AnimatedBackgroundView(backgroundType: .tavern, isAnimated: false)
+
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 28) {
+                    Spacer(minLength: 40)
+
+                    ZStack {
+                        Circle()
+                            .fill(Theme.tavernWoodDark.opacity(0.92))
+                            .frame(width: 108, height: 108)
+                            .overlay(
+                                Circle()
+                                    .stroke(Theme.danger.opacity(0.55), lineWidth: 2)
+                            )
+
+                        Image(systemName: "wifi.slash")
+                            .font(.system(size: 42, weight: .semibold))
+                            .foregroundStyle(Theme.danger)
+                    }
+                    .glow(color: Theme.danger.opacity(0.35), radius: 12)
+
+                    VStack(spacing: 12) {
+                        Text("NO CONNECTION")
+                            .font(.system(.title2, design: .rounded).weight(.black))
+                            .foregroundStyle(Theme.textPrimary)
+                            .tracking(2.2)
+
+                        Text("RPG Fitness requires an internet connection to sync your battles, progress, and clan data.")
+                            .font(.system(.subheadline, design: .rounded))
+                            .foregroundStyle(Theme.textSecondary)
+                            .multilineTextAlignment(.center)
+                            .lineSpacing(4)
+                    }
+                    .padding(.horizontal, 16)
+
+                    statusCard
+
+                    retryButton
+
+                    Text(statusHint.isEmpty ? "Waiting for connection..." : statusHint)
+                        .font(.system(.footnote, design: .monospaced))
+                        .foregroundStyle(Theme.textMuted)
+                        .padding(.bottom, 32)
+                }
+                .padding(.horizontal, 28)
+                .readableContainer()
             }
-        }
-        .onAppear {
-            isAnimating = true
-            withAnimation(.easeOut(duration: 1.5).repeatForever(autoreverses: false)) {
-                pulseScale = 1.6
-            }
-        }
-    }
-
-    private var backgroundLayer: some View {
-        ZStack {
-            Color(red: 0.04, green: 0.04, blue: 0.10)
-                .ignoresSafeArea()
-            RadialGradient(
-                colors: [
-                    Color(red: 0.6, green: 0.1, blue: 0.1).opacity(isAnimating ? 0.22 : 0.08),
-                    Color.clear
-                ],
-                center: .center,
-                startRadius: 0,
-                endRadius: 320
-            )
-            .ignoresSafeArea()
-            .animation(.easeInOut(duration: 2.5).repeatForever(autoreverses: true), value: isAnimating)
-        }
-    }
-
-    private var iconSection: some View {
-        ZStack {
-            Circle()
-                .stroke(Color.red.opacity(0.12), lineWidth: 2)
-                .frame(width: 180, height: 180)
-                .scaleEffect(pulseScale)
-
-            Circle()
-                .stroke(Color.red.opacity(0.22), lineWidth: 1.5)
-                .frame(width: 130, height: 130)
-                .scaleEffect(max(1.0, pulseScale * 0.85))
-
-            Circle()
-                .fill(Color(red: 0.15, green: 0.05, blue: 0.05))
-                .frame(width: 100, height: 100)
-                .overlay(Circle().stroke(Color.red.opacity(0.4), lineWidth: 1.5))
-
-            Image(systemName: "wifi.slash")
-                .font(.system(size: 42, weight: .light))
-                .foregroundStyle(
-                    LinearGradient(
-                        colors: [Color(red: 1.0, green: 0.35, blue: 0.35),
-                                 Color(red: 0.8, green: 0.1, blue: 0.1)],
-                        startPoint: .top, endPoint: .bottom
-                    )
-                )
-                .shadow(color: .red.opacity(0.6), radius: 12)
-        }
-    }
-
-    private var titleSection: some View {
-        VStack(spacing: 12) {
-            Text("NO CONNECTION")
-                .font(.system(size: 26, weight: .black, design: .monospaced))
-                .foregroundStyle(
-                    LinearGradient(colors: [.white, Color(white: 0.75)],
-                                   startPoint: .top, endPoint: .bottom)
-                )
-                .tracking(4)
-                .shadow(color: .red.opacity(0.3), radius: 8)
-
-            Text("RPG Fitness requires an internet\nconnection to sync your battles,\nprogress, and clan data.")
-                .font(.system(size: 14, weight: .regular, design: .rounded))
-                .foregroundColor(Color(white: 0.55))
-                .multilineTextAlignment(.center)
-                .lineSpacing(5)
-                .padding(.horizontal, 40)
         }
     }
 
     private var statusCard: some View {
         HStack(spacing: 14) {
             Image(systemName: "antenna.radiowaves.left.and.right.slash")
-                .foregroundColor(.red.opacity(0.8))
-                .font(.system(size: 16))
+                .foregroundStyle(Theme.danger)
+                .font(.system(size: 18, weight: .semibold))
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text("Network Status")
-                    .font(.caption2)
-                    .foregroundColor(Color(white: 0.45))
-                    .tracking(1)
-                Text("Disconnected")
-                    .font(.caption)
-                    .fontWeight(.semibold)
-                    .foregroundColor(.red.opacity(0.9))
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(Theme.textMuted)
+                Text(networkMonitor.isConnected ? "Connected" : "Disconnected")
+                    .font(.system(.subheadline, design: .rounded).weight(.bold))
+                    .foregroundStyle(networkMonitor.isConnected ? Theme.success : Theme.danger)
             }
 
             Spacer()
 
-            HStack(spacing: 3) {
-                ForEach(0..<4) { i in
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(Color.red.opacity(isAnimating ? 0.25 : 0.1))
-                        .frame(width: 5, height: CGFloat(8 + i * 5))
-                        .animation(
-                            .easeInOut(duration: 0.5).delay(Double(i) * 0.12).repeatForever(autoreverses: true),
-                            value: isAnimating
-                        )
-                }
+            if isChecking {
+                ProgressView()
+                    .tint(Theme.kingdomGold)
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 16)
-        .background(
-            RoundedRectangle(cornerRadius: 14)
-                .fill(Color(white: 0.07))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.red.opacity(0.2), lineWidth: 1))
-        )
+        .tavernCard(cornerRadius: 16, padding: 16, accentColor: Theme.danger, showMoss: true)
     }
 
     private var retryButton: some View {
-        Button(action: {
-            HapticManager.medium()
-            withAnimation(.easeOut(duration: 0.15)) { showRetryFlash = true }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                withAnimation { showRetryFlash = false }
-            }
-        }) {
+        Button(action: performRetryCheck) {
             HStack(spacing: 10) {
                 Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 14, weight: .bold))
-                Text("RETRY CONNECTION")
-                    .tracking(1.3)
+                    .font(.system(size: 15, weight: .bold))
+                Text(isChecking ? "CHECKING..." : "RETRY CONNECTION")
+                    .tracking(1.2)
             }
         }
         .buttonStyle(
             RPGPrimaryButtonStyle(
-                colors: [Color(red: 0.65, green: 0.10, blue: 0.12), Color(red: 0.35, green: 0.03, blue: 0.04)],
-                cornerRadius: 16
+                colors: [Theme.danger, Color(hex: "991B1B")],
+                cornerRadius: 16,
+                biome: .tavernMoss
             )
         )
+        .disabled(isChecking)
     }
-}
 
-#Preview {
-    NoInternetView()
+    private func performRetryCheck() {
+        HapticManager.medium()
+        isChecking = true
+        statusHint = "Checking connection..."
+
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(700))
+            isChecking = false
+            if networkMonitor.isConnected {
+                statusHint = "Connection restored!"
+                HapticManager.success()
+                FirebaseService.shared.fetchLeaderboards()
+            } else {
+                statusHint = "Still offline — check Wi-Fi or cellular data."
+                HapticManager.warning()
+            }
+        }
+    }
 }

@@ -10,7 +10,6 @@ struct BossRaidView: View {
     @State private var phase: BossRaidPhase = .selection
     @State private var selectedBoss: RaidBoss = RaidBoss.all[0]
     @State private var selectedClass: CharacterClass = FirebaseService.shared.currentCharacter?.selectedClass ?? .archer
-    @State private var showCamera: Bool = false
     @State private var raidResult: BossRaidResult? = nil
 
     var body: some View {
@@ -21,7 +20,7 @@ struct BossRaidView: View {
                     selectedBoss: $selectedBoss,
                     selectedClass: $selectedClass,
                     onStart: {
-                        withAnimation(.easeInOut(duration: 0.5)) {
+                        withAnimation(.easeInOut(duration: 0.4)) {
                             phase = .fighting
                         }
                     },
@@ -34,12 +33,12 @@ struct BossRaidView: View {
                     boss: selectedBoss,
                     characterClass: selectedClass,
                     onComplete: { result in
-                        withAnimation(.easeInOut(duration: 0.5)) {
+                        withAnimation(.easeInOut(duration: 0.4)) {
                             raidResult = result
                             phase = .result
                         }
                     },
-                    onExit: {
+                    onExit: { _ in
                         withAnimation { phase = .selection }
                     }
                 )
@@ -53,7 +52,7 @@ struct BossRaidView: View {
                         boss: selectedBoss,
                         characterClass: selectedClass,
                         onPlayAgain: {
-                            withAnimation(.easeInOut(duration: 0.5)) {
+                            withAnimation(.easeInOut(duration: 0.4)) {
                                 raidResult = nil
                                 phase = .selection
                             }
@@ -109,11 +108,11 @@ struct RaidBoss: Identifiable {
             switch self {
             case .fire: return Color(red: 1.0, green: 0.35, blue: 0.1)
             case .ice: return Color(red: 0.3, green: 0.75, blue: 1.0)
-            case .shadow: return Color(red: 0.5, green: 0.2, blue: 0.8)
-            case .earth: return Color(red: 0.55, green: 0.4, blue: 0.15)
-            case .dark: return Color(red: 0.7, green: 0.1, blue: 0.35)
-            case .volcanic: return Color(red: 1.0, green: 0.5, blue: 0.0)
-            case .nature: return Color(red: 0.2, green: 0.8, blue: 0.4)
+            case .shadow: return Color(red: 0.65, green: 0.42, blue: 0.96)
+            case .earth: return Color(red: 0.65, green: 0.50, blue: 0.25)
+            case .dark: return Color(red: 0.85, green: 0.25, blue: 0.45)
+            case .volcanic: return Color(red: 1.0, green: 0.55, blue: 0.1)
+            case .nature: return Theme.mossBright
             }
         }
 
@@ -235,200 +234,171 @@ struct BossSelectionScreen: View {
     let onStart: () -> Void
     let onBack: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scrollPage: Int = 0
-    @State private var pulseBoss = false
 
     var body: some View {
         ZStack {
-            // Background
-            AnimatedBackgroundView(backgroundType: .arena)
+            AnimatedBackgroundView(backgroundType: .arena, isAnimated: false)
                 .ignoresSafeArea()
-            Color.black.opacity(0.65).ignoresSafeArea()
 
-            // Red vignette at top
-            LinearGradient(
-                colors: [selectedBoss.element.color.opacity(0.25), Color.clear],
-                startPoint: .top, endPoint: .center
-            )
-            .ignoresSafeArea()
-
-            VStack(spacing: 0) {
-                // ── Top bar ──────────────────────────────────────────────────
-                HStack {
-                    Button(action: onBack) {
-                        Image(systemName: "arrow.left")
-                            .font(.title3)
-                            .foregroundColor(.white)
-                            .frame(width: 44, height: 44)
-                            .background(Color.black.opacity(0.4))
-                            .clipShape(Circle())
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 16) {
+                    // Top bar
+                    HStack {
+                        RPGCloseButton(action: onBack, biome: .tavernMoss)
+                        Spacer()
+                        VStack(spacing: 2) {
+                            Text("BOSS RAID")
+                                .font(.system(size: 16, weight: .black, design: .monospaced))
+                                .foregroundStyle(Theme.kingdomGoldBright)
+                                .tracking(2)
+                            Text("Select your challenge")
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(Theme.textSecondary)
+                        }
+                        Spacer()
+                        Color.clear.frame(width: 44, height: 44)
                     }
-                    Spacer()
-                    VStack(spacing: 2) {
-                        Text("BOSS RAID")
-                            .font(.system(size: 16, weight: .black, design: .monospaced))
-                            .foregroundColor(.white)
-                            .tracking(2)
-                        Text("Select your challenge")
-                            .font(.system(size: 10, design: .monospaced))
-                            .foregroundColor(.white.opacity(0.5))
-                    }
-                    Spacer()
-                    Color.clear.frame(width: 44)
-                }
-                .padding(.horizontal)
-                .padding(.top, 60)
-                .padding(.bottom, 8)
+                    .padding(.horizontal)
+                    .padding(.top, 12)
 
-                // ── Boss carousel ─────────────────────────────────────────────
-                TabView(selection: $scrollPage) {
-                    ForEach(Array(RaidBoss.all.enumerated()), id: \.element.id) { index, boss in
-                        BossCard(boss: boss, isSelected: selectedBoss.id == boss.id)
-                            .tag(index)
-                            .onTapGesture {
-                                withAnimation(.spring()) {
+                    // Boss carousel
+                    TabView(selection: $scrollPage) {
+                        ForEach(Array(RaidBoss.all.enumerated()), id: \.element.id) { index, boss in
+                            Button {
+                                withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
                                     selectedBoss = boss
                                     scrollPage = index
                                 }
+                            } label: {
+                                BossCard(boss: boss, isSelected: selectedBoss.id == boss.id)
                             }
+                            .buttonStyle(.plain)
+                            .tag(index)
+                        }
                     }
-                }
-                .tabViewStyle(.page(indexDisplayMode: .never))
-                .frame(height: 300)
-                .onChange(of: scrollPage) { _, newVal in
-                    withAnimation(.spring()) {
-                        selectedBoss = RaidBoss.all[newVal]
+                    .tabViewStyle(.page(indexDisplayMode: .never))
+                    .frame(height: 290)
+                    .onChange(of: scrollPage) { _, newVal in
+                        guard RaidBoss.all.indices.contains(newVal) else { return }
+                        withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
+                            selectedBoss = RaidBoss.all[newVal]
+                        }
                     }
-                }
 
-                // Carousel dots
-                HStack(spacing: 6) {
-                    ForEach(0..<RaidBoss.all.count, id: \.self) { i in
-                        Circle()
-                            .fill(scrollPage == i ? selectedBoss.element.color : Color.white.opacity(0.25))
-                            .frame(width: scrollPage == i ? 8 : 5, height: scrollPage == i ? 8 : 5)
-                            .animation(.spring(), value: scrollPage)
+                    // Carousel dots
+                    HStack(spacing: 6) {
+                        ForEach(0..<RaidBoss.all.count, id: \.self) { i in
+                            Circle()
+                                .fill(scrollPage == i ? Theme.kingdomGoldBright : Color.white.opacity(0.28))
+                                .frame(width: scrollPage == i ? 9 : 6, height: scrollPage == i ? 9 : 6)
+                        }
                     }
-                }
-                .padding(.top, 8)
 
-                // ── Boss info ─────────────────────────────────────────────────
-                VStack(spacing: 12) {
-                    // HP & difficulty
-                    HStack(spacing: 20) {
+                    // Boss stats plaque
+                    HStack(spacing: 16) {
                         VStack(spacing: 4) {
                             Text("BOSS HP")
-                                .font(.system(size: 8, weight: .bold, design: .monospaced))
-                                .foregroundColor(.white.opacity(0.45))
+                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                .foregroundStyle(Theme.textMuted)
                             Text("\(selectedBoss.maxHP)")
-                                .font(.system(size: 22, weight: .black, design: .monospaced))
-                                .foregroundColor(.white)
+                                .font(.system(size: 20, weight: .black, design: .monospaced))
+                                .foregroundStyle(.white)
+                                .monospacedDigit()
                         }
-                        Rectangle()
-                            .fill(Color.white.opacity(0.1))
-                            .frame(width: 1, height: 30)
+                        .frame(maxWidth: .infinity)
+
+                        Rectangle().fill(Theme.border).frame(width: 1, height: 32)
+
                         VStack(spacing: 4) {
                             Text("ATK PWR")
-                                .font(.system(size: 8, weight: .bold, design: .monospaced))
-                                .foregroundColor(.white.opacity(0.45))
+                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                .foregroundStyle(Theme.textMuted)
                             Text("\(selectedBoss.attackPower)")
-                                .font(.system(size: 22, weight: .black, design: .monospaced))
-                                .foregroundColor(selectedBoss.element.color)
+                                .font(.system(size: 20, weight: .black, design: .monospaced))
+                                .foregroundStyle(selectedBoss.element.color)
+                                .monospacedDigit()
                         }
-                        Rectangle()
-                            .fill(Color.white.opacity(0.1))
-                            .frame(width: 1, height: 30)
+                        .frame(maxWidth: .infinity)
+
+                        Rectangle().fill(Theme.border).frame(width: 1, height: 32)
+
                         VStack(spacing: 4) {
                             Text("REWARDS")
-                                .font(.system(size: 8, weight: .bold, design: .monospaced))
-                                .foregroundColor(.white.opacity(0.45))
+                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                .foregroundStyle(Theme.textMuted)
                             HStack(spacing: 4) {
                                 Image(systemName: "star.fill")
-                                    .font(.system(size: 10))
-                                    .foregroundColor(.yellow)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(Theme.kingdomGoldBright)
                                 Text("\(selectedBoss.xpReward)")
-                                    .font(.system(size: 14, weight: .black, design: .monospaced))
-                                    .foregroundColor(.white)
+                                    .font(.system(size: 15, weight: .black, design: .monospaced))
+                                    .foregroundStyle(.white)
+                                    .monospacedDigit()
                             }
                         }
+                        .frame(maxWidth: .infinity)
                     }
-                    .padding(16)
-                    .background(Color.black.opacity(0.4))
-                    .cornerRadius(16)
-                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(selectedBoss.element.color.opacity(0.3), lineWidth: 1))
-                }
-                .padding(.horizontal)
-                .padding(.top, 12)
-
-                // ── Class selector ────────────────────────────────────────────
-                VStack(spacing: 10) {
-                    Text("CHOOSE YOUR CLASS")
-                        .font(.system(size: 9, weight: .bold, design: .monospaced))
-                        .foregroundColor(.white.opacity(0.4))
-                        .tracking(2)
-
-                    HStack(spacing: 10) {
-                        ForEach(CharacterClass.allCases) { cls in
-                            Button(action: {
-                                withAnimation(.spring()) { selectedClass = cls }
-                            }) {
-                                VStack(spacing: 6) {
-                                    Image(systemName: classIcon(cls))
-                                        .font(.system(size: 20, weight: .bold))
-                                        .foregroundColor(selectedClass == cls ? cls.themeColor : .white.opacity(0.4))
-                                    Text(cls.rawValue.uppercased())
-                                        .font(.system(size: 7, weight: .black, design: .monospaced))
-                                        .foregroundColor(selectedClass == cls ? cls.themeColor : .white.opacity(0.4))
-                                }
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 10)
-                                .background(selectedClass == cls ? cls.themeColor.opacity(0.15) : Color.black.opacity(0.3))
-                                .cornerRadius(12)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12)
-                                        .stroke(selectedClass == cls ? cls.themeColor.opacity(0.6) : Color.white.opacity(0.1), lineWidth: 1.5)
-                                )
-                            }
-                            .buttonStyle(PlainButtonStyle())
-                        }
-                    }
+                    .tavernCard(cornerRadius: 16, padding: 14, accentColor: selectedBoss.element.color, showMoss: false)
                     .padding(.horizontal)
-                }
-                .padding(.top, 12)
 
-                Spacer()
+                    // Class selector
+                    VStack(spacing: 10) {
+                        Text("CHOOSE YOUR CLASS")
+                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                            .foregroundStyle(Theme.textSecondary)
+                            .tracking(2)
 
-                // ── Start Button ──────────────────────────────────────────────
-                Button(action: onStart) {
-                    HStack(spacing: 12) {
-                        Image(systemName: "bolt.fill")
-                            .font(.headline)
-                        Text("RAID \(selectedBoss.name.uppercased())")
-                            .font(.system(.subheadline, design: .monospaced))
-                            .fontWeight(.black)
-                            .tracking(1.5)
+                        HStack(spacing: 10) {
+                            ForEach(CharacterClass.allCases) { cls in
+                                let isChosen = selectedClass == cls
+                                Button(action: {
+                                    HapticManager.selection()
+                                    withAnimation(reduceMotion ? nil : Theme.Motion.snappy) { selectedClass = cls }
+                                }) {
+                                    VStack(spacing: 6) {
+                                        Image(systemName: cls.iconName)
+                                            .font(.system(size: 20, weight: .bold))
+                                            .foregroundStyle(isChosen ? cls.themeColor : Theme.textMuted)
+                                        Text(LocalizedStringKey(cls.rawValue.uppercased()))
+                                            .font(.system(size: 10, weight: .black, design: .monospaced))
+                                            .foregroundStyle(isChosen ? Theme.textPrimary : Theme.textMuted)
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.75)
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
+                                    .tavernCard(
+                                        cornerRadius: 12,
+                                        padding: 4,
+                                        accentColor: isChosen ? cls.themeColor : nil,
+                                        showMoss: isChosen
+                                    )
+                                }
+                                .buttonStyle(TactileButtonStyle())
+                            }
+                        }
+                        .padding(.horizontal)
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(18)
-                    .background(
-                        LinearGradient(
-                            colors: [selectedBoss.element.color, selectedBoss.element.color.opacity(0.7)],
-                            startPoint: .leading, endPoint: .trailing
-                        )
-                    )
-                    .foregroundColor(.white)
-                    .cornerRadius(18)
-                    .shadow(color: selectedBoss.element.color.opacity(0.5), radius: 12, y: 4)
+
+                    Button(action: {
+                        HapticManager.medium()
+                        onStart()
+                    }) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "bolt.fill")
+                            Text("RAID \(selectedBoss.name.uppercased())")
+                                .tracking(1.2)
+                        }
+                    }
+                    .buttonStyle(KingdomGoldButtonStyle())
+                    .padding(.horizontal)
+                    .padding(.bottom, 32)
                 }
-                .buttonStyle(TactileButtonStyle())
-                .padding(.horizontal)
-                .padding(.bottom, 100)
+                .readableContainer()
             }
         }
-    }
-
-    private func classIcon(_ cls: CharacterClass) -> String {
-        cls.iconName
     }
 }
 
@@ -439,76 +409,66 @@ struct BossSelectionScreen: View {
 struct BossCard: View {
     let boss: RaidBoss
     let isSelected: Bool
-
-    @State private var glow = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
-            // Glow background
             RadialGradient(
-                colors: [boss.element.color.opacity(glow ? 0.25 : 0.12), Color.clear],
-                center: .center, startRadius: 0, endRadius: 160
+                colors: [boss.element.color.opacity(isSelected ? 0.28 : 0.14), Color.clear],
+                center: .center,
+                startRadius: 0,
+                endRadius: 145
             )
-            .frame(width: 260, height: 260)
-            .blur(radius: 10)
+            .frame(width: 250, height: 250)
 
-            // Boss image
             Image(boss.imageName)
                 .resizable()
                 .scaledToFit()
-                .frame(height: 200)
-                .shadow(color: boss.element.color.opacity(0.5), radius: 20)
-                .scaleEffect(isSelected ? 1.0 : 0.9)
-                .animation(.spring(response: 0.4, dampingFraction: 0.6), value: isSelected)
+                .frame(height: 190)
+                .shadow(color: boss.element.color.opacity(0.45), radius: 14)
+                .scaleEffect(isSelected ? 1.0 : 0.92)
+                .animation(reduceMotion ? nil : Theme.Motion.snappy, value: isSelected)
         }
         .frame(maxWidth: .infinity)
-        .overlay(
-            VStack {
-                Spacer()
-                // Boss name + title at bottom
-                VStack(spacing: 4) {
-                    HStack(spacing: 6) {
-                        Image(systemName: boss.element.icon)
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(boss.element.color)
-                        Text(boss.element.rawValue.uppercased())
-                            .font(.system(size: 8, weight: .bold, design: .monospaced))
-                            .foregroundColor(boss.element.color)
-                    }
-                    Text(boss.name.uppercased())
-                        .font(.system(size: 18, weight: .black, design: .monospaced))
-                        .foregroundColor(.white)
-                    Text(boss.title)
-                        .font(.system(size: 9, design: .monospaced))
-                        .foregroundColor(.white.opacity(0.5))
-                    Text(boss.description)
-                        .font(.system(size: 9))
-                        .foregroundColor(.white.opacity(0.45))
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .padding(.horizontal, 30)
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 4) {
+                HStack(spacing: 6) {
+                    Image(systemName: boss.element.icon)
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(boss.element.color)
+                    Text(LocalizedStringKey(boss.element.rawValue.uppercased()))
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .foregroundStyle(boss.element.color)
                 }
-                .padding(.bottom, 8)
+                Text(LocalizedStringKey(boss.name.uppercased()))
+                    .font(.system(size: 18, weight: .black, design: .monospaced))
+                    .foregroundStyle(.white)
+                Text(LocalizedStringKey(boss.title))
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.65))
+                Text(LocalizedStringKey(boss.description))
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .padding(.horizontal, 26)
             }
-        )
-        .onAppear {
-            withAnimation(Animation.easeInOut(duration: 2.0).repeatForever(autoreverses: true)) {
-                glow = true
-            }
+            .padding(.bottom, 6)
         }
     }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// MARK: - Boss Raid Camera View (Full-Screen, No PvP Logs)
+// MARK: - Boss Raid Camera View
 // ─────────────────────────────────────────────────────────────────────────────
 
 struct BossRaidCameraView: View {
     let boss: RaidBoss
     let characterClass: CharacterClass
     let onComplete: (BossRaidResult) -> Void
-    let onExit: () -> Void
+    let onExit: (Int) -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var vm: CameraTrackingVM
     @State private var playerHP: Int
     @State private var bossAttackTimer: Timer? = nil
@@ -519,23 +479,33 @@ struct BossRaidCameraView: View {
     @State private var playerDefeated: Bool = false
     @State private var bossAttackFlash: Bool = false
     @State private var floatingHits: [BossHitNumber] = []
-    @State private var bossPulse: Bool = false
+    @State private var bossHitTrigger: Int = 0
     @State private var lastRepCount: Int = 0
+    @State private var hasLockedPlayerOnce: Bool = false
+    @State private var showFleeConfirm: Bool = false
+    @State private var bossAttackTelegraph: Bool = false
 
     private let playerMaxHP: Int
 
-    init(boss: RaidBoss, characterClass: CharacterClass, onComplete: @escaping (BossRaidResult) -> Void, onExit: @escaping () -> Void) {
+    init(
+        boss: RaidBoss,
+        characterClass: CharacterClass,
+        onComplete: @escaping (BossRaidResult) -> Void,
+        onExit: @escaping (Int) -> Void
+    ) {
         self.boss = boss
         self.characterClass = characterClass
         self.onComplete = onComplete
         self.onExit = onExit
 
-        let charHP = (FirebaseService.shared.currentCharacter?.energy ?? 100) + 100
+        let bonusHP = FirebaseService.shared.userClan?.bonusRaidHP ?? 0
+        let charHP = (FirebaseService.shared.currentCharacter?.energy ?? 100) + 100 + bonusHP
         self.playerMaxHP = charHP
         self._playerHP = State(initialValue: charHP)
 
         let power = FirebaseService.shared.currentCharacter?.combatPower ?? 100
-        let dmgPerRep = max(10, Int(Double(power) * 0.18))
+        let clanDmgMult = FirebaseService.shared.userClan?.damageMultiplier ?? 1.0
+        let dmgPerRep = max(10, Int(Double(power) * 0.18 * clanDmgMult))
 
         self._vm = StateObject(wrappedValue: CameraTrackingVM(
             selectedClass: characterClass,
@@ -544,11 +514,6 @@ struct BossRaidCameraView: View {
             isDungeonMode: true,
             onComplete: nil
         ))
-    }
-
-    var bossHPFraction: Double {
-        guard vm.bossMaxHP > 0 else { return 1.0 }
-        return Double(vm.bossCurrentHP) / Double(vm.bossMaxHP)
     }
 
     var playerHPFraction: Double {
@@ -561,378 +526,338 @@ struct BossRaidCameraView: View {
             ZStack {
                 Color.black.ignoresSafeArea()
 
-                // ── VERTICAL SPLIT LAYOUT ──────────────────────────────────────
                 VStack(spacing: 0) {
-
-                    // ╔══════════════════════════════╗
-                    // ║       BOSS HALF (top 50%)    ║
-                    // ╚══════════════════════════════╝
+                    // BOSS HALF
                     ZStack {
-                        // Deep dark background
                         LinearGradient(
                             colors: [
                                 Color.black,
-                                boss.element.color.opacity(0.12),
-                                Color(red: 0.06, green: 0.04, blue: 0.10)
+                                boss.element.color.opacity(0.14),
+                                Color(red: 0.07, green: 0.05, blue: 0.08)
                             ],
-                            startPoint: .top, endPoint: .bottom
+                            startPoint: .top,
+                            endPoint: .bottom
                         )
 
-                        // Element atmospheric glow
                         RadialGradient(
-                            colors: [boss.element.color.opacity(0.35), Color.clear],
+                            colors: [boss.element.color.opacity(0.32), Color.clear],
                             center: UnitPoint(x: 0.5, y: 0.0),
-                            startRadius: 0, endRadius: 300
+                            startRadius: 0,
+                            endRadius: 280
                         )
 
-                        // Boss attack flash
                         if bossAttackFlash {
                             boss.element.color.opacity(0.22).transition(.opacity)
                         }
 
                         VStack(spacing: 0) {
-                            // ── Nav bar ──────────────────────────────────────
                             HStack {
-                                Button(action: {
-                                    bossAttackTimer?.invalidate()
-                                    onExit()
-                                }) {
+                                Button(action: { showFleeConfirm = true }) {
                                     Image(systemName: "arrow.left")
-                                        .font(.system(size: 15, weight: .bold))
+                                        .font(.system(size: 16, weight: .bold))
                                         .foregroundStyle(.white)
-                                        .frame(width: 38, height: 38)
-                                        .background(.black.opacity(0.55))
+                                        .frame(width: 44, height: 44)
+                                        .background(.black.opacity(0.58))
                                         .clipShape(Circle())
-                                        .overlay(Circle().stroke(Color.white.opacity(0.12), lineWidth: 1))
+                                        .overlay(Circle().stroke(Theme.kingdomGold.opacity(0.42), lineWidth: 1))
                                 }
+                                .buttonStyle(TactileButtonStyle())
+                                .accessibilityLabel("Retreat from raid")
 
                                 Spacer()
 
                                 VStack(spacing: 2) {
                                     HStack(spacing: 5) {
                                         Image(systemName: boss.element.icon)
-                                            .font(.system(size: 9, weight: .bold))
+                                            .font(.system(size: 10, weight: .bold))
                                             .foregroundStyle(boss.element.color)
-                                        Text(boss.element.rawValue.uppercased())
-                                            .font(.system(size: 8, weight: .black, design: .monospaced))
+                                        Text(LocalizedStringKey(boss.element.rawValue.uppercased()))
+                                            .font(.system(size: 10, weight: .black, design: .monospaced))
                                             .foregroundStyle(boss.element.color)
-                                            .tracking(1.5)
+                                            .tracking(1.2)
                                     }
-                                    Text("BOSS RAID")
+                                    Text(LocalizedStringKey(hasLockedPlayerOnce ? "BOSS RAID" : "POSITION IN RETICLE"))
                                         .font(.system(size: 10, weight: .black, design: .monospaced))
-                                        .foregroundStyle(.white.opacity(0.55))
-                                        .tracking(2)
+                                        .foregroundStyle(hasLockedPlayerOnce ? .white.opacity(0.7) : Theme.warning)
+                                        .tracking(1.5)
                                 }
-                                .padding(.horizontal, 14)
+                                .padding(.horizontal, 12)
                                 .padding(.vertical, 7)
-                                .background(.black.opacity(0.5))
-                                .cornerRadius(18)
-                                .overlay(RoundedRectangle(cornerRadius: 18).stroke(boss.element.color.opacity(0.3), lineWidth: 1))
+                                .background(.black.opacity(0.55))
+                                .clipShape(Capsule())
+                                .overlay(Capsule().stroke(boss.element.color.opacity(0.35), lineWidth: 1))
 
                                 Spacer()
 
                                 HStack(spacing: 5) {
                                     Image(systemName: "flame.fill")
-                                        .font(.system(size: 9))
+                                        .font(.system(size: 10))
                                         .foregroundStyle(characterClass.themeColor)
-                                    Text(characterClass.primaryExercise.uppercased())
+                                    Text(LocalizedStringKey(characterClass.primaryExercise.uppercased()))
                                         .font(.system(size: 10, weight: .black, design: .monospaced))
                                         .foregroundStyle(.white)
+                                        .lineLimit(1)
                                 }
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 7)
-                                .background(.black.opacity(0.5))
-                                .cornerRadius(14)
-                                .overlay(RoundedRectangle(cornerRadius: 14).stroke(characterClass.themeColor.opacity(0.3), lineWidth: 1))
+                                .background(.black.opacity(0.55))
+                                .clipShape(Capsule())
+                                .overlay(Capsule().stroke(characterClass.themeColor.opacity(0.35), lineWidth: 1))
                             }
                             .padding(.horizontal, 16)
-                            .padding(.top, max(geo.safeAreaInsets.top + 16, 60)) // Safe top padding
+                            .padding(.top, max(geo.safeAreaInsets.top + 8, 18))
 
-                            Spacer()
+                            Spacer(minLength: 6)
 
-                            // ── Boss image ────────────────────────────────
                             ZStack {
-                                Ellipse()
-                                    .fill(RadialGradient(
-                                        colors: [boss.element.color.opacity(bossPulse ? 0.45 : 0.25), .clear],
-                                        center: .center, startRadius: 0, endRadius: 90
-                                    ))
-                                    .frame(width: 180, height: 60)
-                                    .offset(y: geo.size.height * 0.115)
-                                    .blur(radius: 18)
+                                if bossAttackTelegraph {
+                                    Circle()
+                                        .stroke(Theme.danger.opacity(0.85), lineWidth: 2.5)
+                                        .frame(width: geo.size.height * 0.27, height: geo.size.height * 0.27)
+                                        .background(
+                                            Circle().fill(Theme.danger.opacity(0.22))
+                                        )
+                                        .transition(.opacity)
+                                }
 
                                 Image(boss.imageName)
                                     .resizable()
                                     .scaledToFit()
-                                    .frame(height: geo.size.height * 0.28) // Reduced from 0.40 to prevent layout overflow
-                                    .shadow(color: boss.element.color.opacity(vm.hpBarBurn ? 0.9 : 0.55), radius: vm.hpBarBurn ? 28 : 16)
-                                    .offset(
-                                        x: vm.hpBarShake ? CGFloat.random(in: -7...7) : 0,
-                                        y: vm.hpBarShake ? CGFloat.random(in: -5...5) : 0
-                                    )
-                                    .scaleEffect(bossPulse ? 1.02 : 1.0)
-                                    .animation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true), value: bossPulse)
+                                    .frame(height: geo.size.height * 0.24)
+                                    .scaleEffect(bossAttackTelegraph && !reduceMotion ? 1.07 : 1.0)
+                                    .shadow(color: (bossAttackTelegraph ? Theme.danger : boss.element.color).opacity(vm.hpBarBurn || bossAttackTelegraph ? 0.90 : 0.45), radius: vm.hpBarBurn || bossAttackTelegraph ? 22 : 12)
+                                    .rpgImpactShake(trigger: bossHitTrigger)
 
                                 ForEach(floatingHits) { hit in
                                     Text("-\(hit.value)")
-                                        .font(.system(size: hit.isCrit ? 26 : 18, weight: .black, design: .monospaced))
-                                        .foregroundStyle(hit.isCrit ? Color.yellow : characterClass.themeColor)
+                                        .font(.system(size: hit.isCrit ? 24 : 18, weight: .black, design: .monospaced))
+                                        .foregroundStyle(hit.isCrit ? Theme.kingdomGoldBright : characterClass.themeColor)
                                         .shadow(color: .black, radius: 2)
+                                        .scaleEffect(hit.scale)
                                         .offset(x: hit.xOffset, y: hit.yOffset)
                                         .opacity(hit.opacity)
                                 }
                             }
+                            .animation(reduceMotion ? nil : Theme.Motion.snappy, value: bossAttackTelegraph)
 
-                            // ── Boss name + HP bar ────────────────────────
-                            VStack(spacing: 10) {
+                            if bossAttackTelegraph {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .font(.system(size: 10, weight: .bold))
+                                    Text("INCOMING STRIKE")
+                                        .font(.system(size: 10, weight: .black, design: .monospaced))
+                                        .tracking(1.3)
+                                }
+                                .foregroundStyle(Theme.warning)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 3)
+                                .background(Theme.danger.opacity(0.24))
+                                .clipShape(Capsule())
+                                .transition(.opacity)
+                            }
+
+                            VStack(spacing: 8) {
                                 HStack(spacing: 8) {
-                                    Text(boss.name.uppercased())
-                                        .font(.system(size: 17, weight: .black, design: .monospaced))
+                                    Text(LocalizedStringKey(boss.name.uppercased()))
+                                        .font(.system(size: 16, weight: .black, design: .monospaced))
                                         .foregroundStyle(.white)
-                                        .tracking(1)
                                     if let badge = vm.floatingComboBadge {
                                         Text(badge)
-                                            .font(.system(size: 10, weight: .black, design: .monospaced))
-                                            .foregroundStyle(.yellow)
-                                            .glow(color: .orange.opacity(0.8), radius: 6)
-                                            .transition(.scale.combined(with: .opacity))
+                                            .font(.system(size: 11, weight: .black, design: .monospaced))
+                                            .foregroundStyle(Theme.kingdomGoldBright)
                                     }
                                 }
 
                                 VStack(spacing: 5) {
                                     HStack {
-                                        HStack(spacing: 4) {
-                                            Image(systemName: "heart.fill")
-                                                .font(.system(size: 9))
-                                                .foregroundStyle(vm.hpBarBurn ? Color.orange : boss.element.color)
-                                            Text("BOSS HP")
-                                                .font(.system(size: 8, weight: .bold, design: .monospaced))
-                                                .foregroundStyle(vm.hpBarBurn ? Color.orange : boss.element.color.opacity(0.8))
-                                        }
+                                        Text("BOSS HP")
+                                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                            .foregroundStyle(vm.hpBarBurn ? Theme.kingdomGoldBright : boss.element.color)
                                         Spacer()
                                         Text("\(vm.bossCurrentHP) / \(vm.bossMaxHP)")
                                             .font(.system(size: 11, weight: .black, design: .monospaced))
                                             .foregroundStyle(.white)
+                                            .monospacedDigit()
                                     }
 
-                                    GeometryReader { barGeo in
-                                        ZStack(alignment: .leading) {
-                                            RoundedRectangle(cornerRadius: 7).fill(Color.black.opacity(0.65))
-                                            RoundedRectangle(cornerRadius: 7)
-                                                .fill(LinearGradient(
-                                                    colors: vm.hpBarBurn
-                                                        ? [Color.red, Color.orange, Color.yellow]
-                                                        : [boss.element.color, boss.element.color.opacity(0.6)],
-                                                    startPoint: .leading, endPoint: .trailing
-                                                ))
-                                                .frame(width: max(0, CGFloat(bossHPFraction) * barGeo.size.width))
-                                                .animation(.spring(response: 0.38), value: vm.bossCurrentHP)
-                                                .glow(color: boss.element.color.opacity(vm.hpBarBurn ? 0.9 : 0.5), radius: vm.hpBarBurn ? 8 : 4)
-                                        }
-                                    }
-                                    .frame(height: 14)
+                                    CombatHealthBarView(
+                                        currentHP: vm.bossCurrentHP,
+                                        maxHP: max(1, vm.bossMaxHP),
+                                        colors: vm.hpBarBurn
+                                            ? [Theme.danger, Theme.kingdomGoldBright]
+                                            : [boss.element.color, boss.element.color.opacity(0.65)],
+                                        height: 12,
+                                        showCriticalPulse: vm.hpBarBurn
+                                    )
                                 }
                                 .padding(.horizontal, 14)
-                                .padding(.vertical, 12)
-                                .background(Color.black.opacity(0.6))
-                                .cornerRadius(14)
-                                .overlay(RoundedRectangle(cornerRadius: 14).stroke(boss.element.color.opacity(0.35), lineWidth: 1))
+                                .padding(.vertical, 10)
+                                .tavernCard(cornerRadius: 14, padding: 0, accentColor: boss.element.color, showMoss: false)
                             }
                             .padding(.horizontal, 20)
-                            .padding(.bottom, 14)
+                            .padding(.bottom, 12)
                         }
                     }
-                    .frame(height: geo.size.height * 0.5)
+                    .frame(height: geo.size.height * 0.48)
 
-                    // ── Glowing divider ──────────────────────────────────────
-                    ZStack {
-                        Rectangle()
-                            .fill(LinearGradient(
-                                colors: [boss.element.color.opacity(0.7), characterClass.themeColor.opacity(0.7)],
-                                startPoint: .leading, endPoint: .trailing
-                            ))
-                            .frame(height: 2).blur(radius: 1)
-                        Rectangle()
-                            .fill(LinearGradient(
-                                colors: [boss.element.color, characterClass.themeColor],
-                                startPoint: .leading, endPoint: .trailing
-                            ))
-                            .frame(height: 1.5)
-                    }
+                    // Hammered Gold Divider
+                    Rectangle()
+                        .fill(
+                            LinearGradient(
+                                colors: [Theme.kingdomBronze, Theme.kingdomGoldBright, Theme.kingdomBronze],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .frame(height: 3)
 
-                    // ╔══════════════════════════════╗
-                    // ║    CAMERA HALF (bottom 50%)  ║
-                    // ╚══════════════════════════════╝
+                    // CAMERA HALF + TACTICAL RETICLE
                     ZStack(alignment: .bottom) {
-                        CameraPreview(session: vm.cameraManager.session)
-                            .ignoresSafeArea(edges: .bottom)
-
-                        PoseOverlayView(joints: vm.rawJoints, themeColor: characterClass.themeColor)
+                        RPGTacticalCameraSurface(
+                            cameraManager: vm.cameraManager,
+                            characterClass: characterClass,
+                            rawJoints: vm.rawJoints,
+                            isPersonDetected: vm.isPersonDetected,
+                            isCorrectForm: vm.isCorrectForm,
+                            repCount: vm.repCount,
+                            movementAmplitude: vm.repAmplitude,
+                            comboMultiplier: vm.activeCombo
+                        )
 
                         if playerDamageFlash {
-                            Color.red.opacity(0.35).transition(.opacity)
+                            Color.red.opacity(0.32).transition(.opacity)
                         }
 
-                        // Vignette gradients
-                        VStack(spacing: 0) {
-                            LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .bottom)
-                                .frame(height: 60)
-                            Spacer()
-                            LinearGradient(colors: [.clear, .black.opacity(0.88)], startPoint: .top, endPoint: .bottom)
-                                .frame(height: 90)
-                        }
-
-                        // Rep counter + feedback (floating center)
                         VStack(spacing: 6) {
+                            Spacer()
+
                             HStack(spacing: 8) {
                                 Circle()
                                     .fill(vm.isPersonDetected ? Theme.success : Theme.danger)
                                     .frame(width: 8, height: 8)
-                                    .glow(color: vm.isPersonDetected ? Theme.success : Theme.danger, radius: 4)
-                                Text(vm.feedbackMessage)
+                                Text(LocalizedStringKey(vm.feedbackMessage))
                                     .font(.system(.caption, design: .monospaced).weight(.semibold))
                                     .foregroundStyle(.white)
                                     .lineLimit(1)
-                                    .fixedSize()
                             }
                             .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(Capsule().fill(vm.isCorrectForm ? Color.black.opacity(0.65) : Theme.danger.opacity(0.8)))
-                            .overlay(Capsule().stroke(vm.isCorrectForm ? Color.white.opacity(0.12) : Theme.danger, lineWidth: 1))
+                            .padding(.vertical, 7)
+                            .background(Capsule().fill(vm.isCorrectForm ? Color.black.opacity(0.68) : Theme.danger.opacity(0.84)))
 
-                            // Damage taken — always shown separately so it never gets truncated
                             if showDamageFlash {
                                 Text(damageFlashText)
                                     .font(.system(size: 24, weight: .black, design: .monospaced))
-                                    .foregroundStyle(.red)
-                                    .shadow(color: .black.opacity(0.8), radius: 4)
-                                    .shadow(color: .red.opacity(0.6), radius: 8)
-                                    .transition(.asymmetric(
-                                        insertion: .scale(scale: 1.4).combined(with: .opacity),
-                                        removal: .opacity
-                                    ))
-                                    .animation(.spring(response: 0.3), value: showDamageFlash)
+                                    .foregroundStyle(Theme.danger)
+                                    .shadow(color: .black, radius: 4)
                             }
 
-                            HStack(alignment: .lastTextBaseline, spacing: 4) {
+                            HStack(alignment: .lastTextBaseline, spacing: 6) {
                                 Text("\(vm.repCount)")
-                                    .font(.system(size: 68, weight: .black, design: .monospaced))
+                                    .font(.system(size: 62, weight: .black, design: .rounded))
                                     .foregroundStyle(.white)
-                                    .shadow(color: characterClass.themeColor.opacity(0.9), radius: 20)
+                                    .monospacedDigit()
+                                    .contentTransition(.numericText())
                                 Text("REPS")
                                     .font(.system(size: 14, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(.white.opacity(0.5))
+                                    .foregroundStyle(.white.opacity(0.65))
                             }
 
-                            Text("EVERY REP = DAMAGE")
-                                .font(.system(size: 9, weight: .bold, design: .monospaced))
-                                .foregroundStyle(.white.opacity(0.4))
-                                .tracking(2.5)
-                        }
-                        .frame(maxHeight: .infinity)
-                        .padding(.top, 10)
+                            Spacer()
 
-                        // ── Player HP bar — anchored to very bottom ───────────
-                        VStack(spacing: 6) {
-                            HStack {
-                                HStack(spacing: 5) {
-                                    Image(systemName: "heart.fill")
-                                        .font(.system(size: 10))
-                                        .foregroundStyle(playerHPFraction < 0.25 ? Color.red : characterClass.themeColor)
+                            VStack(spacing: 5) {
+                                HStack {
                                     Text("YOUR HP")
-                                        .font(.system(size: 9, weight: .bold, design: .monospaced))
-                                        .foregroundStyle(.white.opacity(0.6))
+                                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                        .foregroundStyle(playerHPFraction < 0.25 ? Theme.danger : .white.opacity(0.75))
+                                    Spacer()
+                                    Text("\(max(0, playerHP)) / \(playerMaxHP)")
+                                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                                        .foregroundStyle(.white)
+                                        .monospacedDigit()
                                 }
-                                Spacer()
-                                Text("\(max(0, playerHP)) / \(playerMaxHP)")
-                                    .font(.system(size: 10, weight: .black, design: .monospaced))
-                                    .foregroundStyle(.white.opacity(0.9))
-                            }
 
-                            GeometryReader { barGeo in
-                                ZStack(alignment: .leading) {
-                                    RoundedRectangle(cornerRadius: 6).fill(Color.black.opacity(0.7))
-                                    RoundedRectangle(cornerRadius: 6)
-                                        .fill(LinearGradient(
-                                            colors: playerHPFraction < 0.25
-                                                ? [Color.red, Color.orange]
-                                                : [characterClass.themeColor, characterClass.themeColor.opacity(0.7)],
-                                            startPoint: .leading, endPoint: .trailing
-                                        ))
-                                        .frame(width: max(0, CGFloat(playerHPFraction) * barGeo.size.width))
-                                        .animation(.spring(response: 0.4), value: playerHP)
-                                        .glow(color: (playerHPFraction < 0.25 ? Color.red : characterClass.themeColor).opacity(0.5), radius: 4)
-                                }
+                                CombatHealthBarView(
+                                    currentHP: max(0, playerHP),
+                                    maxHP: max(1, playerMaxHP),
+                                    colors: playerHPFraction < 0.25
+                                        ? [Theme.danger, Theme.warning]
+                                        : [characterClass.themeColor, Theme.mossBright],
+                                    height: 11,
+                                    showCriticalPulse: playerHPFraction < 0.25
+                                )
                             }
-                            .frame(height: 12)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                        .background(
-                            LinearGradient(
-                                colors: [Color.black.opacity(0.0), Color.black.opacity(0.85)],
-                                startPoint: .top, endPoint: .bottom
+                            .padding(.horizontal, 16)
+                            .padding(.top, 8)
+                            .padding(.bottom, max(geo.safeAreaInsets.bottom + 8, 14))
+                            .background(
+                                LinearGradient(
+                                    colors: [.clear, Color.black.opacity(0.88)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
                             )
-                        )
+                        }
                     }
-                    .frame(height: geo.size.height * 0.5)
+                    .frame(height: geo.size.height * 0.52)
                     .clipped()
                 }
-                // Full-screen transition overlay — covers gray camera freeze between battle end and result screen
-                if playerDefeated {
-                    LinearGradient(
-                        colors: [Color.red.opacity(0.7), Color.black],
-                        startPoint: .top, endPoint: .bottom
-                    )
-                    .ignoresSafeArea()
-                    .transition(.opacity)
 
-                    VStack(spacing: 20) {
+                if playerDefeated {
+                    LinearGradient(colors: [Theme.danger.opacity(0.75), Color.black], startPoint: .top, endPoint: .bottom)
+                        .ignoresSafeArea()
+                    VStack(spacing: 16) {
                         Image(systemName: "heart.slash.fill")
-                            .font(.system(size: 60, weight: .bold))
+                            .font(.system(size: 56, weight: .bold))
                             .foregroundStyle(.white)
-                            .shadow(color: .red, radius: 20)
                         Text("DEFEATED")
-                            .font(.system(size: 36, weight: .black, design: .monospaced))
+                            .font(.system(size: 34, weight: .black, design: .monospaced))
                             .foregroundStyle(.white)
-                            .tracking(4)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .transition(.opacity)
                 }
 
                 if bossDefeated {
-                    LinearGradient(
-                        colors: [boss.element.color.opacity(0.6), Color.black],
-                        startPoint: .top, endPoint: .bottom
-                    )
-                    .ignoresSafeArea()
-                    .transition(.opacity)
-
-                    VStack(spacing: 20) {
+                    LinearGradient(colors: [Theme.kingdomGold.opacity(0.65), Color.black], startPoint: .top, endPoint: .bottom)
+                        .ignoresSafeArea()
+                    VStack(spacing: 16) {
                         Image(systemName: "trophy.fill")
-                            .font(.system(size: 60, weight: .bold))
-                            .foregroundStyle(.yellow)
-                            .shadow(color: .yellow, radius: 20)
+                            .font(.system(size: 56, weight: .bold))
+                            .foregroundStyle(Theme.kingdomGoldBright)
                         Text("VICTORY!")
-                            .font(.system(size: 36, weight: .black, design: .monospaced))
+                            .font(.system(size: 34, weight: .black, design: .monospaced))
                             .foregroundStyle(.white)
-                            .tracking(4)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .transition(.opacity)
                 }
             }
         }
         .ignoresSafeArea()
         .onAppear {
-            startBossAttackTimer()
-            withAnimation { bossPulse = true }
             vm.cameraManager.checkPermission()
+        }
+        .task(id: hasLockedPlayerOnce) {
+            guard hasLockedPlayerOnce else { return }
+            let leadTime: TimeInterval = 0.92
+            let waitBeforeTelegraph = max(0.6, boss.attackInterval - leadTime)
+            while !Task.isCancelled && !bossDefeated && !playerDefeated {
+                try? await Task.sleep(for: .seconds(waitBeforeTelegraph))
+                guard !Task.isCancelled && !bossDefeated && !playerDefeated else { break }
+                withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
+                    bossAttackTelegraph = true
+                }
+                try? await Task.sleep(for: .seconds(leadTime))
+                guard !Task.isCancelled && !bossDefeated && !playerDefeated else { break }
+                bossAttackTelegraph = false
+                performBossStrike()
+            }
         }
         .onDisappear {
             bossAttackTimer?.invalidate()
+            bossAttackTimer = nil
             vm.cameraManager.stopSession()
+        }
+        .onChange(of: vm.isPersonDetected) { _, detected in
+            if detected {
+                hasLockedPlayerOnce = true
+            }
         }
         .onChange(of: vm.bossCurrentHP) { _, hp in
             if hp <= 0 && !bossDefeated && !playerDefeated {
@@ -951,75 +876,100 @@ struct BossRaidCameraView: View {
         .onChange(of: vm.repCount) { _, newCount in
             if newCount > lastRepCount {
                 lastRepCount = newCount
+                hasLockedPlayerOnce = true
+                bossHitTrigger += 1
                 spawnHitNumber()
             }
         }
+        .sensoryFeedback(.increase, trigger: vm.repCount)
+        .confirmationDialog("Flee Boss Raid?", isPresented: $showFleeConfirm, titleVisibility: .visible) {
+            Button("Retreat", role: .destructive) {
+                bossAttackTimer?.invalidate()
+                vm.cameraManager.stopSession()
+                let dealt = max(0, boss.maxHP - vm.bossCurrentHP)
+                onExit(dealt)
+            }
+            Button("Keep Fighting", role: .cancel) {}
+        } message: {
+            Text("Leaving now ends this raid challenge.")
+        }
     }
-
-
 
     private func spawnHitNumber() {
         let power = FirebaseService.shared.currentCharacter?.combatPower ?? 100
         let dmg = max(10, Int(Double(power) * 0.18))
-        let isCrit = Int.random(in: 1...5) == 1
-        let xOff = CGFloat.random(in: -50...50)
+        let isCrit = (vm.repCount % 5) == 0 || vm.activeCombo >= 1.5
+        let xOff = CGFloat(((vm.repCount * 37) % 90) - 45)
         let hit = BossHitNumber(
             value: isCrit ? dmg * 2 : dmg,
             isCrit: isCrit,
             xOffset: xOff,
             yOffset: 0,
-            opacity: 1.0
+            opacity: 1.0,
+            scale: isCrit ? 1.35 : 1.0
         )
         floatingHits.append(hit)
         let id = hit.id
-        withAnimation(.easeOut(duration: 1.0)) {
+        withAnimation(.easeOut(duration: 0.95)) {
             if let idx = floatingHits.firstIndex(where: { $0.id == id }) {
-                floatingHits[idx].yOffset = -70
+                floatingHits[idx].yOffset = -72
+                floatingHits[idx].xOffset = xOff * 1.45
+                floatingHits[idx].scale = isCrit ? 1.0 : 0.92
                 floatingHits[idx].opacity = 0
             }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(1000))
             floatingHits.removeAll { $0.id == id }
         }
     }
 
-    private func startBossAttackTimer() {
-        bossAttackTimer = Timer.scheduledTimer(withTimeInterval: boss.attackInterval, repeats: true) { _ in
-            DispatchQueue.main.async {
-                guard !bossDefeated && !playerDefeated else { return }
-                let dmg = boss.attackPower + Int.random(in: -3...5)
-                playerHP = max(0, playerHP - dmg)
+    private func startBossAttackTimer() {}
 
-                // Flash red
-                withAnimation(.easeOut(duration: 0.15)) {
-                    playerDamageFlash = true
-                    if dmg > 0 {
-                        damageFlashText = "-\(dmg)"
-                        showDamageFlash = true
-                    }
-                }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                    withAnimation { playerDamageFlash = false }
-                }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                    withAnimation { showDamageFlash = false }
-                }
+    private func performBossStrike() {
+        guard !bossDefeated && !playerDefeated && hasLockedPlayerOnce else { return }
+        let defenseReduction = (FirebaseService.shared.currentCharacter?.totalDefense ?? 0) / 10
+        let raw = boss.attackPower + Int.random(in: -2...4)
+        let dmg = max(3, raw - defenseReduction)
+        playerHP = max(0, playerHP - dmg)
+        HapticManager.heavy()
+
+        withAnimation(.easeOut(duration: 0.15)) {
+            playerDamageFlash = true
+            bossAttackFlash = true
+            damageFlashText = "-\(dmg)"
+            showDamageFlash = true
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(650))
+            withAnimation {
+                playerDamageFlash = false
+                bossAttackFlash = false
+            }
+            try? await Task.sleep(for: .milliseconds(450))
+            withAnimation {
+                showDamageFlash = false
             }
         }
     }
 
     private func triggerVictory() {
-        let damageDealt = boss.maxHP - max(0, vm.bossCurrentHP)
-        let xp = boss.xpReward
+        let damageDealt = max(0, boss.maxHP - max(0, vm.bossCurrentHP))
+        let clanXPMult = FirebaseService.shared.userClan?.xpMultiplier ?? 1.0
+        let xp = Int(Double(boss.xpReward) * clanXPMult)
         let gold = boss.goldReward
 
         if var char = FirebaseService.shared.currentCharacter {
             _ = char.addXP(xp)
             char.gold += gold
+            char.recordWorkoutStreak()
             FirebaseService.shared.syncCharacter(char)
         }
+        DailyQuestStore.shared.recordGoldEarned(gold)
+        HapticManager.success()
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(1200))
             onComplete(BossRaidResult(
                 victory: true,
                 repsCompleted: vm.repCount,
@@ -1032,9 +982,11 @@ struct BossRaidCameraView: View {
     }
 
     private func triggerDefeat() {
-        let damageDealt = boss.maxHP - max(0, vm.bossCurrentHP)
+        let damageDealt = max(0, boss.maxHP - max(0, vm.bossCurrentHP))
+        HapticManager.warning()
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(900))
             onComplete(BossRaidResult(
                 victory: false,
                 repsCompleted: vm.repCount,
@@ -1058,121 +1010,96 @@ struct BossRaidResultScreen: View {
     let onPlayAgain: () -> Void
     let onExit: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appear = false
+    @State private var sharePayload: RPGShareCardPayload? = nil
 
     var body: some View {
         ZStack {
-            // Background
-            Color.black.ignoresSafeArea()
-
-            if result.victory {
-                LinearGradient(
-                    colors: [boss.element.color.opacity(0.4), Color(red: 0.1, green: 0.1, blue: 0.15)],
-                    startPoint: .top, endPoint: .bottom
-                )
+            AnimatedBackgroundView(backgroundType: .arena, isAnimated: false)
                 .ignoresSafeArea()
-            } else {
-                LinearGradient(
-                    colors: [Color.red.opacity(0.4), Color(red: 0.15, green: 0.05, blue: 0.05)],
-                    startPoint: .top, endPoint: .bottom
-                )
-                .ignoresSafeArea()
-            }
 
-            VStack(spacing: 28) {
-                Spacer()
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 22) {
+                    VStack(spacing: 8) {
+                        Text(LocalizedStringKey(result.victory ? "BOSS DEFEATED!" : "DEFEATED!"))
+                            .font(.system(size: 28, weight: .black, design: .monospaced))
+                            .foregroundStyle(result.victory ? Theme.kingdomGoldBright : Theme.danger)
 
-                // Victory/Defeat title
-                VStack(spacing: 8) {
-                    Text(result.victory ? "🏆" : "💀")
-                        .font(.system(size: 64))
-                        .scaleEffect(appear ? 1.0 : 0.5)
-                        .animation(.spring(response: 0.5, dampingFraction: 0.6).delay(0.1), value: appear)
-
-                    Text(result.victory ? "BOSS DEFEATED!" : "DEFEATED!")
-                        .font(.system(size: 26, weight: .black, design: .monospaced))
-                        .foregroundColor(result.victory ? boss.element.color : .red)
-                        .glow(color: (result.victory ? boss.element.color : Color.red).opacity(0.5), radius: 10)
-
-                    Text(result.victory ? boss.name.uppercased() + " HAS FALLEN" : "YOU WERE SLAIN BY " + boss.name.uppercased())
-                        .font(.system(size: 10, design: .monospaced))
-                        .foregroundColor(.white.opacity(0.5))
-                        .multilineTextAlignment(.center)
-                        .tracking(1)
-                }
-                .opacity(appear ? 1 : 0)
-                .animation(.easeOut(duration: 0.5).delay(0.2), value: appear)
-
-                // Boss image
-                Image(boss.imageName)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(height: 160)
-                    .opacity(result.victory ? 0.5 : 1.0)
-                    .saturation(result.victory ? 0.3 : 1.0)
-                    .overlay(
-                        result.victory ? AnyView(
-                            LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .top, endPoint: .bottom)
-                        ) : AnyView(Color.clear)
-                    )
+                        Text(result.victory ? boss.name.uppercased() + " HAS FALLEN" : "YOU WERE SLAIN BY " + boss.name.uppercased())
+                            .font(.system(size: 12, design: .monospaced))
+                            .foregroundStyle(Theme.textSecondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.top, 26)
                     .opacity(appear ? 1 : 0)
-                    .animation(.easeOut(duration: 0.6).delay(0.3), value: appear)
 
-                // Stats grid
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
-                    ResultStatCard(title: "REPS DONE", value: "\(result.repsCompleted)", icon: "bolt.fill", color: characterClass.themeColor)
-                    ResultStatCard(title: "DAMAGE DEALT", value: "\(result.damageDealt)", icon: "flame.fill", color: boss.element.color)
-                    if result.victory {
-                        ResultStatCard(title: "XP EARNED", value: "+\(result.xpEarned)", icon: "star.fill", color: .yellow)
-                        ResultStatCard(title: "GOLD EARNED", value: "+\(result.goldEarned)", icon: "circle.circle.fill", color: .orange)
-                    } else {
-                        ResultStatCard(title: "BOSS HP LEFT", value: "\(result.bossMaxHP - result.damageDealt)", icon: "heart.fill", color: .red)
-                        ResultStatCard(title: "DAMAGE %", value: "\(Int(Double(result.damageDealt)/Double(result.bossMaxHP)*100))%", icon: "chart.bar.fill", color: .purple)
-                    }
-                }
-                .padding(.horizontal)
-                .opacity(appear ? 1 : 0)
-                .offset(y: appear ? 0 : 20)
-                .animation(.spring(response: 0.5).delay(0.4), value: appear)
+                    Image(boss.imageName)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(height: 150)
+                        .saturation(result.victory ? 0.35 : 1.0)
+                        .opacity(result.victory ? 0.7 : 1.0)
 
-                Spacer()
-
-                // Action buttons
-                VStack(spacing: 12) {
-                    Button(action: onPlayAgain) {
-                        HStack(spacing: 10) {
-                            Image(systemName: "arrow.clockwise")
-                            Text("TRY AGAIN")
-                                .fontWeight(.black)
-                                .tracking(1)
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                        ResultStatCard(title: "REPS DONE", value: "\(result.repsCompleted)", icon: "bolt.fill", color: characterClass.themeColor)
+                        ResultStatCard(title: "DAMAGE DEALT", value: "\(result.damageDealt)", icon: "flame.fill", color: boss.element.color)
+                        if result.victory {
+                            ResultStatCard(title: "XP EARNED", value: "+\(result.xpEarned)", icon: "star.fill", color: Theme.success)
+                            ResultStatCard(title: "GOLD EARNED", value: "+\(result.goldEarned)", icon: Theme.goldCoinIcon, color: Theme.kingdomGoldBright)
+                        } else {
+                            let pct = result.bossMaxHP > 0 ? Int(Double(result.damageDealt) / Double(result.bossMaxHP) * 100) : 0
+                            ResultStatCard(title: "BOSS HP LEFT", value: "\(max(0, result.bossMaxHP - result.damageDealt))", icon: "heart.fill", color: Theme.danger)
+                            ResultStatCard(title: "DAMAGE %", value: "\(pct)%", icon: "chart.bar.fill", color: Theme.kingdomGold)
                         }
-                        .font(.system(.subheadline, design: .monospaced))
-                        .frame(maxWidth: .infinity)
-                        .padding(16)
-                        .background(result.victory ? boss.element.color : Color.red)
-                        .foregroundColor(.white)
-                        .cornerRadius(16)
-                        .shadow(color: (result.victory ? boss.element.color : Color.red).opacity(0.4), radius: 10, y: 4)
                     }
-                    .buttonStyle(TactileButtonStyle())
 
-                    Button(action: onExit) {
-                        Text("BACK TO ARENA")
-                            .font(.system(.subheadline, design: .monospaced))
-                            .fontWeight(.bold)
-                            .foregroundColor(.white.opacity(0.6))
-                            .padding(14)
+                    VStack(spacing: 12) {
+                        Button(action: {
+                            let char = FirebaseService.shared.currentCharacter
+                            sharePayload = RPGShareCardPayload(
+                                headline: result.victory ? "BOSS SLAYER" : "RAID LOG",
+                                subtitle: "\(boss.name) · \(characterClass.rawValue)",
+                                heroName: char?.username ?? "Hero",
+                                heroClass: characterClass,
+                                level: char?.level ?? 1,
+                                metricValue: "\(result.damageDealt)",
+                                metricLabel: "BOSS DAMAGE DEALT",
+                                funComparison: "\(result.repsCompleted) \(characterClass.primaryExercise) unleashed in battle",
+                                xpGained: result.xpEarned,
+                                goldGained: result.goldEarned,
+                                streakDays: char?.unwrappedStreak ?? 1
+                            )
+                        }) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "square.and.arrow.up")
+                                Text("SHARE RAID REPORT")
+                            }
+                        }
+                        .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.kingdomGoldBright, biome: .royalKingdom))
+
+                        Button(action: onPlayAgain) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "arrow.clockwise")
+                                Text("TRY AGAIN")
+                            }
+                        }
+                        .buttonStyle(KingdomGoldButtonStyle())
+
+                        Button("BACK TO ARENA", action: onExit)
+                            .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.textSecondary, biome: .tavernMoss))
                     }
+                    .padding(.bottom, 32)
                 }
-                .padding(.horizontal)
-                .padding(.bottom, 50)
-                .opacity(appear ? 1 : 0)
-                .animation(.easeOut(duration: 0.5).delay(0.6), value: appear)
+                .padding(.horizontal, 20)
+                .readableContainer(maxWidth: 520)
             }
         }
         .task {
-            try? await Task.sleep(nanoseconds: 100_000_000)
-            withAnimation { appear = true }
+            withAnimation(reduceMotion ? nil : Theme.Motion.snappy) { appear = true }
+        }
+        .sheet(item: $sharePayload) { payload in
+            RPGShareReceiptSheet(payload: payload)
         }
     }
 }
@@ -1188,40 +1115,37 @@ struct ResultStatCard: View {
     let color: Color
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             ZStack {
                 Circle()
-                    .fill(color.opacity(0.15))
+                    .fill(color.opacity(0.16))
                     .frame(width: 40, height: 40)
                 Image(systemName: icon)
                     .font(.system(size: 16, weight: .bold))
-                    .foregroundColor(color)
+                    .foregroundStyle(color)
             }
-            .glow(color: color.opacity(0.35), radius: 5)
 
             Text(value)
                 .font(.system(size: 20, weight: .black, design: .monospaced))
-                .foregroundColor(.white)
+                .foregroundStyle(.white)
+                .monospacedDigit()
 
-            Text(title)
-                .font(.system(size: 8, weight: .bold, design: .monospaced))
-                .foregroundColor(.white.opacity(0.45))
-                .tracking(1)
+            Text(LocalizedStringKey(title))
+                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                .foregroundStyle(Theme.textSecondary)
+                .tracking(0.8)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 16)
-        .background(Color.white.opacity(0.05))
-        .cornerRadius(16)
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(color.opacity(0.25), lineWidth: 1))
+        .tavernCard(cornerRadius: 16, padding: 14, accentColor: color, showMoss: false)
     }
 }
 
-// Helper model for floating hit numbers on boss
 struct BossHitNumber: Identifiable {
     let id = UUID()
     let value: Int
     let isCrit: Bool
-    let xOffset: CGFloat
+    var xOffset: CGFloat
     var yOffset: CGFloat
     var opacity: Double
+    var scale: CGFloat = 1.0
 }

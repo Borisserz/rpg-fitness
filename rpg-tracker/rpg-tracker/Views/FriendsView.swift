@@ -3,129 +3,114 @@ import SwiftUI
 struct FriendsView: View {
     @StateObject private var vm = FriendsVM()
     @Environment(\.dismiss) var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject var firebaseService: FirebaseService
     @EnvironmentObject var multiplayerService: MultiplayerService
-    
+
     @State private var showTeamLobby = false
     @State private var pendingTeamInviteUids: [String] = []
+    @State private var friendToRemove: Character? = nil
     @FocusState private var searchFocused: Bool
-    
+
     var isEmbedded: Bool = false
-    
+
     var body: some View {
         ZStack {
             if !isEmbedded {
-                AnimatedBackgroundView(backgroundType: .tavern)
+                AnimatedBackgroundView(backgroundType: .tavern, isAnimated: false)
             }
-            
+
             VStack(spacing: 0) {
-                // Header
-                HStack {
-                    if !isEmbedded {
-                        Button(action: { dismiss() }) {
-                            Image(systemName: "chevron.left")
-                                .font(.title3.bold())
-                                .foregroundStyle(Theme.textPrimary)
-                                .padding(12)
-                                .background(ObsidianSurfaceBackground(cornerRadius: 24, opacity: 0.88))
-                                .clipShape(Circle())
+                if !isEmbedded {
+                    HStack {
+                        RPGCloseButton(action: { dismiss() }, biome: .tavernMoss)
+
+                        Spacer()
+
+                        VStack(spacing: 2) {
+                            Text("FRIENDS")
+                                .font(.system(.headline, design: .monospaced).weight(.black))
+                                .foregroundStyle(Theme.kingdomGoldBright)
+                            if !vm.friendRequests.isEmpty {
+                                Text("\(vm.friendRequests.count) request\(vm.friendRequests.count > 1 ? "s" : "")")
+                                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(Theme.warning)
+                            }
                         }
-                        .buttonStyle(TactileButtonStyle())
-                    } else {
-                        // Spacer to keep layout balanced
-                        Color.clear.frame(width: 44, height: 44)
+
+                        Spacer()
+
+                        shareInviteLinkButton
                     }
-                    
-                    Spacer()
-                    
-                    VStack(spacing: 2) {
-                        Text("FRIENDS")
-                            .font(.system(.headline, design: .monospaced))
-                            .fontWeight(.black)
-                            .foregroundStyle(Theme.textPrimary)
+                    .padding(.horizontal)
+                    .padding(.top, 16)
+                    .padding(.bottom, 12)
+                } else {
+                    HStack {
                         if !vm.friendRequests.isEmpty {
-                            Text("\(vm.friendRequests.count) request\(vm.friendRequests.count > 1 ? "s" : "")")
-                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            Text("\(vm.friendRequests.count) FRIEND REQUEST\(vm.friendRequests.count > 1 ? "S" : "")")
+                                .font(.system(size: 11, weight: .black, design: .monospaced))
                                 .foregroundStyle(Theme.warning)
+                        } else {
+                            Text("FIND TAVERN ALLIES")
+                                .font(.system(size: 11, weight: .black, design: .monospaced))
+                                .foregroundStyle(Theme.textSecondary)
                         }
+                        Spacer()
+                        shareInviteLinkButton
                     }
-                    
-                    Spacer()
-                    
-                    // Share invite link
-                    if let char = firebaseService.currentCharacter {
-                        let inviteUrl = URL(string: "rpgfitness://friend?uid=\(char.id)")!
-                        ShareLink(
-                            item: inviteUrl,
-                            subject: Text("RPG Fitness — Add me!"),
-                            message: Text("Tap to add me as a friend in RPG Fitness!")
-                        ) {
-                            Image(systemName: "person.badge.plus")
-                                .font(.title3.bold())
-                                .foregroundStyle(Theme.primary)
-                                .padding(12)
-                                .background(Theme.primary.opacity(0.12))
-                                .clipShape(Circle())
-                        }
-                    }
+                    .padding(.horizontal)
+                    .padding(.top, 8)
+                    .padding(.bottom, 8)
                 }
-                .padding(.horizontal)
-                .padding(.top, 16)
-                .padding(.bottom, 12)
-                
+
                 // Search bar
                 HStack(spacing: 10) {
                     Image(systemName: vm.searchIsLoading ? "arrow.triangle.2.circlepath" : "magnifyingglass")
-                        .foregroundStyle(Theme.textSecondary)
+                        .foregroundStyle(Theme.kingdomGold)
                         .font(.body.bold())
-                        .rotationEffect(.degrees(vm.searchIsLoading ? 360 : 0))
-                        .animation(vm.searchIsLoading ? .linear(duration: 1).repeatForever(autoreverses: false) : .default, value: vm.searchIsLoading)
-                    
+
                     TextField("Search by username or ID", text: $vm.searchText)
                         .font(.system(.body, design: .default))
                         .foregroundStyle(Theme.textPrimary)
                         .focused($searchFocused)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
-                    
+
                     if !vm.searchText.isEmpty {
                         Button { vm.searchText = "" } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .foregroundStyle(Theme.textSecondary)
+                                .frame(width: 36, height: 36)
                         }
-                        .buttonStyle(PlainButtonStyle())
+                        .buttonStyle(.plain)
                     }
                 }
-                .padding(14)
-                .background(
-                    ObsidianSurfaceBackground(
-                        cornerRadius: 14,
-                        accentColor: searchFocused ? Theme.primary : nil,
-                        opacity: 0.90
-                    )
+                .padding(.horizontal, 14)
+                .frame(minHeight: 46)
+                .tavernCard(
+                    cornerRadius: 14,
+                    padding: 0,
+                    accentColor: searchFocused ? Theme.kingdomGoldBright : nil,
+                    showMoss: false
                 )
                 .padding(.horizontal)
                 .padding(.bottom, 12)
-                
-                // Content
+
                 if vm.isLoading && vm.friends.isEmpty && vm.friendRequests.isEmpty {
                     Spacer()
                     ProgressView()
-                        .tint(Theme.primary)
+                        .tint(Theme.kingdomGoldBright)
                     Spacer()
                 } else {
-                    ScrollView {
-                        LazyVStack(spacing: 24) {
-                            // Search results
+                    ScrollView(showsIndicators: false) {
+                        LazyVStack(spacing: 20) {
                             if !vm.searchText.isEmpty {
                                 searchResultsSection
                             } else {
-                                // Friend requests
                                 if !vm.friendRequests.isEmpty {
                                     requestsSection
                                 }
-                                
-                                // Friends list
                                 friendsListSection
                             }
                         }
@@ -134,6 +119,7 @@ struct FriendsView: View {
                     }
                 }
             }
+            .readableContainer()
         }
         .sheet(isPresented: $showTeamLobby) {
             TeamLobbyView(onBattleStarted: { dismiss() })
@@ -143,25 +129,67 @@ struct FriendsView: View {
         .onChange(of: multiplayerService.activeBattle) { _, battle in
             if battle != nil { dismiss() }
         }
+        .alert(
+            "Remove \(friendToRemove?.username ?? "Friend")?",
+            isPresented: Binding(
+                get: { friendToRemove != nil },
+                set: { if !$0 { friendToRemove = nil } }
+            )
+        ) {
+            Button("Remove Friend", role: .destructive) {
+                if let target = friendToRemove {
+                    Task { await firebaseService.removeFriendByUid(target.id) }
+                    HapticManager.medium()
+                }
+                friendToRemove = nil
+            }
+            Button("Cancel", role: .cancel) { friendToRemove = nil }
+        } message: {
+            Text("You can always send them a new friend request later.")
+        }
     }
-    
-    // MARK: - Search Results Section
+
+    @ViewBuilder
+    private var shareInviteLinkButton: some View {
+        if let char = firebaseService.currentCharacter,
+           let inviteUrl = URL(string: "rpgfitness://friend?uid=\(char.id)") {
+            ShareLink(
+                item: inviteUrl,
+                subject: Text("RPG Fitness — Add me!"),
+                message: Text("Tap to add me as a friend in RPG Fitness!")
+            ) {
+                HStack(spacing: 6) {
+                    Image(systemName: "person.badge.plus")
+                        .font(.system(size: 14, weight: .bold))
+                    Text("Invite")
+                        .font(.system(size: 12, weight: .bold, design: .monospaced))
+                }
+                .foregroundStyle(Theme.kingdomGoldBright)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .background(Theme.royalObsidian.opacity(0.9))
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(Theme.kingdomGold.opacity(0.45), lineWidth: 1))
+            }
+        }
+    }
+
     @ViewBuilder
     private var searchResultsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("SEARCH RESULTS")
-                    .font(.system(size: 10, weight: .black, design: .monospaced))
+                    .font(.system(size: 11, weight: .black, design: .monospaced))
                     .foregroundStyle(Theme.textSecondary)
-                    .tracking(2)
+                    .tracking(1.6)
                 Spacer()
                 if !vm.searchResults.isEmpty {
                     Text("\(vm.searchResults.count) found")
-                        .font(.system(size: 10, design: .monospaced))
+                        .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(Theme.textSecondary)
                 }
             }
-            
+
             if vm.searchText.count < 2 {
                 Text("Type at least 2 characters to search")
                     .font(.system(size: 13, design: .monospaced))
@@ -171,7 +199,7 @@ struct FriendsView: View {
             } else if vm.searchIsLoading {
                 HStack {
                     Spacer()
-                    ProgressView()
+                    ProgressView().tint(Theme.kingdomGoldBright)
                     Spacer()
                 }
                 .padding(.top, 20)
@@ -179,7 +207,7 @@ struct FriendsView: View {
                 VStack(spacing: 8) {
                     Image(systemName: "person.slash")
                         .font(.largeTitle)
-                        .foregroundStyle(Theme.textSecondary.opacity(0.4))
+                        .foregroundStyle(Theme.textMuted)
                     Text("No players found for \"\(vm.searchText)\"")
                         .font(.system(size: 13, design: .monospaced))
                         .foregroundStyle(Theme.textSecondary)
@@ -193,49 +221,44 @@ struct FriendsView: View {
             }
         }
     }
-    
-    // MARK: - Friend Requests Section
+
     @ViewBuilder
     private var requestsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("FRIEND REQUESTS", systemImage: "bell.badge.fill")
-                .font(.system(size: 10, weight: .black, design: .monospaced))
+                .font(.system(size: 11, weight: .black, design: .monospaced))
                 .foregroundStyle(Theme.warning)
-                .tracking(2)
-            
+                .tracking(1.6)
+
             ForEach(vm.friendRequests) { req in
                 friendRequestRow(char: req)
             }
         }
     }
-    
-    // MARK: - Friends List Section
+
     @ViewBuilder
     private var friendsListSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("MY SQUAD (\(vm.friends.count))")
-                    .font(.system(size: 10, weight: .black, design: .monospaced))
-                    .foregroundStyle(Theme.textSecondary)
-                    .tracking(2)
-                Spacer()
-            }
-            
+            Text("MY SQUAD (\(vm.friends.count))")
+                .font(.system(size: 11, weight: .black, design: .monospaced))
+                .foregroundStyle(Theme.textSecondary)
+                .tracking(1.6)
+
             if vm.friends.isEmpty {
                 VStack(spacing: 12) {
                     Image(systemName: "person.2.slash")
                         .font(.system(size: 40))
-                        .foregroundStyle(Theme.textSecondary.opacity(0.3))
+                        .foregroundStyle(Theme.textMuted)
                     Text("No allies yet.")
                         .font(.system(.headline, design: .monospaced))
-                        .foregroundStyle(Theme.textSecondary.opacity(0.5))
-                    Text("Search for players to send friend requests!")
+                        .foregroundStyle(Theme.textSecondary)
+                    Text("Search for players or tap Invite to add Tavern allies!")
                         .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(Theme.textSecondary.opacity(0.4))
+                        .foregroundStyle(Theme.textMuted)
                         .multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.top, 40)
+                .padding(.top, 36)
             } else {
                 ForEach(vm.friends) { friend in
                     friendRow(char: friend)
@@ -243,147 +266,148 @@ struct FriendsView: View {
             }
         }
     }
-    
-    // MARK: - Search Result Row
+
     @ViewBuilder
     private func searchResultRow(player: Character) -> some View {
         let alreadyFriend = vm.isFriend(player.id)
         let pending = vm.hasPendingRequest(to: player.id)
         let incomingReq = vm.isIncomingRequest(from: player.id)
-        
-        HStack(spacing: 14) {
-            // Avatar
+
+        HStack(spacing: 12) {
             ZStack {
-                Circle()
-                    .fill(player.selectedClass.themeColor.opacity(0.15))
-                    .frame(width: 52, height: 52)
-                Image(systemName: "person.fill")
-                    .font(.title2)
-                    .foregroundStyle(player.selectedClass.themeColor)
+                if let av = player.avatarName, let uiImg = loadLocalAvatar(named: av) {
+                    Image(platformImage: uiImg)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 48, height: 48)
+                        .clipShape(Circle())
+                } else {
+                    Circle()
+                        .fill(player.selectedClass.themeColor.opacity(0.18))
+                        .frame(width: 48, height: 48)
+                    Image(systemName: player.selectedClass.iconName)
+                        .font(.title3)
+                        .foregroundStyle(player.selectedClass.themeColor)
+                }
             }
-            
+
             VStack(alignment: .leading, spacing: 3) {
                 Text(player.username)
-                    .font(.system(.subheadline, design: .default))
-                    .fontWeight(.bold)
+                    .font(.subheadline.weight(.bold))
                     .foregroundStyle(Theme.textPrimary)
                 HStack(spacing: 6) {
                     Text("Lv. \(player.level)")
                         .font(.system(size: 11, weight: .semibold, design: .monospaced))
                         .foregroundStyle(Theme.textSecondary)
-                    Text("•")
-                        .foregroundStyle(Theme.textSecondary.opacity(0.4))
-                    Text(player.selectedClass.rawValue)
+                    Text("•").foregroundStyle(Theme.textMuted)
+                    Text(LocalizedStringKey(player.selectedClass.rawValue))
                         .font(.system(size: 11, weight: .bold, design: .monospaced))
                         .foregroundStyle(player.selectedClass.themeColor)
                 }
             }
-            
+
             Spacer()
-            
-            // Action button
+
             if incomingReq {
                 Button { vm.acceptRequest(from: player.id) } label: {
                     Label("Accept", systemImage: "checkmark")
                         .font(.system(size: 12, weight: .bold, design: .monospaced))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(.green)
+                        .frame(minHeight: 40)
+                        .background(Theme.mossBright)
                         .clipShape(Capsule())
                 }
                 .buttonStyle(TactileButtonStyle())
             } else if alreadyFriend {
                 Label("Friends", systemImage: "checkmark.seal.fill")
-                    .font(.system(size: 11, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.green)
+                    .font(.system(size: 12, weight: .bold, design: .monospaced))
+                    .foregroundStyle(Theme.success)
             } else if pending {
                 Label("Pending", systemImage: "clock")
-                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .font(.system(size: 12, weight: .bold, design: .monospaced))
                     .foregroundStyle(Theme.warning)
             } else {
                 Button { vm.sendFriendRequest(to: player.id) } label: {
                     Label("Add", systemImage: "person.badge.plus")
                         .font(.system(size: 12, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Color(hex: "1B1206"))
                         .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(Theme.primary)
+                        .frame(minHeight: 40)
+                        .background(Theme.kingdomGoldBright)
                         .clipShape(Capsule())
                 }
                 .buttonStyle(TactileButtonStyle())
             }
         }
-        .obsidianCard(cornerRadius: 16, padding: 14, accentColor: player.selectedClass.themeColor)
+        .tavernCard(cornerRadius: 16, padding: 14, accentColor: player.selectedClass.themeColor, showMoss: false)
     }
-    
-    // MARK: - Friend Request Row
+
     @ViewBuilder
     private func friendRequestRow(char: Character) -> some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
             ZStack {
                 Circle()
-                    .fill(char.selectedClass.themeColor.opacity(0.15))
-                    .frame(width: 50, height: 50)
-                Image(systemName: "person.fill")
-                    .font(.title2)
+                    .fill(char.selectedClass.themeColor.opacity(0.18))
+                    .frame(width: 48, height: 48)
+                Image(systemName: char.selectedClass.iconName)
+                    .font(.title3)
                     .foregroundStyle(char.selectedClass.themeColor)
             }
-            
+
             VStack(alignment: .leading, spacing: 3) {
                 Text(char.username)
-                    .font(.system(.subheadline, design: .default))
-                    .fontWeight(.bold)
+                    .font(.subheadline.weight(.bold))
                     .foregroundStyle(Theme.textPrimary)
                 Text("Lv. \(char.level) • \(char.selectedClass.rawValue)")
                     .font(.system(size: 11, weight: .medium, design: .monospaced))
                     .foregroundStyle(char.selectedClass.themeColor)
             }
-            
+
             Spacer()
-            
+
             HStack(spacing: 10) {
                 Button(action: { vm.acceptRequest(from: char.id) }) {
                     Image(systemName: "checkmark")
                         .font(.body.bold())
                         .foregroundStyle(.white)
-                        .padding(11)
-                        .background(.green)
+                        .frame(width: 44, height: 44)
+                        .background(Theme.mossBright)
                         .clipShape(Circle())
                 }
                 .buttonStyle(TactileButtonStyle())
-                
+                .accessibilityLabel("Accept friend request")
+
                 Button(action: { vm.declineRequest(from: char.id) }) {
                     Image(systemName: "xmark")
                         .font(.body.bold())
                         .foregroundStyle(Theme.textSecondary)
-                        .padding(11)
-                        .background(Theme.cardBackground)
+                        .frame(width: 44, height: 44)
+                        .background(Theme.tavernWoodDark)
                         .clipShape(Circle())
                 }
                 .buttonStyle(TactileButtonStyle())
+                .accessibilityLabel("Decline friend request")
             }
         }
-        .obsidianCard(cornerRadius: 16, padding: 14, accentColor: Theme.warning)
+        .tavernCard(cornerRadius: 16, padding: 14, accentColor: Theme.warning, showMoss: false)
     }
-    
-    // MARK: - Friend Row
+
     @ViewBuilder
     private func friendRow(char: Character) -> some View {
-        HStack(spacing: 14) {
-            // Avatar with real online indicator
+        HStack(spacing: 12) {
             ZStack(alignment: .bottomTrailing) {
                 ZStack {
                     if let avatarName = char.avatarName, let uiImg = loadLocalAvatar(named: avatarName) {
                         Image(platformImage: uiImg)
                             .resizable()
                             .scaledToFill()
-                            .frame(width: 52, height: 52)
+                            .frame(width: 50, height: 50)
                             .clipShape(Circle())
                     } else {
                         Circle()
                             .fill(char.selectedClass.themeColor.opacity(0.18))
-                            .frame(width: 52, height: 52)
+                            .frame(width: 50, height: 50)
                         Image(systemName: char.selectedClass.iconName)
                             .font(.title3.bold())
                             .foregroundStyle(char.selectedClass.themeColor)
@@ -396,78 +420,86 @@ struct FriendsView: View {
                     .frame(width: 12, height: 12)
                     .overlay(Circle().stroke(Theme.background, lineWidth: 2))
             }
-            
+
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(char.username)
-                        .font(.system(.subheadline, design: .rounded))
-                        .fontWeight(.bold)
+                        .font(.subheadline.weight(.bold))
                         .foregroundStyle(Theme.textPrimary)
-                    Text(char.isOnline ? "ONLINE" : "OFFLINE")
-                        .font(.system(size: 8, weight: .bold, design: .monospaced))
+                        .lineLimit(1)
+                    Text(LocalizedStringKey(char.isOnline ? "ONLINE" : "OFFLINE"))
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
                         .foregroundStyle(char.isOnline ? Theme.success : Theme.textMuted)
                 }
                 HStack(spacing: 4) {
                     Text("Lv. \(char.level)")
                         .font(.system(size: 11, weight: .semibold, design: .monospaced))
                         .foregroundStyle(Theme.textSecondary)
-                    Text("•")
-                        .foregroundStyle(Theme.textSecondary.opacity(0.4))
-                    Text(char.selectedClass.rawValue)
+                    Text("•").foregroundStyle(Theme.textMuted)
+                    Text(LocalizedStringKey(char.selectedClass.rawValue))
                         .font(.system(size: 11, weight: .bold, design: .monospaced))
                         .foregroundStyle(char.selectedClass.themeColor)
                 }
             }
-            
-            Spacer()
-            
-            // Action buttons
-            HStack(spacing: 10) {
+
+            Spacer(minLength: 4)
+
+            HStack(spacing: 8) {
                 Button {
                     HapticManager.medium()
                     MultiplayerService.shared.challengeFriend(friendUid: char.id)
                     dismiss()
                 } label: {
-                    VStack(spacing: 3) {
+                    VStack(spacing: 2) {
                         Image(systemName: "bolt.fill")
                             .font(.caption.bold())
                         Text("1v1")
-                            .font(.system(size: 8, weight: .black, design: .monospaced))
+                            .font(.system(size: 10, weight: .black, design: .monospaced))
                     }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .background(
-                        LinearGradient(colors: [Theme.gold, Color(hex: "EA580C")], startPoint: .top, endPoint: .bottom)
-                    )
+                    .foregroundStyle(Color(hex: "1B1206"))
+                    .frame(width: 44, height: 44)
+                    .background(Theme.kingdomGoldBright)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(TactileButtonStyle())
-                
+                .accessibilityLabel("Challenge \(char.username) to 1v1")
+
                 Button {
                     HapticManager.medium()
                     pendingTeamInviteUids = [char.id]
                     MultiplayerService.shared.initTeamLobby()
-                    MultiplayerService.shared.sendTeamInvite(uid: char.id)
+                    MultiplayerService.shared.sendTeamInvite(uid: char.id, friendName: char.username)
                     showTeamLobby = true
                 } label: {
-                    VStack(spacing: 3) {
+                    VStack(spacing: 2) {
                         Image(systemName: "person.3.fill")
                             .font(.caption.bold())
                         Text("3v3")
-                            .font(.system(size: 8, weight: .black, design: .monospaced))
+                            .font(.system(size: 10, weight: .black, design: .monospaced))
                     }
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .background(
-                        LinearGradient(colors: [Theme.primary, Theme.accent], startPoint: .top, endPoint: .bottom)
-                    )
+                    .frame(width: 44, height: 44)
+                    .background(Theme.mossBright)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(TactileButtonStyle())
+                .accessibilityLabel("Invite \(char.username) to 3v3")
+
+                Button {
+                    HapticManager.warning()
+                    friendToRemove = char
+                } label: {
+                    Image(systemName: "person.crop.circle.badge.minus")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(Theme.danger)
+                        .frame(width: 40, height: 44)
+                        .background(Theme.danger.opacity(0.14))
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                .buttonStyle(TactileButtonStyle())
+                .accessibilityLabel("Remove \(char.username)")
             }
         }
-        .obsidianCard(cornerRadius: 16, padding: 14, accentColor: char.isOnline ? char.selectedClass.themeColor : nil)
+        .tavernCard(cornerRadius: 16, padding: 14, accentColor: char.isOnline ? char.selectedClass.themeColor : nil, showMoss: false)
     }
 }

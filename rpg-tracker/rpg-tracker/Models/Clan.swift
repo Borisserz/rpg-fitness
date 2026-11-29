@@ -59,4 +59,17 @@ struct Clan: Codable, Identifiable {
     var isFull: Bool {
         members.count >= maxMembers
     }
+
+    /// Real guild progression buffs unlocked by clan level.
+    var xpMultiplier: Double {
+        level >= 1 ? 1.10 : 1.0 // Lv 1+: +10% XP
+    }
+
+    var damageMultiplier: Double {
+        level >= 3 ? 1.10 : 1.0 // Lv 3+: +10% DMG
+    }
+
+    var bonusRaidHP: Int {
+        level >= 5 ? 35 : 0 // Lv 5+: +35 Max HP in PvE/PvP
+    }
 }

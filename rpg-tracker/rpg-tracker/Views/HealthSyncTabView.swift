@@ -1,16 +1,17 @@
 import SwiftUI
 import HealthKit
+#if canImport(UIKit)
+import UIKit
+#endif
 
-/// A rich Health Sync card used inside the Player Profile as a settings tab.
-/// Shows HealthKit authorization status, last sync time, step / calorie stats,
-/// and offers a manual re-sync button.
 struct HealthSyncTabView: View {
     @ObservedObject private var healthService = HealthKitService.shared
     @ObservedObject private var firebaseService = FirebaseService.shared
+    @Environment(\.openURL) private var openURL
 
     @State private var showRewards: Bool = false
     @State private var recentResult: HealthSyncResult? = nil
-    @State private var pulseAnimation: Bool = false
+    @State private var showPermissionHelp: Bool = false
 
     private var lastSyncText: String {
         guard let date = firebaseService.currentCharacter?.lastHealthSyncDate else {
@@ -23,149 +24,165 @@ struct HealthSyncTabView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            // Section header
             HStack {
                 Text("APPLE HEALTH SYNC")
                     .font(.system(.caption, design: .monospaced))
                     .fontWeight(.bold)
-                    .foregroundColor(Theme.textSecondary)
+                    .foregroundStyle(Theme.textSecondary)
                     .tracking(1.2)
 
                 Spacer()
 
-                // Authorization badge
-                HStack(spacing: 4) {
+                HStack(spacing: 5) {
                     Circle()
                         .fill(healthService.isAuthorized ? Theme.success : Theme.danger)
                         .frame(width: 7, height: 7)
-                        .scaleEffect(pulseAnimation && healthService.isAuthorized ? 1.3 : 1.0)
-                        .animation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true), value: pulseAnimation)
 
-                    Text(healthService.isAuthorized ? "CONNECTED" : "NOT AUTHORIZED")
-                        .font(.system(size: 9, weight: .black, design: .monospaced))
-                        .foregroundColor(healthService.isAuthorized ? Theme.success : Theme.danger)
+                    Text(LocalizedStringKey(healthService.isAuthorized ? "CONNECTED" : (healthService.isAvailable ? "NOT CONNECTED" : "UNAVAILABLE")))
+                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                        .foregroundStyle(healthService.isAuthorized ? Theme.success : Theme.danger)
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background((healthService.isAuthorized ? Theme.success : Theme.danger).opacity(0.12))
-                .cornerRadius(8)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background((healthService.isAuthorized ? Theme.success : Theme.danger).opacity(0.14))
+                .clipShape(Capsule())
                 .overlay(
-                    RoundedRectangle(cornerRadius: 8)
-                        .stroke((healthService.isAuthorized ? Theme.success : Theme.danger).opacity(0.3), lineWidth: 1)
+                    Capsule()
+                        .stroke((healthService.isAuthorized ? Theme.success : Theme.danger).opacity(0.35), lineWidth: 1)
                 )
             }
 
-            // Main sync card
             VStack(spacing: 0) {
-                // Status row
-                HStack(spacing: 16) {
+                HStack(spacing: 14) {
                     ZStack {
                         Circle()
-                            .fill(Theme.danger.opacity(0.15))
+                            .fill(Theme.danger.opacity(0.16))
                             .frame(width: 48, height: 48)
 
                         Image(systemName: "heart.text.square.fill")
                             .font(.title2)
-                            .foregroundColor(Theme.danger)
+                            .foregroundStyle(Theme.danger)
                             .symbolEffect(.pulse, options: .repeating, isActive: healthService.isSyncing)
                     }
-                    .glow(color: Theme.danger.opacity(0.3), radius: 6)
 
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(healthService.isSyncing ? "Syncing…" : (healthService.isAuthorized ? "Health Connected" : "Connect Apple Health"))
-                            .font(.system(.subheadline, design: .default))
-                            .fontWeight(.bold)
-                            .foregroundColor(Theme.textPrimary)
+                        Text(LocalizedStringKey(healthService.isSyncing ? "Syncing..." : (healthService.isAuthorized ? "Health Connected" : "Connect Apple Health")))
+                            .font(.system(.subheadline, design: .rounded).weight(.bold))
+                            .foregroundStyle(Theme.textPrimary)
 
-                        Text(healthService.isAuthorized ? "Last sync: \(lastSyncText)" : "Earn XP, gold & energy from real workouts")
-                            .font(.system(.caption2, design: .monospaced))
-                            .foregroundColor(Theme.textMuted)
+                        if healthService.isAuthorized {
+                            Text("Last sync: \(lastSyncText)")
+                                .font(.system(.caption, design: .rounded))
+                                .foregroundStyle(Theme.textSecondary)
+                        } else {
+                            Text("Earn XP, Energy, Gold & World Boss DMG")
+                                .font(.system(.caption, design: .rounded))
+                                .foregroundStyle(Theme.textSecondary)
+                        }
                     }
 
                     Spacer()
 
-                    // Action button
                     Button(action: performSync) {
-                        if healthService.isSyncing {
-                            ProgressView()
-                                .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                                .frame(width: 20, height: 20)
-                        } else {
-                            Image(systemName: healthService.isAuthorized ? "arrow.triangle.2.circlepath" : "link")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundColor(.white)
+                        ZStack {
+                            Circle()
+                                .fill(healthService.isAuthorized ? Theme.danger : Theme.primary)
+                                .frame(width: 44, height: 44)
+                            if healthService.isSyncing {
+                                ProgressView()
+                                    .tint(.white)
+                            } else {
+                                Image(systemName: healthService.isAuthorized ? "arrow.triangle.2.circlepath" : "link")
+                                    .font(.system(size: 16, weight: .bold))
+                                    .foregroundStyle(.white)
+                            }
                         }
+                        .frame(minWidth: 44, minHeight: 44)
                     }
-                    .frame(width: 40, height: 40)
-                    .background(healthService.isAuthorized ? Theme.danger : Theme.primary)
-                    .clipShape(Circle())
-                    .shadow(color: (healthService.isAuthorized ? Theme.danger : Theme.primary).opacity(0.4), radius: 6)
-                    .disabled(healthService.isSyncing)
                     .buttonStyle(TactileButtonStyle())
+                    .disabled(healthService.isSyncing || !healthService.isAvailable)
+                    .accessibilityLabel("Sync Apple Health")
                 }
                 .padding(16)
 
-                if healthService.isAuthorized {
-                    Divider()
-                        .background(Theme.border)
-                        .padding(.horizontal, 16)
+                Divider()
+                    .background(Theme.border)
+                    .padding(.horizontal, 16)
 
-                    // Reward formula explanation
+                // Complete reward rules: Steps, Calories, Minutes, Boss DMG
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                    RewardFormulaChip(icon: "figure.walk", label: "10 steps = 1 XP", color: Theme.cyan)
+                    RewardFormulaChip(icon: "flame.fill", label: "1 kcal = 5 XP + 1 EN", color: Theme.danger)
+                    RewardFormulaChip(icon: "timer", label: "1 min = 10 XP + 5 EN + 1g", color: Theme.success)
+                    RewardFormulaChip(icon: "bolt.shield.fill", label: "Hits World Boss", color: Theme.kingdomGold)
+                }
+                .padding(14)
+
+                if let err = healthService.lastErrorMessage {
                     HStack(spacing: 8) {
-                        RewardFormulaChip(icon: "figure.walk", label: "10 steps = 1 XP", color: .cyan)
-                        RewardFormulaChip(icon: "flame.fill", label: "1 kcal = 5 XP", color: Theme.danger)
-                        RewardFormulaChip(icon: "timer", label: "1 min = 10 XP", color: Theme.success)
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(Theme.warning)
+                        Text(err)
+                            .font(.system(.caption, design: .rounded))
+                            .foregroundStyle(Theme.textSecondary)
+                        Spacer()
+                        #if canImport(UIKit)
+                        Button("Settings") {
+                            if let url = URL(string: UIApplication.openSettingsURLString) {
+                                openURL(url)
+                            }
+                        }
+                        .font(.system(size: 12, weight: .bold, design: .monospaced))
+                        .foregroundStyle(Theme.kingdomGoldBright)
+                        .frame(minHeight: 44)
+                        #endif
                     }
                     .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
+                    .padding(.bottom, 12)
                 }
             }
-            .background(Theme.cardBackground.opacity(0.85))
-            .cornerRadius(16)
-            .overlay(
-                RoundedRectangle(cornerRadius: 16)
-                    .stroke(
-                        LinearGradient(
-                            colors: [Theme.danger.opacity(0.4), Color.clear],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1.2
-                    )
-            )
-            .shadow(color: Theme.danger.opacity(0.15), radius: 10, x: 0, y: 4)
+            .tavernCard(cornerRadius: 16, padding: 0, accentColor: Theme.danger, showMoss: true)
         }
-        .onAppear { pulseAnimation = true }
         .sheet(isPresented: $showRewards) {
             if let res = recentResult {
                 HealthRewardsView(result: res)
             }
         }
+        .alert("Health Access Required", isPresented: $showPermissionHelp) {
+            #if canImport(UIKit)
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    openURL(url)
+                }
+            }
+            #endif
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Enable Steps, Active Energy, and Workouts in Apple Health Settings to earn rewards.")
+        }
     }
-
-    // MARK: - Actions
 
     private func performSync() {
         Task {
-            if !healthService.isAuthorized {
-                try? await healthService.requestAuthorization()
-            }
-            guard healthService.isAuthorized,
-                  let char = firebaseService.currentCharacter else { return }
-
-            let result = try? await healthService.syncHealthData(since: char.lastHealthSyncDate)
-            if let res = result {
-                await MainActor.run {
-                    recentResult = res
-                    showRewards = true
-                    firebaseService.handleHealthSync(result: res)
+            do {
+                if !healthService.isAuthorized {
+                    try await healthService.requestAuthorization()
                 }
+                guard healthService.isAuthorized,
+                      let char = firebaseService.currentCharacter else { return }
+
+                let res = try await healthService.syncHealthData(since: char.lastHealthSyncDate)
+                recentResult = res
+                showRewards = true
+                firebaseService.handleHealthSync(result: res)
+                HapticManager.success()
+            } catch {
+                HapticManager.warning()
+                showPermissionHelp = true
             }
         }
     }
 }
-
-// MARK: - Supporting View
 
 private struct RewardFormulaChip: View {
     let icon: String
@@ -173,24 +190,24 @@ private struct RewardFormulaChip: View {
     let color: Color
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 6) {
             Image(systemName: icon)
-                .font(.system(size: 9, weight: .bold))
-                .foregroundColor(color)
-            Text(label)
-                .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                .foregroundColor(Theme.textSecondary)
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(color)
+            Text(LocalizedStringKey(label))
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .frame(maxWidth: .infinity)
-        .background(color.opacity(0.1))
-        .cornerRadius(8)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(color.opacity(0.11))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(color.opacity(0.2), lineWidth: 0.8)
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(color.opacity(0.24), lineWidth: 0.8)
         )
     }
 }

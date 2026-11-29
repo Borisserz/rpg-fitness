@@ -3,86 +3,90 @@ import SwiftUI
 struct InventoryView: View {
     @ObservedObject var firebaseService = FirebaseService.shared
     @Environment(\.dismiss) private var dismiss
-    
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     @State private var selectedTab: EquipmentSlot = .weapon
     @State private var selectedItem: EquipmentItem? = nil
-    
+    @State private var showArmoryShop = false
+
     private var character: Character {
         firebaseService.currentCharacter ?? Character(id: "local", username: "Hero", selectedClass: .archer)
     }
-    
+
     private var ownedWeapons: [EquipmentItem] {
-        let items = character.ownedEquipmentIds.compactMap { id -> EquipmentItem? in
-            EquipmentItem.findWeapon(by: id)
-        }
-        return items.sorted { $0.combatPowerBonus > $1.combatPowerBonus }
+        character.ownedEquipmentIds
+            .compactMap { EquipmentItem.findWeapon(by: $0) }
+            .sorted {
+                if $0.rarity.sortRank != $1.rarity.sortRank { return $0.rarity.sortRank > $1.rarity.sortRank }
+                return $0.combatPowerBonus > $1.combatPowerBonus
+            }
     }
-    
+
     private var ownedArmors: [EquipmentItem] {
-        let items = character.ownedEquipmentIds.compactMap { EquipmentItem.findArmor(by: $0) }
-        return items.sorted { $0.rarity.rawValue > $1.rarity.rawValue }
+        character.ownedEquipmentIds
+            .compactMap { EquipmentItem.findArmor(by: $0) }
+            .sorted {
+                if $0.rarity.sortRank != $1.rarity.sortRank { return $0.rarity.sortRank > $1.rarity.sortRank }
+                return $0.defense > $1.defense
+            }
     }
-    
+
     private var ownedRings: [EquipmentItem] {
-        let items = character.ownedEquipmentIds.compactMap { EquipmentItem.findRing(by: $0) }
-        return items.sorted { $0.rarity.rawValue > $1.rarity.rawValue }
+        character.ownedEquipmentIds
+            .compactMap { EquipmentItem.findRing(by: $0) }
+            .sorted { $0.rarity.sortRank > $1.rarity.sortRank }
     }
-    
+
     private var ownedAmulets: [EquipmentItem] {
-        let items = character.ownedEquipmentIds.compactMap { EquipmentItem.findAmulet(by: $0) }
-        return items.sorted { $0.rarity.rawValue > $1.rarity.rawValue }
+        character.ownedEquipmentIds
+            .compactMap { EquipmentItem.findAmulet(by: $0) }
+            .sorted { $0.rarity.sortRank > $1.rarity.sortRank }
     }
-    
+
+    private var slotSelectionIndex: Binding<Int> {
+        let slots: [EquipmentSlot] = [.weapon, .armor, .ring, .amulet]
+        return Binding(
+            get: { slots.firstIndex(of: selectedTab) ?? 0 },
+            set: { idx in
+                if slots.indices.contains(idx) {
+                    selectedTab = slots[idx]
+                }
+            }
+        )
+    }
+
     var body: some View {
         ZStack {
-            AnimatedBackgroundView(backgroundType: .shop)
-            
+            AnimatedBackgroundView(backgroundType: .shop, isAnimated: false)
+
             VStack(spacing: 0) {
-                // Header
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("MY INVENTORY")
-                            .font(.system(.title3, design: .rounded))
-                            .fontWeight(.black)
-                            .foregroundColor(Theme.textPrimary)
+                            .font(.system(.title3, design: .rounded).weight(.black))
+                            .foregroundStyle(Theme.kingdomGoldBright)
                             .tracking(1.0)
-                        
+
                         Text("\(ownedWeapons.count + ownedArmors.count + ownedRings.count + ownedAmulets.count) ITEMS")
                             .font(.system(.caption, design: .monospaced))
-                            .foregroundColor(Theme.textSecondary)
+                            .foregroundStyle(Theme.textSecondary)
                     }
                     Spacer()
-                    
-                    RPGCloseButton(action: { dismiss() })
+                    RPGCloseButton(action: { dismiss() }, biome: .royalKingdom)
                 }
                 .padding(.horizontal)
-                .padding(.top, 20)
-                .padding(.bottom, 16)
-                
-                // Tabs
-                HStack(spacing: 0) {
-                    TabButton(title: "WEAPONS", isSelected: selectedTab == .weapon) {
-                        withAnimation { selectedTab = .weapon }
-                    }
-                    TabButton(title: "ARMOR", isSelected: selectedTab == .armor) {
-                        withAnimation { selectedTab = .armor }
-                    }
-                    TabButton(title: "RINGS", isSelected: selectedTab == .ring) {
-                        withAnimation { selectedTab = .ring }
-                    }
-                    TabButton(title: "AMULETS", isSelected: selectedTab == .amulet) {
-                        withAnimation { selectedTab = .amulet }
-                    }
-                }
-                .padding(4)
-                .background(Theme.cardBackground)
-                .cornerRadius(12)
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.border, lineWidth: 1))
+                .padding(.top, 18)
+                .padding(.bottom, 14)
+
+                PillSegmentPicker(
+                    selection: slotSelectionIndex,
+                    items: ["WEAPONS", "ARMOR", "RINGS", "AMULETS"],
+                    accentColor: Theme.kingdomGoldBright
+                )
                 .padding(.horizontal)
                 .padding(.bottom, 16)
-                
-                // Grid
-                ScrollView {
+
+                ScrollView(showsIndicators: false) {
                     let items: [EquipmentItem] = {
                         switch selectedTab {
                         case .weapon: return ownedWeapons
@@ -91,23 +95,33 @@ struct InventoryView: View {
                         case .amulet: return ownedAmulets
                         }
                     }()
-                    
+
                     if items.isEmpty {
-                        VStack(spacing: 12) {
-                            Image(systemName: "tray")
-                                .font(.system(size: 40))
-                                .foregroundColor(Theme.textMuted)
-                            Text("No \(selectedTab.rawValue.lowercased()) found")
+                        VStack(spacing: 16) {
+                            Image(systemName: "backpack.fill")
+                                .font(.system(size: 42))
+                                .foregroundStyle(Theme.kingdomGold.opacity(0.6))
+                            Text("No \(selectedTab.rawValue.lowercased()) owned yet")
                                 .font(.headline)
-                                .foregroundColor(Theme.textSecondary)
+                                .foregroundStyle(Theme.textSecondary)
+
+                            Button("Visit Armory Shop") {
+                                showArmoryShop = true
+                            }
+                            .buttonStyle(KingdomGoldButtonStyle(verticalPadding: 12))
+                            .frame(maxWidth: 230)
                         }
-                        .padding(.top, 100)
+                        .padding(.top, 70)
                     } else {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 16)], spacing: 16) {
                             ForEach(items) { item in
-                                let isEquipped = (character.equippedWeaponId == item.id) || (character.equippedArmorId == item.id) || (character.equippedRingId == item.id) || (character.equippedAmuletId == item.id)
-                                InventoryGridCell(item: item, isEquipped: isEquipped) {
-                                    withAnimation(.spring()) {
+                                let isEquipped = (character.equippedWeaponId == item.id)
+                                    || (character.equippedArmorId == item.id)
+                                    || (character.equippedRingId == item.id)
+                                    || (character.equippedAmuletId == item.id)
+                                let isClassLocked = item.classRestriction != nil && item.classRestriction != character.selectedClass
+                                InventoryGridCell(item: item, isEquipped: isEquipped, isClassLocked: isClassLocked) {
+                                    withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
                                         selectedItem = item
                                     }
                                 }
@@ -118,26 +132,29 @@ struct InventoryView: View {
                     }
                 }
             }
-            
-            // Item Inspector Sheet
+            .readableContainer()
+
             if let item = selectedItem {
                 ZStack {
-                    Color.black.opacity(0.6)
+                    Color.black.opacity(0.65)
                         .ignoresSafeArea()
                         .onTapGesture {
-                            withAnimation { selectedItem = nil }
+                            withAnimation(reduceMotion ? nil : Theme.Motion.easeOut) { selectedItem = nil }
                         }
-                    
+
                     VStack {
                         Spacer()
                         InventoryItemSheet(item: item, character: character) {
-                            withAnimation { selectedItem = nil }
+                            withAnimation(reduceMotion ? nil : Theme.Motion.easeOut) { selectedItem = nil }
                         }
                         .transition(.move(edge: .bottom))
                     }
                 }
                 .zIndex(100)
             }
+        }
+        .sheet(isPresented: $showArmoryShop) {
+            ArmoryShopView(initialSlot: selectedTab)
         }
     }
 }
@@ -146,23 +163,20 @@ struct TabButton: View {
     var title: String
     var isSelected: Bool
     var action: () -> Void
-    
+
     var body: some View {
         Button(action: action) {
-            Text(title)
+            Text(LocalizedStringKey(title))
                 .font(.system(size: 11, weight: .black, design: .monospaced))
-                .foregroundColor(isSelected ? Color.black : Theme.textSecondary)
+                .foregroundStyle(isSelected ? Color.black : Theme.textSecondary)
                 .padding(.vertical, 10)
                 .frame(maxWidth: .infinity)
-                .background(
-                    ZStack {
-                        if isSelected {
-                            RoundedRectangle(cornerRadius: 10)
-                                .fill(Theme.primary)
-                                .glow(color: Theme.primary.opacity(0.4), radius: 6)
-                        }
+                .background {
+                    if isSelected {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Theme.kingdomGoldBright)
                     }
-                )
+                }
         }
         .buttonStyle(TactileButtonStyle())
     }
@@ -171,40 +185,54 @@ struct TabButton: View {
 struct InventoryGridCell: View {
     var item: EquipmentItem
     var isEquipped: Bool
+    var isClassLocked: Bool = false
     var action: () -> Void
-    
+
     var body: some View {
         Button(action: action) {
             VStack(spacing: 8) {
                 ZStack {
-                    ItemIconView(item: item, fallbackIcon: "questionmark")
-                        .frame(width: 80, height: 80)
-                        .foregroundColor(item.rarity.color)
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                    ItemIconView(item: item, fallbackIcon: "shield.fill")
+                        .frame(width: 82, height: 82)
+                        .foregroundStyle(item.rarity.color)
+                        .opacity(isClassLocked ? 0.55 : 1.0)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 14)
-                                .stroke(isEquipped ? Theme.success : item.rarity.color.opacity(0.3), lineWidth: isEquipped ? 2 : 1)
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(isEquipped ? Theme.kingdomGoldBright : item.rarity.color.opacity(0.42), lineWidth: isEquipped ? 2 : 1)
                         )
-                        .glow(color: item.rarity.color.opacity(0.3), radius: 6)
-                    
+
                     if isEquipped {
                         VStack {
                             Spacer()
                             HStack {
                                 Spacer()
                                 Image(systemName: "checkmark.circle.fill")
-                                    .foregroundColor(Theme.success)
+                                    .foregroundStyle(Theme.success)
                                     .background(Circle().fill(Color.black))
                                     .padding(4)
                             }
                         }
+                    } else if isClassLocked {
+                        VStack {
+                            HStack {
+                                Image(systemName: "lock.fill")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(Theme.warning)
+                                    .padding(5)
+                                    .background(Color.black.opacity(0.75))
+                                    .clipShape(Circle())
+                                Spacer()
+                            }
+                            Spacer()
+                        }
+                        .padding(4)
                     }
                 }
-                
-                Text(item.name)
-                    .font(.caption2)
-                    .fontWeight(.bold)
-                    .foregroundColor(.white)
+
+                Text(LocalizedStringKey(item.name))
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(isClassLocked ? Theme.textSecondary : .white)
                     .lineLimit(1)
             }
         }
@@ -217,131 +245,111 @@ struct InventoryItemSheet: View {
     var character: Character
     var onClose: () -> Void
     @ObservedObject var firebaseService = FirebaseService.shared
-    
+
     var isEquipped: Bool {
-        character.equippedWeaponId == item.id || character.equippedArmorId == item.id || character.equippedRingId == item.id || character.equippedAmuletId == item.id
+        character.equippedWeaponId == item.id
+            || character.equippedArmorId == item.id
+            || character.equippedRingId == item.id
+            || character.equippedAmuletId == item.id
     }
-    
+
+    private var isWrongClass: Bool {
+        if let restriction = item.classRestriction, restriction != character.selectedClass {
+            return true
+        }
+        return false
+    }
+
     var body: some View {
-        VStack(spacing: 20) {
-            // Header
+        VStack(spacing: 18) {
             HStack(alignment: .top) {
-                ZStack {
-                    ItemIconView(item: item, fallbackIcon: "questionmark")
-                        .frame(width: 80, height: 80)
-                        .foregroundColor(item.rarity.color)
-                        .clipShape(RoundedRectangle(cornerRadius: 16))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 16)
-                                .stroke(item.rarity.color.opacity(0.5), lineWidth: 1.5)
-                        )
-                        .glow(color: item.rarity.color.opacity(0.6), radius: 10)
-                }
-                
+                ItemIconView(item: item, fallbackIcon: "shield.fill")
+                    .frame(width: 78, height: 78)
+                    .foregroundStyle(item.rarity.color)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(item.rarity.color.opacity(0.6), lineWidth: 1.5)
+                    )
+
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(item.name)
-                        .font(.title3)
-                        .fontWeight(.black)
-                        .foregroundColor(.white)
-                    
-                    Text(item.rarity.rawValue.uppercased())
-                        .font(.caption2)
-                        .fontWeight(.bold)
+                    Text(LocalizedStringKey(item.name))
+                        .font(.title3.weight(.black))
+                        .foregroundStyle(.white)
+
+                    Text(LocalizedStringKey(item.rarity.rawValue.uppercased()))
+                        .font(.system(size: 11, weight: .bold))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                         .background(item.rarity.color.opacity(0.2))
-                        .foregroundColor(item.rarity.color)
-                        .cornerRadius(6)
-                    
+                        .foregroundStyle(item.rarity.color)
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+
                     if let restricted = item.classRestriction {
                         Text("Class: \(restricted.rawValue)")
                             .font(.caption)
-                            .foregroundColor(restricted == character.selectedClass ? Theme.success : Theme.danger)
+                            .foregroundStyle(restricted == character.selectedClass ? Theme.success : Theme.danger)
                     } else {
                         Text("Class: All")
                             .font(.caption)
-                            .foregroundColor(Theme.textSecondary)
+                            .foregroundStyle(Theme.textSecondary)
                     }
                 }
                 .padding(.leading, 8)
-                
+
                 Spacer()
-                
-                Button(action: onClose) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.title2)
-                        .foregroundColor(Theme.textMuted)
-                }
-                .buttonStyle(TactileButtonStyle())
+
+                RPGCloseButton(action: onClose, biome: .royalKingdom)
             }
-            
-            Text(item.description)
+
+            Text(LocalizedStringKey(item.description))
                 .font(.subheadline)
-                .foregroundColor(Theme.textSecondary)
+                .foregroundStyle(Theme.textSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            
-            // Stats Grid
+
             HStack {
                 if item.slot == .weapon || item.combatPowerBonus > 0 {
-                    StatBadge(icon: "bolt.fill", title: "POWER", value: "+\(item.combatPowerBonus)", color: Theme.danger)
+                    StatBadge(icon: "bolt.fill", title: "POWER", value: "+\(item.combatPowerBonus)", color: Theme.kingdomGoldBright)
                 }
                 if item.slot == .armor || item.defense > 0 {
                     StatBadge(icon: "shield.fill", title: "DEFENSE", value: "+\(item.defense)", color: Theme.success)
                 }
             }
-            
-            // Equip Button
-            Button(action: {
-                // If wrong class, we shouldn't allow equip
-                if let restriction = item.classRestriction, restriction != character.selectedClass {
-                    return
+
+            if isEquipped {
+                Button("UNEQUIP ITEM") {
+                    guard var char = firebaseService.currentCharacter else { return }
+                    switch item.slot {
+                    case .weapon: char.equippedWeaponId = nil
+                    case .armor:  char.equippedArmorId  = nil
+                    case .ring:   char.equippedRingId   = nil
+                    case .amulet: char.equippedAmuletId = nil
+                    }
+                    firebaseService.syncCharacter(char)
+                    HapticManager.selection()
+                    onClose()
                 }
-                
-                firebaseService.equipItem(itemId: item.id, slot: item.slot)
-                onClose()
-            }) {
-                HStack {
-                    if isEquipped {
-                        Image(systemName: "checkmark")
-                        Text("EQUIPPED")
-                    } else {
-                        if let restriction = item.classRestriction, restriction != character.selectedClass {
-                            Image(systemName: "lock.fill")
-                            Text("WRONG CLASS")
-                        } else {
-                            Text("EQUIP ITEM")
-                        }
+                .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger, biome: .royalKingdom))
+            } else if isWrongClass {
+                Button(action: {}) {
+                    HStack {
+                        Image(systemName: "lock.fill")
+                        Text("WRONG CLASS (\(item.classRestriction?.rawValue.uppercased() ?? ""))")
                     }
                 }
-                .font(.headline)
-                .fontWeight(.black)
-                .foregroundColor(.white)
-                .frame(maxWidth: .infinity)
-                .padding()
-                .background(
-                    Group {
-                        if isEquipped {
-                            Theme.success
-                        } else if let restriction = item.classRestriction, restriction != character.selectedClass {
-                            Theme.secondaryCard
-                        } else {
-                            Theme.primary
-                        }
-                    }
-                )
-                .cornerRadius(12)
+                .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger, biome: .tavernMoss))
+                .disabled(true)
+            } else {
+                Button("EQUIP ITEM") {
+                    firebaseService.equipItem(itemId: item.id, slot: item.slot)
+                    HapticManager.medium()
+                    onClose()
+                }
+                .buttonStyle(KingdomGoldButtonStyle())
             }
-            .buttonStyle(TactileButtonStyle())
-            .disabled(isEquipped || (item.classRestriction != nil && item.classRestriction != character.selectedClass))
         }
-        .padding(24)
-        .background(Theme.cardBackground.opacity(0.95))
-        .clipShape(RoundedRectangle(cornerRadius: 24))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24)
-                .stroke(Theme.border, lineWidth: 1)
-                .opacity(0.5)
-        )
+        .royalCard(cornerRadius: 24, padding: 24, accentColor: item.rarity.color)
+        .readableContainer(maxWidth: 500)
     }
 }
 
@@ -350,27 +358,27 @@ struct StatBadge: View {
     var title: String
     var value: String
     var color: Color
-    
+
     var body: some View {
         VStack(spacing: 4) {
             Image(systemName: icon)
                 .font(.title3)
-                .foregroundColor(color)
+                .foregroundStyle(color)
             Text(value)
-                .font(.headline)
-                .fontWeight(.bold)
-                .foregroundColor(color)
-            Text(title)
-                .font(.system(size: 9, design: .monospaced))
-                .foregroundColor(Theme.textSecondary)
+                .font(.headline.weight(.bold))
+                .foregroundStyle(color)
+                .monospacedDigit()
+            Text(LocalizedStringKey(title))
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundStyle(Theme.textSecondary)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 12)
-        .background(color.opacity(0.1))
-        .cornerRadius(12)
+        .background(color.opacity(0.11))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(color.opacity(0.3), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(color.opacity(0.32), lineWidth: 1)
         )
     }
 }

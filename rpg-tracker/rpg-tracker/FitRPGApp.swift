@@ -63,6 +63,7 @@ struct FitRPGApp: App {
     @StateObject private var firebaseService = FirebaseService.shared
     @StateObject private var versionManager = VersionManager.shared
     @StateObject private var networkMonitor = NetworkMonitor.shared
+    @StateObject private var languageManager = AppLanguageManager.shared
     
     @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding: Bool = false
 
@@ -88,8 +89,9 @@ struct FitRPGApp: App {
                 #endif
             }
             .preferredColorScheme(.dark)
-            .animation(.easeInOut(duration: 0.35), value: networkMonitor.isConnected)
-            .animation(.easeInOut(duration: 0.35), value: authManager.currentUser == nil)
+            .environment(\.locale, languageManager.currentLocale)
+            .animation(Theme.Motion.card, value: networkMonitor.isConnected)
+            .animation(Theme.Motion.card, value: authManager.currentUser == nil)
             .task {
                 #if DEBUG
                 if previewRoute != nil { return }
@@ -143,7 +145,7 @@ struct FitRPGApp: App {
                     .transition(.opacity)
             } else if !hasCompletedOnboarding {
                 RPGOnboardingView {
-                    withAnimation(.easeInOut(duration: 0.6)) {
+                    withAnimation(Theme.Motion.card) {
                         hasCompletedOnboarding = true
                     }
                 }
@@ -273,42 +275,43 @@ private struct DebugRoutePreviewHost: View {
 private struct FitRPGConnectingView: View {
     @State private var pulse = false
     @State private var ringRotation: Double = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
-            AnimatedBackgroundView(backgroundType: .general)
+            AnimatedBackgroundView(backgroundType: .tavern)
 
             VStack(spacing: 24) {
                 ZStack {
                     Circle()
                         .stroke(
                             AngularGradient(
-                                colors: [Theme.cyan.opacity(0.85), Theme.accent.opacity(0.35), Theme.gold.opacity(0.65), Theme.cyan.opacity(0.85)],
+                                colors: [Theme.kingdomGoldBright.opacity(0.85), Theme.mossBright.opacity(0.45), Theme.kingdomGold.opacity(0.65), Theme.kingdomGoldBright.opacity(0.85)],
                                 center: .center
                             ),
                             lineWidth: 2
                         )
                         .frame(width: 112, height: 112)
-                        .rotationEffect(.degrees(ringRotation))
+                        .rotationEffect(.degrees(reduceMotion ? 0 : ringRotation))
 
                     Circle()
-                        .fill(Theme.cardSurface.opacity(0.82))
+                        .fill(Theme.tavernWoodDark.opacity(0.88))
                         .frame(width: 90, height: 90)
                         .overlay(
-                            Circle().stroke(Color.white.opacity(0.18), lineWidth: 1)
+                            Circle().stroke(Theme.kingdomGold.opacity(0.35), lineWidth: 1)
                         )
-                        .scaleEffect(pulse ? 1.04 : 0.96)
+                        .scaleEffect(reduceMotion ? 1.0 : (pulse ? 1.04 : 0.96))
 
                     Image(systemName: "shield.lefthalf.filled")
                         .font(.system(size: 40, weight: .semibold))
                         .foregroundStyle(
                             LinearGradient(
-                                colors: [Theme.cyan, Theme.primary],
+                                colors: [Theme.kingdomGoldBright, Theme.kingdomGold],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
                             )
                         )
-                        .glow(color: Theme.cyan, radius: 12)
+                        .glow(color: Theme.kingdomGold, radius: 10)
                 }
 
                 VStack(spacing: 8) {
@@ -319,7 +322,7 @@ private struct FitRPGConnectingView: View {
 
                     HStack(spacing: 10) {
                         ProgressView()
-                            .tint(Theme.cyan)
+                            .tint(Theme.kingdomGoldBright)
                             .scaleEffect(0.85)
                         Text("Connecting to tavern servers...")
                             .font(.system(.caption, design: .monospaced))
@@ -328,10 +331,12 @@ private struct FitRPGConnectingView: View {
                 }
             }
             .padding(32)
-            .obsidianCard(cornerRadius: 24, padding: 28, accentColor: Theme.cyan)
+            .tavernCard(cornerRadius: 24, padding: 28, accentColor: Theme.kingdomGold)
             .padding(.horizontal, 36)
+            .readableContainer()
         }
         .onAppear {
+            guard !reduceMotion else { return }
             withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
                 pulse = true
             }

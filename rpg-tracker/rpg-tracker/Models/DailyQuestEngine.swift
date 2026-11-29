@@ -40,6 +40,7 @@ struct DailyQuestProgress: Codable, Equatable {
     var shopVisits: Int = 0
     var goldEarned: Int = 0
     var claimedQuestIds: [String] = []
+    var bonusChestClaimed: Bool = false
 }
 
 @MainActor
@@ -187,6 +188,26 @@ final class DailyQuestStore: ObservableObject {
         todayProgress.claimedQuestIds.append(quest.id)
         save()
         FirebaseService.shared.claimDailyQuestReward(xp: quest.xpReward, gold: quest.goldReward)
+        return true
+    }
+
+    func canClaimAllQuestsBonusChest(quests: [DailyQuest]) -> Bool {
+        ensureToday()
+        guard !todayProgress.bonusChestClaimed else { return false }
+        return !quests.isEmpty && quests.allSatisfy { todayProgress.claimedQuestIds.contains($0.id) }
+    }
+
+    func isAllQuestsBonusClaimed() -> Bool {
+        ensureToday()
+        return todayProgress.bonusChestClaimed
+    }
+
+    @discardableResult
+    func claimAllQuestsBonusChest(quests: [DailyQuest]) -> Bool {
+        guard canClaimAllQuestsBonusChest(quests: quests) else { return false }
+        todayProgress.bonusChestClaimed = true
+        save()
+        FirebaseService.shared.claimDailyQuestReward(xp: 250, gold: 100)
         return true
     }
 }

@@ -102,6 +102,7 @@ class DungeonVM: ObservableObject {
     @Published var droppedLoot: EquipmentItem?
     @Published var xpEarned: Int = 0
     @Published var goldEarned: Int = 0
+    @Published var hasDetectedPlayerInWave: Bool = false
 
     private var bossAttackTimer: AnyCancellable?
     private var idleWarningTimer: AnyCancellable?
@@ -117,10 +118,18 @@ class DungeonVM: ObservableObject {
 
     init() {
         if let char = FirebaseService.shared.currentCharacter {
-            let hp = 100 + char.level * 15
+            let bonusHP = FirebaseService.shared.userClan?.bonusRaidHP ?? 0
+            let hp = 100 + char.level * 15 + bonusHP
             playerMaxHP = hp
             playerHP = hp
             playerHPPercent = 1.0
+        }
+    }
+
+    func notifyPersonDetected(_ detected: Bool) {
+        if detected && !hasDetectedPlayerInWave {
+            hasDetectedPlayerInWave = true
+            lastRepTime = Date()
         }
     }
 
@@ -150,26 +159,25 @@ class DungeonVM: ObservableObject {
     /// Called by CameraTrackingVM / rep detection callback
     func onRepPerformed(combo: Double = 1.0) {
         guard case .combat = phase, var b = boss else { return }
+        hasDetectedPlayerInWave = true
         lastRepTime = Date()
         lastCombo = combo
         idleWarning = false
 
-        // Player damages boss
-        let dmg = Int(Double(b.repDamage) * max(1.0, combo))
+        // Player damages boss (scaled with Clan damage buff)
+        let clanMult = FirebaseService.shared.userClan?.damageMultiplier ?? 1.0
+        let dmg = max(1, Int(Double(b.repDamage) * max(1.0, combo) * clanMult))
         b.currentHP = max(0, b.currentHP - dmg)
         repCount += 1
         totalSessionReps += 1
         boss = b
-        bossHPPercent = Double(b.currentHP) / Double(b.maxHP)
+        bossHPPercent = Double(b.currentHP) / Double(max(1, b.maxHP))
 
         // Damage number
         spawnDamageNumber(-dmg, isBossDmg: true)
 
         // Boss shake
-        bossShake = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-            self?.bossShake = false
-        }
+        bossShake.toggle()
 
         // Check boss dead
         if b.currentHP <= 0 {
@@ -182,7 +190,8 @@ class DungeonVM: ObservableObject {
     private func startWave(wave: Int) {
         guard let char = FirebaseService.shared.currentCharacter else { return }
         repCount = 0
-        var b = DungeonBoss.wave(wave, charLevel: char.level, combatPower: char.combatPower)
+        hasDetectedPlayerInWave = false
+        let b = DungeonBoss.wave(wave, charLevel: char.level, combatPower: char.combatPower)
         boss = b
         bossHPPercent = 1.0
         lastRepTime = .distantPast
@@ -204,6 +213,7 @@ class DungeonVM: ObservableObject {
             .autoconnect()
             .sink { [weak self] _ in
                 guard let self = self, case .combat = self.phase else { return }
+                guard self.hasDetectedPlayerInWave else { return }
                 let timeSinceLastRep = Date().timeIntervalSince(self.lastRepTime)
                 // Attack if player hasn't done a rep in the last `interval` seconds
                 if timeSinceLastRep >= interval * 0.9 {
@@ -216,6 +226,7 @@ class DungeonVM: ObservableObject {
             .autoconnect()
             .sink { [weak self] _ in
                 guard let self = self, case .combat = self.phase else { return }
+                guard self.hasDetectedPlayerInWave else { return }
                 let timeSinceLastRep = Date().timeIntervalSince(self.lastRepTime)
                 if timeSinceLastRep >= warningInterval * 0.9 {
                     self.idleWarning = true
@@ -224,16 +235,19 @@ class DungeonVM: ObservableObject {
     }
 
     private func bossAttacksPlayer(damage: Int) {
-        playerHP = max(0, playerHP - damage)
-        playerHPPercent = Double(playerHP) / Double(playerMaxHP)
+        let defMitigation = (FirebaseService.shared.currentCharacter?.totalDefense ?? 0) / 6
+        let mitigatedDamage = max(2, damage - defMitigation)
+        playerHP = max(0, playerHP - mitigatedDamage)
+        playerHPPercent = Double(playerHP) / Double(max(1, playerMaxHP))
 
         // Visual flash
         playerFlash = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(350))
             self?.playerFlash = false
         }
 
-        spawnDamageNumber(-damage, isBossDmg: false)
+        spawnDamageNumber(-mitigatedDamage, isBossDmg: false)
 
         if playerHP <= 0 {
             stopTimers()
@@ -254,10 +268,16 @@ class DungeonVM: ObservableObject {
     }
 
     private func grantVictoryRewards() {
-        xpEarned = 1000 + (boss?.maxHP ?? 0) / 10
+        // Apply full player defense + Clan XP buff
+        let clanXPMult = FirebaseService.shared.userClan?.xpMultiplier ?? 1.0
+        xpEarned = Int(Double(1000 + (boss?.maxHP ?? 0) / 10) * clanXPMult)
         goldEarned = 500 + totalSessionReps * 5
         if let cls = FirebaseService.shared.currentCharacter?.selectedClass, totalSessionReps > 0 {
             FirebaseService.shared.recordClassRepOnly(for: cls, count: totalSessionReps)
+        }
+        if var char = FirebaseService.shared.currentCharacter {
+            char.recordWorkoutStreak()
+            FirebaseService.shared.syncCharacter(char)
         }
         DailyQuestStore.shared.recordDungeonClear()
         DailyQuestStore.shared.recordGoldEarned(goldEarned)

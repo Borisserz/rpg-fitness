@@ -1,18 +1,20 @@
 import SwiftUI
 
-/// Full-screen Armory & Shop with tabbed Weapon / Armor browsing,
-/// item preview, buy / equip / unequip mechanics, and animated background.
+/// Royal Kingdom Gold Armory & Shop with slot browsing, stat comparison deltas,
+/// class-restriction enforcement, and flat accessible gesture hierarchy.
 struct ArmoryShopView: View {
     var initialSlot: EquipmentSlot = .weapon
 
     @ObservedObject var firebaseService = FirebaseService.shared
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var selectedSlot: EquipmentSlot = .weapon
     @State private var selectedItem: EquipmentItem? = nil
     @State private var filterByClass = true
     @State private var toastMessage: String? = nil
     @State private var toastIsSuccess = true
+    @State private var toastDismissTask: Task<Void, Never>? = nil
 
     private var character: Character {
         firebaseService.currentCharacter ?? Character(id: "local", username: "Hero", selectedClass: .archer)
@@ -20,11 +22,9 @@ struct ArmoryShopView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            // Background
-            AnimatedBackgroundView(backgroundType: .shop)
+            AnimatedBackgroundView(backgroundType: .shop, isAnimated: false)
 
             VStack(spacing: 0) {
-                // ── Header ──────────────────────────────────────────────
                 ArmoryHeaderView(
                     character: character,
                     selectedSlot: $selectedSlot,
@@ -32,16 +32,13 @@ struct ArmoryShopView: View {
                     dismiss: { dismiss() }
                 )
 
-                // ── Equipped Preview Strip ───────────────────────────────
                 EquippedPreviewStrip(character: character, selectedSlot: selectedSlot)
                     .padding(.horizontal)
                     .padding(.top, 8)
 
-                // ── Slot Tabs ────────────────────────────────────────────
-                SlotTabRow(selectedSlot: $selectedSlot, accentColor: character.selectedClass.themeColor)
+                SlotTabRow(selectedSlot: $selectedSlot, accentColor: Theme.kingdomGoldBright)
                     .padding(.top, 12)
 
-                // ── Item List ────────────────────────────────────────────
                 ShopItemList(
                     character: character,
                     slot: selectedSlot,
@@ -50,28 +47,25 @@ struct ArmoryShopView: View {
                     onAction: handleItemAction
                 )
             }
+            .readableContainer()
             .onAppear {
                 selectedSlot = initialSlot
                 DailyQuestStore.shared.recordShopVisit()
             }
 
-            // ── Toast ────────────────────────────────────────────────────
             if let msg = toastMessage {
                 VStack {
                     Spacer()
                     HStack(spacing: 8) {
                         Image(systemName: toastIsSuccess ? "checkmark.circle.fill" : "xmark.circle.fill")
-                            .foregroundColor(toastIsSuccess ? Theme.success : Theme.danger)
-                        Text(msg)
-                            .font(.system(.caption, design: .monospaced))
-                            .fontWeight(.bold)
-                            .foregroundColor(.white)
+                            .foregroundStyle(toastIsSuccess ? Theme.success : Theme.danger)
+                        Text(LocalizedStringKey(msg))
+                            .font(.system(.subheadline, design: .monospaced).weight(.bold))
+                            .foregroundStyle(.white)
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
-                    .background(Color.black.opacity(0.85))
-                    .cornerRadius(20)
-                    .overlay(RoundedRectangle(cornerRadius: 20).stroke((toastIsSuccess ? Theme.success : Theme.danger).opacity(0.4), lineWidth: 1))
+                    .royalCard(cornerRadius: 20, padding: 0, accentColor: toastIsSuccess ? Theme.success : Theme.danger)
                     .padding(.bottom, 32)
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -80,14 +74,13 @@ struct ArmoryShopView: View {
         }
     }
 
-    // MARK: – Action handler
-
     private func handleItemAction(_ action: ItemAction, _ item: EquipmentItem) {
         guard var char = firebaseService.currentCharacter else { return }
 
         switch action {
         case .buy:
             guard char.gold >= item.cost else {
+                HapticManager.warning()
                 showToast("Not enough gold!", success: false)
                 return
             }
@@ -95,18 +88,35 @@ struct ArmoryShopView: View {
             if !char.ownedEquipmentIds.contains(item.id) {
                 char.ownedEquipmentIds.append(item.id)
             }
-            // Auto-equip on purchase if nothing equipped yet
-            switch item.slot {
-            case .weapon where char.equippedWeaponId == nil: char.equippedWeaponId = item.id
-            case .armor  where char.equippedArmorId  == nil: char.equippedArmorId  = item.id
-            case .ring   where char.equippedRingId   == nil: char.equippedRingId   = item.id
-            case .amulet where char.equippedAmuletId == nil: char.equippedAmuletId = item.id
-            default: break
+            let canAutoEquip = item.classRestriction == nil || item.classRestriction == char.selectedClass
+            var didAutoEquip = false
+            if canAutoEquip {
+                switch item.slot {
+                case .weapon where char.equippedWeaponId == nil:
+                    char.equippedWeaponId = item.id; didAutoEquip = true
+                case .armor where char.equippedArmorId == nil:
+                    char.equippedArmorId = item.id; didAutoEquip = true
+                case .ring where char.equippedRingId == nil:
+                    char.equippedRingId = item.id; didAutoEquip = true
+                case .amulet where char.equippedAmuletId == nil:
+                    char.equippedAmuletId = item.id; didAutoEquip = true
+                default:
+                    break
+                }
             }
             firebaseService.syncCharacter(char)
+            if didAutoEquip {
+                DailyQuestStore.shared.recordEquip()
+            }
+            HapticManager.success()
             showToast("Purchased \(item.name)!", success: true)
 
         case .equip:
+            if let restricted = item.classRestriction, restricted != char.selectedClass {
+                HapticManager.warning()
+                showToast("Requires \(restricted.rawValue) class", success: false)
+                return
+            }
             switch item.slot {
             case .weapon: char.equippedWeaponId = item.id
             case .armor:  char.equippedArmorId  = item.id
@@ -114,6 +124,8 @@ struct ArmoryShopView: View {
             case .amulet: char.equippedAmuletId = item.id
             }
             firebaseService.syncCharacter(char)
+            DailyQuestStore.shared.recordEquip()
+            HapticManager.medium()
             showToast("Equipped \(item.name)!", success: true)
 
         case .unequip:
@@ -124,22 +136,26 @@ struct ArmoryShopView: View {
             case .amulet: char.equippedAmuletId = nil
             }
             firebaseService.syncCharacter(char)
+            HapticManager.selection()
             showToast("\(item.name) unequipped", success: true)
         }
     }
 
     private func showToast(_ msg: String, success: Bool) {
-        withAnimation(.spring()) {
+        withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
             toastMessage = msg
             toastIsSuccess = success
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
-            withAnimation { toastMessage = nil }
+        toastDismissTask?.cancel()
+        toastDismissTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2.4))
+            guard !Task.isCancelled else { return }
+            withAnimation(reduceMotion ? nil : Theme.Motion.easeOut) {
+                toastMessage = nil
+            }
         }
     }
 }
-
-// MARK: – Item action enum
 
 enum ItemAction {
     case buy, equip, unequip
@@ -156,40 +172,39 @@ private struct ArmoryHeaderView: View {
     var body: some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("ARMORY & SHOP")
-                    .font(.system(.title3, design: .rounded))
-                    .fontWeight(.black)
-                    .foregroundColor(Theme.textPrimary)
+                Text("ROYAL ARMORY")
+                    .font(.system(.title3, design: .rounded).weight(.black))
+                    .foregroundStyle(Theme.kingdomGoldBright)
                     .tracking(1.0)
 
                 HStack(spacing: 6) {
-                    Image(systemName: "dollarsign.circle.fill")
-                        .foregroundColor(Theme.goldBright)
+                    Image(systemName: Theme.goldCoinIcon)
+                        .foregroundStyle(Theme.kingdomGoldBright)
                     Text("\(character.gold) GOLD")
-                        .font(.system(.subheadline, design: .monospaced))
-                        .fontWeight(.black)
-                        .foregroundColor(Theme.gold)
+                        .font(.system(.subheadline, design: .monospaced).weight(.black))
+                        .foregroundStyle(Theme.kingdomGoldBright)
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
                 }
             }
 
             Spacer()
 
             VStack(alignment: .trailing, spacing: 10) {
-                RPGCloseButton(action: dismiss)
+                RPGCloseButton(action: dismiss, biome: .royalKingdom)
 
-                // Non-overlapping class filter pill
                 HStack(spacing: 8) {
                     Text("MY CLASS")
-                        .font(.system(size: 9, weight: .black, design: .monospaced))
-                        .foregroundColor(filterByClass ? character.selectedClass.themeColor : Theme.textMuted)
-                    Toggle("", isOn: $filterByClass)
+                        .font(.system(size: 10, weight: .black, design: .monospaced))
+                        .foregroundStyle(filterByClass ? character.selectedClass.themeColor : Theme.textMuted)
+                    Toggle("Filter by class", isOn: $filterByClass)
                         .labelsHidden()
                         .tint(character.selectedClass.themeColor)
-                        .scaleEffect(0.82)
+                        .scaleEffect(0.84)
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
-                .background(ObsidianSurfaceBackground(cornerRadius: 12, accentColor: filterByClass ? character.selectedClass.themeColor : nil, opacity: 0.85))
+                .royalCard(cornerRadius: 12, padding: 0, accentColor: filterByClass ? character.selectedClass.themeColor : nil)
             }
         }
         .padding(.horizontal)
@@ -230,30 +245,29 @@ private struct EquippedPreviewStrip: View {
                 let isActive = slot == selectedSlot
                 VStack(spacing: 4) {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 10)
-                            .fill((item?.rarity.color ?? Color.gray).opacity(isActive ? 0.25 : 0.08))
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill((item?.rarity.color ?? Color.gray).opacity(isActive ? 0.25 : 0.1))
                             .frame(width: 44, height: 44)
                             .overlay(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .stroke(isActive ? (item?.rarity.color ?? character.selectedClass.themeColor) : Theme.border, lineWidth: isActive ? 2 : 1)
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .stroke(isActive ? Theme.kingdomGoldBright : Theme.border, lineWidth: isActive ? 2 : 1)
                             )
 
                         ItemIconView(item: item, fallbackIcon: slotIcon(slot))
-                            .frame(width: 24, height: 24)
-                            .font(.system(size: 18, weight: .bold))
-                            .foregroundColor(item?.rarity.color ?? Theme.textMuted)
+                            .frame(width: 28, height: 28)
+                            .foregroundStyle(item?.rarity.color ?? Theme.textMuted)
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     }
-                    .glow(color: isActive ? (item?.rarity.color ?? character.selectedClass.themeColor).opacity(0.4) : .clear, radius: 5)
 
-                    Text(slot.rawValue.uppercased())
-                        .font(.system(size: 7, weight: .black, design: .monospaced))
-                        .foregroundColor(isActive ? Theme.textPrimary : Theme.textMuted)
+                    Text(LocalizedStringKey(slot.rawValue.uppercased()))
+                        .font(.system(size: 10, weight: .black, design: .monospaced))
+                        .foregroundStyle(isActive ? Theme.kingdomGoldBright : Theme.textMuted)
+                        .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity)
             }
         }
-        .padding(12)
-        .background(ObsidianSurfaceBackground(cornerRadius: 16, accentColor: character.selectedClass.themeColor, opacity: 0.88))
+        .royalCard(cornerRadius: 16, padding: 12, accentColor: Theme.kingdomGold)
     }
 
     private func slotIcon(_ slot: EquipmentSlot) -> String {
@@ -271,39 +285,38 @@ private struct EquippedPreviewStrip: View {
 private struct SlotTabRow: View {
     @Binding var selectedSlot: EquipmentSlot
     let accentColor: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 0) {
             ForEach([EquipmentSlot.weapon, .armor, .ring, .amulet], id: \.rawValue) { slot in
                 Button(action: {
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                    HapticManager.selection()
+                    withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
                         selectedSlot = slot
                     }
                 }) {
                     VStack(spacing: 4) {
                         Image(systemName: slotIcon(slot))
                             .font(.system(size: 14, weight: .bold))
-                        Text(slot.rawValue.uppercased())
-                            .font(.system(size: 8, weight: .black, design: .monospaced))
+                        Text(LocalizedStringKey(slot.rawValue.uppercased()))
+                            .font(.system(size: 10, weight: .black, design: .monospaced))
                     }
-                    .foregroundColor(selectedSlot == slot ? accentColor : Theme.textMuted)
+                    .foregroundStyle(selectedSlot == slot ? accentColor : Theme.textMuted)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .background(
-                        VStack {
-                            Spacer()
-                            if selectedSlot == slot {
-                                RoundedRectangle(cornerRadius: 2)
-                                    .fill(accentColor)
-                                    .frame(height: 2)
-                            }
+                    .frame(minHeight: 44)
+                    .overlay(alignment: .bottom) {
+                        if selectedSlot == slot {
+                            RoundedRectangle(cornerRadius: 2)
+                                .fill(accentColor)
+                                .frame(height: 2.5)
                         }
-                    )
+                    }
                 }
                 .buttonStyle(TactileButtonStyle())
             }
         }
-        .background(Theme.cardBackground.opacity(0.85))
+        .background(Theme.royalObsidian.opacity(0.9))
     }
 
     private func slotIcon(_ slot: EquipmentSlot) -> String {
@@ -324,6 +337,7 @@ private struct ShopItemList: View {
     let filterByClass: Bool
     @Binding var selectedItem: EquipmentItem?
     let onAction: (ItemAction, EquipmentItem) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var allItems: [EquipmentItem] {
         switch slot {
@@ -341,7 +355,6 @@ private struct ShopItemList: View {
         return allItems
     }
 
-    // Also add starter items that the player owns to the top
     private var starterItems: [EquipmentItem] {
         switch slot {
         case .weapon: return Array(EquipmentItem.starterWeapons.values.filter { character.ownedEquipmentIds.contains($0.id) })
@@ -351,64 +364,62 @@ private struct ShopItemList: View {
     }
 
     private var displayItems: [EquipmentItem] {
-        // Starters at top (if owned), then shop items
         let owned = filteredItems.filter { character.ownedEquipmentIds.contains($0.id) }
         let unowned = filteredItems.filter { !character.ownedEquipmentIds.contains($0.id) }
         let starters = starterItems.filter { item in !filteredItems.contains(where: { $0.id == item.id }) }
         return starters + owned + unowned
     }
 
-    private func equippedId(for slot: EquipmentSlot) -> String? {
+    private func equippedItem(for slot: EquipmentSlot) -> EquipmentItem? {
         switch slot {
-        case .weapon: return character.equippedWeaponId
-        case .armor:  return character.equippedArmorId
-        case .ring:   return character.equippedRingId
-        case .amulet: return character.equippedAmuletId
+        case .weapon: return character.equippedWeapon
+        case .armor:  return character.equippedArmor
+        case .ring:   return character.equippedRing
+        case .amulet: return character.equippedAmulet
         }
     }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
             LazyVStack(spacing: 10) {
-                // Empty state hint for ring/amulet if nothing bought yet
                 if displayItems.isEmpty {
-                    let slotColor = character.selectedClass.themeColor
-                    VStack(spacing: 16) {
+                    VStack(spacing: 14) {
                         Image(systemName: slot == .ring ? "circle.dotted" : "sparkles")
-                            .font(.system(size: 48, weight: .ultraLight))
-                            .foregroundColor(slotColor.opacity(0.4))
-                        Text("No \(slot.rawValue)s Yet")
-                            .font(.system(.headline, design: .monospaced))
-                            .fontWeight(.black)
-                            .foregroundColor(Theme.textSecondary)
-                        Text("Purchase a \(slot.rawValue.lowercased()) below to boost your Combat Power")
+                            .font(.system(size: 44, weight: .light))
+                            .foregroundStyle(Theme.kingdomGold.opacity(0.6))
+                        Text("No \(slot.rawValue)s Available")
+                            .font(.system(.headline, design: .monospaced).weight(.black))
+                            .foregroundStyle(Theme.textSecondary)
+                        Text("Toggle off MY CLASS or level up to browse more gear.")
                             .font(.system(.caption, design: .monospaced))
-                            .foregroundColor(Theme.textMuted)
+                            .foregroundStyle(Theme.textMuted)
                             .multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(30)
-                    .background(slotColor.opacity(0.06))
-                    .cornerRadius(18)
-                    .overlay(RoundedRectangle(cornerRadius: 18).stroke(slotColor.opacity(0.15), lineWidth: 1))
+                    .royalCard(cornerRadius: 18, padding: 28, accentColor: Theme.kingdomGold)
                     .padding(.top, 10)
                 }
 
+                let currentEquipped = equippedItem(for: slot)
+
                 ForEach(displayItems) { item in
                     let isOwned    = character.ownedEquipmentIds.contains(item.id)
-                    let isEquipped = equippedId(for: slot) == item.id
+                    let isEquipped = currentEquipped?.id == item.id
                     let canAfford  = character.gold >= item.cost
                     let isSelected = selectedItem?.id == item.id
+                    let isClassAllowed = item.classRestriction == nil || item.classRestriction == character.selectedClass
 
                     ShopItemRow(
                         item: item,
+                        equippedInSlot: currentEquipped,
                         isOwned: isOwned,
                         isEquipped: isEquipped,
                         canAfford: canAfford,
+                        isClassAllowed: isClassAllowed,
                         isExpanded: isSelected,
                         accentColor: character.selectedClass.themeColor,
                         onTap: {
-                            withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
+                            withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
                                 selectedItem = (selectedItem?.id == item.id) ? nil : item
                             }
                         },
@@ -424,14 +435,15 @@ private struct ShopItemList: View {
     }
 }
 
-
-// MARK: – Individual shop row
+// MARK: – Individual shop row (No nested Button)
 
 private struct ShopItemRow: View {
     let item: EquipmentItem
+    let equippedInSlot: EquipmentItem?
     let isOwned: Bool
     let isEquipped: Bool
     let canAfford: Bool
+    let isClassAllowed: Bool
     let isExpanded: Bool
     let accentColor: Color
     let onTap: () -> Void
@@ -444,164 +456,167 @@ private struct ShopItemRow: View {
         return parts.joined(separator: "  ")
     }
 
-    var body: some View {
-        Button(action: onTap) {
-            VStack(spacing: 0) {
-                // ── Main row ──────────────────────────────────────────
-                HStack(spacing: 14) {
-                    ZStack {
-                        ItemIconView(item: item, fallbackIcon: "questionmark")
-                            .frame(width: 52, height: 52)
-                            .foregroundColor(item.rarity.color)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .stroke(isEquipped ? item.rarity.color : item.rarity.color.opacity(0.3), lineWidth: isEquipped ? 2 : 1)
-                            )
-                    }
-                    .glow(color: isEquipped ? item.rarity.color.opacity(0.45) : .clear, radius: 7)
+    private var comparisonDeltaText: String? {
+        guard !isEquipped, let eq = equippedInSlot else { return nil }
+        let pwrDelta = item.combatPowerBonus - eq.combatPowerBonus
+        let defDelta = item.defense - eq.defense
+        var parts: [String] = []
+        if pwrDelta != 0 { parts.append("\(pwrDelta > 0 ? "+" : "")\(pwrDelta) PWR vs equipped") }
+        if defDelta != 0 { parts.append("\(defDelta > 0 ? "+" : "")\(defDelta) DEF vs equipped") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
 
-                    // Info
-                    VStack(alignment: .leading, spacing: 3) {
+    var body: some View {
+        VStack(spacing: 0) {
+            Button(action: onTap) {
+                HStack(spacing: 14) {
+                    ItemIconView(item: item, fallbackIcon: "shield.fill")
+                        .frame(width: 52, height: 52)
+                        .foregroundStyle(item.rarity.color)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(isEquipped ? Theme.kingdomGoldBright : item.rarity.color.opacity(0.45), lineWidth: isEquipped ? 2 : 1)
+                        )
+
+                    VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
-                            Text(item.name)
-                                .font(.subheadline)
-                                .fontWeight(.black)
-                                .foregroundColor(Theme.textPrimary)
+                            Text(LocalizedStringKey(item.name))
+                                .font(.subheadline.weight(.black))
+                                .foregroundStyle(Theme.textPrimary)
+                                .lineLimit(1)
 
                             RarityBadge(rarity: item.rarity)
 
                             if isEquipped {
                                 Text("EQUIPPED")
-                                    .font(.system(size: 7, weight: .black, design: .monospaced))
-                                    .foregroundColor(.white)
-                                    .padding(.horizontal, 5)
+                                    .font(.system(size: 10, weight: .black, design: .monospaced))
+                                    .foregroundStyle(Color(hex: "1B1206"))
+                                    .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
-                                    .background(accentColor)
-                                    .cornerRadius(4)
+                                    .background(Theme.kingdomGoldBright)
+                                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                             }
                         }
 
                         if let restrict = item.classRestriction {
                             Text("\(restrict.rawValue.uppercased()) ONLY")
-                                .font(.system(size: 8, design: .monospaced))
-                                .foregroundColor(restrict.themeColor)
+                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                .foregroundStyle(isClassAllowed ? restrict.themeColor : Theme.danger)
                         }
 
                         Text(statLabel)
-                            .font(.system(size: 9, weight: .black, design: .monospaced))
-                            .foregroundColor(Theme.success)
+                            .font(.system(size: 11, weight: .black, design: .monospaced))
+                            .foregroundStyle(Theme.success)
                     }
 
-                    Spacer()
+                    Spacer(minLength: 6)
 
-                    // Action badge (right)
                     if isOwned || isEquipped {
                         VStack(spacing: 3) {
                             Image(systemName: isEquipped ? "checkmark.circle.fill" : "bag.fill")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundColor(isEquipped ? accentColor : Theme.textMuted)
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(isEquipped ? Theme.kingdomGoldBright : Theme.textSecondary)
                             Text(isEquipped ? "EQUIP." : "OWNED")
-                                .font(.system(size: 7, weight: .black, design: .monospaced))
-                                .foregroundColor(isEquipped ? accentColor : Theme.textMuted)
+                                .font(.system(size: 10, weight: .black, design: .monospaced))
+                                .foregroundStyle(isEquipped ? Theme.kingdomGoldBright : Theme.textSecondary)
                         }
                     } else {
                         VStack(spacing: 3) {
-                            Image(systemName: "centsign.circle.fill")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundColor(canAfford ? Theme.healerColor : Theme.textMuted)
+                            Image(systemName: Theme.goldCoinIcon)
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(canAfford ? Theme.kingdomGoldBright : Theme.textMuted)
                             Text("\(item.cost)")
-                                .font(.system(size: 11, weight: .black, design: .monospaced))
-                                .foregroundColor(canAfford ? Theme.healerColor : Theme.textMuted)
+                                .font(.system(size: 12, weight: .black, design: .monospaced))
+                                .foregroundStyle(canAfford ? Theme.kingdomGoldBright : Theme.textMuted)
+                                .monospacedDigit()
                         }
                     }
 
-                    // Chevron
                     Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundColor(Theme.textMuted)
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(Theme.textMuted)
                 }
                 .padding(14)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
 
-                // ── Expanded details ──────────────────────────────────
-                if isExpanded {
-                    Divider().background(Theme.border).padding(.horizontal, 14)
+            if isExpanded {
+                Divider().background(Theme.kingdomGold.opacity(0.22)).padding(.horizontal, 14)
 
-                    VStack(spacing: 12) {
-                        // Description
-                        Text(item.description)
-                            .font(.system(size: 12, design: .default))
-                            .foregroundColor(Theme.textSecondary)
-                            .multilineTextAlignment(.leading)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(LocalizedStringKey(item.description))
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.textSecondary)
 
-                        // Stats row
-                        HStack(spacing: 12) {
-                            if item.combatPowerBonus > 0 {
-                                StatChip(icon: "bolt.fill", label: "POWER", value: "+\(item.combatPowerBonus)", color: accentColor)
-                            }
-                            if item.defense > 0 {
-                                StatChip(icon: "shield.fill", label: "DEFENSE", value: "+\(item.defense)", color: Theme.success)
-                            }
+                    if let deltaText = comparisonDeltaText {
+                        Text(deltaText)
+                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                            .foregroundStyle(deltaText.contains("+") ? Theme.success : Theme.warning)
+                    }
+
+                    HStack(spacing: 12) {
+                        if item.combatPowerBonus > 0 {
+                            StatChip(icon: "bolt.fill", label: "POWER", value: "+\(item.combatPowerBonus)", color: accentColor)
                         }
-
-                        // Action buttons
-                        HStack(spacing: 10) {
-                            if !isOwned {
-                                // Buy
-                                ActionButton(
-                                    label: canAfford ? "BUY  \(item.cost)g" : "NEED \(item.cost - (firebaseService.character?.gold ?? 0))g MORE",
-                                    icon: canAfford ? "cart.fill" : "lock.fill",
-                                    color: canAfford ? Theme.healerColor : Color.gray,
-                                    enabled: canAfford
-                                ) { onAction(.buy) }
-                            } else if isEquipped {
-                                // Unequip
-                                ActionButton(
-                                    label: "UNEQUIP",
-                                    icon: "xmark.circle.fill",
-                                    color: Theme.danger,
-                                    enabled: true
-                                ) { onAction(.unequip) }
-                            } else {
-                                // Equip
-                                ActionButton(
-                                    label: "EQUIP",
-                                    icon: "checkmark.circle.fill",
-                                    color: accentColor,
-                                    enabled: true
-                                ) { onAction(.equip) }
-                            }
+                        if item.defense > 0 {
+                            StatChip(icon: "shield.fill", label: "DEFENSE", value: "+\(item.defense)", color: Theme.success)
                         }
                     }
-                    .padding(14)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+
+                    HStack(spacing: 10) {
+                        if !isOwned {
+                            let missingGold = max(0, item.cost - (FirebaseService.shared.currentCharacter?.gold ?? 0))
+                            ActionButton(
+                                label: canAfford ? "BUY  \(item.cost)g" : "NEED \(missingGold)g MORE",
+                                icon: canAfford ? "cart.fill" : "lock.fill",
+                                color: canAfford ? Theme.kingdomGoldBright : Color.gray,
+                                textColor: canAfford ? Color(hex: "1B1206") : Theme.textMuted,
+                                enabled: canAfford
+                            ) { onAction(.buy) }
+                        } else if isEquipped {
+                            ActionButton(
+                                label: "UNEQUIP",
+                                icon: "xmark.circle.fill",
+                                color: Theme.danger,
+                                textColor: .white,
+                                enabled: true
+                            ) { onAction(.unequip) }
+                        } else if !isClassAllowed, let restriction = item.classRestriction {
+                            ActionButton(
+                                label: "\(restriction.rawValue.uppercased()) ONLY",
+                                icon: "lock.fill",
+                                color: Theme.danger,
+                                textColor: Theme.textMuted,
+                                enabled: false
+                            ) {}
+                        } else {
+                            ActionButton(
+                                label: "EQUIP",
+                                icon: "checkmark.circle.fill",
+                                color: accentColor,
+                                textColor: .white,
+                                enabled: true
+                            ) { onAction(.equip) }
+                        }
+                    }
                 }
+                .padding(14)
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .background(
-            ZStack {
-                if isEquipped {
-                    accentColor.opacity(0.12)
-                } else {
-                    Theme.cardBackground.opacity(0.7)
-                }
+        .royalCard(
+            cornerRadius: 16,
+            padding: 0,
+            accentColor: isEquipped ? Theme.kingdomGoldBright : item.rarity.color
+        )
+        .overlay {
+            if item.rarity.sortRank >= 2 {
+                RoyalSheenOverlay(cornerRadius: 16, ambientPeriodSeconds: 3.8)
             }
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(
-                    isEquipped ? accentColor.opacity(0.4) : item.rarity.color.opacity(0.15),
-                    lineWidth: isEquipped ? 1.5 : 1
-                )
-        )
-        .shadow(color: isEquipped ? accentColor.opacity(0.1) : Color.black.opacity(0.08), radius: 8, x: 0, y: 3)
-        .buttonStyle(TactileButtonStyle())
+        }
     }
-
-    // Shortcut for gold computation
-    private var firebaseService: FirebaseService { .shared }
 }
 
 // MARK: – Sub-components
@@ -609,13 +624,13 @@ private struct ShopItemRow: View {
 private struct RarityBadge: View {
     let rarity: ItemRarity
     var body: some View {
-        Text(rarity.rawValue.uppercased())
-            .font(.system(size: 7, weight: .black, design: .monospaced))
-            .padding(.horizontal, 5)
+        Text(LocalizedStringKey(rarity.rawValue.uppercased()))
+            .font(.system(size: 10, weight: .black, design: .monospaced))
+            .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(rarity.color.opacity(0.2))
-            .foregroundColor(rarity.color)
-            .cornerRadius(4)
+            .foregroundStyle(rarity.color)
+            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
     }
 }
 
@@ -625,24 +640,25 @@ private struct StatChip: View {
     let value: String
     let color: Color
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 6) {
             Image(systemName: icon)
-                .font(.system(size: 11, weight: .bold))
-                .foregroundColor(color)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(color)
             VStack(alignment: .leading, spacing: 1) {
-                Text(label)
-                    .font(.system(size: 7, weight: .bold, design: .monospaced))
-                    .foregroundColor(Theme.textMuted)
+                Text(LocalizedStringKey(label))
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundStyle(Theme.textMuted)
                 Text(value)
-                    .font(.system(size: 11, weight: .black, design: .monospaced))
-                    .foregroundColor(color)
+                    .font(.system(size: 12, weight: .black, design: .monospaced))
+                    .foregroundStyle(color)
+                    .monospacedDigit()
             }
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(color.opacity(0.1))
-        .cornerRadius(8)
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(color.opacity(0.2), lineWidth: 1))
+        .padding(.vertical, 7)
+        .background(color.opacity(0.11))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(color.opacity(0.24), lineWidth: 1))
         .frame(maxWidth: .infinity)
     }
 }
@@ -651,6 +667,7 @@ private struct ActionButton: View {
     let label: String
     let icon: String
     let color: Color
+    let textColor: Color
     let enabled: Bool
     let action: () -> Void
 
@@ -659,23 +676,16 @@ private struct ActionButton: View {
             HStack(spacing: 6) {
                 Image(systemName: icon)
                     .font(.system(size: 13, weight: .bold))
-                Text(label)
-                    .font(.system(size: 11, weight: .black, design: .monospaced))
+                Text(LocalizedStringKey(label))
+                    .font(.system(size: 12, weight: .black, design: .monospaced))
             }
-            .foregroundColor(enabled ? .white : Theme.textMuted)
+            .foregroundStyle(enabled ? textColor : Theme.textMuted)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
-            .background(enabled ? color : Color.gray.opacity(0.15))
-            .cornerRadius(12)
-            .shadow(color: enabled ? color.opacity(0.3) : .clear, radius: 6, y: 2)
+            .frame(minHeight: 44)
+            .background(enabled ? color : Color.gray.opacity(0.16))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .disabled(!enabled)
         .buttonStyle(TactileButtonStyle())
     }
-}
-
-// MARK: – Character extension helper inside view file scope
-
-private extension FirebaseService {
-    var character: Character? { currentCharacter }
 }

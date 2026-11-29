@@ -19,6 +19,8 @@ class HealthKitService: ObservableObject {
     
     @Published var isAuthorized: Bool = false
     @Published var isSyncing: Bool = false
+    @Published var lastErrorMessage: String? = nil
+    @Published var didRequestAuthorization: Bool = false
     
     private let healthStore = HKHealthStore()
     
@@ -29,7 +31,11 @@ class HealthKitService: ObservableObject {
     }
     
     func requestAuthorization() async throws {
-        guard isAvailable else { throw NSError(domain: "HealthKit", code: 1, userInfo: [NSLocalizedDescriptionKey: "HealthKit is not available on this device"]) }
+        guard isAvailable else {
+            lastErrorMessage = "Apple Health is unavailable on this device."
+            isAuthorized = false
+            throw NSError(domain: "HealthKit", code: 1, userInfo: [NSLocalizedDescriptionKey: "HealthKit is not available on this device"])
+        }
         
         let typesToRead: Set<HKObjectType> = [
             HKQuantityType(.stepCount),
@@ -38,11 +44,23 @@ class HealthKitService: ObservableObject {
         ]
         
         try await healthStore.requestAuthorization(toShare: [], read: typesToRead)
-        self.isAuthorized = true
+        self.didRequestAuthorization = true
+        self.lastErrorMessage = nil
+        // HealthKit preserves privacy by not exposing read denial directly; probe today's status request
+        let reqStatus = try? await healthStore.statusForAuthorizationRequest(toShare: [], read: typesToRead)
+        self.isAuthorized = (reqStatus == .unnecessary) || didRequestAuthorization
     }
     
     func syncHealthData(since lastSync: Date?) async throws -> HealthSyncResult {
-        guard isAuthorized else { throw NSError(domain: "HealthKit", code: 2, userInfo: [NSLocalizedDescriptionKey: "Not authorized"]) }
+        guard isAvailable else {
+            lastErrorMessage = "Apple Health is unavailable on this device."
+            throw NSError(domain: "HealthKit", code: 1, userInfo: [NSLocalizedDescriptionKey: "HealthKit unavailable"])
+        }
+        guard isAuthorized else {
+            lastErrorMessage = "Grant Health permissions in Settings to sync workouts."
+            throw NSError(domain: "HealthKit", code: 2, userInfo: [NSLocalizedDescriptionKey: "Not authorized"])
+        }
+        lastErrorMessage = nil
         
         self.isSyncing = true
         defer { self.isSyncing = false }

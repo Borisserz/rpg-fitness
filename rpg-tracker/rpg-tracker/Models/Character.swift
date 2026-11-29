@@ -107,12 +107,19 @@ struct Character: Codable, Identifiable {
     var lastActive: Date? = nil
     var lastHealthSyncDate: Date? = nil
     var unlockedConstellationIds: [String]? = []
+    var currentStreak: Int? = 0
+    var bestStreak: Int? = 0
+    var lastWorkoutDate: Date? = nil
+    var claimedClanBossCycles: Int? = 0
     
     var unwrappedPvPWins: Int { pvpWins ?? 0 }
     var unwrappedPvPTrophies: Int { pvpTrophies ?? 0 }
     var unwrappedFriends: [String] { friends ?? [] }
     var unwrappedFriendRequests: [String] { friendRequests ?? [] }
     var unwrappedConstellations: [String] { unlockedConstellationIds ?? [] }
+    var unwrappedStreak: Int { currentStreak ?? 0 }
+    var unwrappedBestStreak: Int { max(bestStreak ?? 0, unwrappedStreak) }
+    var unwrappedClaimedClanCycles: Int { claimedClanBossCycles ?? 0 }
     
     /// Returns trophies for the specified class. Falls back to the single pvpTrophies
     /// value if the per-class dict hasn't been populated yet (migration).
@@ -306,15 +313,40 @@ struct Character: Codable, Identifiable {
         let levelMultiplier = 1.0 + (Double(level - 1) * 0.1)
         let gearBonus = (equippedWeapon?.combatPowerBonus ?? 0) + (equippedArmor?.combatPowerBonus ?? 0) + (equippedRing?.combatPowerBonus ?? 0) + (equippedAmulet?.combatPowerBonus ?? 0)
         
+        // All 4 attributes contribute to Combat Power (primary 2x, secondary 1x, off-stats 0.5x)
         let statBonus: Int
         switch selectedClass {
-        case .swordsman: statBonus = baseStrength * 2
-        case .archer: statBonus = baseDexterity * 2
-        case .mage: statBonus = baseIntelligence * 2
-        case .healer: statBonus = baseIntelligence + baseVitality
+        case .swordsman:
+            statBonus = baseStrength * 2 + baseVitality + (baseDexterity + baseIntelligence) / 2
+        case .archer:
+            statBonus = baseDexterity * 2 + baseStrength + (baseVitality + baseIntelligence) / 2
+        case .mage:
+            statBonus = baseIntelligence * 2 + baseVitality + (baseDexterity + baseStrength) / 2
+        case .healer:
+            statBonus = baseVitality * 2 + baseIntelligence + (baseStrength + baseDexterity) / 2
         }
         
         return Int(Double(basePower + selectedClass.baseCombatPower + statBonus + gearBonus) * levelMultiplier)
+    }
+
+    mutating func recordWorkoutStreak(on date: Date = Date()) {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: date)
+        if let last = lastWorkoutDate {
+            let lastDay = calendar.startOfDay(for: last)
+            let daysBetween = calendar.dateComponents([.day], from: lastDay, to: today).day ?? 0
+            if daysBetween == 0 {
+                currentStreak = max(1, currentStreak ?? 1)
+            } else if daysBetween == 1 {
+                currentStreak = (currentStreak ?? 0) + 1
+            } else {
+                currentStreak = 1
+            }
+        } else {
+            currentStreak = 1
+        }
+        bestStreak = max(bestStreak ?? 0, currentStreak ?? 1)
+        lastWorkoutDate = date
     }
     
     mutating func allocateStatPoint(stat: String) {

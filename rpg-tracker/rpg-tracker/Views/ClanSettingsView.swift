@@ -4,114 +4,128 @@ struct ClanSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var viewModel: ClanVM
     let clan: Clan
-    
+
+    @State private var memberToKick: ClanMember? = nil
+    @State private var showDisbandConfirm: Bool = false
+
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
-            
-            VStack(spacing: 20) {
-                // Header
+            AnimatedBackgroundView(backgroundType: .clanHall, isAnimated: false)
+
+            VStack(spacing: 16) {
                 HStack {
                     Text("CLAN SETTINGS")
-                        .font(.system(.title2, design: .monospaced))
-                        .fontWeight(.black)
-                        .foregroundColor(Theme.textPrimary)
-                    
+                        .font(.system(.title2, design: .monospaced).weight(.black))
+                        .foregroundStyle(Theme.kingdomGoldBright)
+
                     Spacer()
-                    
-                    Button(action: { dismiss() }) {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundColor(.gray)
-                            .font(.title2)
-                    }
-                    .buttonStyle(TactileButtonStyle())
+
+                    RPGCloseButton(action: { dismiss() }, biome: .royalKingdom)
                 }
-                .padding()
-                
-                ScrollView {
+                .padding(.horizontal)
+                .padding(.top, 16)
+
+                ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 24) {
-                        
-                        // Members List
                         VStack(alignment: .leading, spacing: 12) {
                             Text("MANAGE MEMBERS")
-                                .font(.system(.subheadline, design: .monospaced))
-                                .fontWeight(.bold)
-                                .foregroundColor(Theme.textSecondary)
+                                .font(.system(.subheadline, design: .monospaced).weight(.bold))
+                                .foregroundStyle(Theme.textSecondary)
                                 .padding(.horizontal)
-                            
+
                             ForEach(clan.members) { member in
                                 HStack {
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(member.username)
-                                            .font(.system(.body, design: .monospaced))
-                                            .fontWeight(.bold)
-                                            .foregroundColor(Theme.textPrimary)
+                                            .font(.system(.body, design: .monospaced).weight(.bold))
+                                            .foregroundStyle(Theme.textPrimary)
                                         Text("Lvl \(member.level) • \(member.characterClass.rawValue)")
                                             .font(.caption)
-                                            .foregroundColor(Theme.textSecondary)
+                                            .foregroundStyle(Theme.textSecondary)
                                     }
-                                    
+
                                     Spacer()
-                                    
+
                                     if member.role == .leader {
                                         Text("Leader")
-                                            .font(.caption)
-                                            .fontWeight(.bold)
-                                            .foregroundColor(Theme.accent)
+                                            .font(.caption.weight(.bold))
+                                            .foregroundStyle(Theme.kingdomGoldBright)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 5)
+                                            .background(Theme.kingdomGold.opacity(0.16))
+                                            .clipShape(Capsule())
                                     } else {
                                         Button(action: {
-                                            viewModel.kickMember(memberId: member.id)
+                                            HapticManager.warning()
+                                            memberToKick = member
                                         }) {
                                             Text("KICK")
-                                                .font(.system(.caption, design: .monospaced))
-                                                .fontWeight(.bold)
-                                                .foregroundColor(.white)
-                                                .padding(.horizontal, 12)
-                                                .padding(.vertical, 6)
+                                                .font(.system(.caption, design: .monospaced).weight(.bold))
+                                                .foregroundStyle(.white)
+                                                .padding(.horizontal, 14)
+                                                .frame(minHeight: 44)
                                                 .background(Theme.danger)
-                                                .cornerRadius(8)
+                                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                                         }
                                         .buttonStyle(TactileButtonStyle())
                                     }
                                 }
-                                .padding()
-                                .background(Color.white.opacity(0.05))
-                                .cornerRadius(12)
+                                .tavernCard(cornerRadius: 14, padding: 14, accentColor: member.characterClass.themeColor, showMoss: false)
                                 .padding(.horizontal)
                             }
                         }
-                        
-                        // Danger Zone
+
                         VStack(alignment: .leading, spacing: 12) {
                             Text("DANGER ZONE")
-                                .font(.system(.subheadline, design: .monospaced))
-                                .fontWeight(.bold)
-                                .foregroundColor(Theme.danger)
+                                .font(.system(.subheadline, design: .monospaced).weight(.bold))
+                                .foregroundStyle(Theme.danger)
                                 .padding(.horizontal)
-                            
+
                             Button(action: {
-                                viewModel.disbandClan()
-                                dismiss()
+                                HapticManager.warning()
+                                showDisbandConfirm = true
                             }) {
                                 HStack {
                                     Image(systemName: "xmark.bin.fill")
                                     Text("DISBAND CLAN")
                                 }
-                                .font(.system(.body, design: .monospaced))
-                                .fontWeight(.black)
-                                .foregroundColor(.white)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 16)
-                                .background(Theme.danger)
-                                .cornerRadius(12)
                             }
-                            .buttonStyle(TactileButtonStyle())
+                            .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger, biome: .tavernMoss))
                             .padding(.horizontal)
                         }
                     }
                     .padding(.bottom, 40)
+                    .readableContainer()
                 }
             }
+        }
+        .alert(
+            "Kick \(memberToKick?.username ?? "Member")?",
+            isPresented: Binding(
+                get: { memberToKick != nil },
+                set: { if !$0 { memberToKick = nil } }
+            )
+        ) {
+            Button("Kick Member", role: .destructive) {
+                if let member = memberToKick {
+                    viewModel.kickMember(memberId: member.id)
+                    HapticManager.medium()
+                }
+                memberToKick = nil
+            }
+            Button("Cancel", role: .cancel) { memberToKick = nil }
+        } message: {
+            Text("They will be removed from \(clan.name) immediately.")
+        }
+        .alert("Disband Clan?", isPresented: $showDisbandConfirm) {
+            Button("Disband Forever", role: .destructive) {
+                viewModel.disbandClan()
+                HapticManager.heavy()
+                dismiss()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("All clan members will be removed and clan progress will be permanently erased.")
         }
     }
 }

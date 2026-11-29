@@ -6,14 +6,13 @@ struct NotificationCenterView: View {
 
     var body: some View {
         ZStack {
-            AnimatedBackgroundView(backgroundType: .general)
+            AnimatedBackgroundView(backgroundType: .general, isAnimated: false)
 
             VStack(spacing: 0) {
-                // Header
                 HStack {
                     Text("NOTIFICATIONS")
                         .font(.system(size: 19, weight: .black, design: .rounded))
-                        .foregroundColor(Theme.textPrimary)
+                        .foregroundStyle(Theme.kingdomGoldBright)
 
                     Spacer()
 
@@ -24,45 +23,50 @@ struct NotificationCenterView: View {
                         }) {
                             Text("Mark All Read")
                                 .font(.caption.weight(.bold))
-                                .foregroundColor(Theme.cyan)
+                                .foregroundStyle(Theme.kingdomGoldBright)
                                 .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .background(Theme.cyan.opacity(0.15))
+                                .frame(minHeight: 36)
+                                .background(Theme.kingdomGold.opacity(0.16))
                                 .clipShape(Capsule())
                         }
                         .buttonStyle(TactileButtonStyle())
                     }
 
-                    RPGCloseButton(action: { dismiss() })
+                    RPGCloseButton(action: { dismiss() }, biome: .tavernMoss)
                         .padding(.leading, 8)
                 }
                 .padding()
-                .background(ObsidianSurfaceBackground(cornerRadius: 0, opacity: 0.92))
+                .background(Theme.tavernWoodDark.opacity(0.95))
 
-                // List
                 if notificationManager.inAppNotifications.isEmpty {
                     VStack(spacing: 12) {
                         Spacer()
                         Image(systemName: "bell.slash.fill")
                             .font(.system(size: 46))
-                            .foregroundColor(Theme.textMuted.opacity(0.6))
+                            .foregroundStyle(Theme.textMuted)
                         Text("No notifications yet")
                             .font(.headline)
-                            .foregroundColor(Theme.textPrimary)
+                            .foregroundStyle(Theme.textPrimary)
                         Text("Duels, friend requests & rewards will appear here.")
-                            .font(.caption)
-                            .foregroundColor(Theme.textSecondary)
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.textSecondary)
+                            .multilineTextAlignment(.center)
                         Spacer()
 
                         #if DEBUG
                         Button(action: {
                             if let uid = FirebaseService.shared.currentCharacter?.id {
-                                NotificationManager.sendInAppNotification(to: uid, title: "Test Reward!", message: "You received 100 gold from an anonymous admirer.", type: .reward)
+                                NotificationManager.sendInAppNotification(
+                                    to: uid,
+                                    title: "Test Reward!",
+                                    message: "You received 100 gold from an anonymous admirer.",
+                                    type: .reward
+                                )
                             }
                         }) {
                             Text("Send Test Notification")
                                 .font(.caption)
-                                .foregroundColor(Theme.textMuted)
+                                .foregroundStyle(Theme.textMuted)
                         }
                         .buttonStyle(TactileButtonStyle())
                         .padding(.bottom, 24)
@@ -93,6 +97,7 @@ struct NotificationCenterView: View {
                     .scrollContentBackground(.hidden)
                 }
             }
+            .readableContainer()
         }
     }
 }
@@ -125,15 +130,14 @@ struct NotificationCard: View {
 
                     Image(systemName: notification.type.iconName)
                         .font(.title3)
-                        .foregroundColor(colorForType(notification.type))
+                        .foregroundStyle(colorForType(notification.type))
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text(notification.title)
-                            .font(.system(.subheadline, design: .rounded))
-                            .fontWeight(.bold)
-                            .foregroundColor(notification.isRead ? Theme.textSecondary : Theme.textPrimary)
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(notification.isRead ? Theme.textSecondary : Theme.textPrimary)
 
                         Spacer()
 
@@ -146,19 +150,20 @@ struct NotificationCard: View {
 
                     Text(notification.message)
                         .font(.caption)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundStyle(Theme.textSecondary)
                         .multilineTextAlignment(.leading)
 
                     Text(timeAgoDisplay(notification.createdAt))
-                        .font(.system(size: 10, design: .monospaced))
-                        .foregroundColor(Theme.textMuted)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(Theme.textMuted)
                         .padding(.top, 2)
                 }
             }
-            .obsidianCard(
+            .tavernCard(
                 cornerRadius: 16,
                 padding: 14,
-                accentColor: notification.isRead ? nil : colorForType(notification.type)
+                accentColor: notification.isRead ? nil : colorForType(notification.type),
+                showMoss: !notification.isRead
             )
         }
         .buttonStyle(TactileButtonStyle())
@@ -167,9 +172,9 @@ struct NotificationCard: View {
     private func colorForType(_ type: NotificationType) -> Color {
         switch type {
         case .duel: return Theme.danger
-        case .clan: return Theme.primary
-        case .reward: return Theme.warning
-        case .system: return Theme.healerColor
+        case .clan: return Theme.mossBright
+        case .reward: return Theme.kingdomGoldBright
+        case .system: return Theme.info
         }
     }
 

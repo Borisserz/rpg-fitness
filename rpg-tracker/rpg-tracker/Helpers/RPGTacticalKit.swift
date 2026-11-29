@@ -1,0 +1,1011 @@
+import SwiftUI
+import Vision
+import AVFoundation
+#if canImport(UIKit)
+import UIKit
+#endif
+
+// MARK: - Weathered Tavern Moss & Filigree Crafts
+
+/// Organic layered hanging moss tendrils for Tavern, Ruins, and Wilderness buttons/plaques.
+struct HangingMossShape: Shape {
+    var seedOffset: CGFloat = 0
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        guard rect.width > 12, rect.height > 4 else { return path }
+
+        let w = rect.width
+        let h = rect.height
+
+        path.move(to: CGPoint(x: 0, y: 0))
+        path.addLine(to: CGPoint(x: w, y: 0))
+
+        // Right-to-left organic hanging clusters so top edge seals cleanly
+        let lobes = 6
+        let step = w / CGFloat(lobes)
+        for i in stride(from: lobes - 1, through: 0, by: -1) {
+            let xEnd = CGFloat(i) * step
+            let xMid = xEnd + step * 0.5
+            let depthFactor: CGFloat = ((i + Int(seedOffset)) % 3 == 0) ? 0.92 : (((i + Int(seedOffset)) % 2 == 0) ? 0.62 : 0.42)
+            let dropY = h * depthFactor
+
+            path.addQuadCurve(
+                to: CGPoint(x: xMid, y: dropY),
+                control: CGPoint(x: xEnd + step * 0.82, y: dropY * 0.88)
+            )
+            path.addQuadCurve(
+                to: CGPoint(x: xEnd, y: h * 0.25),
+                control: CGPoint(x: xEnd + step * 0.18, y: dropY * 0.86)
+            )
+        }
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// Draped moss cap attached to upper-left & upper-right corners of weathered tavern controls.
+/// Compresses on press and sheds falling moss shreds/spores when tapped.
+struct TavernMossDrapeOverlay: View {
+    var cornerRadius: CGFloat = 14
+    var density: CGFloat = 1.0
+    var isPressed: Bool = false
+    var shedTrigger: Int = 0
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var reboundOffset: CGFloat = 0
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            ZStack(alignment: .top) {
+                // Left lush moss drape
+                ZStack(alignment: .topLeading) {
+                    HangingMossShape(seedOffset: 1)
+                        .fill(Theme.mossDark.opacity(0.94))
+                        .frame(width: min(86, w * 0.35) * density, height: 15)
+
+                    HangingMossShape(seedOffset: 2)
+                        .fill(
+                            LinearGradient(
+                                colors: [Theme.mossMid, Theme.mossDark],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .frame(width: min(76, w * 0.30) * density, height: 11.5)
+
+                    HangingMossShape(seedOffset: 3)
+                        .fill(Theme.mossBright.opacity(0.72))
+                        .frame(width: min(48, w * 0.19) * density, height: 6.5)
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .padding(.leading, max(8, cornerRadius * 0.55))
+
+                // Right smaller sprout
+                ZStack(alignment: .topTrailing) {
+                    HangingMossShape(seedOffset: 4)
+                        .fill(Theme.mossDark.opacity(0.92))
+                        .frame(width: min(64, w * 0.25) * density, height: 13)
+
+                    HangingMossShape(seedOffset: 5)
+                        .fill(Theme.mossMid.opacity(0.95))
+                        .frame(width: min(52, w * 0.21) * density, height: 8.5)
+                }
+                .frame(maxWidth: .infinity, alignment: .topTrailing)
+                .padding(.trailing, max(8, cornerRadius * 0.55))
+            }
+            .scaleEffect(x: 1.0, y: (!reduceMotion && isPressed) ? 0.76 : 1.0, anchor: .top)
+            .offset(y: (!reduceMotion && isPressed) ? 1.5 : reboundOffset)
+            .animation(reduceMotion ? nil : .spring(duration: 0.26, bounce: 0.36), value: isPressed)
+            .overlay(alignment: .top) {
+                if !reduceMotion && shedTrigger > 0 {
+                    MossShedBurstLayer(trigger: shedTrigger, cornerRadius: cornerRadius, density: density)
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onChange(of: shedTrigger) { _, _ in
+            guard !reduceMotion else { return }
+            reboundOffset = -1.5
+            withAnimation(.spring(duration: 0.34, bounce: 0.4)) {
+                reboundOffset = 0
+            }
+        }
+    }
+}
+
+private struct MossBurstWave: Identifiable {
+    let id: Int
+    let startTime: TimeInterval
+}
+
+/// Self-halting GPU particle burst of tumbling moss tufts and forest spores falling off pressed tavern buttons.
+struct MossShedBurstLayer: View {
+    let trigger: Int
+    var cornerRadius: CGFloat = 14
+    var density: CGFloat = 1.0
+
+    @State private var waves: [MossBurstWave] = []
+    @State private var isAnimating: Bool = false
+
+    private let particleLifetime: TimeInterval = 0.72
+
+    var body: some View {
+        Group {
+            if isAnimating && !waves.isEmpty {
+                TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: false)) { timeline in
+                    let now = timeline.date.timeIntervalSinceReferenceDate
+                    Canvas { ctx, size in
+                        drawParticles(ctx: &ctx, size: size, now: now)
+                    }
+                    .task(id: waves.last?.id) {
+                        try? await Task.sleep(for: .milliseconds(760))
+                        let cutoff = Date().timeIntervalSinceReferenceDate - particleLifetime
+                        waves.removeAll { $0.startTime < cutoff }
+                        if waves.isEmpty {
+                            isAnimating = false
+                        }
+                    }
+                }
+            }
+        }
+        .frame(height: 58)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onChange(of: trigger) { _, newVal in
+            let now = Date().timeIntervalSinceReferenceDate
+            let cutoff = now - particleLifetime
+            waves.removeAll { $0.startTime < cutoff }
+            waves.append(MossBurstWave(id: newVal, startTime: now))
+            if waves.count > 3 {
+                waves.removeFirst(waves.count - 3)
+            }
+            isAnimating = true
+        }
+    }
+
+    private func drawParticles(ctx: inout GraphicsContext, size: CGSize, now: TimeInterval) {
+        let count = max(6, Int(round(9 * density)))
+        let leftZone = max(12, cornerRadius * 0.6)
+        let rightZoneStart = max(leftZone + 30, size.width - leftZone - min(54, size.width * 0.22))
+
+        for wave in waves {
+            let age = now - wave.startTime
+            guard age >= 0 && age <= particleLifetime else { continue }
+            let t = age / particleLifetime
+            let alpha = (1.0 - t) * (1.0 - t * 0.35)
+
+            for i in 0..<count {
+                let hash = ((wave.id &* 73) &+ (i &* 31))
+                let fromLeft = (i % 3 != 2)
+                let frac = CGFloat(abs(hash % 100)) / 100.0
+                let originX: CGFloat = fromLeft
+                    ? leftZone + frac * min(78, size.width * 0.32)
+                    : rightZoneStart + frac * min(54, size.width * 0.22)
+                let originY: CGFloat = 5 + CGFloat(i % 4) * 2.0
+
+                let sway = sin(CGFloat(t) * 7.5 + CGFloat(i) * 1.4) * (4.0 + CGFloat(i % 3) * 1.8)
+                let dropDist = CGFloat(24 + (abs(hash / 7) % 24)) * CGFloat(1.0 - pow(1.0 - t, 2.2))
+                let px = originX + sway + CGFloat(t) * (fromLeft ? -3.0 : 4.0)
+                let py = originY + dropDist
+
+                let isSpore = (i % 4 == 3)
+                let leafSize = isSpore ? CGFloat(2.8) : CGFloat(4.2 + CGFloat(i % 3) * 1.4) * CGFloat(max(0.45, 1.0 - t * 0.45))
+
+                let color: Color
+                if isSpore {
+                    color = Theme.goldBright.opacity(alpha * 0.9)
+                } else if i % 2 == 0 {
+                    color = Theme.mossBright.opacity(alpha)
+                } else {
+                    color = Theme.mossMid.opacity(alpha)
+                }
+
+                var subCtx = ctx
+                subCtx.translateBy(x: px, y: py)
+                subCtx.rotate(by: .radians(Double(t) * Double((i.isMultiple(of: 2) ? 1 : -1)) * 2.4 + Double(i)))
+
+                let rect = CGRect(x: -leafSize * 0.6, y: -leafSize * 0.42, width: leafSize * 1.2, height: leafSize * 0.84)
+                let path = Path(roundedRect: rect, cornerRadius: leafSize * 0.35)
+                subCtx.fill(path, with: .color(color))
+            }
+        }
+    }
+}
+
+/// Diagonal specular gold glint sweep + subtle corner sparkles on tap or hero shimmer for Kingdom elements.
+struct RoyalSheenOverlay: View {
+    var cornerRadius: CGFloat = 16
+    var trigger: Int = 0
+    var ambientPeriodSeconds: Double = 0
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var sweepProgress: CGFloat = -0.35
+    @State private var flashOpacity: Double = 0
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                LinearGradient(
+                    colors: [
+                        Color.clear,
+                        Theme.kingdomGoldBright.opacity(0.42),
+                        Color.white.opacity(0.55),
+                        Theme.kingdomGoldBright.opacity(0.42),
+                        Color.clear
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                .frame(width: 68, height: geo.size.height * 2.2)
+                .rotationEffect(.degrees(22))
+                .offset(x: (sweepProgress * (geo.size.width + 140)) - geo.size.width * 0.5 - 30)
+                .opacity(flashOpacity)
+
+                // Corner gold flare on tap
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .stroke(Theme.kingdomGoldBright, lineWidth: 1.8)
+                    .opacity(flashOpacity * 0.65)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onChange(of: trigger) { _, _ in
+            runSweep()
+        }
+        .task(id: ambientPeriodSeconds) {
+            guard ambientPeriodSeconds > 0, !reduceMotion else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(ambientPeriodSeconds))
+                guard !Task.isCancelled else { return }
+                runSweep(subtle: true)
+            }
+        }
+    }
+
+    private func runSweep(subtle: Bool = false) {
+        guard !reduceMotion else { return }
+        sweepProgress = -0.35
+        flashOpacity = subtle ? 0.55 : 1.0
+        withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: subtle ? 0.55 : 0.40)) {
+            sweepProgress = 1.25
+        }
+        withAnimation(.easeOut(duration: subtle ? 0.50 : 0.38).delay(0.08)) {
+            flashOpacity = 0.0
+        }
+    }
+}
+
+/// Shockwave ring + ember/frost shard sparks for Arena (.combatObsidian) and World Boss ice interactions.
+struct ArenaSparkOverlay: View {
+    var cornerRadius: CGFloat = 15
+    var accentColor: Color = Theme.warning
+    var trigger: Int = 0
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var ringScale: CGFloat = 0.96
+    @State private var ringOpacity: Double = 0
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .stroke(accentColor, lineWidth: 2.0)
+            .scaleEffect(ringScale)
+            .opacity(ringOpacity)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onChange(of: trigger) { _, _ in
+                guard !reduceMotion else { return }
+                ringScale = 0.96
+                ringOpacity = 0.72
+                withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.28)) {
+                    ringScale = 1.07
+                    ringOpacity = 0.0
+                }
+            }
+    }
+}
+
+/// Horizontal weathered timber grain + iron corner rivets overlay.
+struct WeatheredWoodTextureOverlay: View {
+    var cornerRadius: CGFloat = 14
+    var showRivets: Bool = true
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                // Subtle plank grain striations
+                Canvas { context, size in
+                    let lines = 4
+                    for idx in 1...lines {
+                        let y = size.height * (CGFloat(idx) / CGFloat(lines + 1))
+                        var p = Path()
+                        p.move(to: CGPoint(x: 6, y: y))
+                        p.addCurve(
+                            to: CGPoint(x: size.width - 6, y: y + (idx.isMultiple(of: 2) ? 1.5 : -1.5)),
+                            control1: CGPoint(x: size.width * 0.35, y: y - 2.0),
+                            control2: CGPoint(x: size.width * 0.70, y: y + 2.0)
+                        )
+                        context.stroke(p, with: .color(Color.black.opacity(0.22)), lineWidth: 1)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+
+                if showRivets && geo.size.width > 72 && geo.size.height > 34 {
+                    let inset = max(7, min(11, cornerRadius * 0.5))
+                    VStack {
+                        HStack {
+                            rivetDot
+                            Spacer()
+                            rivetDot
+                        }
+                        Spacer()
+                        HStack {
+                            rivetDot
+                            Spacer()
+                            rivetDot
+                        }
+                    }
+                    .padding(inset)
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var rivetDot: some View {
+        Circle()
+            .fill(
+                RadialGradient(
+                    colors: [Color(hex: "9CA3AF"), Color(hex: "374151")],
+                    center: .topLeading,
+                    startRadius: 0,
+                    endRadius: 3
+                )
+            )
+            .frame(width: 4, height: 4)
+            .overlay(Circle().stroke(Color.black.opacity(0.6), lineWidth: 0.6))
+    }
+}
+
+/// Ornate Kingdom brass corner filigree overlay for Royal Castle / Armory / Shop / Achievement plaques.
+struct RoyalFiligreeOverlay: View {
+    var cornerRadius: CGFloat = 18
+    var goldColor: Color = Theme.kingdomGold
+
+    var body: some View {
+        GeometryReader { geo in
+            let r = min(cornerRadius, min(geo.size.width, geo.size.height) * 0.25)
+            let len: CGFloat = 15
+
+            ZStack {
+                // Inner brass hairline bezel
+                RoundedRectangle(cornerRadius: max(4, cornerRadius - 3), style: .continuous)
+                    .stroke(
+                        LinearGradient(
+                            colors: [
+                                Theme.kingdomGoldBright.opacity(0.38),
+                                goldColor.opacity(0.14),
+                                Theme.kingdomBronze.opacity(0.28)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.9
+                    )
+                    .padding(3)
+
+                // Diamond corner accents hugging rounded curve
+                Path { p in
+                    // Top-left gold flourish
+                    p.move(to: CGPoint(x: r + len, y: 2.5))
+                    p.addLine(to: CGPoint(x: r + 2, y: 2.5))
+                    p.addQuadCurve(to: CGPoint(x: 2.5, y: r + 2), control: CGPoint(x: 2.5, y: 2.5))
+                    p.addLine(to: CGPoint(x: 2.5, y: r + len))
+
+                    // Top-right gold flourish
+                    p.move(to: CGPoint(x: geo.size.width - r - len, y: 2.5))
+                    p.addLine(to: CGPoint(x: geo.size.width - r - 2, y: 2.5))
+                    p.addQuadCurve(to: CGPoint(x: geo.size.width - 2.5, y: r + 2), control: CGPoint(x: geo.size.width - 2.5, y: 2.5))
+                    p.addLine(to: CGPoint(x: geo.size.width - 2.5, y: r + len))
+
+                    // Bottom-right
+                    p.move(to: CGPoint(x: geo.size.width - 2.5, y: geo.size.height - r - len))
+                    p.addLine(to: CGPoint(x: geo.size.width - 2.5, y: geo.size.height - r - 2))
+                    p.addQuadCurve(to: CGPoint(x: geo.size.width - r - 2, y: geo.size.height - 2.5), control: CGPoint(x: geo.size.width - 2.5, y: geo.size.height - 2.5))
+                    p.addLine(to: CGPoint(x: geo.size.width - r - len, y: geo.size.height - 2.5))
+
+                    // Bottom-left
+                    p.move(to: CGPoint(x: r + len, y: geo.size.height - 2.5))
+                    p.addLine(to: CGPoint(x: r + 2, y: geo.size.height - 2.5))
+                    p.addQuadCurve(to: CGPoint(x: 2.5, y: geo.size.height - r - 2), control: CGPoint(x: 2.5, y: geo.size.height - 2.5))
+                    p.addLine(to: CGPoint(x: 2.5, y: geo.size.height - r - len))
+                }
+                .stroke(goldColor.opacity(0.85), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - GPU-Composited Two-Layer Combat Health Bar
+
+/// High-performance GPU-scaled combat health bar with delayed white/gold damage drain trail.
+struct CombatHealthBarView: View {
+    let currentHP: Int
+    let maxHP: Int
+    let colors: [Color]
+    var height: CGFloat = 10
+    var showCriticalPulse: Bool = false
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var trailingRatio: Double = 1.0
+
+    private var currentRatio: Double {
+        let safeMax = max(1, maxHP)
+        return max(0.0, min(1.0, Double(currentHP) / Double(safeMax)))
+    }
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            Capsule()
+                .fill(Color.black.opacity(0.68))
+
+            // Delayed damage drain tail
+            Capsule()
+                .fill(Theme.goldBright.opacity(0.75))
+                .scaleEffect(x: max(0.001, trailingRatio), y: 1.0, anchor: .leading)
+                .opacity(trailingRatio > currentRatio ? 0.9 : 0.0)
+
+            // Active HP bar
+            Capsule()
+                .fill(
+                    LinearGradient(
+                        colors: showCriticalPulse ? [Theme.danger, Theme.warning] : colors,
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                )
+                .scaleEffect(x: max(currentRatio > 0 ? 0.01 : 0.0, currentRatio), y: 1.0, anchor: .leading)
+        }
+        .frame(height: height)
+        .overlay(
+            Capsule()
+                .stroke(Color.white.opacity(0.16), lineWidth: 0.8)
+        )
+        .onAppear {
+            trailingRatio = currentRatio
+        }
+        .onChange(of: currentRatio) { oldVal, newVal in
+            if reduceMotion {
+                trailingRatio = newVal
+                return
+            }
+            if newVal < oldVal {
+                // Quick snap foreground, delayed drain tail
+                withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.44).delay(0.16)) {
+                    trailingRatio = newVal
+                }
+            } else {
+                withAnimation(Theme.Motion.snappy) {
+                    trailingRatio = newVal
+                }
+            }
+        }
+        .animation(reduceMotion ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.16), value: currentRatio)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Health")
+        .accessibilityValue("\(max(0, currentHP)) of \(max(1, maxHP))")
+    }
+}
+
+// MARK: - AI Workout Camera Tactical Reticles ("Прицелы")
+
+/// Reactive biomechanical targeting reticle HUD tailored per hero class.
+struct RPGTacticalReticleOverlay: View {
+    let characterClass: CharacterClass
+    let isPersonDetected: Bool
+    let isCorrectForm: Bool
+    let repTrigger: Int
+    var movementAmplitude: Double = 0.0
+    var comboMultiplier: Double = 1.0
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var recoilScale: CGFloat = 1.0
+    @State private var entryScale: CGFloat = 1.14
+    @State private var entryOpacity: Double = 0.0
+    @State private var shockScale: CGFloat = 0.72
+    @State private var shockOpacity: Double = 0.0
+    @State private var comboRotation: Double = 0.0
+
+    private var activeTint: Color {
+        if !isPersonDetected {
+            return Theme.warning
+        }
+        if !isCorrectForm {
+            return Theme.danger
+        }
+        if movementAmplitude >= 0.78 {
+            return Theme.success
+        }
+        return characterClass.themeColor
+    }
+
+    private var isComboActive: Bool {
+        comboMultiplier >= 1.5
+    }
+
+    private var statusBadgeText: LocalizedStringKey {
+        if !isPersonDetected { return "SCANNING TARGET" }
+        if !isCorrectForm { return "ADJUST FORM" }
+        return "TARGET LOCKED"
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            let frameW = min(w * 0.80, 340)
+            let frameH = min(h * 0.72, 460)
+            let lockInset: CGFloat = isPersonDetected ? 0 : 14
+            let centerSize = min(frameW * 0.56, 190)
+
+            ZStack {
+                // 1. Tactical Outer Framing Brackets + Elevation Ruler Ticks
+                ZStack {
+                    tacticalCorners(width: frameW, height: frameH, inset: lockInset)
+
+                    // Side vertical vernier ruler marks with real-time rep depth gauge bead
+                    HStack {
+                        vernierGauge(count: 7, amplitude: movementAmplitude)
+                        Spacer()
+                        vernierGauge(count: 7, amplitude: movementAmplitude)
+                    }
+                    .frame(width: max(40, frameW - 14), height: frameH * 0.45)
+
+                    // Outer combo runic orbit ring when speed combo >= 1.5x
+                    if isComboActive {
+                        Circle()
+                            .stroke(
+                                Theme.kingdomGoldBright.opacity(0.55),
+                                style: StrokeStyle(lineWidth: 1.8, dash: [14, 10, 4, 10])
+                            )
+                            .frame(width: centerSize + 28, height: centerSize + 28)
+                            .rotationEffect(.degrees(comboRotation))
+                            .transition(.opacity)
+                    }
+
+                    // Rep strike shockwave halo burst
+                    Circle()
+                        .stroke(characterClass.themeColor, lineWidth: 2.4)
+                        .frame(width: centerSize, height: centerSize)
+                        .scaleEffect(shockScale)
+                        .opacity(shockOpacity)
+
+                    // Class-specific central aiming sight
+                    classCenterReticle
+                        .frame(width: centerSize, height: centerSize)
+                        .scaleEffect(recoilScale)
+                }
+                .frame(width: frameW, height: frameH)
+                .scaleEffect(reduceMotion ? 1.0 : entryScale)
+                .opacity(reduceMotion ? 1.0 : entryOpacity)
+                .position(x: w * 0.5, y: h * 0.49)
+
+                // 2. Top Tactical Lock Readout Pill (subtle, legible over video)
+                VStack {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(activeTint)
+                            .frame(width: 7, height: 7)
+                        Text(statusBadgeText)
+                            .font(.system(size: 11, weight: .black, design: .monospaced))
+                            .foregroundStyle(Theme.textPrimary)
+                            .tracking(1.1)
+                        if isComboActive {
+                            Text(String(format: "x%.1f", comboMultiplier))
+                                .font(.system(size: 10, weight: .black, design: .monospaced))
+                                .foregroundStyle(Theme.kingdomGoldBright)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Theme.kingdomGold.opacity(0.22))
+                                .clipShape(Capsule())
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Color.black.opacity(0.62))
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(activeTint.opacity(0.55), lineWidth: 1))
+                    .padding(.top, max(8, (h - frameH) * 0.5 - 26))
+
+                    Spacer()
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onAppear {
+            if reduceMotion {
+                entryScale = 1.0
+                entryOpacity = 1.0
+            } else {
+                entryScale = 1.14
+                entryOpacity = 0.0
+                withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.34)) {
+                    entryScale = 1.0
+                    entryOpacity = 1.0
+                }
+            }
+        }
+        .animation(reduceMotion ? nil : Theme.Motion.snappy, value: isPersonDetected)
+        .animation(reduceMotion ? nil : Theme.Motion.snappy, value: isCorrectForm)
+        .animation(reduceMotion ? nil : Theme.Motion.snappy, value: isComboActive)
+        .onChange(of: isComboActive) { _, active in
+            guard active && !reduceMotion else {
+                comboRotation = 0.0
+                return
+            }
+            withAnimation(.linear(duration: 8.0).repeatForever(autoreverses: false)) {
+                comboRotation = 360.0
+            }
+        }
+        .onChange(of: repTrigger) { _, _ in
+            guard !reduceMotion else { return }
+            recoilScale = 1.10
+            shockScale = 0.72
+            shockOpacity = 0.78
+            withAnimation(.spring(duration: 0.24, bounce: 0.26)) {
+                recoilScale = 1.0
+            }
+            withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.36)) {
+                shockScale = 1.32
+                shockOpacity = 0.0
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func tacticalCorners(width: CGFloat, height: CGFloat, inset: CGFloat) -> some View {
+        let len: CGFloat = 24
+        Canvas { ctx, size in
+            let r = CGRect(
+                x: max(4, inset),
+                y: max(4, inset),
+                width: max(20, size.width - inset * 2),
+                height: max(20, size.height - inset * 2)
+            )
+            var p = Path()
+            // Top-left
+            p.move(to: CGPoint(x: r.minX, y: r.minY + len))
+            p.addLine(to: CGPoint(x: r.minX, y: r.minY))
+            p.addLine(to: CGPoint(x: r.minX + len, y: r.minY))
+            // Top-right
+            p.move(to: CGPoint(x: r.maxX - len, y: r.minY))
+            p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
+            p.addLine(to: CGPoint(x: r.maxX, y: r.minY + len))
+            // Bottom-right
+            p.move(to: CGPoint(x: r.maxX, y: r.maxY - len))
+            p.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
+            p.addLine(to: CGPoint(x: r.maxX - len, y: r.maxY))
+            // Bottom-left
+            p.move(to: CGPoint(x: r.minX + len, y: r.maxY))
+            p.addLine(to: CGPoint(x: r.minX, y: r.maxY))
+            p.addLine(to: CGPoint(x: r.minX, y: r.maxY - len))
+
+            ctx.stroke(
+                p,
+                with: .color(activeTint.opacity(isPersonDetected ? 0.85 : 0.55)),
+                style: StrokeStyle(
+                    lineWidth: 2.2,
+                    lineCap: .square,
+                    dash: isPersonDetected ? [] : [6, 5]
+                )
+            )
+        }
+        .frame(width: width, height: height)
+    }
+
+    private func vernierGauge(count: Int, amplitude: Double) -> some View {
+        let clamped = max(0.0, min(1.0, amplitude))
+        return GeometryReader { geo in
+            ZStack(alignment: .top) {
+                VStack(spacing: 0) {
+                    ForEach(0..<count, id: \.self) { idx in
+                        Rectangle()
+                            .fill(activeTint.opacity(idx == count / 2 ? 0.75 : 0.35))
+                            .frame(width: idx == count / 2 ? 12 : 6, height: 1.5)
+                        if idx < count - 1 {
+                            Spacer()
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity)
+
+                // Live biomechanical depth tracker bead
+                if isPersonDetected {
+                    Circle()
+                        .fill(clamped >= 0.78 ? Theme.success : Theme.kingdomGoldBright)
+                        .frame(width: 7, height: 7)
+                        .overlay(Circle().stroke(Color.black.opacity(0.75), lineWidth: 1))
+                        .offset(y: CGFloat(clamped) * max(1, geo.size.height - 7))
+                        .animation(reduceMotion ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.10), value: clamped)
+                }
+            }
+        }
+        .frame(width: 16)
+    }
+
+    @ViewBuilder
+    private var classCenterReticle: some View {
+        switch characterClass {
+        case .archer:
+            // Precision bow sight & rangefinder crosshairs
+            ZStack {
+                Circle()
+                    .stroke(
+                        activeTint.opacity(0.45),
+                        style: StrokeStyle(lineWidth: 1.4, dash: isPersonDetected ? [14, 10] : [5, 7])
+                    )
+                Circle()
+                    .stroke(activeTint.opacity(0.28), lineWidth: 1)
+                    .padding(24)
+
+                // Horizontal & vertical sight pins
+                HStack {
+                    Rectangle().fill(activeTint.opacity(0.65)).frame(width: 18, height: 1.5)
+                    Spacer()
+                    Rectangle().fill(activeTint.opacity(0.65)).frame(width: 18, height: 1.5)
+                }
+                VStack {
+                    Rectangle().fill(activeTint.opacity(0.65)).frame(width: 1.5, height: 18)
+                    Spacer()
+                    Rectangle().fill(activeTint.opacity(0.65)).frame(width: 1.5, height: 18)
+                }
+
+                // Center aiming diamond
+                Image(systemName: "plus")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(activeTint.opacity(0.85))
+            }
+
+        case .swordsman:
+            // Heavy Vanguard siege calipers & strike cross
+            ZStack {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .stroke(
+                        activeTint.opacity(0.42),
+                        style: StrokeStyle(lineWidth: 1.6, dash: [22, 16])
+                    )
+                    .rotationEffect(.degrees(45))
+                    .padding(18)
+
+                Circle()
+                    .stroke(activeTint.opacity(0.32), lineWidth: 1.2)
+                    .padding(32)
+
+                Image(systemName: "scope")
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundStyle(activeTint.opacity(0.7))
+            }
+
+        case .mage:
+            // Arcane astrolabe concentric sight
+            ZStack {
+                Circle()
+                    .stroke(
+                        activeTint.opacity(0.45),
+                        style: StrokeStyle(lineWidth: 1.4, dash: [10, 6, 3, 6])
+                    )
+                Circle()
+                    .stroke(activeTint.opacity(0.30), lineWidth: 1)
+                    .padding(20)
+
+                ForEach(0..<4, id: \.self) { idx in
+                    Image(systemName: "diamond.fill")
+                        .font(.system(size: 6))
+                        .foregroundStyle(activeTint.opacity(0.75))
+                        .offset(y: -86)
+                        .rotationEffect(.degrees(Double(idx) * 90))
+                }
+
+                Image(systemName: "sparkle")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(activeTint.opacity(0.8))
+            }
+
+        case .healer:
+            // Sacred Sanctuary halo sight
+            ZStack {
+                Circle()
+                    .stroke(activeTint.opacity(0.45), lineWidth: 1.4)
+                Circle()
+                    .stroke(
+                        activeTint.opacity(0.35),
+                        style: StrokeStyle(lineWidth: 1.2, dash: [6, 8])
+                    )
+                    .padding(16)
+
+                Image(systemName: "cross.circle")
+                    .font(.system(size: 26, weight: .medium))
+                    .foregroundStyle(activeTint.opacity(0.75))
+            }
+        }
+    }
+}
+
+// MARK: - Camera Setup Diagram Hint (Before Workout)
+
+struct ExerciseCameraSetupGuideCard: View {
+    let characterClass: CharacterClass
+
+    private var framingHint: LocalizedStringKey {
+        switch characterClass {
+        case .archer:
+            return "Place phone ~2m away, full body visible (front or 45° angle) for deep Squats."
+        case .mage:
+            return "Place phone low ~1.5–2m to your side so shoulders, elbows, and hips stay in frame for Push-ups."
+        case .swordsman:
+            return "Frame chest to waist at ~2m distance so elbows and wrists track Pull-ups cleanly."
+        case .healer:
+            return "Side or 45° angle at ~1.5–2m distance showing shoulders, elbows, and hips for Dips."
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(characterClass.themeColor.opacity(0.14))
+                    .frame(width: 44, height: 44)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(characterClass.themeColor.opacity(0.45), lineWidth: 1)
+                    )
+                Image(systemName: "camera.viewfinder")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(characterClass.themeColor)
+            }
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text("CAMERA FRAMING GUIDE")
+                    .font(.system(size: 11, weight: .black, design: .monospaced))
+                    .foregroundStyle(characterClass.themeColor)
+                Text(framingHint)
+                    .font(.system(.caption, design: .rounded))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(
+            ObsidianSurfaceBackground(cornerRadius: 16, accentColor: characterClass.themeColor, opacity: 0.90, biome: .tavernMoss)
+        )
+    }
+}
+
+// MARK: - Unified Tactical Camera + Permission + Reticle Surface
+
+/// Shared camera viewport layer across Training Camp, Arena, Dungeon Run, and Boss Raids:
+/// renders the live camera feed, graceful Simulator / Denied-permission states, pose skeleton,
+/// and the class-specific reactive tactical reticle ("прицел").
+struct RPGTacticalCameraSurface: View {
+    @ObservedObject var cameraManager: CameraManager
+    let characterClass: CharacterClass
+    let rawJoints: [VNHumanBodyPoseObservation.JointName: CGPoint]
+    let isPersonDetected: Bool
+    let isCorrectForm: Bool
+    let repCount: Int
+    var movementAmplitude: Double = 0.0
+    var comboMultiplier: Double = 1.0
+
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        ZStack {
+            if cameraManager.isSimulator {
+                LinearGradient(
+                    colors: [Color(hex: "0C0E14"), Color(hex: "141923"), Color(hex: "090B0E")],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                GeometryReader { geo in
+                    Path { path in
+                        let step: CGFloat = 44
+                        for x in stride(from: 0, to: geo.size.width, by: step) {
+                            path.move(to: CGPoint(x: x, y: 0))
+                            path.addLine(to: CGPoint(x: x, y: geo.size.height))
+                        }
+                        for y in stride(from: 0, to: geo.size.height, by: step) {
+                            path.move(to: CGPoint(x: 0, y: y))
+                            path.addLine(to: CGPoint(x: geo.size.width, y: y))
+                        }
+                    }
+                    .stroke(characterClass.themeColor.opacity(0.14), lineWidth: 0.6)
+                }
+            } else if cameraManager.authorizationStatus == .denied || cameraManager.authorizationStatus == .restricted {
+                Color(hex: "0B0C10")
+
+                VStack(spacing: 12) {
+                    Image(systemName: "camera.fill")
+                        .font(.system(size: 30, weight: .bold))
+                        .foregroundStyle(Theme.warning)
+                    Text("Camera Access Required")
+                        .font(.system(.headline, design: .rounded).weight(.bold))
+                        .foregroundStyle(Theme.textPrimary)
+                    Text("Enable Camera permission in Settings so AI Pose Tracking can count your reps.")
+                        .font(.system(.caption, design: .rounded))
+                        .foregroundStyle(Theme.textSecondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 28)
+
+                    #if canImport(UIKit)
+                    Button("Open Settings") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            openURL(url)
+                        }
+                    }
+                    .buttonStyle(KingdomGoldButtonStyle(verticalPadding: 11))
+                    .frame(maxWidth: 210)
+                    #endif
+                }
+                .padding(20)
+                .tavernCard(cornerRadius: 18, padding: 0, accentColor: Theme.warning, showMoss: false)
+                .padding(.horizontal, 24)
+            } else {
+                CameraPreview(session: cameraManager.session)
+            }
+
+            PoseOverlayView(joints: rawJoints, themeColor: characterClass.themeColor)
+
+            RPGTacticalReticleOverlay(
+                characterClass: characterClass,
+                isPersonDetected: isPersonDetected,
+                isCorrectForm: isCorrectForm,
+                repTrigger: repCount,
+                movementAmplitude: movementAmplitude,
+                comboMultiplier: comboMultiplier
+            )
+        }
+    }
+}
+
+// MARK: - Deterministic Impact Shake Modifier (No CGFloat.random in body)
+
+private struct RPGImpactShakeValues {
+    var x: CGFloat = 0
+}
+
+private struct RPGImpactShakeModifier: ViewModifier {
+    let trigger: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        if reduceMotion {
+            content
+        } else {
+            content.keyframeAnimator(initialValue: RPGImpactShakeValues(), trigger: trigger) { view, val in
+                view.offset(x: val.x)
+            } keyframes: { _ in
+                KeyframeTrack(\.x) {
+                    CubicKeyframe(-8, duration: 0.04)
+                    CubicKeyframe(8, duration: 0.04)
+                    CubicKeyframe(-5, duration: 0.04)
+                    CubicKeyframe(4, duration: 0.04)
+                    CubicKeyframe(0, duration: 0.04)
+                }
+            }
+        }
+    }
+}
+
+extension View {
+    func rpgImpactShake(trigger: Int) -> some View {
+        modifier(RPGImpactShakeModifier(trigger: trigger))
+    }
+}

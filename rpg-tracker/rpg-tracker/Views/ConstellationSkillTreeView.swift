@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct ConstellationNode: Identifiable, Hashable {
+struct ConstellationNode: Identifiable {
     let id: String
     let name: String
     let stat: String // "STR", "DEX", "INT", "VIT"
@@ -10,27 +10,30 @@ struct ConstellationNode: Identifiable, Hashable {
     let index: Int
 }
 
-struct TwinklingStar: Identifiable {
+struct ConstellationStarSeed: Identifiable {
     let id = UUID()
-    let x: CGFloat
-    let y: CGFloat
+    let normX: CGFloat
+    let normY: CGFloat
     let size: CGFloat
-    let speed: Double
 }
 
 struct ConstellationSkillTreeView: View {
     @ObservedObject var firebaseService = FirebaseService.shared
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var selectedNode: ConstellationNode? = nil
-    @State private var pulseScale: CGFloat = 1.0
+    @State private var isUpgrading: Bool = false
     @State private var dashPhase: CGFloat = 0.0
     @State private var twinkle = false
-    @State private var isUpgrading = false
-    @State private var backgroundStars: [TwinklingStar] = []
+    @State private var backgroundStars: [ConstellationStarSeed] = []
+    @State private var unlockedBurstNodeId: String? = nil
+    @State private var nodeBurstScale: CGFloat = 0.7
+    @State private var nodeBurstOpacity: Double = 0.0
+    @State private var edgeFlashTrim: CGFloat = 1.0
 
     private var character: Character {
-        firebaseService.currentCharacter ?? Character(id: "local", username: "Hero", selectedClass: .swordsman)
+        firebaseService.currentCharacter ?? Character(id: "local", username: "Hero", selectedClass: .archer)
     }
 
     private var activeClassColor: Color {
@@ -38,7 +41,7 @@ struct ConstellationSkillTreeView: View {
     }
 
     private var nodes: [ConstellationNode] {
-        let prefix = character.selectedClass.rawValue
+        let prefix = character.selectedClass.rawValue.lowercased()
         switch character.selectedClass {
         case .archer:
             return [
@@ -66,7 +69,7 @@ struct ConstellationSkillTreeView: View {
                 ConstellationNode(id: "\(prefix)_2", name: "Starlight Guard", stat: "VIT", x: -55, y: 20, description: "Shield wall from falling stardust, raising health. +1 VIT.", index: 2),
                 ConstellationNode(id: "\(prefix)_3", name: "Sun Crest", stat: "VIT", x: 55, y: 20, description: "Sunlight warmth heals your soul. Permanently raises vitality. +1 VIT.", index: 3),
                 ConstellationNode(id: "\(prefix)_4", name: "Engraved Runes", stat: "INT", x: 0, y: -30, description: "Runes carved on the blade, adding elemental magic damage. +1 INT.", index: 4),
-                ConstellationNode(id: "\(prefix)_5", name: "Vortex Slash", stat: "STR", x: 0, y: -100, description: "Strikedown with double heavy swings, creating a whirlwind. +1 STR.", index: 5)
+                ConstellationNode(id: "\(prefix)_5", name: "Vortex Slash", stat: "STR", x: 0, y: -100, description: "Strike down with double heavy swings, creating a whirlwind. +1 STR.", index: 5)
             ]
         case .healer:
             return [
@@ -91,272 +94,257 @@ struct ConstellationSkillTreeView: View {
 
     var body: some View {
         ZStack {
-            // Cosmic Starfield Backdrop
-            RadialGradient(
-                colors: [Color(hex: "0C1328"), Color(hex: "03040A")],
-                center: .center,
-                startRadius: 0,
-                endRadius: 520
+            // Royal Velvet-Starry Sky
+            LinearGradient(
+                colors: [Color(hex: "0C1022"), Color(hex: "06070F")],
+                startPoint: .top,
+                endPoint: .bottom
             )
             .ignoresSafeArea()
 
-            ZStack {
-                ForEach(backgroundStars) { star in
-                    Circle()
-                        .fill(Color.white)
-                        .frame(width: star.size, height: star.size)
-                        .offset(x: star.x, y: star.y)
-                        .opacity(twinkle ? 0.65 : 0.25)
+            // Viewport-scaled starfield (fills iPhone SE through iPad Pro evenly)
+            GeometryReader { bgGeo in
+                Canvas { ctx, _ in
+                    for star in backgroundStars {
+                        let pt = CGPoint(x: star.normX * bgGeo.size.width, y: star.normY * bgGeo.size.height)
+                        let alpha = reduceMotion ? 0.45 : (twinkle ? 0.65 : 0.30)
+                        ctx.fill(
+                            Path(ellipseIn: CGRect(x: pt.x, y: pt.y, width: star.size, height: star.size)),
+                            with: .color(Color.white.opacity(alpha))
+                        )
+                    }
                 }
             }
-            .onAppear {
-                generateStars()
-                withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {
-                    twinkle.toggle()
-                }
-            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
 
             RadialGradient(
-                colors: [activeClassColor.opacity(0.14), Color.clear],
+                colors: [Theme.kingdomGold.opacity(0.10), activeClassColor.opacity(0.12), Color.clear],
                 center: .center,
                 startRadius: 0,
-                endRadius: 280
+                endRadius: 340
             )
             .ignoresSafeArea()
 
             VStack(spacing: 0) {
-                // Header Navigation Bar
+                // Header
                 HStack(spacing: 10) {
-                    Button(action: {
-                        HapticManager.light()
-                        dismiss()
-                    }) {
-                        HStack(spacing: 5) {
-                            Image(systemName: "chevron.left")
-                            Text("BACK")
-                                .font(.system(size: 10, weight: .black, design: .monospaced))
-                        }
-                        .foregroundColor(Theme.textPrimary)
-                        .padding(.vertical, 9)
-                        .padding(.horizontal, 12)
-                        .background(ObsidianSurfaceBackground(cornerRadius: 12, opacity: 0.88))
-                    }
-                    .buttonStyle(TactileButtonStyle())
+                    RPGCloseButton(action: { dismiss() }, biome: .royalKingdom)
 
                     Spacer()
 
                     Text("CONSTELLATIONS")
-                        .font(.system(size: 13, weight: .black, design: .rounded))
-                        .foregroundColor(activeClassColor)
-                        .glow(color: activeClassColor.opacity(0.45), radius: 8)
+                        .font(.system(size: 14, weight: .black, design: .rounded))
+                        .foregroundColor(Theme.kingdomGoldBright)
                         .lineLimit(1)
 
                     Spacer()
 
                     HStack(spacing: 5) {
                         Image(systemName: "sparkles")
-                            .foregroundColor(Theme.goldBright)
+                            .foregroundColor(Theme.kingdomGoldBright)
                         Text("\(character.statPoints) SP")
-                            .font(.system(size: 11, weight: .black, design: .monospaced))
+                            .font(.system(size: 12, weight: .black, design: .monospaced))
                             .foregroundColor(.white)
+                            .contentTransition(.numericText())
                     }
                     .padding(.vertical, 8)
                     .padding(.horizontal, 12)
-                    .background(ObsidianSurfaceBackground(cornerRadius: 12, accentColor: Theme.gold, opacity: 0.90))
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-
-                // Stat Status HUD
-                HStack(spacing: 10) {
-                    hudStatCard(title: "STR", value: character.baseStrength, color: Theme.swordsmanColor, systemIcon: "figure.strengthtraining.traditional")
-                    hudStatCard(title: "DEX", value: character.baseDexterity, color: Theme.archerColor, systemIcon: "figure.run")
-                    hudStatCard(title: "INT", value: character.baseIntelligence, color: Theme.mageColor, systemIcon: "sparkles")
-                    hudStatCard(title: "VIT", value: character.baseVitality, color: Theme.healerColor, systemIcon: "heart.fill")
+                    .background(
+                        ObsidianSurfaceBackground(cornerRadius: 12, accentColor: Theme.kingdomGold, opacity: 0.90, biome: .royalKingdom)
+                    )
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
 
-                Spacer()
-
-                // Constellation Graph Map
-                ZStack {
-                    Image(systemName: character.selectedClass.iconName)
-                        .font(.system(size: 150))
-                        .foregroundColor(activeClassColor.opacity(0.05))
-                        .glow(color: activeClassColor.opacity(0.14), radius: 16)
-                        .blur(radius: 1.5)
-
-                    ForEach(Array(lineConnections.enumerated()), id: \.offset) { _, connection in
-                        let start = nodes.first(where: { $0.index == connection.0 })!
-                        let end = nodes.first(where: { $0.index == connection.1 })!
-                        let isUnlocked = isNodeUnlocked(start) && isNodeUnlocked(end)
-
-                        LineView(from: CGPoint(x: start.x, y: start.y), to: CGPoint(x: end.x, y: end.y))
-                            .stroke(
-                                isUnlocked ? activeClassColor.opacity(0.45) : Color.white.opacity(0.10),
-                                style: StrokeStyle(lineWidth: isUnlocked ? 2.2 : 1.0, lineCap: .round)
-                            )
-
-                        if isUnlocked {
-                            LineView(from: CGPoint(x: start.x, y: start.y), to: CGPoint(x: end.x, y: end.y))
-                                .stroke(
-                                    activeClassColor,
-                                    style: StrokeStyle(lineWidth: 2.0, lineCap: .round, dash: [10, 22], dashPhase: dashPhase)
-                                )
-                                .glow(color: activeClassColor.opacity(0.7), radius: 4)
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 18) {
+                        // Stat Status HUD
+                        HStack(spacing: 10) {
+                            hudStatCard(title: "STR", value: character.baseStrength, color: Theme.swordsmanColor, systemIcon: "figure.strengthtraining.traditional")
+                            hudStatCard(title: "DEX", value: character.baseDexterity, color: Theme.archerColor, systemIcon: "figure.run")
+                            hudStatCard(title: "INT", value: character.baseIntelligence, color: Theme.mageColor, systemIcon: "sparkles")
+                            hudStatCard(title: "VIT", value: character.baseVitality, color: Theme.healerColor, systemIcon: "heart.fill")
                         }
-                    }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 12)
 
-                    ForEach(nodes) { node in
-                        let isUnlocked = isNodeUnlocked(node)
-                        let isSelected = selectedNode?.id == node.id
+                        // Constellation Graph Map
+                        ZStack {
+                            Image(systemName: character.selectedClass.iconName)
+                                .font(.system(size: 140))
+                                .foregroundColor(activeClassColor.opacity(0.06))
 
-                        Button(action: {
-                            HapticManager.selection()
-                            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                                selectedNode = node
-                            }
-                        }) {
-                            ZStack {
-                                if isUnlocked || isSelected {
-                                    Circle()
-                                        .fill(activeClassColor.opacity(isSelected ? 0.28 : 0.16))
-                                        .frame(width: isSelected ? 52 : 40, height: isSelected ? 52 : 40)
-                                        .scaleEffect(pulseScale)
-                                }
+                            ForEach(Array(lineConnections.enumerated()), id: \.offset) { _, connection in
+                                if let start = nodes.first(where: { $0.index == connection.0 }),
+                                   let end = nodes.first(where: { $0.index == connection.1 }) {
+                                    let isUnlocked = isNodeUnlocked(start) && isNodeUnlocked(end)
 
-                                Circle()
-                                    .stroke(
-                                        isSelected ? activeClassColor : (isUnlocked ? activeClassColor.opacity(0.75) : Color.white.opacity(0.28)),
-                                        lineWidth: isSelected ? 2.5 : 1.5
-                                    )
-                                    .frame(width: isSelected ? 32 : 24, height: isSelected ? 32 : 24)
-                                    .glow(color: isUnlocked ? activeClassColor.opacity(0.7) : .clear, radius: 5)
+                                    LineView(from: CGPoint(x: start.x, y: start.y), to: CGPoint(x: end.x, y: end.y))
+                                        .stroke(
+                                            isUnlocked ? Theme.kingdomGold.opacity(0.55) : Color.white.opacity(0.14),
+                                            style: StrokeStyle(lineWidth: isUnlocked ? 2.4 : 1.0, lineCap: .round)
+                                        )
 
-                                Circle()
-                                    .fill(isUnlocked ? activeClassColor : Color(hex: "4B5563"))
-                                    .frame(width: isSelected ? 12 : 9, height: isSelected ? 12 : 9)
-                                    .glow(color: isUnlocked ? .white.opacity(0.85) : .clear, radius: 3)
-                            }
-                        }
-                        .offset(x: node.x, y: node.y)
-                    }
-                }
-                .frame(width: 320, height: 310)
-
-                Spacer()
-
-                // Bottom Node Details Panel
-                if let node = selectedNode {
-                    let unlocked = isNodeUnlocked(node)
-                    VStack(alignment: .leading, spacing: 14) {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(node.name.uppercased())
-                                    .font(.system(size: 14, weight: .black, design: .rounded))
-                                    .foregroundColor(Theme.textPrimary)
-                                Text("STAR SIGN: \(node.stat)")
-                                    .font(.system(size: 9, weight: .bold, design: .monospaced))
-                                    .foregroundColor(activeClassColor)
-                            }
-                            Spacer()
-
-                            Text(unlocked ? "ACTIVATED" : "LOCKED")
-                                .font(.system(size: 9, weight: .black, design: .monospaced))
-                                .foregroundColor(unlocked ? Theme.success : Theme.textMuted)
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 4)
-                                .background(unlocked ? Theme.success.opacity(0.15) : Theme.secondaryCard)
-                                .clipShape(Capsule())
-                        }
-
-                        Text(node.description)
-                            .font(.caption)
-                            .foregroundColor(Theme.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-
-                        if !unlocked {
-                            Button(action: { allocatePoint(for: node) }) {
-                                HStack(spacing: 8) {
-                                    if isUpgrading {
-                                        ProgressView().tint(.black)
-                                    } else {
-                                        Image(systemName: "sparkles")
-                                        Text(character.statPoints > 0 ? "UNLOCK NODE (1 SP)" : "NEED STAT POINTS")
+                                    if isUnlocked && !reduceMotion {
+                                        let isNewlyLitEdge = (end.id == unlockedBurstNodeId || start.id == unlockedBurstNodeId)
+                                        LineView(from: CGPoint(x: start.x, y: start.y), to: CGPoint(x: end.x, y: end.y))
+                                            .trim(from: 0, to: isNewlyLitEdge ? edgeFlashTrim : 1.0)
+                                            .stroke(
+                                                Theme.kingdomGoldBright,
+                                                style: StrokeStyle(lineWidth: isNewlyLitEdge ? 3.2 : 2.0, lineCap: .round, dash: isNewlyLitEdge ? [] : [10, 22], dashPhase: dashPhase)
+                                            )
                                     }
                                 }
                             }
-                            .buttonStyle(
-                                RPGPrimaryButtonStyle(
-                                    colors: character.statPoints > 0 ? [Theme.goldBright, Theme.gold] : [Color.gray.opacity(0.3), Color.gray.opacity(0.2)],
-                                    textColor: character.statPoints > 0 ? .black : Theme.textMuted,
-                                    verticalPadding: 13
-                                )
-                            )
-                            .disabled(character.statPoints == 0 || isUpgrading)
+
+                            ForEach(nodes) { node in
+                                let isUnlocked = isNodeUnlocked(node)
+                                let isSelected = selectedNode?.id == node.id
+
+                                Button(action: {
+                                    HapticManager.selection()
+                                    withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
+                                        selectedNode = node
+                                    }
+                                }) {
+                                    ZStack {
+                                        if unlockedBurstNodeId == node.id {
+                                            Circle()
+                                                .stroke(Theme.kingdomGoldBright, lineWidth: 2.4)
+                                                .frame(width: 34, height: 34)
+                                                .scaleEffect(nodeBurstScale)
+                                                .opacity(nodeBurstOpacity)
+                                        }
+
+                                        if isSelected {
+                                            Circle()
+                                                .fill(Theme.kingdomGold.opacity(0.24))
+                                                .frame(width: 44, height: 44)
+                                        }
+
+                                        Circle()
+                                            .stroke(
+                                                isSelected ? Theme.kingdomGoldBright : (isUnlocked ? Theme.kingdomGold.opacity(0.8) : Color.white.opacity(0.32)),
+                                                lineWidth: isSelected ? 2.5 : 1.5
+                                            )
+                                            .frame(width: 30, height: 30)
+
+                                        Circle()
+                                            .fill(isUnlocked ? Theme.kingdomGoldBright : Color(hex: "4B5563"))
+                                            .frame(width: isSelected ? 13 : 10, height: isSelected ? 13 : 10)
+                                    }
+                                    .frame(width: 46, height: 46)
+                                    .contentShape(Circle())
+                                }
+                                .buttonStyle(TactileButtonStyle())
+                                .accessibilityLabel("\(node.name), \(node.stat)")
+                                .offset(x: node.x, y: node.y)
+                            }
+                        }
+                        .frame(width: 320, height: 300)
+
+                        // Node Details Panel
+                        if let node = selectedNode {
+                            let unlocked = isNodeUnlocked(node)
+                            VStack(alignment: .leading, spacing: 14) {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(LocalizedStringKey(node.name))
+                                            .font(.system(size: 15, weight: .black, design: .rounded))
+                                            .foregroundColor(Theme.textPrimary)
+                                            .textCase(.uppercase)
+                                        Text("STAR SIGN: \(node.stat)")
+                                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                            .foregroundColor(Theme.kingdomGold)
+                                    }
+                                    Spacer()
+
+                                    Text(LocalizedStringKey(unlocked ? "ACTIVATED" : "LOCKED"))
+                                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                                        .foregroundColor(unlocked ? Theme.success : Theme.textMuted)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(unlocked ? Theme.success.opacity(0.15) : Theme.secondaryCard)
+                                        .clipShape(Capsule())
+                                }
+
+                                Text(LocalizedStringKey(node.description))
+                                    .font(.system(.subheadline, design: .rounded))
+                                    .foregroundColor(Theme.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+
+                                if !unlocked {
+                                    Button(action: { allocatePoint(for: node) }) {
+                                        HStack(spacing: 8) {
+                                            if isUpgrading {
+                                                ProgressView().tint(.black)
+                                            } else {
+                                                Image(systemName: "sparkles")
+                                                Text(LocalizedStringKey(character.statPoints > 0 ? "UNLOCK NODE (1 SP)" : "EARN SP BY LEVELING UP"))
+                                            }
+                                        }
+                                    }
+                                    .buttonStyle(KingdomGoldButtonStyle(verticalPadding: 13))
+                                    .disabled(character.statPoints == 0 || isUpgrading)
+                                }
+                            }
+                            .royalCard(cornerRadius: 20, padding: 18, accentColor: Theme.kingdomGold)
+                            .padding(.horizontal, 18)
                         }
                     }
-                    .obsidianCard(cornerRadius: 20, padding: 18, accentColor: activeClassColor)
-                    .dndBorder(color: activeClassColor.opacity(0.5), length: 14, lineWidth: 1.4)
-                    .padding(.horizontal, 18)
-                    .padding(.bottom, 16)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                } else {
-                    Text("Tap a star node to inspect & unlock attributes")
-                        .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        .foregroundColor(Theme.textMuted)
-                        .padding(.bottom, 36)
+                    .padding(.bottom, 28)
+                    .readableContainer()
                 }
             }
         }
         .onAppear {
+            generateStarsIfNeeded()
             if selectedNode == nil {
                 selectedNode = nodes.first
             }
+            guard !reduceMotion else { return }
             withAnimation(.linear(duration: 4.0).repeatForever(autoreverses: false)) {
                 dashPhase = -32.0
             }
-            withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) {
-                pulseScale = 1.3
+            withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {
+                twinkle = true
             }
         }
     }
 
-    private func generateStars() {
-        var temp: [TwinklingStar] = []
-        for _ in 0..<45 {
-            temp.append(TwinklingStar(
-                x: CGFloat.random(in: -200...200),
-                y: CGFloat.random(in: -350...350),
-                size: CGFloat.random(in: 1.0...2.4),
-                speed: Double.random(in: 1.5...3.0)
-            ))
+    private func generateStarsIfNeeded() {
+        guard backgroundStars.isEmpty else { return }
+        backgroundStars = (0..<48).map { _ in
+            ConstellationStarSeed(
+                normX: CGFloat.random(in: 0.02...0.98),
+                normY: CGFloat.random(in: 0.02...0.95),
+                size: CGFloat.random(in: 1.2...2.5)
+            )
         }
-        backgroundStars = temp
     }
 
     private func hudStatCard(title: String, value: Int, color: Color, systemIcon: String) -> some View {
         VStack(spacing: 5) {
             Image(systemName: systemIcon)
-                .font(.system(size: 12, weight: .bold))
+                .font(.system(size: 13, weight: .bold))
                 .foregroundColor(color)
             Text(title)
-                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                .font(.system(size: 11, weight: .bold, design: .monospaced))
                 .foregroundColor(Theme.textMuted)
             Text("\(value)")
-                .font(.system(size: 15, weight: .black, design: .monospaced))
+                .font(.system(size: 16, weight: .black, design: .monospaced))
                 .foregroundColor(.white)
+                .contentTransition(.numericText())
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
-        .background(ObsidianSurfaceBackground(cornerRadius: 12, accentColor: color, opacity: 0.85))
+        .background(ObsidianSurfaceBackground(cornerRadius: 12, accentColor: color, opacity: 0.88, biome: .royalKingdom))
     }
 
     private func isNodeUnlocked(_ node: ConstellationNode) -> Bool {
         if node.index == 0 { return true }
         if character.unwrappedConstellations.contains(node.id) { return true }
-        // Legacy fallback threshold before persistent IDs
         let threshold = 10 + (node.index / 2)
         switch node.stat {
         case "STR": return character.baseStrength > threshold
@@ -372,7 +360,21 @@ struct ConstellationSkillTreeView: View {
         HapticManager.success()
         isUpgrading = true
         firebaseService.unlockConstellationNode(id: node.id, stat: node.stat)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+        if !reduceMotion {
+            unlockedBurstNodeId = node.id
+            edgeFlashTrim = 0.0
+            nodeBurstScale = 0.72
+            nodeBurstOpacity = 0.92
+            withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.42)) {
+                edgeFlashTrim = 1.0
+            }
+            withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.55).delay(0.14)) {
+                nodeBurstScale = 1.95
+                nodeBurstOpacity = 0.0
+            }
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(550))
             isUpgrading = false
             selectedNode = node
         }
@@ -390,17 +392,5 @@ struct LineView: Shape {
         path.move(to: CGPoint(x: midX + from.x, y: midY + from.y))
         path.addLine(to: CGPoint(x: midX + to.x, y: midY + to.y))
         return path
-    }
-}
-
-struct Blur: UIViewRepresentable {
-    var style: UIBlurEffect.Style = .systemMaterial
-
-    func makeUIView(context: Context) -> UIVisualEffectView {
-        UIVisualEffectView(effect: UIBlurEffect(style: style))
-    }
-
-    func updateUIView(_ uiView: UIVisualEffectView, context: Context) {
-        uiView.effect = UIBlurEffect(style: style)
     }
 }

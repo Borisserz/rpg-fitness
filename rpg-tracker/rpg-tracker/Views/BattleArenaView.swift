@@ -25,7 +25,6 @@ enum BattleArenaSheetType: Identifiable, Equatable {
 }
 
 enum StorySetupStep: Equatable {
-    case warpAnimation    // github-like warp animation
     case activeMap        // actual map view
 }
 
@@ -65,7 +64,6 @@ struct BattleArenaView: View {
                     if viewModel.isSearching || viewModel.activeBattle != nil {
                         ZStack {
                             if viewModel.isSearching {
-                                // Searching screen uses .forest background
                                 MatchmakingQueueView(cancelAction: viewModel.cancelQueue)
                             } else if let battle = viewModel.activeBattle {
                                 CombatArenaView(battle: battle, viewModel: viewModel)
@@ -73,7 +71,6 @@ struct BattleArenaView: View {
                         }
                         .toolbar(.hidden, for: .tabBar)
                     } else if MultiplayerService.shared.isInTeamLobby {
-                        // New direct 3v3 flow: show team lobby with slots + countdown
                         TeamLobbyView(onBattleStarted: { })
                             .environmentObject(MultiplayerService.shared)
                             .environmentObject(FirebaseService.shared)
@@ -87,13 +84,6 @@ struct BattleArenaView: View {
                         }, searchAction: {
                             showMatchmakingClassPicker = true
                         })
-                    } else if storySetupStep == .warpAnimation {
-                        WarpTransitionView {
-                            withAnimation(.easeInOut(duration: 0.8)) {
-                                isStoryModeActive = true
-                                storySetupStep = .activeMap
-                            }
-                        }
                     } else if isStoryModeActive {
                         StoryMapView(
                             isCoop: isStoryCoop,
@@ -110,10 +100,9 @@ struct BattleArenaView: View {
                             }
                         )
                     } else {
-                        // Selector view (uses .mountain background as requested)
                         ZStack {
-                            AnimatedBackgroundView(backgroundType: .arena)
-                            Color.black.opacity(0.4)
+                            AnimatedBackgroundView(backgroundType: .arena, isAnimated: false)
+                            Color.black.opacity(0.32)
                                 .ignoresSafeArea()
                             
                             PvPModeSelectorView(
@@ -129,8 +118,9 @@ struct BattleArenaView: View {
                                 selectStory: {
                                     isStoryCoop = false
                                     storyCoopFriend = nil
-                                    withAnimation(.easeInOut(duration: 0.5)) {
-                                        storySetupStep = .warpAnimation
+                                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                                        isStoryModeActive = true
+                                        storySetupStep = .activeMap
                                     }
                                 },
                                 selectBossRaid: {
@@ -213,7 +203,8 @@ struct BattleArenaView: View {
                             bImg = "boss_gorgon_behemoth"
                         }
                         
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(350))
                             activeSheet = .storyCameraTracker(exerciseClass: exerciseClass, bossMaxHP: bossHP, damagePerRep: repDMG, bossName: bName, bossImage: bImg)
                         }
                     }
@@ -278,7 +269,7 @@ struct BattleArenaView: View {
                 }
             }
         }
-        .navigationTitle("ARENA & ARENAS")
+        .navigationTitle("BATTLE ARENA")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if initialPvPType != nil {
@@ -337,65 +328,59 @@ struct PvPModeSelectorView: View {
     let selectStory: () -> Void
     let selectBossRaid: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appear = false
 
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 0) {
-                // Spacer for segment control
                 Color.clear.frame(height: 76)
 
-                // ── HEADER ─────────────────────────────────────────
                 VStack(spacing: 12) {
-                    // Decorative badge
                     HStack(spacing: 6) {
                         Image(systemName: "bolt.fill")
                             .font(.system(size: 11, weight: .bold))
-                            .foregroundColor(Theme.warning)
+                            .foregroundStyle(Theme.kingdomGoldBright)
                         Text("CHOOSE YOUR BATTLE")
-                            .font(.system(size: 10, weight: .black, design: .monospaced))
-                            .foregroundColor(Theme.warning)
+                            .font(.system(size: 11, weight: .black, design: .monospaced))
+                            .foregroundStyle(Theme.kingdomGoldBright)
                             .tracking(2)
                         Image(systemName: "bolt.fill")
                             .font(.system(size: 11, weight: .bold))
-                            .foregroundColor(Theme.warning)
+                            .foregroundStyle(Theme.kingdomGoldBright)
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 7)
-                    .background(Theme.warning.opacity(0.1))
-                    .cornerRadius(20)
-                    .overlay(RoundedRectangle(cornerRadius: 20).stroke(Theme.warning.opacity(0.3), lineWidth: 1))
+                    .background(Theme.royalObsidian.opacity(0.85))
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(Theme.kingdomGold.opacity(0.42), lineWidth: 1))
 
                     Text("SELECT BATTLEGROUND")
-                        .font(.system(size: 22, weight: .black, design: .monospaced))
-                        .foregroundColor(.white)
+                        .font(.system(size: 24, weight: .black, design: .rounded))
+                        .foregroundStyle(.white)
                         .tracking(1)
                         .multilineTextAlignment(.center)
-                        .glow(color: Theme.warning.opacity(0.2), radius: 8)
 
                     Text("Every rep counts. Every match matters.")
                         .font(.system(size: 12, design: .monospaced))
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundStyle(Theme.textSecondary)
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 10)
                 .padding(.bottom, 22)
                 .opacity(appear ? 1 : 0)
-                .offset(y: appear ? 0 : 16)
+                .offset(y: appear ? 0 : 12)
 
-                // ── 2×2 HERO CARD GRID ─────────────────────────────
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
                     ArenaHeroCard(
                         title: "STORY\nCAMPAIGN",
-                        subtitle: "20 Islands · Epic Bosses",
+                        subtitle: "40 Islands · Epic Bosses",
                         detail: "CO-OP / SOLO",
                         icon: "map.fill",
-                        gradient: [Color(hex: "143B27"), Color(hex: "091A12")],
-                        accentColor: Color(hex: "34D399"),
+                        accentColor: Theme.mossBright,
                         badge: "CO-OP",
-                        badgeColor: Color(hex: "34D399"),
-                        animDelay: 0.08,
-                        appear: appear,
+                        badgeColor: Theme.mossBright,
+                        useRoyal: false,
                         action: { HapticManager.medium(); selectStory() }
                     )
                     ArenaHeroCard(
@@ -403,12 +388,10 @@ struct PvPModeSelectorView: View {
                         subtitle: "60s Exercise Race",
                         detail: "PVP · RANKED",
                         icon: "bolt.shield.fill",
-                        gradient: [Color(hex: "5E1418"), Color(hex: "22080A")],
-                        accentColor: Color(hex: "F87171"),
+                        accentColor: Theme.danger,
                         badge: "PVP",
-                        badgeColor: Color(hex: "F87171"),
-                        animDelay: 0.14,
-                        appear: appear,
+                        badgeColor: Theme.danger,
+                        useRoyal: true,
                         action: { HapticManager.medium(); select1v1() }
                     )
                     ArenaHeroCard(
@@ -416,154 +399,114 @@ struct PvPModeSelectorView: View {
                         subtitle: "Team Attacks & Heals",
                         detail: "INVITE FRIENDS",
                         icon: "person.3.fill",
-                        gradient: [Color(hex: "183152"), Color(hex: "081324")],
-                        accentColor: Color(hex: "60A5FA"),
+                        accentColor: Theme.info,
                         badge: "TEAM",
-                        badgeColor: Color(hex: "60A5FA"),
-                        animDelay: 0.20,
-                        appear: appear,
+                        badgeColor: Theme.info,
+                        useRoyal: false,
                         action: { HapticManager.medium(); select3v3() }
                     )
                     ArenaHeroCard(
                         title: "BOSS\nRAID",
                         subtitle: "Reps = Direct Damage",
-                        detail: "WORLD BOSS",
+                        detail: "SOLO BOSS RAID",
                         icon: "flame.fill",
-                        gradient: [Color(hex: "63220E"), Color(hex: "230B05")],
-                        accentColor: Color(hex: "FB923C"),
+                        accentColor: Theme.kingdomGoldBright,
                         badge: "RAID",
-                        badgeColor: Color(hex: "FB923C"),
-                        animDelay: 0.26,
-                        appear: appear,
+                        badgeColor: Theme.kingdomGoldBright,
+                        useRoyal: true,
                         action: { HapticManager.medium(); selectBossRaid() }
                     )
                 }
                 .padding(.horizontal, 16)
 
-                Color.clear.frame(height: 110)
+                Color.clear.frame(height: 112)
             }
+            .readableContainer()
         }
         .onAppear {
-            withAnimation(.spring(response: 0.55, dampingFraction: 0.8)) {
+            withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
                 appear = true
             }
         }
     }
 }
 
-// ── Arena Hero Card ────────────────────────────────────────────────────────
-
 private struct ArenaHeroCard: View {
     let title: String
     let subtitle: String
     let detail: String
     let icon: String
-    let gradient: [Color]
     let accentColor: Color
     let badge: String
     let badgeColor: Color
-    let animDelay: Double
-    let appear: Bool
+    let useRoyal: Bool
     let action: () -> Void
-
-    @State private var pressed = false
 
     var body: some View {
         Button(action: action) {
-            ZStack(alignment: .bottomLeading) {
-                // Base gradient
-                LinearGradient(colors: gradient, startPoint: .topLeading, endPoint: .bottomTrailing)
-
-                // Top-right accent glow
-                RadialGradient(
-                    colors: [accentColor.opacity(0.3), Color.clear],
-                    center: UnitPoint(x: 0.85, y: 0.15),
-                    startRadius: 0, endRadius: 90
-                )
-
-                // Noise/texture overlay
-                Color.white.opacity(0.02)
-
-                VStack(alignment: .leading, spacing: 0) {
-                    // Top row: badge + arrow
-                    HStack(alignment: .top) {
-                        Text(badge)
-                            .font(.system(size: 8, weight: .black, design: .monospaced))
-                            .foregroundColor(badgeColor)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(badgeColor.opacity(0.15))
-                            .cornerRadius(6)
-                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(badgeColor.opacity(0.4), lineWidth: 1))
-
-                        Spacer()
-
-                        Image(systemName: "arrow.up.right")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundColor(accentColor.opacity(0.5))
-                    }
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top) {
+                    Text(LocalizedStringKey(badge))
+                        .font(.system(size: 10, weight: .black, design: .monospaced))
+                        .foregroundStyle(badgeColor)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(badgeColor.opacity(0.16))
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(badgeColor.opacity(0.45), lineWidth: 1))
 
                     Spacer()
 
-                    // Center: Big icon
-                    Image(systemName: icon)
-                        .font(.system(size: 42, weight: .bold))
-                        .foregroundColor(accentColor)
-                        .glow(color: accentColor.opacity(0.6), radius: 12)
-                        .padding(.bottom, 12)
-
-                    // Title
-                    Text(title)
-                        .font(.system(size: 15, weight: .black, design: .monospaced))
-                        .foregroundColor(.white)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    // Subtitle
-                    Text(subtitle)
-                        .font(.system(size: 9, weight: .medium, design: .monospaced))
-                        .foregroundColor(.white.opacity(0.45))
-                        .lineLimit(1)
-                        .padding(.top, 3)
-
-                    // Detail line
-                    HStack(spacing: 4) {
-                        Circle()
-                            .fill(accentColor)
-                            .frame(width: 5, height: 5)
-                        Text(detail)
-                            .font(.system(size: 8, weight: .bold, design: .monospaced))
-                            .foregroundColor(accentColor.opacity(0.8))
-                    }
-                    .padding(.top, 5)
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Theme.kingdomGoldBright.opacity(0.75))
                 }
-                .padding(16)
+
+                Spacer()
+
+                Image(systemName: icon)
+                    .font(.system(size: 40, weight: .bold))
+                    .foregroundStyle(accentColor)
+                    .padding(.bottom, 12)
+
+                Text(LocalizedStringKey(title))
+                    .font(.system(size: 15, weight: .black, design: .monospaced))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Text(LocalizedStringKey(subtitle))
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
+                    .padding(.top, 3)
+
+                HStack(spacing: 4) {
+                    Circle()
+                        .fill(accentColor)
+                        .frame(width: 5, height: 5)
+                    Text(LocalizedStringKey(detail))
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .foregroundStyle(accentColor)
+                }
+                .padding(.top, 5)
             }
-            .frame(height: 210)
-            .clipShape(RoundedRectangle(cornerRadius: 22))
-            .overlay(
-                RoundedRectangle(cornerRadius: 22)
-                    .stroke(
-                        LinearGradient(
-                            colors: [accentColor.opacity(pressed ? 0.8 : 0.4), accentColor.opacity(0.1)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1.5
-                    )
+            .frame(height: 196)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .obsidianCard(
+                cornerRadius: 20,
+                padding: 16,
+                accentColor: accentColor,
+                biome: useRoyal ? .royalKingdom : .tavernMoss,
+                showMoss: !useRoyal
             )
-            .shadow(color: accentColor.opacity(pressed ? 0.35 : 0.18), radius: pressed ? 16 : 10, x: 0, y: pressed ? 4 : 6)
-            .scaleEffect(pressed ? 0.96 : 1.0)
-        }
-        .buttonStyle(PlainButtonStyle())
-        .onLongPressGesture(minimumDuration: 0, maximumDistance: 50, pressing: { isPressing in
-            withAnimation(.spring(response: 0.25, dampingFraction: 0.6)) {
-                pressed = isPressing
+            .overlay {
+                if useRoyal {
+                    RoyalSheenOverlay(cornerRadius: 20, ambientPeriodSeconds: 4.0)
+                }
             }
-        }, perform: {})
-        .opacity(appear ? 1 : 0)
-        .scaleEffect(appear ? 1 : 0.88)
-        .animation(.spring(response: 0.5, dampingFraction: 0.72).delay(animDelay), value: appear)
+        }
+        .buttonStyle(TactileButtonStyle(shedMossOnPress: !useRoyal))
     }
 }
 
@@ -1006,30 +949,33 @@ struct FloatingDamage: Identifiable {
 struct CombatArenaView: View {
     let battle: Battle
     @ObservedObject var viewModel: BattleVM
-    
+
     @StateObject private var cameraVM: CameraTrackingVM
-    
-    @State private var shakeOffset: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var shakeTrigger: Int = 0
     @State private var combatLogCount: Int = 0
     @State private var damageNumbers: [FloatingDamage] = []
-    @State private var arenaGlow = false
-    // Countdown before battle becomes interactive
     @State private var countdownValue: Int = 3
     @State private var showCountdown: Bool = true
     @State private var countdownScale: CGFloat = 1.0
     @State private var countdownOpacity: Double = 1.0
-    // Local ticking timer so the ring updates every second even without Firestore snapshots
+    @State private var countdownRingScale: CGFloat = 0.65
+    @State private var countdownRingOpacity: Double = 0.0
     @State private var localSecondsRemaining: Int = 60
     @State private var localTimerTask: Timer? = nil
+    @State private var countdownTask: Task<Void, Never>? = nil
+    @State private var hitOverlayTask: Task<Void, Never>? = nil
     @State private var showHitOverlay: Bool = false
-    
+    @State private var showForfeitConfirm: Bool = false
+
     init(battle: Battle, viewModel: BattleVM) {
         self.battle = battle
         self.viewModel = viewModel
-        
-        let dmg = Int(Double(FirebaseService.shared.currentCharacter?.combatPower ?? 10) * 0.15)
+
+        let dmg = max(10, Int(Double(FirebaseService.shared.currentCharacter?.combatPower ?? 10) * 0.15))
         let cls = viewModel.currentClass
-        
+
         _cameraVM = StateObject(wrappedValue: CameraTrackingVM(
             selectedClass: cls,
             targetReps: nil,
@@ -1039,7 +985,7 @@ struct CombatArenaView: View {
             onComplete: nil
         ))
     }
-    
+
     private var localPlayer: BattlePlayer? { battle.localTeam.first }
     private var localHPPercent: Double {
         guard let p = localPlayer, p.maxHealth > 0 else { return 1.0 }
@@ -1052,207 +998,157 @@ struct CombatArenaView: View {
                 Color.black.ignoresSafeArea()
 
                 VStack(spacing: 0) {
-
-                    // ╔══════════════════════════════╗
-                    // ║     BATTLE HUD (top 50%)     ║
-                    // ╚══════════════════════════════╝
+                    // BATTLE HUD (top 48%)
                     ZStack {
-                        // Dark arena background
                         LinearGradient(
                             colors: [
                                 Color.black,
-                                Color(red: 0.05, green: 0.04, blue: 0.12),
-                                Color(red: 0.08, green: 0.03, blue: 0.08)
+                                Color(red: 0.06, green: 0.04, blue: 0.10),
+                                Theme.tavernWoodDark.opacity(0.65)
                             ],
-                            startPoint: .top, endPoint: .bottom
-                        )
-
-                        // Arena atmospheric glow (purple/red combat hue)
-                        RadialGradient(
-                            colors: [Theme.danger.opacity(arenaGlow ? 0.25 : 0.15), Color.clear],
-                            center: UnitPoint(x: 0.5, y: 0.1),
-                            startRadius: 0, endRadius: 250
+                            startPoint: .top,
+                            endPoint: .bottom
                         )
 
                         VStack(spacing: 0) {
-                            // ── Top nav: Battle type + Timer ─────────────────
-                            HStack(spacing: 12) {
-                                // Battle mode pill
-                                Text(battle.type == .bossRaid ? "⚔️ BOSS RAID" : (battle.type == .duel1v1 ? "⚔️ 1V1 DUEL" : "⚔️ TEAM BATTLE"))
-                                    .font(.system(size: 10, weight: .black, design: .monospaced))
+                            HStack(spacing: 10) {
+                                Button(action: { showForfeitConfirm = true }) {
+                                    Image(systemName: "flag.fill")
+                                        .font(.system(size: 14, weight: .bold))
+                                        .foregroundStyle(Theme.danger)
+                                        .frame(width: 44, height: 44)
+                                        .background(Color.black.opacity(0.62))
+                                        .clipShape(Circle())
+                                        .overlay(Circle().stroke(Theme.danger.opacity(0.45), lineWidth: 1))
+                                }
+                                .buttonStyle(TactileButtonStyle())
+                                .accessibilityLabel("Forfeit Match")
+
+                                Text(battle.type == .bossRaid ? "BOSS RAID" : (battle.type == .duel1v1 ? "1V1 DUEL" : "3V3 TEAM BATTLE"))
+                                    .font(.system(size: 11, weight: .black, design: .monospaced))
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 12)
-                                    .padding(.vertical, 7)
+                                    .padding(.vertical, 8)
                                     .background(Color.black.opacity(0.65))
-                                    .cornerRadius(12)
-                                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.danger.opacity(0.4), lineWidth: 1))
+                                    .clipShape(Capsule())
+                                    .overlay(Capsule().stroke(Theme.kingdomGold.opacity(0.45), lineWidth: 1))
 
                                 Spacer()
 
-                                // Countdown timer ring — driven by local timer, syncs from server on snapshots
                                 ZStack {
                                     Circle()
-                                        .stroke(Color.white.opacity(0.1), lineWidth: 3.5)
+                                        .stroke(Color.white.opacity(0.14), lineWidth: 3.5)
                                         .frame(width: 46, height: 46)
                                     Circle()
                                         .trim(from: 0.0, to: CGFloat(localSecondsRemaining) / 60.0)
                                         .stroke(
-                                            localSecondsRemaining < 15 ? Theme.danger : Theme.success,
+                                            localSecondsRemaining < 15 ? Theme.danger : Theme.kingdomGoldBright,
                                             style: StrokeStyle(lineWidth: 3.5, lineCap: .round)
                                         )
                                         .frame(width: 46, height: 46)
                                         .rotationEffect(.degrees(-90))
-                                        .glow(color: (localSecondsRemaining < 15 ? Theme.danger : Theme.success).opacity(0.5), radius: 4)
                                     Text("\(localSecondsRemaining)")
                                         .font(.system(size: 13, weight: .black, design: .monospaced))
                                         .foregroundStyle(.white)
+                                        .monospacedDigit()
                                 }
                             }
                             .padding(.horizontal, 16)
-                            // Push below Dynamic Island / notch — safe area top + 8pt breathing room
-                            .padding(.top, geo.safeAreaInsets.top + 8)
+                            .padding(.top, max(geo.safeAreaInsets.top + 8, 16))
 
-                            Spacer()
+                            Spacer(minLength: 6)
 
-                            // ── Central fighters display ──────────────────────
                             if battle.type == .bossRaid {
-                                // Boss fight layout
                                 if let boss = BattleEngine.shared.activeBoss {
                                     VStack(spacing: 8) {
                                         Text(boss.name)
-                                            .font(.system(size: 14, weight: .black, design: .monospaced))
+                                            .font(.system(size: 15, weight: .black, design: .monospaced))
                                             .foregroundStyle(Theme.danger)
-                                            .glow(color: Theme.danger.opacity(0.5), radius: 6)
 
-                                        Group {
-                                            if boss.name.contains("Gorgon") {
-                                                Image("boss_gorgon_behemoth").resizable().scaledToFit()
-                                            } else if boss.name.contains("Dark Lord") {
-                                                Image("boss_dark_lord").resizable().scaledToFit()
-                                            } else if boss.name.contains("Ice Colossus") {
-                                                Image("boss_ice_colossus").resizable().scaledToFit()
-                                            } else if boss.name.contains("Volcanic") {
-                                                Image("boss_volcanic_peak").resizable().scaledToFit()
-                                            } else {
-                                                Image("boss_gorgon_behemoth").resizable().scaledToFit()
-                                            }
-                                        }
-                                        .frame(height: geo.size.height * 0.20)
-                                        .shadow(color: Theme.danger.opacity(0.4), radius: 16)
+                                        Image(boss.avatarName)
+                                            .resizable()
+                                            .scaledToFit()
+                                            .frame(height: geo.size.height * 0.20)
+                                            .shadow(color: Theme.danger.opacity(0.4), radius: 14)
 
-                                        // Boss HP bar
                                         VStack(spacing: 4) {
                                             HStack {
-                                                Image(systemName: "heart.fill")
-                                                    .font(.system(size: 8))
-                                                    .foregroundStyle(Theme.danger)
                                                 Text("BOSS HP")
-                                                    .font(.system(size: 8, weight: .bold, design: .monospaced))
-                                                    .foregroundStyle(Theme.danger.opacity(0.8))
+                                                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                                    .foregroundStyle(Theme.danger)
                                                 Spacer()
                                                 Text("\(boss.currentHealth) / \(boss.maxHealth)")
-                                                    .font(.system(size: 9, weight: .black, design: .monospaced))
+                                                    .font(.system(size: 11, weight: .black, design: .monospaced))
                                                     .foregroundStyle(.white)
+                                                    .monospacedDigit()
                                             }
-                                            GeometryReader { barGeo in
-                                                let bossHPPct = CGFloat(boss.currentHealth) / CGFloat(boss.maxHealth)
-                                                ZStack(alignment: .leading) {
-                                                    RoundedRectangle(cornerRadius: 5).fill(Color.black.opacity(0.65))
-                                                    RoundedRectangle(cornerRadius: 5)
-                                                        .fill(LinearGradient(
-                                                            colors: bossHPPct < 0.3
-                                                                ? [Color.red, Color.orange, Color.yellow]
-                                                                : [Color.red, Theme.danger.opacity(0.7)],
-                                                            startPoint: .leading, endPoint: .trailing
-                                                        ))
-                                                        .frame(width: max(0, bossHPPct * barGeo.size.width))
-                                                        .animation(.spring(), value: boss.currentHealth)
-                                                        .glow(color: Theme.danger.opacity(0.5), radius: 4)
-                                                }
-                                            }
-                                            .frame(height: 10)
+                                            CombatHealthBarView(
+                                                currentHP: boss.currentHealth,
+                                                maxHP: max(1, boss.maxHealth),
+                                                colors: [Theme.danger, Color.orange],
+                                                height: 10,
+                                                showCriticalPulse: Double(boss.currentHealth) / Double(max(1, boss.maxHealth)) < 0.3
+                                            )
                                         }
                                         .padding(.horizontal, 14)
                                         .padding(.vertical, 8)
-                                        .background(Color.black.opacity(0.55))
-                                        .cornerRadius(10)
-                                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.danger.opacity(0.3), lineWidth: 1))
+                                        .tavernCard(cornerRadius: 12, padding: 0, accentColor: Theme.danger, showMoss: false)
+                                        .padding(.horizontal, 20)
                                     }
                                 }
                             } else if battle.type == .duel1v1 {
-                                // 1v1 Vertical Centered Opponent Fighter Layout
                                 if let opponent = battle.opponentTeam.first {
-                                    VStack(spacing: 12) {
-                                        Spacer()
-                                        
-                                        // Opponent Info: Name, Class
-                                        VStack(spacing: 4) {
-                                            Text(opponent.name.uppercased())
-                                                .font(.system(size: 15, weight: .black, design: .monospaced))
-                                                .foregroundColor(.white)
-                                                .glow(color: opponent.characterClass.themeColor.opacity(0.4), radius: 5)
-                                            
-                                            Text(opponent.characterClass.rawValue.uppercased())
-                                                .font(.system(size: 9, weight: .bold, design: .monospaced))
-                                                .foregroundColor(opponent.characterClass.themeColor)
-                                                .tracking(1)
-                                        }
-                                        
-                                        // Health Bar
-                                        let hpProgress = CGFloat(max(0, opponent.health)) / CGFloat(max(1, opponent.maxHealth))
-                                        ZStack(alignment: .leading) {
-                                            RoundedRectangle(cornerRadius: 5)
-                                                .fill(Color.black.opacity(0.75))
-                                                .frame(width: 220, height: 10)
-                                            RoundedRectangle(cornerRadius: 5)
-                                                .fill(opponent.characterClass.themeColor)
-                                                .frame(width: 220 * hpProgress, height: 10)
-                                                .glow(color: opponent.characterClass.themeColor.opacity(0.6), radius: 4)
-                                        }
-                                        .frame(width: 220)
-                                        
-                                        // Health Text
+                                    VStack(spacing: 10) {
+                                        Text(opponent.name.uppercased())
+                                            .font(.system(size: 15, weight: .black, design: .monospaced))
+                                            .foregroundStyle(.white)
+
+                                        Text(LocalizedStringKey(opponent.characterClass.rawValue.uppercased()))
+                                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                            .foregroundStyle(opponent.characterClass.themeColor)
+
+                                        CombatHealthBarView(
+                                            currentHP: max(0, opponent.health),
+                                            maxHP: max(1, opponent.maxHealth),
+                                            colors: [opponent.characterClass.themeColor, opponent.characterClass.themeColor.opacity(0.65)],
+                                            height: 11
+                                        )
+                                        .frame(maxWidth: 220)
+
                                         Text("HP: \(max(0, opponent.health)) / \(opponent.maxHealth)")
-                                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                            .foregroundColor(.white.opacity(0.85))
-                                        
-                                        // Large Opponent Avatar with Damage Flashing & Shaking
+                                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                            .foregroundStyle(.white.opacity(0.88))
+                                            .monospacedDigit()
+
                                         ZStack {
                                             Circle()
-                                                .fill(opponent.characterClass.themeColor.opacity(0.12))
-                                                .frame(width: 110, height: 110)
-                                                .overlay(Circle().stroke(opponent.characterClass.themeColor, lineWidth: 2))
-                                                .glow(color: opponent.characterClass.themeColor.opacity(0.3), radius: 8)
-                                            
+                                                .fill(opponent.characterClass.themeColor.opacity(0.14))
+                                                .frame(width: 96, height: 96)
+                                                .overlay(Circle().stroke(Theme.kingdomGoldBright, lineWidth: 2))
+
                                             if let avatar = opponent.avatarName, let uiImage = loadLocalAvatar(named: avatar) {
                                                 Image(platformImage: uiImage)
                                                     .resizable()
                                                     .scaledToFill()
-                                                    .frame(width: 106, height: 106)
+                                                    .frame(width: 90, height: 90)
                                                     .clipShape(Circle())
                                             } else {
-                                                Image(systemName: "person.crop.circle.fill")
-                                                    .font(.system(size: 90))
-                                                    .foregroundColor(opponent.characterClass.themeColor)
+                                                Image(systemName: opponent.characterClass.iconName)
+                                                    .font(.system(size: 40, weight: .bold))
+                                                    .foregroundStyle(opponent.characterClass.themeColor)
                                             }
-                                            
+
                                             if showHitOverlay {
                                                 Circle()
                                                     .fill(Color.red.opacity(0.45))
-                                                    .frame(width: 110, height: 110)
+                                                    .frame(width: 96, height: 96)
                                             }
                                         }
-                                        .scaleEffect(showHitOverlay ? 1.15 : 1.0)
-                                        .offset(x: showHitOverlay ? CGFloat.random(in: -8...8) : 0)
-                                        .animation(.spring(response: 0.2, dampingFraction: 0.5), value: showHitOverlay)
-                                        
-                                        Spacer()
+                                        .scaleEffect(showHitOverlay && !reduceMotion ? 1.12 : 1.0)
                                     }
                                 }
                             } else {
-                                // 3v3 Team layout
                                 HStack(spacing: 8) {
-                                    // Local team column
                                     VStack(spacing: 6) {
                                         ForEach(battle.localTeam) { player in
                                             ArenaTeamMemberRow(player: player, isLocal: player.id == FirebaseService.shared.currentCharacter?.id, alignment: .leading)
@@ -1260,22 +1156,10 @@ struct CombatArenaView: View {
                                     }
                                     .frame(maxWidth: .infinity)
 
-                                    // VS divider
-                                    VStack(spacing: 3) {
-                                        Rectangle()
-                                            .fill(LinearGradient(colors: [.clear, Theme.danger.opacity(0.6), .clear], startPoint: .top, endPoint: .bottom))
-                                            .frame(width: 1.5, height: 60)
-                                        Image(systemName: "bolt.fill")
-                                            .font(.system(size: 14, weight: .black))
-                                            .foregroundStyle(Color.yellow)
-                                            .glow(color: Color.yellow.opacity(0.8), radius: 6)
-                                        Rectangle()
-                                            .fill(LinearGradient(colors: [.clear, Theme.danger.opacity(0.6), .clear], startPoint: .top, endPoint: .bottom))
-                                            .frame(width: 1.5, height: 60)
-                                    }
-                                    .frame(width: 24)
+                                    Image(systemName: "bolt.fill")
+                                        .font(.system(size: 16, weight: .black))
+                                        .foregroundStyle(Theme.kingdomGoldBright)
 
-                                    // Opponent team column
                                     VStack(spacing: 6) {
                                         ForEach(battle.opponentTeam) { player in
                                             ArenaTeamMemberRow(player: player, isLocal: false, alignment: .trailing)
@@ -1289,216 +1173,177 @@ struct CombatArenaView: View {
                             Spacer(minLength: 8)
                         }
 
-                        // Floating damage numbers in top half
                         ZStack {
                             ForEach(damageNumbers) { dmg in
                                 DamageNumberView(damage: dmg)
                             }
                         }
                     }
-                    .frame(height: geo.size.height * 0.5)
+                    .frame(height: geo.size.height * 0.48)
 
-                    // ── Glowing split divider ──────────────────────────────────
-                    ZStack {
-                        Rectangle()
-                            .fill(LinearGradient(
-                                colors: [Theme.danger.opacity(0.7), cameraVM.selectedClass.themeColor.opacity(0.7)],
-                                startPoint: .leading, endPoint: .trailing
-                            ))
-                            .frame(height: 2)
-                            .blur(radius: 1)
-                        Rectangle()
-                            .fill(LinearGradient(
-                                colors: [Theme.danger, cameraVM.selectedClass.themeColor],
-                                startPoint: .leading, endPoint: .trailing
-                            ))
-                            .frame(height: 1.5)
-                    }
+                    // Hammered Gold Divider
+                    Rectangle()
+                        .fill(
+                            LinearGradient(
+                                colors: [Theme.kingdomBronze, Theme.kingdomGoldBright, Theme.kingdomBronze],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .frame(height: 3)
 
-                    // ╔══════════════════════════════╗
-                    // ║    CAMERA FEED (bottom 50%)  ║
-                    // ╚══════════════════════════════╝
+                    // CAMERA FEED (bottom 52%)
                     ZStack(alignment: .bottom) {
-                        // Live camera feed
-                        CameraPreview(session: cameraVM.cameraManager.session)
-                            .ignoresSafeArea(edges: .bottom)
+                        RPGTacticalCameraSurface(
+                            cameraManager: cameraVM.cameraManager,
+                            characterClass: cameraVM.selectedClass,
+                            rawJoints: cameraVM.rawJoints,
+                            isPersonDetected: cameraVM.isPersonDetected,
+                            isCorrectForm: cameraVM.isCorrectForm,
+                            repCount: cameraVM.repCount,
+                            movementAmplitude: cameraVM.repAmplitude,
+                            comboMultiplier: cameraVM.activeCombo
+                        )
 
-                        // Pose skeleton overlay
-                        PoseOverlayView(joints: cameraVM.rawJoints, themeColor: cameraVM.selectedClass.themeColor)
-
-                        // Player Dynamic Avatar & Status overlayed on camera
                         if let player = localPlayer {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack(spacing: 6) {
-                                    ZStack {
-                                        if let avatar = FirebaseService.shared.currentCharacter?.avatarName, let uiImage = loadLocalAvatar(named: avatar) {
-                                            Image(platformImage: uiImage)
-                                                .resizable()
-                                                .scaledToFill()
-                                                .frame(width: 32, height: 32)
-                                                .clipShape(Circle())
-                                        } else {
-                                            Image(systemName: "person.crop.circle.fill")
-                                                .font(.system(size: 24))
-                                                .foregroundColor(cameraVM.selectedClass.themeColor)
-                                        }
+                                    if let avatar = FirebaseService.shared.currentCharacter?.avatarName, let uiImage = loadLocalAvatar(named: avatar) {
+                                        Image(platformImage: uiImage)
+                                            .resizable()
+                                            .scaledToFill()
+                                            .frame(width: 30, height: 30)
+                                            .clipShape(Circle())
+                                    } else {
+                                        Image(systemName: cameraVM.selectedClass.iconName)
+                                            .font(.system(size: 16, weight: .bold))
+                                            .foregroundStyle(cameraVM.selectedClass.themeColor)
+                                            .frame(width: 30, height: 30)
                                     }
-                                    .overlay(Circle().stroke(cameraVM.selectedClass.themeColor, lineWidth: 1.5))
-                                    .glow(color: cameraVM.selectedClass.themeColor.opacity(0.4), radius: 4)
-                                    
+
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(player.name)
-                                            .font(.system(size: 9, weight: .bold))
-                                            .foregroundColor(.white)
-                                        Text("HP: \(max(0, player.health)) / \(player.maxHealth)")
-                                            .font(.system(size: 8, design: .monospaced))
-                                            .foregroundColor(.white.opacity(0.85))
+                                            .font(.system(size: 10, weight: .bold))
+                                            .foregroundStyle(.white)
+                                        Text("HP: \(max(0, player.health))/\(player.maxHealth)")
+                                            .font(.system(size: 10, design: .monospaced))
+                                            .foregroundStyle(.white.opacity(0.85))
+                                            .monospacedDigit()
                                     }
                                 }
-                                
-                                // Mini HP Bar
-                                ZStack(alignment: .leading) {
-                                    RoundedRectangle(cornerRadius: 2)
-                                        .fill(Color.black.opacity(0.6))
-                                        .frame(width: 90, height: 4)
-                                    RoundedRectangle(cornerRadius: 2)
-                                        .fill(cameraVM.selectedClass.themeColor)
-                                        .frame(width: 90 * CGFloat(localHPPercent), height: 4)
-                                }
+
+                                CombatHealthBarView(
+                                    currentHP: max(0, player.health),
+                                    maxHP: max(1, player.maxHealth),
+                                    colors: [cameraVM.selectedClass.themeColor, Theme.mossBright],
+                                    height: 5
+                                )
+                                .frame(width: 96)
                             }
                             .padding(8)
-                            .background(ObsidianSurfaceBackground(cornerRadius: 12, accentColor: cameraVM.selectedClass.themeColor, opacity: 0.88))
+                            .tavernCard(cornerRadius: 12, padding: 0, accentColor: cameraVM.selectedClass.themeColor, showMoss: false)
                             .padding(.leading, 12)
-                            .padding(.top, 12)
+                            .padding(.top, 10)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         }
 
-                        // Dark gradient vignette
-                        VStack(spacing: 0) {
-                            LinearGradient(
-                                colors: [.black.opacity(0.50), .clear],
-                                startPoint: .top, endPoint: .bottom
-                            )
-                            .frame(height: 55)
-                            Spacer()
-                            LinearGradient(
-                                colors: [.clear, .black.opacity(0.90)],
-                                startPoint: .top, endPoint: .bottom
-                            )
-                            .frame(height: 100)
-                        }
-
-                        // Rep counter + feedback (floating center)
                         VStack(spacing: 6) {
-                            // Detection + feedback pill
+                            Spacer()
+
                             HStack(spacing: 8) {
                                 Circle()
                                     .fill(cameraVM.isPersonDetected ? Theme.success : Theme.danger)
                                     .frame(width: 8, height: 8)
-                                    .glow(color: cameraVM.isPersonDetected ? Theme.success : Theme.danger, radius: 4)
-                                Text(cameraVM.feedbackMessage)
+                                Text(LocalizedStringKey(cameraVM.feedbackMessage))
                                     .font(.system(.caption, design: .monospaced).weight(.semibold))
                                     .foregroundStyle(.white)
                                     .lineLimit(1)
                             }
                             .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(Capsule().fill(Color.black.opacity(0.65)))
-                            .overlay(Capsule().stroke(Color.white.opacity(0.12), lineWidth: 1))
+                            .padding(.vertical, 7)
+                            .background(Capsule().fill(Color.black.opacity(0.68)))
 
-                            // Big rep counter
                             HStack(alignment: .lastTextBaseline, spacing: 4) {
                                 Text("\(cameraVM.repCount)")
-                                    .font(.system(size: 64, weight: .black, design: .monospaced))
+                                    .font(.system(size: 60, weight: .black, design: .rounded))
                                     .foregroundStyle(.white)
-                                    .shadow(color: cameraVM.selectedClass.themeColor.opacity(0.9), radius: 18)
+                                    .monospacedDigit()
+                                    .contentTransition(.numericText())
                                 Text("REPS")
                                     .font(.system(size: 14, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(.white.opacity(0.45))
+                                    .foregroundStyle(.white.opacity(0.65))
                             }
 
-                            Text("EVERY REP = DAMAGE")
-                                .font(.system(size: 9, weight: .bold, design: .monospaced))
-                                .foregroundStyle(.white.opacity(0.38))
-                                .tracking(2)
-                        }
-                        .frame(maxHeight: .infinity)
-                        .padding(.top, 8)
+                            Spacer()
 
-                        // ── Player HP bar — anchored to very bottom ───────────
-                        VStack(spacing: 5) {
-                            HStack {
-                                HStack(spacing: 5) {
-                                    Image(systemName: "heart.fill")
-                                        .font(.system(size: 9))
-                                        .foregroundStyle(localHPPercent < 0.25 ? Color.red : cameraVM.selectedClass.themeColor)
+                            VStack(spacing: 5) {
+                                HStack {
                                     Text("YOUR HP")
-                                        .font(.system(size: 8, weight: .bold, design: .monospaced))
-                                        .foregroundStyle(.white.opacity(0.6))
+                                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                        .foregroundStyle(localHPPercent < 0.25 ? Theme.danger : .white.opacity(0.75))
+                                    Spacer()
+                                    if let p = localPlayer {
+                                        Text("\(max(0, p.health)) / \(p.maxHealth)")
+                                            .font(.system(size: 11, weight: .black, design: .monospaced))
+                                            .foregroundStyle(.white)
+                                            .monospacedDigit()
+                                    }
                                 }
-                                Spacer()
-                                if let p = localPlayer {
-                                    Text("\(max(0, p.health)) / \(p.maxHealth)")
-                                        .font(.system(size: 10, weight: .black, design: .monospaced))
-                                        .foregroundStyle(.white.opacity(0.9))
-                                }
-                            }
 
-                            GeometryReader { barGeo in
-                                ZStack(alignment: .leading) {
-                                    RoundedRectangle(cornerRadius: 6).fill(Color.black.opacity(0.7))
-                                    RoundedRectangle(cornerRadius: 6)
-                                        .fill(LinearGradient(
-                                            colors: localHPPercent < 0.25
-                                                ? [Color.red, Color.orange]
-                                                : [cameraVM.selectedClass.themeColor, cameraVM.selectedClass.themeColor.opacity(0.65)],
-                                            startPoint: .leading, endPoint: .trailing
-                                        ))
-                                        .frame(width: max(0, CGFloat(localHPPercent) * barGeo.size.width))
-                                        .animation(.spring(response: 0.4), value: localPlayer?.health)
-                                        .glow(color: (localHPPercent < 0.25 ? Color.red : cameraVM.selectedClass.themeColor).opacity(0.5), radius: 4)
-                                }
+                                CombatHealthBarView(
+                                    currentHP: max(0, localPlayer?.health ?? 0),
+                                    maxHP: max(1, localPlayer?.maxHealth ?? 1),
+                                    colors: localHPPercent < 0.25
+                                        ? [Theme.danger, Theme.warning]
+                                        : [cameraVM.selectedClass.themeColor, Theme.mossBright],
+                                    height: 11,
+                                    showCriticalPulse: localHPPercent < 0.25
+                                )
                             }
-                            .frame(height: 12)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 11)
-                        .background(
-                            LinearGradient(
-                                colors: [Color.black.opacity(0.0), Color.black.opacity(0.90)],
-                                startPoint: .top, endPoint: .bottom
+                            .padding(.horizontal, 16)
+                            .padding(.top, 8)
+                            .padding(.bottom, max(geo.safeAreaInsets.bottom + 8, 14))
+                            .background(
+                                LinearGradient(
+                                    colors: [.clear, Color.black.opacity(0.90)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
                             )
-                        )
+                        }
                     }
-                    .frame(height: geo.size.height * 0.5)
+                    .frame(height: geo.size.height * 0.52)
                     .clipped()
                 }
-                .offset(x: shakeOffset)
+                .rpgImpactShake(trigger: shakeTrigger)
             }
         }
-        .ignoresSafeArea()
-        .overlay(
+        .ignoresSafeArea(edges: .top)
+        .overlay {
             ZStack {
                 ForEach(damageNumbers) { dmg in
                     DamageNumberView(damage: dmg)
                 }
             }
-        )
+        }
         .onChange(of: battle.combatLog.count) { _, newCount in
             if newCount > combatLogCount {
                 combatLogCount = newCount
                 if let lastEvent = battle.combatLog.last {
                     if lastEvent.actionType == .skill {
-                        triggerScreenShake()
+                        shakeTrigger += 1
                     }
                     let isPlayerTarget = lastEvent.targetName == FirebaseService.shared.currentCharacter?.username
                     spawnDamageNumber(amount: lastEvent.value, isCritical: lastEvent.isCritical ?? false, isPlayerTarget: isPlayerTarget)
-                    
+
                     if !isPlayerTarget {
                         withAnimation(.easeInOut(duration: 0.1)) {
                             showHitOverlay = true
                         }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        hitOverlayTask?.cancel()
+                        hitOverlayTask = Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(250))
+                            guard !Task.isCancelled else { return }
                             withAnimation {
                                 showHitOverlay = false
                             }
@@ -1507,59 +1352,67 @@ struct CombatArenaView: View {
                 }
             }
         }
+        .onChange(of: cameraVM.isPersonDetected) { _, detected in
+            if !showCountdown {
+                BattleEngine.shared.isCombatPaused = !detected
+            }
+        }
+        .sensoryFeedback(.increase, trigger: cameraVM.repCount)
         .onAppear {
             combatLogCount = battle.combatLog.count
+            localSecondsRemaining = max(1, battle.secondsRemaining)
             cameraVM.cameraManager.checkPermission()
-            withAnimation(.easeInOut(duration: 2.0).repeatForever(autoreverses: true)) {
-                arenaGlow = true
-            }
-            // Seed the local timer from the battle's createdAt timestamp
-            let elapsed = Int(Date().timeIntervalSince(battle.createdAt))
-            localSecondsRemaining = max(0, 60 - elapsed)
-            // Tick every second so the ring animates smoothly without waiting for Firestore snapshots
-            localTimerTask?.invalidate()
-            localTimerTask = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { _ in
-                if localSecondsRemaining > 0 {
-                    localSecondsRemaining -= 1
-                } else {
-                    localTimerTask?.invalidate()
-                    localTimerTask = nil
-                    MultiplayerService.shared.forceEndBattleTimeout()
-                }
-            }
-            // Start the 3-2-1 countdown
-            runCountdown()
+            BattleEngine.shared.isCombatPaused = true
+            startCountdownThenBattleClock()
         }
         .onChange(of: battle.secondsRemaining) { _, newVal in
-            // Sync from server snapshot — but only if the server value is lower (never wind forward)
-            if newVal < localSecondsRemaining {
+            if !showCountdown && newVal < localSecondsRemaining {
                 localSecondsRemaining = newVal
             }
         }
         .onDisappear {
+            countdownTask?.cancel()
+            hitOverlayTask?.cancel()
             cameraVM.cameraManager.stopSession()
             localTimerTask?.invalidate()
             localTimerTask = nil
+            BattleEngine.shared.isCombatPaused = false
         }
-        // ── 3-2-1 Countdown Overlay ───────────────────────────
+        .confirmationDialog("Forfeit Match?", isPresented: $showForfeitConfirm, titleVisibility: .visible) {
+            Button("Forfeit & Leave", role: .destructive) {
+                MultiplayerService.shared.surrenderMatch()
+                BattleEngine.shared.endBattle()
+                viewModel.endMatch()
+            }
+            Button("Keep Fighting", role: .cancel) {}
+        } message: {
+            Text("Forfeiting awards the victory to your opponent.")
+        }
         .overlay {
             if showCountdown {
                 ZStack {
-                    Color.black.opacity(0.75)
-                        .ignoresSafeArea()
-                    
-                    VStack(spacing: 24) {
+                    Color.black.opacity(0.78).ignoresSafeArea()
+
+                    Circle()
+                        .stroke(
+                            countdownValue > 0 ? Theme.kingdomGoldBright : Theme.danger,
+                            lineWidth: countdownValue > 0 ? 3.0 : 5.0
+                        )
+                        .frame(width: 170, height: 170)
+                        .scaleEffect(countdownRingScale)
+                        .opacity(countdownRingOpacity)
+
+                    VStack(spacing: 22) {
                         Text(countdownValue > 0 ? "\(countdownValue)" : "FIGHT!")
-                            .font(.system(size: countdownValue > 0 ? 120 : 72, weight: .black, design: .rounded))
+                            .font(.system(size: countdownValue > 0 ? 112 : 68, weight: .black, design: .rounded))
                             .foregroundStyle(
                                 countdownValue > 0
-                                    ? LinearGradient(colors: [.white, Theme.primary], startPoint: .top, endPoint: .bottom)
-                                    : LinearGradient(colors: [Theme.danger, .orange], startPoint: .top, endPoint: .bottom)
+                                    ? Theme.kingdomGoldBright
+                                    : Theme.danger
                             )
                             .scaleEffect(countdownScale)
                             .opacity(countdownOpacity)
-                            .shadow(color: (countdownValue > 0 ? Theme.primary : Theme.danger).opacity(0.8), radius: 20)
-                        
+
                         if countdownValue > 0 {
                             Text("GET READY")
                                 .font(.system(size: 14, weight: .bold, design: .monospaced))
@@ -1572,86 +1425,89 @@ struct CombatArenaView: View {
             }
         }
     }
-    
-    private func runCountdown() {
-        // Tick function: animates a number in, then fades it out before the next one
-        func tick(value: Int) {
-            countdownValue = value
-            countdownScale = 0.5
-            countdownOpacity = 0.0
-            
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) {
-                countdownScale = 1.0
-                countdownOpacity = 1.0
-            }
-            
-            // Haptic punch on each number
-            let impact = UIImpactFeedbackGenerator(style: value > 0 ? .medium : .heavy)
-            impact.impactOccurred()
-            
-            // Fade out before the next tick
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
-                withAnimation(.easeIn(duration: 0.2)) {
-                    countdownOpacity = 0.0
-                    countdownScale = 1.4
-                }
-            }
-        }
-        
-        tick(value: 3)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { tick(value: 2) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { tick(value: 1) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
-            // Show FIGHT!
-            countdownValue = 0
-            countdownScale = 0.6
-            countdownOpacity = 1.0
-            withAnimation(.spring(response: 0.25, dampingFraction: 0.5)) {
-                countdownScale = 1.0
-            }
-            let impact = UIImpactFeedbackGenerator(style: .heavy)
-            impact.impactOccurred()
-            // Dismiss overlay after a brief hold
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
-                withAnimation(.easeOut(duration: 0.35)) {
-                    showCountdown = false
-                }
-            }
-        }
-    }
-    
-    private func triggerScreenShake() {
 
-        let generator = UINotificationFeedbackGenerator()
-        generator.notificationOccurred(.error)
-        
-        withAnimation(.linear(duration: 0.05)) { shakeOffset = -10 }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-            withAnimation(.linear(duration: 0.05)) { shakeOffset = 10 }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                withAnimation(.linear(duration: 0.05)) { shakeOffset = -5 }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                    withAnimation(.linear(duration: 0.05)) { shakeOffset = 0 }
+    private func startCountdownThenBattleClock() {
+        countdownTask?.cancel()
+        countdownTask = Task { @MainActor in
+            for value in [3, 2, 1] {
+                guard !Task.isCancelled else { return }
+                countdownValue = value
+                countdownScale = 0.65
+                countdownOpacity = 0.2
+                countdownRingScale = 0.72
+                countdownRingOpacity = 0.75
+                withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
+                    countdownScale = 1.0
+                    countdownOpacity = 1.0
+                }
+                withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.65)) {
+                    countdownRingScale = 1.65
+                    countdownRingOpacity = 0.0
+                }
+                HapticManager.medium()
+                try? await Task.sleep(for: .milliseconds(720))
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.2)) {
+                    countdownOpacity = 0.0
+                    countdownScale = 1.25
+                }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+
+            guard !Task.isCancelled else { return }
+            countdownValue = 0
+            countdownScale = 0.75
+            countdownOpacity = 1.0
+            countdownRingScale = 0.78
+            countdownRingOpacity = 0.90
+            withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
+                countdownScale = 1.0
+            }
+            withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.55)) {
+                countdownRingScale = 2.25
+                countdownRingOpacity = 0.0
+            }
+            HapticManager.heavy()
+            try? await Task.sleep(for: .milliseconds(650))
+            guard !Task.isCancelled else { return }
+
+            withAnimation(.easeOut(duration: 0.25)) {
+                showCountdown = false
+            }
+            BattleEngine.shared.isCombatPaused = !cameraVM.isPersonDetected
+            startBattleClock()
+        }
+    }
+
+    private func startBattleClock() {
+        localTimerTask?.invalidate()
+        localTimerTask = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { _ in
+            Task { @MainActor in
+                if localSecondsRemaining > 0 {
+                    localSecondsRemaining -= 1
+                } else {
+                    localTimerTask?.invalidate()
+                    localTimerTask = nil
+                    MultiplayerService.shared.forceEndBattleTimeout()
                 }
             }
         }
     }
-    
+
     private func spawnDamageNumber(amount: Int, isCritical: Bool, isPlayerTarget: Bool) {
-        let screenWidth = UIScreen.main.bounds.width
-        let xPos = isPlayerTarget ? screenWidth * 0.25 : screenWidth * 0.75
-        let yPos: CGFloat = isPlayerTarget ? 400 : 250
-        
+        let xOff: CGFloat = isPlayerTarget ? -70 : 70
+        let yPos: CGFloat = isPlayerTarget ? 380 : 220
+
         let damage = FloatingDamage(
             amount: amount,
             isCritical: isCritical,
             isPlayer: !isPlayerTarget,
-            position: CGPoint(x: xPos + CGFloat.random(in: -20...20), y: yPos + CGFloat.random(in: -20...20))
+            position: CGPoint(x: 190 + xOff + CGFloat.random(in: -18...18), y: yPos + CGFloat.random(in: -16...16))
         )
-        
         damageNumbers.append(damage)
-        
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(1300))
             damageNumbers.removeAll { $0.id == damage.id }
         }
     }
@@ -1691,44 +1547,35 @@ struct ArenaFighterCard: View {
 
             // HP bar
             VStack(spacing: 3) {
-                GeometryReader { g in
-                    ZStack(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: 3).fill(Color.black.opacity(0.5))
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(LinearGradient(
-                                colors: player.health < 30
-                                    ? [Color.red, Color.orange]
-                                    : [Theme.success, player.characterClass.themeColor],
-                                startPoint: .leading, endPoint: .trailing
-                            ))
-                            .frame(width: CGFloat(player.health) / CGFloat(player.maxHealth) * g.size.width)
-                            .animation(.spring(), value: player.health)
-                    }
-                }
-                .frame(height: 6)
+                CombatHealthBarView(
+                    currentHP: max(0, player.health),
+                    maxHP: max(1, player.maxHealth),
+                    colors: player.health < 30 ? [Theme.danger, Theme.warning] : [Theme.success, player.characterClass.themeColor],
+                    height: 6
+                )
 
                 HStack {
                     Image(systemName: "heart.fill")
-                        .font(.system(size: 7))
+                        .font(.system(size: 8))
                         .foregroundStyle(Theme.danger)
                     Text("\(player.health)")
-                        .font(.system(size: 8, weight: .black, design: .monospaced))
+                        .font(.system(size: 10, weight: .black, design: .monospaced))
                         .foregroundStyle(.white)
+                        .monospacedDigit()
                     Spacer()
-                    Text("⚡\(player.reps)")
-                        .font(.system(size: 8, weight: .bold, design: .monospaced))
+                    Text("\(player.reps) reps")
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
                         .foregroundStyle(player.characterClass.themeColor)
+                        .monospacedDigit()
                 }
             }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity)
-        .background(Color.black.opacity(isLocal ? 0.65 : 0.45))
-        .cornerRadius(12)
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(
-            isLocal ? player.characterClass.themeColor.opacity(0.5) : Color.white.opacity(0.1),
-            lineWidth: isLocal ? 1.5 : 1
-        ))
+        .tavernCard(
+            cornerRadius: 12,
+            padding: 10,
+            accentColor: isLocal ? player.characterClass.themeColor : nil,
+            showMoss: false
+        )
     }
 }
 
@@ -1744,31 +1591,27 @@ struct ArenaTeamMemberRow: View {
                 Spacer()
             }
 
-            // Class color dot
             Circle()
                 .fill(player.characterClass.themeColor)
                 .frame(width: 8, height: 8)
-                .glow(color: isLocal ? player.characterClass.themeColor.opacity(0.8) : .clear, radius: 3)
 
-            VStack(alignment: alignment == .leading ? .leading : .trailing, spacing: 2) {
+            VStack(alignment: alignment == .leading ? .leading : .trailing, spacing: 3) {
                 Text(player.name)
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
 
-                GeometryReader { g in
-                    ZStack(alignment: alignment == .leading ? .leading : .trailing) {
-                        RoundedRectangle(cornerRadius: 2).fill(Color.black.opacity(0.5))
-                        RoundedRectangle(cornerRadius: 2)
-                            .fill(player.isDead ? Color.gray : player.characterClass.themeColor)
-                            .frame(width: CGFloat(player.health) / CGFloat(player.maxHealth) * g.size.width)
-                    }
-                }
-                .frame(height: 4)
+                CombatHealthBarView(
+                    currentHP: max(0, player.health),
+                    maxHP: max(1, player.maxHealth),
+                    colors: player.isDead ? [.gray, .gray] : [player.characterClass.themeColor, player.characterClass.themeColor.opacity(0.65)],
+                    height: 5
+                )
 
-                Text("HP:\(player.health) ⚡\(player.reps)")
-                    .font(.system(size: 8, design: .monospaced))
-                    .foregroundStyle(isLocal ? player.characterClass.themeColor : .white.opacity(0.4))
+                Text("HP:\(max(0, player.health)) · \(player.reps) reps")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(isLocal ? player.characterClass.themeColor : Theme.textSecondary)
+                    .monospacedDigit()
             }
 
             if alignment == .leading {
@@ -1777,12 +1620,12 @@ struct ArenaTeamMemberRow: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(Color.black.opacity(isLocal ? 0.65 : 0.35))
-        .cornerRadius(8)
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(
-            isLocal ? player.characterClass.themeColor.opacity(0.4) : Color.white.opacity(0.08),
-            lineWidth: 1
-        ))
+        .tavernCard(
+            cornerRadius: 10,
+            padding: 0,
+            accentColor: isLocal ? player.characterClass.themeColor : nil,
+            showMoss: false
+        )
     }
 }
 
@@ -1790,20 +1633,28 @@ struct ArenaTeamMemberRow: View {
 struct DamageNumberView: View {
     let damage: FloatingDamage
     @State private var yOffset: CGFloat = 0
+    @State private var xDrift: CGFloat = 0
+    @State private var scale: CGFloat = 0.85
     @State private var opacity: Double = 1.0
-    
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         Text("-\(damage.amount)")
-            .font(.system(size: damage.isCritical ? 36 : 24, weight: .black, design: .monospaced))
-            .foregroundColor(damage.isCritical ? Theme.healerColor : Theme.danger)
+            .font(.system(size: damage.isCritical ? 34 : 24, weight: .black, design: .monospaced))
+            .foregroundColor(damage.isCritical ? Theme.kingdomGoldBright : Theme.danger)
             .shadow(color: .black, radius: 2)
-            .position(x: damage.position.x, y: damage.position.y + yOffset)
+            .scaleEffect(scale)
+            .position(x: damage.position.x + xDrift, y: damage.position.y + yOffset)
             .opacity(opacity)
             .onAppear {
-                withAnimation(.easeOut(duration: 1.0)) {
-                    yOffset = -100
+                let targetDrift = CGFloat(((damage.amount * 19) % 56) - 28)
+                scale = damage.isCritical ? 1.38 : 1.05
+                withAnimation(reduceMotion ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.95)) {
+                    yOffset = -102
+                    xDrift = targetDrift
+                    scale = damage.isCritical ? 1.02 : 0.90
                 }
-                withAnimation(.easeIn(duration: 0.5).delay(0.5)) {
+                withAnimation(.easeIn(duration: 0.45).delay(0.5)) {
                     opacity = 0
                 }
             }
@@ -1997,33 +1848,94 @@ struct LogRowView: View {
 struct DuelResultOverlay: View {
     let winnerTitle: String
     let closeAction: () -> Void
-    
+    @State private var sharePayload: RPGShareCardPayload? = nil
+
+    private var xpText: String {
+        switch winnerTitle {
+        case "VICTORY!": return "+250 XP"
+        case "DRAW!": return "+100 XP"
+        default: return "+50 XP"
+        }
+    }
+
+    private var goldText: String {
+        switch winnerTitle {
+        case "VICTORY!": return "+60 Gold"
+        case "DRAW!": return "+30 Gold"
+        default: return "+15 Gold"
+        }
+    }
+
+    private var xpNumeric: Int {
+        switch winnerTitle {
+        case "VICTORY!": return 250
+        case "DRAW!": return 100
+        default: return 50
+        }
+    }
+
+    private var goldNumeric: Int {
+        switch winnerTitle {
+        case "VICTORY!": return 60
+        case "DRAW!": return 30
+        default: return 15
+        }
+    }
+
+    private var accentColor: Color {
+        switch winnerTitle {
+        case "VICTORY!": return Theme.kingdomGoldBright
+        case "DRAW!": return Theme.warning
+        default: return Theme.danger
+        }
+    }
+
     var body: some View {
         ZStack {
-            Color.black.opacity(0.8)
+            Color.black.opacity(0.84)
                 .ignoresSafeArea()
-            
-            VStack(spacing: 24) {
-                Text(winnerTitle)
-                    .font(.system(size: 36, weight: .black, design: .monospaced))
-                    .foregroundColor(winnerTitle == "VICTORY!" ? Theme.success : Theme.danger)
-                    .glow(color: winnerTitle == "VICTORY!" ? Theme.success.opacity(0.5) : Theme.danger.opacity(0.5), radius: 10)
-                
+
+            VStack(spacing: 22) {
+                Text(LocalizedStringKey(winnerTitle))
+                    .font(.system(size: 34, weight: .black, design: .monospaced))
+                    .foregroundStyle(accentColor)
+
                 VStack(spacing: 12) {
                     Text("REWARDS GAINED")
-                        .font(.caption)
-                        .foregroundColor(Theme.textMuted)
-                        .fontWeight(.semibold)
-                    
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .foregroundStyle(Theme.textMuted)
+
                     HStack(spacing: 24) {
-                        RewardBadge(icon: "star.fill", value: "+250 XP", color: Theme.success)
-                        RewardBadge(icon: "centsign.circle.fill", value: "+60 Gold", color: Theme.healerColor)
+                        RewardBadge(icon: "star.fill", value: xpText, color: Theme.success)
+                        RewardBadge(icon: Theme.goldCoinIcon, value: goldText, color: Theme.kingdomGoldBright)
                     }
                 }
-                .padding()
-                .background(Theme.secondaryCard)
-                .cornerRadius(12)
-                
+                .tavernCard(cornerRadius: 14, padding: 14, accentColor: accentColor, showMoss: false)
+
+                Button(action: {
+                    let char = FirebaseService.shared.currentCharacter
+                    let cls = char?.selectedClass ?? .swordsman
+                    sharePayload = RPGShareCardPayload(
+                        headline: winnerTitle == "VICTORY!" ? "ARENA CHAMPION" : "ARENA CLASH",
+                        subtitle: "\(cls.rawValue) · PvP Duel",
+                        heroName: char?.username ?? "Hero",
+                        heroClass: cls,
+                        level: char?.level ?? 1,
+                        metricValue: winnerTitle,
+                        metricLabel: "DUEL RESULT",
+                        funComparison: "Earned \(xpText) and \(goldText) in 60s combat",
+                        xpGained: xpNumeric,
+                        goldGained: goldNumeric,
+                        streakDays: char?.unwrappedStreak ?? 1
+                    )
+                }) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "square.and.arrow.up")
+                        Text("SHARE DUEL CARD")
+                    }
+                }
+                .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.kingdomGoldBright, biome: .royalKingdom))
+
                 Button(action: {
                     HapticManager.medium()
                     closeAction()
@@ -2031,11 +1943,14 @@ struct DuelResultOverlay: View {
                     Text("CONFIRM & CLOSE")
                         .tracking(1.0)
                 }
-                .buttonStyle(RPGPrimaryButtonStyle(colors: [Theme.primary, Theme.accent]))
-                .padding(.horizontal)
+                .buttonStyle(KingdomGoldButtonStyle())
             }
-            .obsidianCard(cornerRadius: 24, padding: 24, accentColor: winnerTitle == "VICTORY!" ? Theme.success : Theme.danger)
-            .padding(.horizontal, 28)
+            .royalCard(cornerRadius: 24, padding: 24, accentColor: accentColor)
+            .padding(.horizontal, 26)
+            .readableContainer(maxWidth: 480)
+        }
+        .sheet(item: $sharePayload) { payload in
+            RPGShareReceiptSheet(payload: payload)
         }
     }
 }
@@ -2044,82 +1959,101 @@ struct BossRaidResultOverlay: View {
     @ObservedObject var engine = BattleEngine.shared
     let winnerTitle: String
     let closeAction: () -> Void
-    
+    @State private var sharePayload: RPGShareCardPayload? = nil
+
+    private var bossXP: Int { engine.activeBoss?.xpReward ?? 500 }
+    private var bossGold: Int { engine.activeBoss?.goldReward ?? 150 }
+
     var body: some View {
         ZStack {
-            Color.black.opacity(0.84)
+            Color.black.opacity(0.86)
                 .ignoresSafeArea()
-            
+
             VStack(spacing: 22) {
-                Text(winnerTitle)
-                    .font(.system(size: 34, weight: .black, design: .rounded))
-                    .foregroundColor(winnerTitle == "VICTORY!" ? Theme.success : Theme.danger)
-                    .glow(color: (winnerTitle == "VICTORY!" ? Theme.success : Theme.danger).opacity(0.55), radius: 12)
-                
+                Text(LocalizedStringKey(winnerTitle))
+                    .font(.system(size: 32, weight: .black, design: .rounded))
+                    .foregroundStyle(winnerTitle == "VICTORY!" ? Theme.kingdomGoldBright : Theme.danger)
+
                 VStack(spacing: 12) {
                     Text(winnerTitle == "VICTORY!" ? "BOSS DEFEATED" : "YOU FELL IN BATTLE")
                         .font(.system(size: 11, weight: .bold, design: .monospaced))
-                        .foregroundColor(Theme.textMuted)
-                    
+                        .foregroundStyle(Theme.textMuted)
+
                     if winnerTitle == "VICTORY!" {
                         HStack(spacing: 24) {
-                            RewardBadge(icon: "star.fill", value: "XP BTY", color: Theme.success)
-                            RewardBadge(icon: "centsign.circle.fill", value: "GOLD BTY", color: Theme.healerColor)
+                            RewardBadge(icon: "star.fill", value: "+\(bossXP) XP", color: Theme.success)
+                            RewardBadge(icon: Theme.goldCoinIcon, value: "+\(bossGold) Gold", color: Theme.kingdomGoldBright)
                         }
-                        
+
                         if let droppedLoot = engine.droppedLoot {
                             Divider()
                                 .background(Theme.border)
                                 .padding(.vertical, 6)
-                            
+
                             Text("LOOT SECURED")
-                                .font(.system(.caption, design: .monospaced))
-                                .foregroundColor(droppedLoot.rarity.color)
-                                .fontWeight(.black)
-                                .glow(color: droppedLoot.rarity.color.opacity(0.5), radius: 4)
-                            
+                                .font(.system(.caption, design: .monospaced).weight(.black))
+                                .foregroundStyle(droppedLoot.rarity.color)
+
                             HStack(spacing: 14) {
-                                ZStack {
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .fill(Theme.cardBackground)
-                                        .frame(width: 50, height: 50)
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                                .stroke(droppedLoot.rarity.color, lineWidth: 2)
-                                        )
-                                        .glow(color: droppedLoot.rarity.color.opacity(0.4), radius: 6)
-                                    
-                                    ItemIconView(item: droppedLoot, fallbackIcon: "questionmark")
-                                        .frame(width: 30, height: 30)
-                                        .foregroundColor(droppedLoot.rarity.color)
-                                }
-                                
+                                ItemIconView(item: droppedLoot, fallbackIcon: "shield.fill")
+                                    .frame(width: 44, height: 44)
+                                    .foregroundStyle(droppedLoot.rarity.color)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            .stroke(droppedLoot.rarity.color, lineWidth: 1.5)
+                                    )
+
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(droppedLoot.name)
                                         .font(.subheadline.weight(.bold))
-                                        .foregroundColor(Theme.textPrimary)
+                                        .foregroundStyle(Theme.textPrimary)
                                     Text("\(droppedLoot.rarity.rawValue) \(droppedLoot.slot.rawValue)")
-                                        .font(.caption2)
-                                        .foregroundColor(droppedLoot.rarity.color)
+                                        .font(.caption)
+                                        .foregroundStyle(droppedLoot.rarity.color)
                                 }
                                 Spacer()
                             }
-                            .padding(.horizontal, 14)
+                            .padding(.horizontal, 12)
                             .padding(.vertical, 10)
                             .background(Color.white.opacity(0.05))
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
                     } else {
                         Text("The Boss proved too powerful. Train harder and challenge again.")
-                            .font(.caption)
-                            .foregroundColor(Theme.textSecondary)
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.textSecondary)
                             .multilineTextAlignment(.center)
                     }
                 }
-                .padding(16)
-                .background(Theme.secondaryCard.opacity(0.75))
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                
+                .tavernCard(cornerRadius: 16, padding: 16, accentColor: Theme.kingdomGold, showMoss: false)
+
+                if winnerTitle == "VICTORY!" {
+                    Button(action: {
+                        let char = FirebaseService.shared.currentCharacter
+                        let cls = char?.selectedClass ?? .swordsman
+                        sharePayload = RPGShareCardPayload(
+                            headline: "BOSS VANQUISHED",
+                            subtitle: engine.activeBoss?.name ?? "Raid Boss",
+                            heroName: char?.username ?? "Hero",
+                            heroClass: cls,
+                            level: char?.level ?? 1,
+                            metricValue: "VICTORY",
+                            metricLabel: "RAID STATUS",
+                            funComparison: engine.droppedLoot != nil ? "Secured \(engine.droppedLoot!.name)!" : "Defeated \(engine.activeBoss?.name ?? "Boss")",
+                            xpGained: bossXP,
+                            goldGained: bossGold,
+                            streakDays: char?.unwrappedStreak ?? 1
+                        )
+                    }) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "square.and.arrow.up")
+                            Text("SHARE RAID CARD")
+                        }
+                    }
+                    .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.kingdomGoldBright, biome: .royalKingdom))
+                }
+
                 Button(action: {
                     HapticManager.medium()
                     closeAction()
@@ -2127,11 +2061,14 @@ struct BossRaidResultOverlay: View {
                     Text("CONFIRM & CLOSE")
                         .tracking(1.0)
                 }
-                .buttonStyle(RPGPrimaryButtonStyle(colors: [Theme.primary, Theme.accent]))
-                .padding(.horizontal)
+                .buttonStyle(KingdomGoldButtonStyle())
             }
-            .obsidianCard(cornerRadius: 24, padding: 24, accentColor: winnerTitle == "VICTORY!" ? Theme.success : Theme.danger)
-            .padding(.horizontal, 28)
+            .royalCard(cornerRadius: 24, padding: 24, accentColor: winnerTitle == "VICTORY!" ? Theme.kingdomGoldBright : Theme.danger)
+            .padding(.horizontal, 26)
+            .readableContainer(maxWidth: 480)
+        }
+        .sheet(item: $sharePayload) { payload in
+            RPGShareReceiptSheet(payload: payload)
         }
     }
 }
@@ -2439,201 +2376,131 @@ struct StoryInviteFriendsInlineView: View {
     }
 }
 
-struct WarpTransitionView: View {
-    let onCompletion: () -> Void
-    @State private var particles: [WarpParticle] = []
-    @State private var timer: Timer? = nil
-    @State private var elapsedSeconds: Double = 0.0
-    
-    var body: some View {
-        ZStack {
-            Color.black
-                .ignoresSafeArea()
-            
-            // Starfield / Inward Vortex Star Canvas
-            Canvas { context, size in
-                context.translateBy(x: size.width / 2, y: size.height / 2)
-                for particle in particles {
-                    let rad = particle.angle
-                    let startX = cos(rad) * particle.distance
-                    let startY = sin(rad) * particle.distance
-                    
-                    // Small glowing stars: slightly larger on the outside, tiny in the deep center
-                    let radius = particle.size * (0.45 + (particle.distance * 0.0015))
-                    
-                    // Fade in at the outer bounds, reach max opacity, and fade out near the center vortex (distance < 20)
-                    let opacity = Double(min(1.0, (650.0 - particle.distance) / 100.0)) * Double(max(0.0, (particle.distance - 20.0) / 80.0))
-                    
-                    context.fill(
-                        Path(ellipseIn: CGRect(
-                            x: startX - radius,
-                            y: startY - radius,
-                            width: radius * 2,
-                            height: radius * 2
-                        )),
-                        with: .color(.white.opacity(opacity))
-                    )
-                }
-            }
-            .ignoresSafeArea()
-        }
-        .onAppear {
-            generateParticles()
-            animateWarp()
-        }
-        .onDisappear {
-            timer?.invalidate()
-        }
-    }
-    
-    private func generateParticles() {
-        // Reduced count for a clean, non-cluttered space field
-        for _ in 0..<75 {
-            particles.append(WarpParticle(
-                angle: Double.random(in: 0...(2 * .pi)),
-                distance: CGFloat.random(in: 20...650),
-                speed: CGFloat.random(in: 0.9...2.3), // Elegant, slower drift speeds
-                size: CGFloat.random(in: 0.8...2.2)    // Tiny, delicate stars
-            ))
-        }
-    }
-    
-    private func animateWarp() {
-        timer = Timer.scheduledTimer(withTimeInterval: 0.016, repeats: true) { _ in
-            for i in 0..<particles.count {
-                // Sucked inward (decrease distance)
-                particles[i].distance -= particles[i].speed
-                
-                // Spin slowly. Spin speed increases as they get closer to the center to simulate gravity
-                let spinSpeed = 0.004 + (18.0 / max(25.0, particles[i].distance)) * 0.012
-                particles[i].angle += spinSpeed
-                
-                if particles[i].distance <= 15 {
-                    // Reset back to the outer universe boundaries
-                    particles[i].distance = CGFloat.random(in: 550...650)
-                    particles[i].angle = Double.random(in: 0...(2 * .pi))
-                    particles[i].speed = CGFloat.random(in: 0.9...2.3)
-                }
-            }
-            
-            elapsedSeconds += 0.016
-            if elapsedSeconds >= 3.2 { // Slower, 3.2s transition duration
-                timer?.invalidate()
-                onCompletion()
-            }
-        }
-    }
-}
-
-struct WarpParticle: Identifiable {
-    let id = UUID()
-    var angle: Double
-    var distance: CGFloat
-    var speed: CGFloat
-    var size: CGFloat
-}
-
 struct StoryMapView: View {
     let isCoop: Bool
     let coopFriend: String?
     let onBack: () -> Void
     let onSelectStage: (Int) -> Void
-    
+
     @ObservedObject var firebaseService = FirebaseService.shared
-    
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var routeDrawProgress: CGFloat = 0.0
+
     private var activeStage: Int {
         firebaseService.currentCharacter?.storyStage ?? 1
     }
-    
-    // Zigzag coordinates generated for 40 stages dynamically
-    private func stageCoordinate(for stage: Int) -> CGPoint {
-        let xOffset: CGFloat = stage % 2 == 0 ? 250 : 110
-        let yPos: CGFloat = CGFloat(41 - stage) * 110 // spacing of 110pt
+
+    private func stageCoordinate(for stage: Int, width: CGFloat) -> CGPoint {
+        let clampedW = max(280, width)
+        let leftX = clampedW * 0.30
+        let rightX = clampedW * 0.70
+        let xOffset: CGFloat = stage % 2 == 0 ? rightX : leftX
+        let yPos: CGFloat = CGFloat(41 - stage) * 110
         return CGPoint(x: xOffset, y: yPos)
     }
-    
-    private var coordinatesList: [CGPoint] {
-        (1...40).map { stageCoordinate(for: $0) }
-    }
-    
+
     var body: some View {
         ZStack {
-            // Background Layer
-            AnimatedBackgroundView(backgroundType: .mountain)
+            AnimatedBackgroundView(backgroundType: .mountain, isAnimated: false)
                 .ignoresSafeArea()
-            Color.black.opacity(0.35)
+            Color.black.opacity(0.32)
                 .ignoresSafeArea()
-            
-            // Scrollable Adventure Map
-            ScrollViewReader { scrollProxy in
-                ScrollView(.vertical, showsIndicators: false) {
-                    ZStack(alignment: .top) {
-                        // 1. Invisible anchor layer for ScrollViewReader (must be inside ZStack, not overlay)
+
+            GeometryReader { mapGeo in
+                let contentWidth = min(mapGeo.size.width, 520)
+                let coords = (1...40).map { stageCoordinate(for: $0, width: contentWidth) }
+
+                ScrollViewReader { scrollProxy in
+                    ScrollView(.vertical, showsIndicators: false) {
                         VStack(spacing: 0) {
-                            Spacer().frame(height: 55) // offset for the first element
-                            ForEach(0..<40, id: \.self) { index in
-                                let stage = 40 - index
-                                Color.clear
-                                    .frame(width: 10, height: 110)
-                                    .id(stage)
-                            }
-                            Spacer().frame(height: 55)
-                        }
-                        
-                        // 2. Winding Road Path connecting coordinates (Zigzag 40 nodes)
-                        Path { path in
-                            let coords = coordinatesList
-                            if !coords.isEmpty {
-                                path.move(to: coords[0])
-                                for i in 1..<coords.count {
-                                    path.addLine(to: coords[i])
+                            ZStack(alignment: .top) {
+                                VStack(spacing: 0) {
+                                    Spacer().frame(height: 55)
+                                    ForEach(0..<40, id: \.self) { index in
+                                        let stage = 40 - index
+                                        Color.clear
+                                            .frame(width: 10, height: 110)
+                                            .id(stage)
+                                    }
+                                    Spacer().frame(height: 55)
+                                }
+
+                                // Faint unvisited trail
+                                Path { path in
+                                    if !coords.isEmpty {
+                                        path.move(to: coords[0])
+                                        for i in 1..<coords.count {
+                                            path.addLine(to: coords[i])
+                                        }
+                                    }
+                                }
+                                .stroke(style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round, dash: [10, 8]))
+                                .foregroundStyle(Theme.border)
+
+                                // Animated golden ink path up to active stage
+                                let unlockedCount = min(coords.count, max(1, activeStage))
+                                Path { path in
+                                    if unlockedCount > 1 {
+                                        path.move(to: coords[0])
+                                        for i in 1..<unlockedCount {
+                                            path.addLine(to: coords[i])
+                                        }
+                                    }
+                                }
+                                .trim(from: 0, to: reduceMotion ? 1.0 : routeDrawProgress)
+                                .stroke(
+                                    LinearGradient(
+                                        colors: [Theme.mossBright, Theme.kingdomGoldBright],
+                                        startPoint: .bottom,
+                                        endPoint: .top
+                                    ),
+                                    style: StrokeStyle(lineWidth: 4.5, lineCap: .round, lineJoin: .round)
+                                )
+
+                                MapDecoratorView(x: contentWidth * 0.16, y: 3900, icon: "tree.fill")
+                                MapDecoratorView(x: contentWidth * 0.84, y: 3600, icon: "mountain.2.fill")
+                                MapDecoratorView(x: contentWidth * 0.16, y: 3000, icon: "tree.fill")
+                                MapDecoratorView(x: contentWidth * 0.85, y: 2400, icon: "tent.fill")
+                                MapDecoratorView(x: contentWidth * 0.20, y: 1800, icon: "tree.fill")
+                                MapDecoratorView(x: contentWidth * 0.82, y: 1200, icon: "bonfire.fill")
+                                MapDecoratorView(x: contentWidth * 0.16, y: 600, icon: "tree.fill")
+
+                                ForEach(1...40, id: \.self) { stage in
+                                    let isUnlocked = stage <= activeStage
+                                    let isCompleted = stage < activeStage
+                                    let isBoss = stage % 10 == 0
+                                    let coord = coords[stage - 1]
+
+                                    StoryStageTile(
+                                        stage: stage,
+                                        isUnlocked: isUnlocked,
+                                        isCompleted: isCompleted,
+                                        isBoss: isBoss,
+                                        action: {
+                                            onSelectStage(stage)
+                                        }
+                                    )
+                                    .position(x: coord.x, y: coord.y)
                                 }
                             }
-                        }
-                        .stroke(style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round, dash: [10, 8]))
-                        .foregroundColor(Theme.primary.opacity(0.6))
-                        
-                        // Map decor elements
-                        MapDecoratorView(x: 60, y: 3900, icon: "tree.fill")
-                        MapDecoratorView(x: 300, y: 3600, icon: "mountain.2.fill")
-                        MapDecoratorView(x: 60, y: 3000, icon: "tree.fill")
-                        MapDecoratorView(x: 320, y: 2400, icon: "tent.fill")
-                        MapDecoratorView(x: 80, y: 1800, icon: "tree.fill")
-                        MapDecoratorView(x: 300, y: 1200, icon: "bonfire.fill")
-                        MapDecoratorView(x: 60, y: 600, icon: "tree.fill")
-                        
-                        // 2. Interactive 3D Platform Nodes (40 Levels)
-                        ForEach(1...40, id: \.self) { stage in
-                            let isUnlocked = stage <= activeStage
-                            let isCompleted = stage < activeStage
-                            let isBoss = stage % 10 == 0
-                            let coord = stageCoordinate(for: stage)
-                            
-                            StoryStageTile(
-                                stage: stage,
-                                isUnlocked: isUnlocked,
-                                isCompleted: isCompleted,
-                                isBoss: isBoss,
-                                action: {
-                                    onSelectStage(stage)
-                                }
-                            )
-                            // ID removed from here because absolute positioned views confuse ScrollViewReader
-                            .position(x: coord.x, y: coord.y)
+                            .frame(width: contentWidth, height: 4510)
+                            .frame(maxWidth: .infinity)
+
+                            Color.clear.frame(height: 115)
                         }
                     }
-                    .frame(width: 360, height: 4510) // 40 stages * 110 spacing + margins
-                    .onAppear {
-                        // Scroll to the very beginning (Stage 1) as requested
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                            withAnimation(.easeOut(duration: 1.0)) {
-                                scrollProxy.scrollTo(1, anchor: .bottom)
-                            }
+                    .task {
+                        try? await Task.sleep(for: .milliseconds(250))
+                        withAnimation(.easeOut(duration: 0.7)) {
+                            scrollProxy.scrollTo(activeStage, anchor: .center)
+                        }
+                        withAnimation(reduceMotion ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.85)) {
+                            routeDrawProgress = 1.0
                         }
                     }
                 }
             }
-            
+
             // Map Top Bar
             VStack {
                 HStack {
@@ -2642,41 +2509,41 @@ struct StoryMapView: View {
                             Image(systemName: "chevron.left")
                             Text("BACK")
                         }
-                        .font(.system(.caption, design: .monospaced))
-                        .fontWeight(.bold)
-                        .foregroundColor(.white)
+                        .font(.system(.caption, design: .monospaced).weight(.bold))
+                        .foregroundStyle(.white)
                         .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(Color.black.opacity(0.6))
-                        .cornerRadius(20)
+                        .frame(minHeight: 44)
+                        .background(Theme.tavernWoodDark.opacity(0.9))
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(Theme.kingdomGold.opacity(0.45), lineWidth: 1))
                     }
-                    
+                    .buttonStyle(TactileButtonStyle())
+
                     Spacer()
-                    
+
                     VStack(alignment: .trailing, spacing: 2) {
-                        Text("40 fitness islands".uppercased())
-                            .font(.system(.caption, design: .monospaced))
-                            .fontWeight(.black)
-                            .foregroundColor(.white)
-                        
+                        Text("40 FITNESS ISLANDS")
+                            .font(.system(.caption, design: .monospaced).weight(.black))
+                            .foregroundStyle(Theme.kingdomGoldBright)
+
                         if isCoop, let name = coopFriend {
                             Text("CO-OP COMPANION: \(name)")
-                                .font(.system(size: 8, design: .monospaced))
-                                .foregroundColor(Theme.healerColor)
+                                .font(.system(size: 10, design: .monospaced))
+                                .foregroundStyle(Theme.mossBright)
                         } else {
                             Text("SOLO EXPEDITION")
-                                .font(.system(size: 8, design: .monospaced))
-                                .foregroundColor(Theme.textSecondary)
+                                .font(.system(size: 10, design: .monospaced))
+                                .foregroundStyle(Theme.textSecondary)
                         }
                     }
                     .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Color.black.opacity(0.6))
-                    .cornerRadius(10)
+                    .padding(.vertical, 7)
+                    .tavernCard(cornerRadius: 12, padding: 0, accentColor: Theme.kingdomGold, showMoss: false)
                 }
                 .padding(.horizontal)
-                .padding(.top, 16)
-                
+                .padding(.top, 14)
+                .readableContainer()
+
                 Spacer()
             }
         }
@@ -2690,13 +2557,19 @@ struct StoryStageTile: View {
     let isCompleted: Bool
     let isBoss: Bool
     let action: () -> Void
-    
+
     private var isVolcanic: Bool { stage > 20 }
-    
+    private var isActiveCurrent: Bool { isUnlocked && !isCompleted }
+
     var body: some View {
         Button(action: action) {
             VStack(spacing: 4) {
                 ZStack {
+                    if isActiveCurrent {
+                        Circle()
+                            .stroke(Theme.kingdomGoldBright.opacity(0.65), lineWidth: 2)
+                            .frame(width: (isBoss ? 78 : 64), height: (isBoss ? 78 : 64))
+                    }
                     // Bevel Depth Shadow Layer
                     RoundedRectangle(cornerRadius: 12)
                         .fill(isVolcanic
@@ -3110,59 +2983,69 @@ struct StoryStagePrepView: View {
 struct StoryWinOverlay: View {
     let stage: Int
     let closeAction: () -> Void
-    
+    @State private var sharePayload: RPGShareCardPayload? = nil
+
     var body: some View {
         ZStack {
-            Color.black.opacity(0.85)
+            Color.black.opacity(0.86)
                 .ignoresSafeArea()
-            
-            VStack(spacing: 24) {
+
+            VStack(spacing: 22) {
                 Text("STAGE CONQUERED!")
-                    .font(.system(size: 28, weight: .black, design: .monospaced))
-                    .foregroundColor(Theme.success)
-                    .glow(color: Theme.success.opacity(0.5), radius: 10)
-                
-                Text("You have successfully defeated the defender of Stage \(stage) and advanced on the adventure map.")
-                    .font(.caption)
-                    .foregroundColor(Theme.textSecondary)
+                    .font(.system(size: 26, weight: .black, design: .monospaced))
+                    .foregroundStyle(Theme.kingdomGoldBright)
+
+                Text("You defeated the defender of Stage \(stage) and advanced on the adventure map.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal)
-                
+
                 VStack(spacing: 12) {
                     Text("REWARDS EARNED")
-                        .font(.system(size: 10, design: .monospaced))
-                        .fontWeight(.bold)
-                        .foregroundColor(Theme.textMuted)
-                    
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .foregroundStyle(Theme.textMuted)
+
                     HStack(spacing: 20) {
                         RewardBadge(icon: "star.fill", value: "+\(stage * 50) XP", color: Theme.success)
-                        RewardBadge(icon: "centsign.circle.fill", value: "+\(stage * 10) Gold", color: Theme.healerColor)
+                        RewardBadge(icon: Theme.goldCoinIcon, value: "+\(stage * 10) Gold", color: Theme.kingdomGoldBright)
                     }
                 }
-                .padding()
-                .background(Theme.secondaryCard)
-                .cornerRadius(12)
-                
-                Button(action: closeAction) {
-                    Text("CONTINUE ADVENTURE")
-                        .font(.subheadline)
-                        .fontWeight(.bold)
-                        .foregroundColor(.white)
-                        .padding()
-                        .frame(maxWidth: .infinity)
-                        .background(Theme.primary)
-                        .cornerRadius(10)
+                .tavernCard(cornerRadius: 14, padding: 14, accentColor: Theme.kingdomGold, showMoss: false)
+
+                Button(action: {
+                    let char = FirebaseService.shared.currentCharacter
+                    let cls = char?.selectedClass ?? .swordsman
+                    sharePayload = RPGShareCardPayload(
+                        headline: "ISLAND CONQUERED",
+                        subtitle: "Story Stage \(stage) · \(cls.rawValue)",
+                        heroName: char?.username ?? "Hero",
+                        heroClass: cls,
+                        level: char?.level ?? 1,
+                        metricValue: "STAGE \(stage)",
+                        metricLabel: "EXPEDITION PROGRESS",
+                        funComparison: "Earned +\(stage * 50) XP and +\(stage * 10) Gold",
+                        xpGained: stage * 50,
+                        goldGained: stage * 10,
+                        streakDays: char?.unwrappedStreak ?? 1
+                    )
+                }) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "square.and.arrow.up")
+                        Text("SHARE STAGE VICTORY")
+                    }
                 }
-                .padding(.horizontal)
+                .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.kingdomGoldBright, biome: .royalKingdom))
+
+                Button("CONTINUE ADVENTURE", action: closeAction)
+                    .buttonStyle(KingdomGoldButtonStyle())
             }
-            .padding(24)
-            .background(Theme.cardBackground)
-            .cornerRadius(20)
-            .overlay(
-                RoundedRectangle(cornerRadius: 20)
-                    .stroke(Theme.border, lineWidth: 1)
-            )
-            .padding(.horizontal, 32)
+            .royalCard(cornerRadius: 24, padding: 24, accentColor: Theme.kingdomGoldBright)
+            .padding(.horizontal, 26)
+            .readableContainer(maxWidth: 480)
+        }
+        .sheet(item: $sharePayload) { payload in
+            RPGShareReceiptSheet(payload: payload)
         }
     }
 }

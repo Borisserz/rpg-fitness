@@ -4,91 +4,96 @@ struct RPGOnboardingView: View {
     let onComplete: () -> Void
     @State private var currentSlide: Int = 0
     @State private var isTransitioning: Bool = false
-    @State private var transitionOpacity: Double = 0.0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    // NPC dialogue content with interactive RPG choices and responses
     private let dialogues: [NPCDialogue] = [
         NPCDialogue(
-            name: "Аларик",
-            role: "Мастер Гильдии",
-            message: "Приветствую тебя, путник! В нашей Таверне реальная физическая сила превращается в магию и опыт героя. Готов ли ты совершить свой первый подвиг?",
-            themeColor: Theme.cyan,
+            name: "Alaric",
+            role: "Guild Master",
+            message: "Welcome, traveler! Inside our mossy Tavern, real workouts forge real power. Ready for your first quest?",
+            themeColor: Theme.mossBright,
             avatarIcon: "shield.lefthalf.filled",
             portraitAsset: "avatar_knight",
-            featureText: "Синхронизация Apple Health и автоматический опыт за шаги",
+            featureText: "Apple Health sync turns daily steps into hero XP",
+            biome: .tavernMoss,
             choiceIconA: "shield.lefthalf.filled",
-            choiceIconB: "dollarsign.circle.fill",
-            choiceA: "[Склонить голову] «Я готов к тренировкам, Мастер!»",
-            choiceB: "[Спросить] «Какая награда ждёт впереди?»",
-            replyA: "«Славный дух! Твои ежедневные усилия окупятся сполна. Ступай же к первым квестам!»",
-            replyB: "«Золото, слава и эпические артефакты! Упорство здесь куёт сильнейших чемпионов.»"
+            choiceIconB: Theme.goldCoinIcon,
+            choiceA: "I am ready to train, Master!",
+            choiceB: "What rewards await?",
+            replyA: "True grit! Every daily effort pays off in steel and honor.",
+            replyB: "Gold, glory, and mythic gear forged for real effort."
         ),
         NPCDialogue(
-            name: "Каэлин",
-            role: "Мастер Классов",
-            message: "Выбери свой боевой путь: сокрушай мечом, рази из лука, твори заклинания или исцеляй союзников. Каждый подход в реальной жизни — это удар по врагу здесь!",
+            name: "Kaelin",
+            role: "Class Mentor",
+            message: "Pick your path: pull-ups fuel the Vanguard blade, squats launch Ranger arrows, push-ups cast Arcane fire, and dips heal allies.",
             themeColor: Theme.archerColor,
             avatarIcon: "scope",
             portraitAsset: "avatar_archer",
-            featureText: "4 уникальных класса с личными упражнениями и прокачкой",
+            featureText: "4 hero classes matched to real bodyweight exercises",
+            biome: .tavernMoss,
             choiceIconA: "bolt.shield.fill",
             choiceIconB: "scope",
-            choiceA: "[Сжать рукоять] «Я стану доблестным Мечником!»",
-            choiceB: "[Натянуть тетиву] «Мой выбор — меткость Лучника!»",
-            replyA: "«Мощь авангарда! Каждое подтягивание обрушит сокрушительный удар на броню монстров.»",
-            replyB: "«Меткий взгляд! Приседания зарядят твой колчан сокрушительными критическими выстрелами.»"
+            choiceA: "I'll wield the Vanguard's Sword (Pull-ups)",
+            choiceB: "I choose the Ranger's Bow (Squats)",
+            replyA: "Crushing vanguard power! Every pull-up shatters enemy armor.",
+            replyB: "Sharp eye! Deep squats charge piercing critical volleys.",
+            preferredClassA: .swordsman,
+            preferredClassB: .archer
         ),
         NPCDialogue(
-            name: "Магистр Вариус",
-            role: "Хранитель Катакомб",
-            message: "В древних руинах таятся грозные боссы. Камера телефона отследит твою технику в реаль времени — чистые повторения нанесут прямой критический урон!",
+            name: "Magister Varius",
+            role: "Ruin Warden",
+            message: "Set your phone 2 meters away. Our AI reticle tracks your form in real time—clean reps land critical strikes!",
             themeColor: Theme.danger,
-            avatarIcon: "eye.fill",
+            avatarIcon: "camera.viewfinder",
             portraitAsset: "boss_shadow_reaper",
-            featureText: "AI-камера в реальном времени, комбо-множитель и рейды",
+            featureText: "Real-time AI pose reticle, combo multiplier & boss raids",
+            biome: .combatObsidian,
             choiceIconA: "flame.fill",
             choiceIconB: "camera.viewfinder",
-            choiceA: "[Приготовиться] «Монстры пожалеют, что проснулись!»",
-            choiceB: "[Уточнить] «Как лучше поставить телефон?»",
-            replyA: "«Вот это боевой настрой! Держи ритм подходов, чтобы разогнать комбо до x2.0!»",
-            replyB: "«Поставь телефон в 2 метрах напротив себя — искусственный интеллект считает всё сам.»"
+            choiceA: "Bring on the monsters!",
+            choiceB: "How do I aim the camera?",
+            replyA: "Hold your tempo to build combos up to x2.0!",
+            replyB: "Keep your full body inside the reticle frame — AI counts automatically."
         ),
         NPCDialogue(
-            name: "Герцог Бранбран",
-            role: "Геральд Арены",
-            message: "Слышишь рёв толпы? На Арене Славы тебя ждут живые PvP-дуэли 1 на 1 и битвы 3 на 3, а также клановые войны за место среди легенд!",
-            themeColor: Theme.primary,
+            name: "Duke Branbran",
+            role: "Royal Herald",
+            message: "Hear the Kingdom Arena roar! Challenge friends 1v1, enter 3v3 co-op battles, and rise with your Clan in Castle Wars.",
+            themeColor: Theme.kingdomGold,
             avatarIcon: "crown.fill",
             portraitAsset: "avatar_crown",
-            featureText: "Рейтинговые PvP дуэли, кланы, таверна и мировой босс",
+            featureText: "1v1 duels, 3v3 co-op, Clan Halls & World Bosses",
+            biome: .royalKingdom,
             choiceIconA: "crown.fill",
             choiceIconB: "person.3.fill",
-            choiceA: "[Бросить перчатку] «Я займу трон в таблице лидеров!»",
-            choiceB: "[О гильдиях] «В клане побеждать интереснее.»",
-            replyA: "«Арена любит отважных гладиаторов! Зарабатывай трофеи и поднимайся в топ лиг!»",
-            replyB: "«Истинно так! Вместе с кланом легче одолеть Мирового Босса и разделить сокровища.»"
+            choiceA: "I will claim the Arena throne!",
+            choiceB: "We conquer faster as a Clan.",
+            replyA: "Bold words, champion! Climb the league trophies to prove it.",
+            replyB: "Indeed! Shared Clan buffs empower every workout."
         ),
         NPCDialogue(
-            name: "Гримли",
-            role: "Хозяин Таверны",
-            message: "За каждую каплю пота я отсыплю тебе золота и редкого снаряжения! Моя лавка полна клинков, амулетов и доспехов. Заходи в Таверну — приключение начинается!",
+            name: "Grimly",
+            role: "Tavern Keeper",
+            message: "For every drop of sweat, my Armory holds blades, armor, and relics. Step through the doors — your legend begins!",
             themeColor: Theme.gold,
             avatarIcon: "bag.fill",
             portraitAsset: "avatar_potion",
-            featureText: "Арсенал снаряжения, созвездия навыков и ежедневные квесты",
+            featureText: "Armory gear upgrades, Constellations & daily streaks",
+            biome: .tavernMoss,
             choiceIconA: "bag.fill",
             choiceIconB: "sparkles",
-            choiceA: "[Сделка] «Покажи лучшие товары, Гримли!»",
-            choiceB: "[Поднять кубок] «За встречу в таверне!»",
-            replyA: "«Лучшие мифические клинки уже ждут своего владельца! Вперёд на первую разминку!»",
-            replyB: "«За твою силу, герой! Шагай в портал и выбери своё истинное призвание!»"
+            choiceA: "Show me your finest gear, Grimly!",
+            choiceB: "Let's enter the Tavern!",
+            replyA: "Mythic blades await those who earn them. Warm up!",
+            replyB: "To your strength, hero! Choose your class ahead!"
         )
     ]
 
     private var activeBackgroundType: BackgroundType {
         switch currentSlide {
-        case 0: return .general
+        case 0: return .tavern
         case 1: return .trainingRuins
         case 2: return .castle
         case 3: return .arena
@@ -99,378 +104,315 @@ struct RPGOnboardingView: View {
 
     var body: some View {
         ZStack {
-            // Animated living scenery synced cleanly with each narrator chapter
             AnimatedBackgroundView(backgroundType: activeBackgroundType)
-                .id(activeBackgroundType)
-                .transition(.opacity.animation(.easeInOut(duration: 0.7)))
 
-            if !isTransitioning {
-                VStack(spacing: 0) {
-                    // Header chrome with Skip action
-                    HStack {
-                        HStack(spacing: 8) {
-                            Image(systemName: "shield.lefthalf.filled")
-                                .font(.system(size: 18, weight: .bold))
-                                .foregroundColor(dialogues[currentSlide].themeColor)
-                                .glow(color: dialogues[currentSlide].themeColor, radius: 6)
+            VStack(spacing: 0) {
+                HStack {
+                    HStack(spacing: 8) {
+                        Image(systemName: "shield.lefthalf.filled")
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundColor(dialogues[currentSlide].themeColor)
+                            .glow(color: dialogues[currentSlide].themeColor, radius: 6)
 
-                            Text("FITRPG")
-                                .font(.system(size: 16, weight: .black, design: .rounded))
-                                .tracking(2.0)
-                                .foregroundColor(Theme.textPrimary)
-                        }
+                        Text("FITRPG")
+                            .font(.system(size: 16, weight: .black, design: .rounded))
+                            .tracking(2.0)
+                            .foregroundColor(Theme.textPrimary)
+                    }
 
-                        Spacer()
+                    Spacer()
 
-                        if currentSlide < dialogues.count - 1 {
-                            Button(action: {
-                                HapticManager.light()
-                                withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) {
-                                    currentSlide = dialogues.count - 1
-                                }
-                            }) {
-                                Text("ПРОПУСТИТЬ")
-                                    .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                    .foregroundColor(Theme.textSecondary)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 7)
-                                    .background(Theme.cardSurface.opacity(0.72))
-                                    .clipShape(Capsule())
-                                    .overlay(
-                                        Capsule().stroke(Color.white.opacity(0.14), lineWidth: 1)
-                                    )
+                    if currentSlide < dialogues.count - 1 {
+                        Button(action: {
+                            HapticManager.light()
+                            withAnimation(reduceMotion ? nil : Theme.Motion.card) {
+                                currentSlide = dialogues.count - 1
                             }
-                            .buttonStyle(TactileButtonStyle())
-                        }
-                    }
-                    .padding(.horizontal, 22)
-                    .padding(.top, 14)
-
-                    // 5-Chapter Kinetic Rune Progress Stepper
-                    HStack(spacing: 6) {
-                        ForEach(0..<dialogues.count, id: \.self) { idx in
-                            Capsule()
-                                .fill(
-                                    idx <= currentSlide
-                                    ? dialogues[currentSlide].themeColor
-                                    : Color.white.opacity(0.14)
+                        }) {
+                            Text("SKIP")
+                                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                .foregroundColor(Theme.textSecondary)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 10)
+                                .background(Theme.tavernWoodDark.opacity(0.85))
+                                .clipShape(Capsule())
+                                .overlay(
+                                    Capsule().stroke(Theme.mossBright.opacity(0.32), lineWidth: 1)
                                 )
-                                .frame(height: idx == currentSlide ? 5 : 4)
-                                .glow(color: idx == currentSlide ? dialogues[currentSlide].themeColor.opacity(0.6) : .clear, radius: 5)
-                                .animation(.spring(response: 0.35, dampingFraction: 0.8), value: currentSlide)
+                                .frame(minHeight: 44)
                         }
+                        .buttonStyle(TactileButtonStyle())
                     }
-                    .padding(.horizontal, 22)
-                    .padding(.top, 14)
+                }
+                .padding(.horizontal, 22)
+                .padding(.top, 14)
 
-                    // Paged NPC Dialogues
-                    TabView(selection: $currentSlide) {
-                        ForEach(0..<dialogues.count, id: \.self) { idx in
-                            NPCSpeechView(dialogue: dialogues[idx], isActive: currentSlide == idx)
-                                .tag(idx)
-                        }
+                // Stepper
+                HStack(spacing: 6) {
+                    ForEach(0..<dialogues.count, id: \.self) { idx in
+                        Capsule()
+                            .fill(
+                                idx <= currentSlide
+                                ? dialogues[currentSlide].themeColor
+                                : Color.white.opacity(0.16)
+                            )
+                            .frame(height: idx == currentSlide ? 5 : 4)
+                            .animation(reduceMotion ? nil : Theme.Motion.snappy, value: currentSlide)
                     }
-                    .tabViewStyle(.page(indexDisplayMode: .never))
+                }
+                .padding(.horizontal, 22)
+                .padding(.top, 12)
 
-                    // Bottom Action Bar
-                    VStack(spacing: 10) {
-                        if currentSlide < dialogues.count - 1 {
-                            HStack(spacing: 12) {
-                                if currentSlide > 0 {
-                                    Button(action: {
-                                        HapticManager.light()
-                                        withAnimation(.spring(response: 0.38, dampingFraction: 0.84)) {
-                                            currentSlide -= 1
-                                        }
-                                    }) {
-                                        Image(systemName: "chevron.left")
-                                            .font(.system(size: 16, weight: .bold))
-                                            .frame(width: 50, height: 50)
-                                            .foregroundColor(Theme.textPrimary)
-                                            .background(ObsidianSurfaceBackground(cornerRadius: 15, opacity: 0.85))
-                                    }
-                                    .buttonStyle(TactileButtonStyle())
-                                    .transition(.opacity.combined(with: .scale(scale: 0.85)))
-                                }
+                TabView(selection: $currentSlide) {
+                    ForEach(0..<dialogues.count, id: \.self) { idx in
+                        NPCSpeechView(dialogue: dialogues[idx], isActive: currentSlide == idx)
+                            .tag(idx)
+                    }
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
 
+                // Bottom Action Bar
+                VStack(spacing: 10) {
+                    let current = dialogues[currentSlide]
+                    if currentSlide < dialogues.count - 1 {
+                        HStack(spacing: 12) {
+                            if currentSlide > 0 {
                                 Button(action: {
-                                    withAnimation(.spring(response: 0.40, dampingFraction: 0.84)) {
-                                        currentSlide += 1
+                                    HapticManager.light()
+                                    withAnimation(reduceMotion ? nil : Theme.Motion.card) {
+                                        currentSlide -= 1
                                     }
                                 }) {
-                                    HStack(spacing: 8) {
-                                        Text("ДАЛЕЕ")
-                                            .tracking(1.4)
-                                        Image(systemName: "arrow.right")
-                                            .font(.system(size: 14, weight: .heavy))
-                                    }
+                                    Image(systemName: "chevron.left")
+                                        .font(.system(size: 16, weight: .bold))
+                                        .frame(width: 50, height: 50)
+                                        .foregroundColor(Theme.textPrimary)
+                                        .background(
+                                            ObsidianSurfaceBackground(cornerRadius: 15, opacity: 0.90, biome: current.biome)
+                                        )
                                 }
-                                .buttonStyle(
-                                    RPGPrimaryButtonStyle(
-                                        colors: [dialogues[currentSlide].themeColor == Theme.cyan ? Color(hex: "0284C7") : dialogues[currentSlide].themeColor, Theme.accent],
-                                        cornerRadius: 16,
-                                        textColor: .white,
-                                        verticalPadding: 15
-                                    )
-                                )
+                                .buttonStyle(TactileButtonStyle())
+                                .accessibilityLabel("Previous")
                             }
-                            .padding(.horizontal, 22)
-                            .padding(.bottom, 26)
-                        } else {
-                            Button(action: startTavernTransition) {
-                                HStack(spacing: 10) {
-                                    Image(systemName: "door.left.hand.open")
-                                        .font(.system(size: 17, weight: .bold))
-                                    Text("ВОЙТИ В ТАВЕРНУ")
-                                        .tracking(1.6)
+
+                            Button(action: {
+                                withAnimation(reduceMotion ? nil : Theme.Motion.card) {
+                                    currentSlide += 1
+                                }
+                            }) {
+                                HStack(spacing: 8) {
+                                    Text("NEXT")
+                                        .tracking(1.3)
+                                    Image(systemName: "arrow.right")
+                                        .font(.system(size: 14, weight: .heavy))
                                 }
                             }
                             .buttonStyle(
                                 RPGPrimaryButtonStyle(
-                                    colors: [Theme.gold, Color(hex: "EA580C")],
-                                    cornerRadius: 18,
+                                    colors: current.biome == .royalKingdom
+                                        ? [Theme.kingdomGold, Theme.kingdomBronze]
+                                        : [current.themeColor, Theme.tavernWoodHighlight],
+                                    cornerRadius: 16,
                                     textColor: .white,
-                                    verticalPadding: 17
+                                    verticalPadding: 15,
+                                    biome: current.biome
                                 )
                             )
-                            .padding(.horizontal, 22)
-                            .padding(.bottom, 28)
-                            .transition(.opacity.combined(with: .scale(scale: 0.94)))
                         }
+                        .padding(.horizontal, 22)
+                        .padding(.bottom, 26)
+                    } else {
+                        Button(action: enterTavern) {
+                            HStack(spacing: 10) {
+                                Image(systemName: "door.left.hand.open")
+                                    .font(.system(size: 17, weight: .bold))
+                                Text("ENTER TAVERN")
+                                    .tracking(1.4)
+                            }
+                        }
+                        .buttonStyle(
+                            TavernMossButtonStyle(
+                                colors: [Theme.gold, Color(hex: "9A4814")],
+                                accent: Theme.kingdomGold,
+                                verticalPadding: 16
+                            )
+                        )
+                        .disabled(isTransitioning)
+                        .padding(.horizontal, 22)
+                        .padding(.bottom, 28)
                     }
                 }
             }
-
-            if isTransitioning {
-                MagicalTunnelView()
-                    .opacity(transitionOpacity)
-                    .zIndex(100)
-            }
+            .readableContainer()
         }
         .hideNavigationBar()
     }
 
-    private func startTavernTransition() {
-        HapticManager.heavy()
-        withAnimation(.easeInOut(duration: reduceMotion ? 0.25 : 0.45)) {
-            isTransitioning = true
-            transitionOpacity = 1.0
-        }
-
-        let delay = reduceMotion ? 0.5 : 2.1
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-            HapticManager.success()
-            withAnimation(.easeInOut(duration: 0.4)) {
-                onComplete()
-            }
-        }
+    private func enterTavern() {
+        guard !isTransitioning else { return }
+        isTransitioning = true
+        HapticManager.success()
+        onComplete()
     }
 }
-
-// MARK: - NPC Speech View Component
 
 private struct NPCSpeechView: View {
     let dialogue: NPCDialogue
     let isActive: Bool
 
-    @State private var orbitRotation: Double = 0
-    @State private var portraitFloat: Bool = false
-    @State private var isTypewritingComplete = false
     @State private var selectedChoiceIndex: Int? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: 18) {
-                Spacer(minLength: 10)
+                Spacer(minLength: 8)
 
-                // Animated Character Portrait + Sigil Rings
+                // Portrait medallion
                 ZStack {
-                    // Ambient backing halo
                     Circle()
                         .fill(
                             RadialGradient(
-                                colors: [dialogue.themeColor.opacity(0.32), Color.clear],
+                                colors: [dialogue.themeColor.opacity(0.28), Color.clear],
                                 center: .center,
-                                startRadius: 12,
-                                endRadius: 88
+                                startRadius: 10,
+                                endRadius: 82
                             )
                         )
-                        .frame(width: 176, height: 176)
-                        .scaleEffect(portraitFloat ? 1.08 : 0.94)
+                        .frame(width: 158, height: 158)
 
-                    // Outer dashed orbital rune ring
-                    Circle()
-                        .strokeBorder(
-                            AngularGradient(
-                                colors: [dialogue.themeColor.opacity(0.75), Color.clear, dialogue.themeColor.opacity(0.35), Color.clear],
-                                center: .center
-                            ),
-                            style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [8, 10])
-                        )
-                        .frame(width: 148, height: 148)
-                        .rotationEffect(.degrees(orbitRotation))
-
-                    // Inner portrait medallion with real character illustration
                     ZStack {
                         Circle()
-                            .fill(Theme.cardBackground)
-                            .frame(width: 118, height: 118)
+                            .fill(Theme.tavernWoodDark)
+                            .frame(width: 112, height: 112)
 
                         if let portraitImg = loadLocalAvatar(named: dialogue.portraitAsset) {
                             Image(platformImage: portraitImg)
                                 .resizable()
                                 .scaledToFill()
-                                .frame(width: 114, height: 114)
+                                .frame(width: 108, height: 108)
                                 .clipShape(Circle())
                         } else {
                             Image(systemName: dialogue.avatarIcon)
-                                .font(.system(size: 42, weight: .semibold))
+                                .font(.system(size: 40, weight: .semibold))
                                 .foregroundColor(dialogue.themeColor)
                         }
                     }
                     .overlay(
                         Circle()
                             .stroke(
-                                LinearGradient(
-                                    colors: [dialogue.themeColor, Color.white.opacity(0.4), dialogue.themeColor.opacity(0.5)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
+                                dialogue.biome == .royalKingdom ? Theme.kingdomGold : dialogue.themeColor,
                                 lineWidth: 2.5
                             )
                     )
-                    .shadow(color: dialogue.themeColor.opacity(0.45), radius: 16, x: 0, y: 6)
+                    .shadow(color: dialogue.themeColor.opacity(0.35), radius: 12, x: 0, y: 5)
                     .overlay(alignment: .bottomTrailing) {
                         Image(systemName: dialogue.avatarIcon)
                             .font(.system(size: 13, weight: .bold))
                             .foregroundColor(.white)
-                            .frame(width: 30, height: 30)
+                            .frame(width: 32, height: 32)
                             .background(
                                 Circle()
                                     .fill(dialogue.themeColor)
                                     .overlay(Circle().stroke(Theme.background, lineWidth: 2.5))
                             )
-                            .offset(x: 2, y: 2)
                     }
                 }
-                .offset(y: portraitFloat && !reduceMotion ? -6 : 0)
                 .padding(.top, 4)
 
-                // NPC Speech Card (Dark Obsidian Fantasy Frame)
+                // Dialogue Plaque
                 VStack(alignment: .leading, spacing: 14) {
-                    // Speaker Tag Bar
                     HStack(spacing: 8) {
-                        Text(dialogue.name.uppercased())
-                            .font(.system(size: 15, weight: .black, design: .rounded))
-                            .tracking(0.8)
+                        Text(LocalizedStringKey(dialogue.name))
+                            .font(.system(size: 16, weight: .black, design: .rounded))
                             .foregroundColor(dialogue.themeColor)
 
                         Text("·")
                             .foregroundColor(Theme.textMuted)
 
-                        Text(dialogue.role.uppercased())
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        Text(LocalizedStringKey(dialogue.role))
+                            .font(.system(size: 11, weight: .bold, design: .monospaced))
                             .foregroundColor(Theme.textSecondary)
                             .lineLimit(1)
 
                         Spacer()
-
-                        if !isTypewritingComplete {
-                            HStack(spacing: 4) {
-                                Image(systemName: "forward.fill")
-                                    .font(.system(size: 8))
-                                Text("ТАП")
-                                    .font(.system(size: 9, weight: .black, design: .monospaced))
-                            }
-                            .foregroundColor(dialogue.themeColor)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(dialogue.themeColor.opacity(0.14))
-                            .clipShape(Capsule())
-                        }
                     }
 
-                    // Kinetic Typewriter Copy
-                    TypewriterText(
-                        text: dialogue.message,
-                        accentColor: dialogue.themeColor,
-                        isActive: isActive,
-                        isComplete: $isTypewritingComplete
-                    )
-                    .frame(minHeight: 74, alignment: .topLeading)
+                    Text(LocalizedStringKey(dialogue.message))
+                        .font(.system(.callout, design: .rounded))
+                        .foregroundColor(Theme.textPrimary)
+                        .lineSpacing(4)
+                        .fixedSize(horizontal: false, vertical: true)
 
-                    // Interactive Dialogue Choices
-                    if isTypewritingComplete {
-                        VStack(spacing: 9) {
-                            if selectedChoiceIndex == nil {
-                                choiceButton(icon: dialogue.choiceIconA, title: dialogue.choiceA, index: 0)
-                                choiceButton(icon: dialogue.choiceIconB, title: dialogue.choiceB, index: 1)
-                            } else {
-                                // Show player response pill + NPC reply bubble
-                                VStack(alignment: .leading, spacing: 8) {
-                                    Text(selectedChoiceIndex == 0 ? dialogue.choiceA : dialogue.choiceB)
-                                        .font(.system(size: 11, weight: .bold, design: .rounded))
-                                        .foregroundColor(dialogue.themeColor)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 6)
-                                        .background(dialogue.themeColor.opacity(0.14))
-                                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    VStack(spacing: 9) {
+                        if selectedChoiceIndex == nil {
+                            choiceButton(
+                                icon: dialogue.choiceIconA,
+                                title: dialogue.choiceA,
+                                index: 0,
+                                preferredClass: dialogue.preferredClassA
+                            )
+                            choiceButton(
+                                icon: dialogue.choiceIconB,
+                                title: dialogue.choiceB,
+                                index: 1,
+                                preferredClass: dialogue.preferredClassB
+                            )
+                        } else {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(LocalizedStringKey(selectedChoiceIndex == 0 ? dialogue.choiceA : dialogue.choiceB))
+                                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                                    .foregroundColor(dialogue.themeColor)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(dialogue.themeColor.opacity(0.14))
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
-                                    HStack(alignment: .top, spacing: 10) {
-                                        RoundedRectangle(cornerRadius: 2)
-                                            .fill(dialogue.themeColor)
-                                            .frame(width: 3)
+                                HStack(alignment: .top, spacing: 10) {
+                                    RoundedRectangle(cornerRadius: 2)
+                                        .fill(dialogue.themeColor)
+                                        .frame(width: 3)
 
-                                        Text(selectedChoiceIndex == 0 ? dialogue.replyA : dialogue.replyB)
-                                            .font(.system(size: 13, weight: .medium, design: .rounded))
-                                            .foregroundColor(Theme.textPrimary.opacity(0.92))
-                                            .italic()
-                                            .lineSpacing(3)
-                                    }
-                                    .padding(12)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(Color.white.opacity(0.05))
-                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    Text(LocalizedStringKey(selectedChoiceIndex == 0 ? dialogue.replyA : dialogue.replyB))
+                                        .font(.system(size: 13, weight: .medium, design: .rounded))
+                                        .foregroundColor(Theme.textPrimary.opacity(0.94))
+                                        .italic()
+                                        .lineSpacing(3)
                                 }
-                                .transition(.opacity.combined(with: .move(edge: .bottom)))
+                                .padding(12)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color.white.opacity(0.05))
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                             }
+                            .transition(.asymmetric(
+                                insertion: .move(edge: .bottom).combined(with: .opacity),
+                                removal: .opacity
+                            ))
                         }
-                        .transition(.opacity.combined(with: .move(edge: .bottom)))
                     }
                 }
-                .obsidianCard(cornerRadius: 22, padding: 20, accentColor: dialogue.themeColor)
-                .dndBorder(color: dialogue.themeColor.opacity(0.55), length: 16, lineWidth: 1.8)
+                .obsidianCard(cornerRadius: 22, padding: 20, accentColor: dialogue.themeColor, biome: dialogue.biome, showMoss: dialogue.biome == .tavernMoss)
+                .dndBorder(color: (dialogue.biome == .royalKingdom ? Theme.kingdomGold : dialogue.themeColor).opacity(0.55), length: 14, lineWidth: 1.6, cornerRadius: 22)
                 .padding(.horizontal, 20)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    if !isTypewritingComplete {
-                        HapticManager.light()
-                        withAnimation(.easeOut(duration: 0.15)) {
-                            isTypewritingComplete = true
-                        }
-                    }
-                }
 
                 // Feature Capability Pill
                 HStack(spacing: 8) {
                     Image(systemName: "sparkles")
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.system(size: 13, weight: .bold))
                         .foregroundColor(dialogue.themeColor)
-                    Text(dialogue.featureText)
+                    Text(LocalizedStringKey(dialogue.featureText))
                         .font(.system(size: 12, weight: .semibold, design: .rounded))
                         .foregroundColor(Theme.textSecondary)
                         .multilineTextAlignment(.center)
                 }
                 .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .background(ObsidianSurfaceBackground(cornerRadius: 14, accentColor: dialogue.themeColor, opacity: 0.72))
+                .padding(.vertical, 10)
+                .background(
+                    ObsidianSurfaceBackground(cornerRadius: 14, accentColor: dialogue.themeColor, opacity: 0.78, biome: dialogue.biome)
+                )
                 .padding(.horizontal, 24)
             }
             .padding(.bottom, 16)
-        }
-        .onAppear {
-            startPortraitLoops()
         }
         .onChange(of: isActive) { _, active in
             if active {
@@ -480,10 +422,13 @@ private struct NPCSpeechView: View {
     }
 
     @ViewBuilder
-    private func choiceButton(icon: String, title: String, index: Int) -> some View {
+    private func choiceButton(icon: String, title: String, index: Int, preferredClass: CharacterClass?) -> some View {
         Button(action: {
             HapticManager.selection()
-            withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) {
+            if let cls = preferredClass {
+                UserDefaults.standard.set(cls.rawValue, forKey: "preferred_starter_class")
+            }
+            withAnimation(reduceMotion ? nil : Theme.Motion.card) {
                 selectedChoiceIndex = index
             }
         }) {
@@ -491,12 +436,12 @@ private struct NPCSpeechView: View {
                 Image(systemName: icon)
                     .font(.system(size: 13, weight: .bold))
                     .foregroundColor(dialogue.themeColor)
-                    .frame(width: 24, height: 24)
+                    .frame(width: 28, height: 28)
                     .background(dialogue.themeColor.opacity(0.18))
-                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
 
-                Text(title)
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                Text(LocalizedStringKey(title))
+                    .font(.system(size: 13, weight: .bold, design: .rounded))
                     .foregroundColor(Theme.textPrimary)
                     .multilineTextAlignment(.leading)
 
@@ -508,118 +453,19 @@ private struct NPCSpeechView: View {
             }
             .padding(.vertical, 10)
             .padding(.horizontal, 12)
+            .frame(minHeight: 44)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(dialogue.themeColor.opacity(0.14))
+                    .fill(dialogue.themeColor.opacity(0.13))
                     .overlay(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(dialogue.themeColor.opacity(0.40), lineWidth: 1)
+                            .stroke(dialogue.themeColor.opacity(0.38), lineWidth: 1)
                     )
             )
         }
         .buttonStyle(TactileButtonStyle())
     }
-
-    private func startPortraitLoops() {
-        guard !reduceMotion else { return }
-        orbitRotation = 0
-        portraitFloat = false
-        withAnimation(.linear(duration: 14.0).repeatForever(autoreverses: false)) {
-            orbitRotation = 360
-        }
-        withAnimation(.easeInOut(duration: 2.4).repeatForever(autoreverses: true)) {
-            portraitFloat = true
-        }
-    }
 }
-
-// MARK: - Kinetic Typewriter Component
-
-struct TypewriterText: View {
-    let text: String
-    var accentColor: Color = Theme.gold
-    var isActive: Bool = true
-    @Binding var isComplete: Bool
-
-    @State private var visibleCount: Int = 0
-    @State private var animateTask: Task<Void, Never>? = nil
-    @State private var cursorVisible: Bool = true
-
-    var body: some View {
-        Group {
-            if isComplete {
-                Text(text)
-                    .font(.system(.callout, design: .rounded))
-                    .foregroundColor(Theme.textPrimary.opacity(0.95))
-            } else {
-                let prefix = String(text.prefix(visibleCount))
-                HStack(spacing: 0) {
-                    Text(prefix)
-                        .font(.system(.callout, design: .rounded))
-                        .foregroundColor(Theme.textPrimary.opacity(0.95))
-                    + Text(cursorVisible ? " ▌" : "")
-                        .font(.system(.callout, design: .monospaced))
-                        .foregroundColor(accentColor)
-                }
-            }
-        }
-        .multilineTextAlignment(.leading)
-        .lineSpacing(4.5)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .onAppear {
-            if isActive { startTyping() }
-        }
-        .onChange(of: isActive) { _, active in
-            if active {
-                startTyping()
-            } else {
-                animateTask?.cancel()
-            }
-        }
-        .onChange(of: text) { _, _ in
-            if isActive { startTyping() }
-        }
-        .onChange(of: isComplete) { _, finished in
-            if finished {
-                animateTask?.cancel()
-                visibleCount = text.count
-            }
-        }
-        .onDisappear {
-            animateTask?.cancel()
-        }
-    }
-
-    private func startTyping() {
-        animateTask?.cancel()
-        visibleCount = 0
-        isComplete = false
-        let total = text.count
-        animateTask = Task {
-            var count = 0
-            while count < total {
-                if Task.isCancelled { return }
-                try? await Task.sleep(nanoseconds: 24_000_000) // ~42fps smooth 3-char chunks
-                if Task.isCancelled { return }
-                count = min(total, count + 3)
-                await MainActor.run {
-                    self.visibleCount = count
-                    if count % 18 == 0 {
-                        self.cursorVisible.toggle()
-                    }
-                }
-            }
-            if !Task.isCancelled {
-                await MainActor.run {
-                    self.isComplete = true
-                    HapticManager.light()
-                }
-            }
-        }
-    }
-}
-
-// MARK: - NPCDialogue Model
 
 struct NPCDialogue {
     let name: String
@@ -629,6 +475,7 @@ struct NPCDialogue {
     let avatarIcon: String
     let portraitAsset: String
     let featureText: String
+    var biome: RPGBiome = .tavernMoss
 
     let choiceIconA: String
     let choiceIconB: String
@@ -636,105 +483,6 @@ struct NPCDialogue {
     let choiceB: String
     let replyA: String
     let replyB: String
-}
-
-// MARK: - Portal Leaf Tunnel Warp Transition
-
-private struct MagicalTunnelView: View {
-    @State private var ringExpansion: CGFloat = 0.08
-    @State private var leaves: [TunnelLeaf] = []
-
-    var body: some View {
-        ZStack {
-            RadialGradient(
-                colors: [Color(hex: "25163B"), Color(hex: "080510")],
-                center: .center,
-                startRadius: 20,
-                endRadius: 550
-            )
-            .ignoresSafeArea()
-
-            StarsOverlay()
-                .opacity(0.85)
-
-            ForEach(0..<5, id: \.self) { i in
-                Circle()
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [Theme.gold.opacity(0.35), Theme.archerColor.opacity(0.12), Color.clear],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 2.5
-                    )
-                    .scaleEffect(ringExpansion * CGFloat(i + 1) * 0.72)
-                    .opacity(max(0, 1.0 - Double(ringExpansion * 0.25)))
-            }
-
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
-                Canvas { context, size in
-                    let elapsed = timeline.date.timeIntervalSinceReferenceDate
-                    let center = CGPoint(x: size.width / 2, y: size.height / 2)
-
-                    for leaf in leaves {
-                        let age = (elapsed - leaf.birthTime).truncatingRemainder(dividingBy: leaf.duration)
-                        let p = age < 0 ? (age + leaf.duration) / leaf.duration : age / leaf.duration
-                        let distance = (max(size.width, size.height) * 0.65) * p
-                        let x = center.x + cos(leaf.angle) * distance
-                        let y = center.y + sin(leaf.angle) * distance
-                        let currentSize = leaf.baseSize * (0.25 + p * 1.45)
-                        let opacity = p < 0.12 ? (p / 0.12) : (p > 0.78 ? (1.0 - p) / 0.22 : 1.0)
-
-                        context.drawLayer { ctx in
-                            ctx.opacity = opacity
-                            ctx.translateBy(x: x, y: y)
-                            ctx.rotate(by: .degrees(leaf.rotationSpeed * elapsed * 55))
-                            var path = Path()
-                            path.addEllipse(in: CGRect(x: -currentSize / 2, y: -currentSize / 2, width: currentSize, height: currentSize * 0.52))
-                            ctx.fill(path, with: .color(leaf.color))
-                        }
-                    }
-                }
-            }
-            .ignoresSafeArea()
-
-            VStack(spacing: 10) {
-                Image(systemName: "flame.fill")
-                    .font(.system(size: 38))
-                    .foregroundColor(Theme.goldBright)
-                    .glow(color: Theme.gold, radius: 18)
-                Text("ОТКРЫВАЕМ ТАВЕРНУ...")
-                    .font(.system(size: 13, weight: .black, design: .monospaced))
-                    .tracking(2.5)
-                    .foregroundColor(Theme.textPrimary)
-            }
-        }
-        .onAppear {
-            let now = Date().timeIntervalSinceReferenceDate
-            leaves = (0..<42).map { i in
-                let angle = Double(i) * (2.0 * .pi / 42.0) + Double.random(in: -0.15...0.15)
-                let colors = [Theme.gold, Theme.archerColor, Theme.cyan, Theme.danger]
-                return TunnelLeaf(
-                    angle: angle,
-                    duration: Double.random(in: 1.4...2.2),
-                    birthTime: now - Double.random(in: 0...2.0),
-                    baseSize: CGFloat.random(in: 10...20),
-                    rotationSpeed: Double.random(in: -2.2...2.2),
-                    color: colors[i % colors.count]
-                )
-            }
-            withAnimation(.easeOut(duration: 2.0)) {
-                ringExpansion = 3.2
-            }
-        }
-    }
-}
-
-private struct TunnelLeaf {
-    let angle: Double
-    let duration: Double
-    let birthTime: Double
-    let baseSize: CGFloat
-    let rotationSpeed: Double
-    let color: Color
+    var preferredClassA: CharacterClass? = nil
+    var preferredClassB: CharacterClass? = nil
 }

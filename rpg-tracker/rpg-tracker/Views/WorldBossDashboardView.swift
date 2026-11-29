@@ -3,45 +3,46 @@ import SwiftUI
 struct WorldBossDashboardView: View {
     @ObservedObject var firebaseService = FirebaseService.shared
     @Binding var currentTab: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     @State private var showingBattleArena = false
-    @State private var bossPulse = false
+    @State private var timedOutLoadingBoss = false
+    @State private var showLowEnergyAlert = false
+
+    private let raidEnergyCost = 15
 
     var body: some View {
         ZStack {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 22) {
-                    // Header
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 6) {
                                 Circle()
                                     .fill(Theme.danger)
-                                    .frame(width: 7, height: 7)
-                                    .glow(color: Theme.danger, radius: 5)
+                                    .frame(width: 8, height: 8)
                                 Text("GLOBAL SERVER RAID")
-                                    .font(.system(size: 10, weight: .black, design: .monospaced))
-                                    .foregroundColor(Theme.danger)
-                                    .tracking(1.6)
+                                    .font(.system(size: 11, weight: .black, design: .monospaced))
+                                    .foregroundStyle(Theme.danger)
+                                    .tracking(1.4)
                             }
 
                             Text("WORLD BOSS")
                                 .font(.system(size: 27, weight: .black, design: .rounded))
-                                .foregroundColor(Theme.textPrimary)
-                                .glow(color: Theme.danger.opacity(0.45), radius: 10)
+                                .foregroundStyle(Theme.textPrimary)
 
                             Text("Unite with all heroes to bring down the Titan")
                                 .font(.system(.caption, design: .rounded))
-                                .foregroundColor(Theme.textSecondary)
+                                .foregroundStyle(Theme.textSecondary)
                         }
 
                         Spacer()
 
                         Image(systemName: "flame.fill")
-                            .font(.system(size: 24, weight: .bold))
-                            .foregroundColor(Theme.danger)
+                            .font(.system(size: 22, weight: .bold))
+                            .foregroundStyle(Theme.danger)
                             .frame(width: 48, height: 48)
-                            .background(ObsidianSurfaceBackground(cornerRadius: 15, accentColor: Theme.danger, opacity: 0.9))
-                            .glow(color: Theme.danger.opacity(0.4), radius: 8)
+                            .tavernCard(cornerRadius: 15, padding: 0, accentColor: Theme.danger, showMoss: false)
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, 18)
@@ -52,35 +53,68 @@ struct WorldBossDashboardView: View {
                         } else {
                             defeatedBossView(boss: boss)
                         }
+                    } else if timedOutLoadingBoss {
+                        VStack(spacing: 14) {
+                            Image(systemName: "wifi.exclamationmark")
+                                .font(.system(size: 36))
+                                .foregroundStyle(Theme.warning)
+                            Text("Unable to Reach World Boss")
+                                .font(.headline)
+                                .foregroundStyle(Theme.textPrimary)
+                            Text("Check your connection and retry syncing global raid telemetry.")
+                                .font(.caption)
+                                .foregroundStyle(Theme.textSecondary)
+                                .multilineTextAlignment(.center)
+                            Button("RETRY") {
+                                timedOutLoadingBoss = false
+                                scheduleBossLoadTimeout()
+                            }
+                            .buttonStyle(KingdomGoldButtonStyle(verticalPadding: 11))
+                            .frame(maxWidth: 180)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .tavernCard(cornerRadius: 22, padding: 24, accentColor: Theme.warning, showMoss: true)
+                        .padding(.horizontal, 20)
                     } else {
                         VStack(spacing: 16) {
                             ProgressView()
-                                .tint(Theme.danger)
+                                .tint(Theme.kingdomGoldBright)
                             Text("Summoning World Boss...")
                                 .font(.system(.subheadline, design: .monospaced))
-                                .foregroundColor(Theme.textSecondary)
+                                .foregroundStyle(Theme.textSecondary)
                         }
-                        .frame(height: 280)
+                        .frame(height: 260)
                         .frame(maxWidth: .infinity)
-                        .obsidianCard(cornerRadius: 22, accentColor: Theme.danger)
+                        .tavernCard(cornerRadius: 22, padding: 20, accentColor: Theme.danger, showMoss: false)
                         .padding(.horizontal, 20)
+                        .onAppear { scheduleBossLoadTimeout() }
                     }
                 }
                 .padding(.bottom, 115)
-            }
-        }
-        .onAppear {
-            withAnimation(.easeInOut(duration: 2.0).repeatForever(autoreverses: true)) {
-                bossPulse = true
+                .readableContainer()
             }
         }
         .fullScreenCover(isPresented: $showingBattleArena) {
-            if let boss = firebaseService.activeWorldBoss {
-                let template = Boss.templates.first { $0.id == boss.bossTemplateId } ?? Boss.templates.last!
+            if let boss = firebaseService.activeWorldBoss,
+               let template = Boss.templates.first(where: { $0.id == boss.bossTemplateId }) ?? Boss.templates.last {
                 WorldBossBattleView(worldBoss: boss, template: template)
-            } else {
-                Text("Summoning Boss...")
-                    .onTapGesture { showingBattleArena = false }
+            }
+        }
+        .alert("Not Enough Energy", isPresented: $showLowEnergyAlert) {
+            Button("Go to Training") {
+                currentTab = 1
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("World Boss Raids cost \(raidEnergyCost) Energy. Complete reps in Training or sync Apple Health on Home to recharge.")
+        }
+    }
+
+    private func scheduleBossLoadTimeout() {
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(6))
+            if firebaseService.activeWorldBoss == nil {
+                timedOutLoadingBoss = true
             }
         }
     }
@@ -92,95 +126,89 @@ struct WorldBossDashboardView: View {
         let currentEnergy = firebaseService.currentCharacter?.energy ?? 0
 
         VStack(spacing: 18) {
-            // Hero Boss Encounter Card
             VStack(spacing: 18) {
                 ZStack {
                     Circle()
                         .fill(
                             RadialGradient(
-                                colors: [Theme.danger.opacity(bossPulse ? 0.35 : 0.16), Color.clear],
+                                colors: [Theme.danger.opacity(0.28), Color.clear],
                                 center: .center,
                                 startRadius: 20,
                                 endRadius: 96
                             )
                         )
                         .frame(width: 192, height: 192)
-                        .scaleEffect(bossPulse ? 1.07 : 0.94)
 
                     Image(template.avatarName)
                         .resizable()
                         .scaledToFill()
-                        .frame(width: 152, height: 152)
+                        .frame(width: 150, height: 150)
                         .clipShape(Circle())
                         .overlay(
                             Circle().stroke(
                                 LinearGradient(
-                                    colors: [Theme.danger, Theme.gold, Theme.danger],
+                                    colors: [Theme.danger, Theme.kingdomGoldBright, Theme.danger],
                                     startPoint: .topLeading,
                                     endPoint: .bottomTrailing
                                 ),
                                 lineWidth: 3
                             )
                         )
-                        .shadow(color: Theme.danger.opacity(0.6), radius: 18, x: 0, y: 8)
                 }
 
                 VStack(spacing: 6) {
                     Text(template.name.uppercased())
                         .font(.system(size: 22, weight: .black, design: .rounded))
-                        .foregroundColor(Theme.textPrimary)
+                        .foregroundStyle(Theme.textPrimary)
 
-                    Text(template.description)
+                    Text(LocalizedStringKey(template.description))
                         .font(.system(.caption, design: .rounded))
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundStyle(Theme.textSecondary)
                         .multilineTextAlignment(.center)
                 }
 
-                // Boss Global Health Bar
                 VStack(spacing: 7) {
                     HStack {
                         Text("GLOBAL HP")
-                            .font(.system(size: 10, weight: .black, design: .monospaced))
-                            .foregroundColor(Theme.danger)
-                            .tracking(1)
+                            .font(.system(size: 11, weight: .black, design: .monospaced))
+                            .foregroundStyle(Theme.danger)
                         Spacer()
                         Text("\(boss.currentHealth) / \(boss.maxHealth) (\(Int(hpProgress * 100))%)")
                             .font(.system(size: 11, weight: .bold, design: .monospaced))
-                            .foregroundColor(Theme.textPrimary)
+                            .foregroundStyle(Theme.textPrimary)
+                            .monospacedDigit()
                     }
 
-                    RPGAnimatedProgressBar(
-                        progress: hpProgress,
+                    CombatHealthBarView(
+                        currentHP: boss.currentHealth,
+                        maxHP: max(1, boss.maxHealth),
                         colors: [Theme.danger, Color(hex: "F97316")],
-                        height: 12
+                        height: 12,
+                        showCriticalPulse: hpProgress < 0.25
                     )
                 }
 
-                // Attack Boss Button
                 Button(action: {
-                    HapticManager.heavy()
-                    _ = firebaseService.consumeEnergy(amount: min(15, currentEnergy))
-                    showingBattleArena = true
+                    if currentEnergy >= raidEnergyCost && firebaseService.consumeEnergy(amount: raidEnergyCost) {
+                        HapticManager.heavy()
+                        showingBattleArena = true
+                    } else {
+                        HapticManager.warning()
+                        showLowEnergyAlert = true
+                    }
                 }) {
                     HStack(spacing: 8) {
                         Image(systemName: "bolt.fill")
-                            .font(.system(size: 15, weight: .bold))
-                        Text("ENTER BOSS RAID · \(min(15, currentEnergy)) EN")
+                        Text("ENTER BOSS RAID · \(raidEnergyCost) EN")
                             .lineLimit(1)
-                            .tracking(0.8)
                     }
                 }
-                .buttonStyle(
-                    RPGPrimaryButtonStyle(
-                        colors: [Theme.danger, Color(hex: "DC2626")],
-                        cornerRadius: 16,
-                        textColor: .white,
-                        verticalPadding: 15
-                    )
-                )
+                .buttonStyle(KingdomGoldButtonStyle())
             }
-            .obsidianCard(cornerRadius: 24, padding: 20, accentColor: Theme.danger)
-            .dndBorder(color: Theme.danger.opacity(0.5), length: 16, lineWidth: 1.6)
+            .royalCard(cornerRadius: 24, padding: 20, accentColor: Theme.danger)
+            .overlay {
+                RoyalSheenOverlay(cornerRadius: 24, ambientPeriodSeconds: 3.6)
+            }
             .padding(.horizontal, 20)
 
             leaderboardView(boss: boss)
@@ -194,20 +222,19 @@ struct WorldBossDashboardView: View {
         VStack(spacing: 18) {
             VStack(spacing: 14) {
                 Image(systemName: "crown.fill")
-                    .font(.system(size: 54))
-                    .foregroundColor(Theme.gold)
-                    .glow(color: Theme.gold, radius: 14)
+                    .font(.system(size: 52))
+                    .foregroundStyle(Theme.kingdomGoldBright)
 
                 Text("\(template.name.uppercased()) SLAIN!")
                     .font(.system(.title2, design: .rounded).weight(.black))
-                    .foregroundColor(Theme.textPrimary)
+                    .foregroundStyle(Theme.textPrimary)
 
                 Text("The global threat has fallen. Rewards have been distributed — a stronger Titan approaches.")
                     .font(.system(.subheadline, design: .rounded))
-                    .foregroundColor(Theme.textSecondary)
+                    .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
             }
-            .obsidianCard(cornerRadius: 24, padding: 24, accentColor: Theme.gold)
+            .royalCard(cornerRadius: 24, padding: 24, accentColor: Theme.kingdomGold)
             .padding(.horizontal, 20)
 
             leaderboardView(boss: boss)
@@ -219,11 +246,11 @@ struct WorldBossDashboardView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Image(systemName: "trophy.fill")
-                    .foregroundColor(Theme.gold)
+                    .foregroundStyle(Theme.kingdomGoldBright)
                     .font(.caption)
                 Text("TOP DAMAGE DEALERS")
                     .font(.system(size: 12, weight: .black, design: .monospaced))
-                    .foregroundColor(Theme.textPrimary)
+                    .foregroundStyle(Theme.textPrimary)
                     .tracking(1.2)
             }
             .padding(.horizontal, 20)
@@ -234,13 +261,13 @@ struct WorldBossDashboardView: View {
                 VStack(spacing: 8) {
                     Text("No strikes recorded yet")
                         .font(.system(.subheadline, design: .rounded).weight(.bold))
-                        .foregroundColor(Theme.textPrimary)
+                        .foregroundStyle(Theme.textPrimary)
                     Text("Be the first hero to land a blow!")
                         .font(.caption)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundStyle(Theme.textSecondary)
                 }
                 .frame(maxWidth: .infinity)
-                .obsidianCard(cornerRadius: 18, padding: 20)
+                .tavernCard(cornerRadius: 18, padding: 20, showMoss: true)
                 .padding(.horizontal, 20)
             } else {
                 let globalChars = firebaseService.leaderboards.values.flatMap { $0 }
@@ -249,12 +276,12 @@ struct WorldBossDashboardView: View {
                         let resolved = firebaseService.worldBossAttackers[attacker.key]
                             ?? globalChars.first(where: { $0.id == attacker.key })
                         let displayName = resolved?.username ?? "Hero #\(attacker.key.prefix(4).uppercased())"
-                        let rankColor: Color = index == 0 ? Theme.gold : (index == 1 ? Theme.cyan : (index == 2 ? Color(hex: "FB923C") : Theme.textSecondary))
+                        let rankColor: Color = index == 0 ? Theme.kingdomGoldBright : (index == 1 ? Theme.cyan : (index == 2 ? Color(hex: "FB923C") : Theme.textSecondary))
 
                         HStack(spacing: 12) {
                             Text("#\(index + 1)")
                                 .font(.system(size: 14, weight: .black, design: .monospaced))
-                                .foregroundColor(rankColor)
+                                .foregroundStyle(rankColor)
                                 .frame(width: 34, alignment: .leading)
 
                             ZStack {
@@ -270,7 +297,7 @@ struct WorldBossDashboardView: View {
                                         .frame(width: 34, height: 34)
                                     Image(systemName: resolved?.selectedClass.iconName ?? "shield.lefthalf.filled")
                                         .font(.system(size: 14, weight: .bold))
-                                        .foregroundColor(resolved?.selectedClass.themeColor ?? Theme.danger)
+                                        .foregroundStyle(resolved?.selectedClass.themeColor ?? Theme.danger)
                                 }
                             }
                             .overlay(Circle().stroke(rankColor.opacity(index < 3 ? 0.7 : 0.2), lineWidth: 1.5))
@@ -278,13 +305,13 @@ struct WorldBossDashboardView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(displayName)
                                     .font(.system(size: 14, weight: .bold, design: .rounded))
-                                    .foregroundColor(Theme.textPrimary)
+                                    .foregroundStyle(Theme.textPrimary)
                                     .lineLimit(1)
 
                                 if let cls = resolved {
                                     Text("LVL \(cls.level) · \(cls.selectedClass.rawValue)")
                                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                                        .foregroundColor(cls.selectedClass.themeColor)
+                                        .foregroundStyle(cls.selectedClass.themeColor)
                                 }
                             }
 
@@ -295,14 +322,15 @@ struct WorldBossDashboardView: View {
                                     .font(.system(size: 10))
                                 Text("\(attacker.value)")
                                     .font(.system(size: 13, weight: .black, design: .monospaced))
+                                    .monospacedDigit()
                             }
-                            .foregroundColor(Theme.danger)
+                            .foregroundStyle(Theme.danger)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .background(Theme.danger.opacity(0.14))
                             .clipShape(Capsule())
                         }
-                        .obsidianCard(cornerRadius: 16, padding: 12, accentColor: index == 0 ? Theme.gold : nil)
+                        .tavernCard(cornerRadius: 16, padding: 12, accentColor: index == 0 ? Theme.kingdomGold : nil, showMoss: false)
                         .padding(.horizontal, 20)
                     }
                 }

@@ -12,6 +12,7 @@ class CameraTrackingVM: ObservableObject {
     let isDungeonMode: Bool
     
     @Published var rawJoints: [VNHumanBodyPoseObservation.JointName: CGPoint] = [:]
+    @Published var repAmplitude: Double = 0.0
     
     // Boss HP & Combat Metrics
     @Published var bossMaxHP: Int = 0
@@ -33,6 +34,7 @@ class CameraTrackingVM: ObservableObject {
     private let firebaseService = FirebaseService.shared
     private var cancellables = Set<AnyCancellable>()
     private var lastRepTimestamp: Date? = nil
+    private var badgeResetTask: Task<Void, Never>? = nil
     private var hasTriggeredCompletion = false
     
     private var bossName: String?
@@ -90,6 +92,10 @@ class CameraTrackingVM: ObservableObject {
         engine.$feedbackMessage
             .receive(on: DispatchQueue.main)
             .assign(to: &$feedbackMessage)
+
+        engine.$movementAmplitude
+            .receive(on: DispatchQueue.main)
+            .assign(to: &$repAmplitude)
             
         cameraManager.$joints
             .receive(on: DispatchQueue.main)
@@ -105,6 +111,8 @@ class CameraTrackingVM: ObservableObject {
     private func onRepetitionPerformed() {
         // Compute speed cadence for combo multipliers
         let now = Date()
+        let hpRatio = bossMaxHP > 0 ? Double(bossCurrentHP) / Double(bossMaxHP) : 1.0
+
         if let last = lastRepTimestamp {
             let diff = now.timeIntervalSince(last)
             if diff < 2.2 {
@@ -113,32 +121,23 @@ class CameraTrackingVM: ObservableObject {
                 activeCombo = multiplier
                 hpBarBurn = true
                 
-                // Trigger shake on combo hits
                 if comboCount % 2 == 0 {
-                    hpBarShake = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-                        // Keep shaking if boss is low HP
-                        if let self = self, Double(self.bossCurrentHP) / Double(self.bossMaxHP) > 0.25 {
-                            self.hpBarShake = false
-                        }
-                    }
+                    hpBarShake.toggle()
                 }
                 
                 floatingComboBadge = String(format: "COMBO x%.1f!", activeCombo)
                 
-                // Auto-clear floating badge
-                let currentCombo = multiplier
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
-                    if self?.activeCombo == currentCombo {
-                        self?.floatingComboBadge = nil
-                    }
+                badgeResetTask?.cancel()
+                badgeResetTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(1.2))
+                    guard !Task.isCancelled else { return }
+                    self?.floatingComboBadge = nil
                 }
             } else {
                 comboCount = 0
                 activeCombo = 1.0
-                if Double(bossCurrentHP) / Double(bossMaxHP) > 0.25 {
+                if hpRatio > 0.25 {
                     hpBarBurn = false
-                    hpBarShake = false
                 }
             }
         } else {
@@ -150,28 +149,29 @@ class CameraTrackingVM: ObservableObject {
         
         // Apply damage if combat details are configured
         if bossMaxHP > 0 {
-            let actualDmg = Int(Double(damagePerRep) * activeCombo)
-            bossCurrentHP = max(0, bossCurrentHP - actualDmg)
+            let clanMult = firebaseService.userClan?.damageMultiplier ?? 1.0
+            let actualDmg = Int(Double(damagePerRep) * activeCombo * clanMult)
+            bossCurrentHP = max(0, bossCurrentHP - max(1, actualDmg))
             
-            // Check if boss HP falls below threshold (25% left)
-            if Double(bossCurrentHP) / Double(bossMaxHP) <= 0.25 {
+            if Double(bossCurrentHP) / Double(max(1, bossMaxHP)) <= 0.25 {
                 hpBarBurn = true
-                hpBarShake = true
             }
         }
         
         // Record daily quest reps across ALL workout & combat modes
         DailyQuestStore.shared.recordReps(for: selectedClass, count: 1)
 
-        // Record reps to character profile — skip PvP logic in dungeon mode
+        // Record reps cleanly: combat modes register damage, free training accumulates session reps (awarded once via awardWorkoutRewards)
         if !isDungeonMode {
-            if BattleEngine.shared.activeBattle != nil || MultiplayerService.shared.activeBattle != nil {
-                let isCritical = activeCombo >= 1.5
-                BattleEngine.shared.registerPlayerRepetition(isCorrectForm: self.isCorrectForm, isCritical: isCritical)
+            let isCritical = activeCombo >= 1.5
+            if MultiplayerService.shared.activeBattle != nil {
                 MultiplayerService.shared.registerRepetition(isCorrectForm: self.isCorrectForm, isCritical: isCritical)
                 firebaseService.recordClassRepOnly(for: selectedClass, count: 1)
+            } else if BattleEngine.shared.activeBattle != nil {
+                BattleEngine.shared.registerPlayerRepetition(isCorrectForm: self.isCorrectForm, isCritical: isCritical)
+                firebaseService.recordClassRepOnly(for: selectedClass, count: 1)
             } else {
-                firebaseService.awardBattleRewards(xp: 15, gold: 5)
+                firebaseService.recordClassRepOnly(for: selectedClass, count: 1)
             }
         }
         

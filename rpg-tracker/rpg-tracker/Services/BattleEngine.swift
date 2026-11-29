@@ -8,6 +8,7 @@ class BattleEngine: ObservableObject {
     @Published var activeBattle: Battle?
     @Published var activeBoss: Boss?
     @Published var droppedLoot: EquipmentItem?
+    @Published var isCombatPaused: Bool = false
     
     private var battleTimer: Timer?
     private var initialDuration: Int = 120
@@ -15,12 +16,14 @@ class BattleEngine: ObservableObject {
     private init() {}
     
     func startBossRaid(bossTemplate: Boss, player: Character) {
+        let bonusHP = FirebaseService.shared.userClan?.bonusRaidHP ?? 0
+        let maxPlayerHP = 100 + (player.level * 15) + bonusHP
         let localPlayer = BattlePlayer(
             id: player.id,
             name: player.username,
             characterClass: player.selectedClass,
-            health: 100 + (player.level * 15),
-            maxHealth: 100 + (player.level * 15),
+            health: maxPlayerHP,
+            maxHealth: maxPlayerHP,
             avatarName: player.avatarName
         )
         
@@ -98,6 +101,7 @@ class BattleEngine: ObservableObject {
     }
     
     private func tick() {
+        guard !isCombatPaused else { return }
         guard var battle = activeBattle, var boss = activeBoss else { return }
         guard battle.status == .active else {
             battleTimer?.invalidate()
@@ -215,12 +219,10 @@ class BattleEngine: ObservableObject {
             isUnblockable = skill.isUnblockable
         }
         
-        // Apply player defense
+        // Apply full player defense (all gear + vitality)
         if !isUnblockable {
-            if let char = FirebaseService.shared.currentCharacter,
-               let armorId = char.equippedArmorId,
-               let armor = EquipmentItem.findArmor(by: armorId) {
-                damage = max(1, damage - armor.defense)
+            if let char = FirebaseService.shared.currentCharacter {
+                damage = max(1, damage - char.totalDefense)
             }
         } else {
             skillText += "(Unblockable) "
@@ -252,9 +254,10 @@ class BattleEngine: ObservableObject {
         player.reps += 1
         battle.localTeam[0] = player
         
-        // Calculate damage
+        // Calculate damage (scaled with Combat Power and active Clan damage buff)
         let basePower = FirebaseService.shared.currentCharacter?.combatPower ?? 10
-        var damage = Int(Double(basePower) * 0.15) // 15% of combat power per rep
+        let clanMult = FirebaseService.shared.userClan?.damageMultiplier ?? 1.0
+        var damage = Int(Double(basePower) * 0.15 * clanMult) // 15% of combat power per rep
         
         if !isCorrectForm {
             damage = max(1, damage / 2) // 50% damage penalty for bad form

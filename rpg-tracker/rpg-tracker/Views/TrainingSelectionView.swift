@@ -2,36 +2,38 @@ import SwiftUI
 
 struct TrainingSelectionView: View {
     @ObservedObject var firebaseService = FirebaseService.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedClassForTraining: CharacterClass? = nil
-    @State private var cardsVisible: Bool = false
 
     var body: some View {
         ZStack {
-            AnimatedBackgroundView(backgroundType: .trainingRuins)
-                .ignoresSafeArea()
+            AnimatedBackgroundView(
+                backgroundType: .trainingRuins,
+                isAnimated: selectedClassForTraining == nil
+            )
+            .ignoresSafeArea()
 
             VStack(spacing: 0) {
                 // Header
                 HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 6) {
-                            Image(systemName: "camera.viewfinder")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundColor(Theme.archerColor)
+                            Image(systemName: "scope")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(Theme.mossBright)
                             Text("AI MOTION TRACKING")
-                                .font(.system(size: 10, weight: .black, design: .monospaced))
-                                .foregroundColor(Theme.archerColor)
-                                .tracking(1.6)
+                                .font(.system(size: 11, weight: .black, design: .monospaced))
+                                .foregroundStyle(Theme.mossBright)
+                                .tracking(1.4)
                         }
 
                         Text("TRAINING GROUNDS")
-                            .font(.system(size: 25, weight: .black, design: .rounded))
-                            .foregroundColor(Theme.textPrimary)
-                            .glow(color: Theme.archerColor.opacity(0.35), radius: 10)
+                            .font(.system(size: 26, weight: .black, design: .rounded))
+                            .foregroundStyle(Theme.textPrimary)
 
                         Text("Choose an exercise · Earn XP & Gold every rep")
                             .font(.system(.caption, design: .rounded))
-                            .foregroundColor(Theme.textSecondary)
+                            .foregroundStyle(Theme.textSecondary)
                     }
 
                     Spacer()
@@ -39,24 +41,25 @@ struct TrainingSelectionView: View {
                     if let char = firebaseService.currentCharacter {
                         VStack(alignment: .trailing, spacing: 2) {
                             Text("ACTIVE")
-                                .font(.system(size: 8, weight: .black, design: .monospaced))
-                                .foregroundColor(Theme.textMuted)
-                            Text(char.selectedClass.rawValue.uppercased())
-                                .font(.system(size: 11, weight: .black, design: .rounded))
-                                .foregroundColor(char.selectedClass.themeColor)
+                                .font(.system(size: 10, weight: .black, design: .monospaced))
+                                .foregroundStyle(Theme.textMuted)
+                            Text(LocalizedStringKey(char.selectedClass.rawValue.uppercased()))
+                                .font(.system(size: 12, weight: .black, design: .rounded))
+                                .foregroundStyle(Theme.kingdomGoldBright)
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(ObsidianSurfaceBackground(cornerRadius: 12, accentColor: char.selectedClass.themeColor, opacity: 0.85))
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 7)
+                        .tavernCard(cornerRadius: 12, padding: 0, accentColor: char.selectedClass.themeColor, showMoss: false)
                     }
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 18)
                 .padding(.bottom, 16)
+                .readableContainer()
 
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 14) {
-                        ForEach(Array(CharacterClass.allCases.enumerated()), id: \.element.id) { idx, charClass in
+                        ForEach(CharacterClass.allCases) { charClass in
                             let isPrimary = firebaseService.currentCharacter?.selectedClass == charClass
                             ExerciseCard(
                                 charClass: charClass,
@@ -65,18 +68,15 @@ struct TrainingSelectionView: View {
                                 HapticManager.medium()
                                 selectedClassForTraining = charClass
                             }
-                            .opacity(cardsVisible ? 1 : 0)
-                            .offset(y: cardsVisible ? 0 : 18)
-                            .animation(.spring(response: 0.45, dampingFraction: 0.8).delay(Double(idx) * 0.06), value: cardsVisible)
                         }
 
                         Color.clear.frame(height: 115)
                     }
                     .padding(.horizontal, 20)
+                    .readableContainer()
                 }
             }
         }
-        .onAppear { cardsVisible = true }
         .fullScreenCover(item: $selectedClassForTraining) { charClass in
             CameraTrackingView(selectedClass: charClass)
         }
@@ -95,7 +95,6 @@ struct ExerciseCard: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 14) {
-                // Portrait + Class Emblem Badge
                 ZStack {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .fill(charClass.themeColor.opacity(0.16))
@@ -110,74 +109,66 @@ struct ExerciseCard: View {
                     } else {
                         Image(systemName: charClass.iconName)
                             .font(.system(size: 26, weight: .bold))
-                            .foregroundColor(charClass.themeColor)
+                            .foregroundStyle(charClass.themeColor)
                     }
                 }
                 .overlay(
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(charClass.themeColor.opacity(isPrimary ? 0.85 : 0.35), lineWidth: isPrimary ? 2 : 1)
+                        .stroke(
+                            isPrimary ? Theme.kingdomGoldBright : charClass.themeColor.opacity(0.4),
+                            lineWidth: isPrimary ? 2 : 1
+                        )
                 )
                 .overlay(alignment: .bottomTrailing) {
                     Image(systemName: charClass.iconName)
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundColor(.white)
-                        .frame(width: 22, height: 22)
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 24, height: 24)
                         .background(Circle().fill(charClass.themeColor))
-                        .overlay(Circle().stroke(Theme.cardBackground, lineWidth: 2))
+                        .overlay(Circle().stroke(Theme.tavernWoodDark, lineWidth: 2))
                         .offset(x: 4, y: 4)
                 }
 
-                // Details
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 8) {
-                        Text(charClass.primaryExercise.uppercased())
+                        Text(LocalizedStringKey(charClass.primaryExercise.uppercased()))
                             .font(.system(size: 17, weight: .black, design: .rounded))
-                            .foregroundColor(Theme.textPrimary)
+                            .foregroundStyle(Theme.textPrimary)
                             .lineLimit(1)
 
                         if isPrimary {
                             Text("ACTIVE")
-                                .font(.system(size: 9, weight: .black, design: .monospaced))
-                                .foregroundColor(.black)
-                                .padding(.horizontal, 7)
+                                .font(.system(size: 10, weight: .black, design: .monospaced))
+                                .foregroundStyle(Color(hex: "1B1206"))
+                                .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
-                                .background(charClass.themeColor)
+                                .background(Theme.kingdomGoldBright)
                                 .clipShape(Capsule())
                         }
                     }
 
                     Text("\(charClass.rawValue) Path · \(charClass.shortTitle)")
                         .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        .foregroundColor(charClass.themeColor)
+                        .foregroundStyle(charClass.themeColor)
 
                     Text(repMetricLabel)
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundColor(Theme.textSecondary)
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .foregroundStyle(Theme.textSecondary)
                 }
 
                 Spacer(minLength: 4)
 
                 Image(systemName: "play.circle.fill")
-                    .font(.system(size: 32))
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: charClass.gradientColors,
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .glow(color: charClass.themeColor.opacity(0.45), radius: 6)
+                    .font(.system(size: 34))
+                    .foregroundStyle(Theme.kingdomGoldBright)
             }
-            .padding(14)
-            .background(
-                ObsidianSurfaceBackground(
-                    cornerRadius: 20,
-                    accentColor: charClass.themeColor,
-                    opacity: isPrimary ? 0.92 : 0.82
-                )
+            .tavernCard(
+                cornerRadius: 20,
+                padding: 14,
+                accentColor: isPrimary ? Theme.kingdomGold : charClass.themeColor,
+                showMoss: true
             )
-            .dndBorder(color: charClass.themeColor.opacity(isPrimary ? 0.55 : 0.2), length: 12, lineWidth: 1.4)
         }
-        .buttonStyle(TactileButtonStyle())
+        .buttonStyle(TactileButtonStyle(shedMossOnPress: true))
     }
 }

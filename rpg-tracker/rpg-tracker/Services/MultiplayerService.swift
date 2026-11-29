@@ -75,6 +75,9 @@ class MultiplayerService: ObservableObject {
     private var transitionTimer: Timer?
     private var currentTicketId: String?
     private var currentSearchType: BattleType = .duel1v1
+    private var activePlaceholderBattleId: String? = nil
+    private var teamInviteTimeoutTask: Task<Void, Never>? = nil
+    private var rewardedBattleIds: Set<String> = []
     // Guard flag: prevents leaveMatch() from canceling a match that is in progress of being established
     private var isBattleStarting: Bool = false
     
@@ -160,6 +163,7 @@ class MultiplayerService: ObservableObject {
             
             self.teamLobbyTicketId = docRef.documentID
             self.currentTicketId = docRef.documentID
+            self.activePlaceholderBattleId = battleId
             
             // Set up lobby slots: Host + 2 empty Bot slots
             self.teamLobbySlots = [
@@ -175,12 +179,13 @@ class MultiplayerService: ObservableObject {
     }
     
     /// Sends an invite to a specific friend from the open team lobby.
-    func sendTeamInvite(uid: String) {
+    func sendTeamInvite(uid: String, friendName: String? = nil) {
         guard let ticketId = currentTicketId, let char = FirebaseService.shared.currentCharacter else { return }
+        let resolvedName = friendName ?? "Ally"
         
         // Find first bot slot and replace with invited
         if let idx = teamLobbySlots.firstIndex(where: { if case .bot = $0.state { return true } else { return false } }) {
-            teamLobbySlots[idx] = TeamSlot(id: uid, state: .invited(uid: uid, name: "Inviting..."))
+            teamLobbySlots[idx] = TeamSlot(id: uid, state: .invited(uid: uid, name: resolvedName))
         }
         
         // Update ticket in Firestore
@@ -338,6 +343,8 @@ class MultiplayerService: ObservableObject {
                         guard let battle = try? snap.data(as: Battle.self) else { return }
                         guard battle.status == .active, !battle.opponentTeam.isEmpty else { return }
                         
+                        self.teamInviteTimeoutTask?.cancel()
+                        self.teamInviteTimeoutTask = nil
                         self.matchmakingListener?.remove()
                         self.isSearching = false
                         
@@ -345,9 +352,11 @@ class MultiplayerService: ObservableObject {
                         self.startFriendBattleCountdown(battle: battle)
                     }
                 
-                // Timeout after 30s: just cancel
-                DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
-                    guard let self = self else { return }
+                // Cancellable 30s timeout scoped to this invite
+                self.teamInviteTimeoutTask?.cancel()
+                self.teamInviteTimeoutTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(30))
+                    guard !Task.isCancelled, let self = self else { return }
                     self.matchmakingListener?.remove()
                     self.isSearching = false
                 }
@@ -521,8 +530,10 @@ class MultiplayerService: ObservableObject {
     func declineDuel(_ ticket: MatchmakingTicket) {
         self.incomingDuel = nil
         if let id = ticket.id {
-            // Just delete the ticket so the host's search gets cancelled/invalidated
             db.collection("matchmaking").document(id).delete()
+        }
+        if let battleId = ticket.battleId {
+            db.collection("battles").document(battleId).delete()
         }
     }
     
@@ -1100,19 +1111,22 @@ class MultiplayerService: ObservableObject {
                 clientBattle.status = .completed
                 clientBattle.winnerId = winner
                 
-                if isHost {
+                if updatedBattle.status == .active && (isHost || remaining <= 0) {
                     Task { try? await self.db.collection("battles").document(battleId).updateData([
                         "status": BattleStatus.completed.rawValue,
                         "winnerId": winner
                     ])}
                 }
                 
-                if winner == myUid {
-                    FirebaseService.shared.awardBattleRewards(xp: 250, gold: 60, isPvP: true, isPvPWinner: true)
-                } else if winner != "draw" {
-                    FirebaseService.shared.awardBattleRewards(xp: 50, gold: 15, isPvP: true, isPvPWinner: false)
-                } else {
-                    FirebaseService.shared.awardBattleRewards(xp: 100, gold: 30, isPvP: true, isPvPWinner: nil)
+                if !self.rewardedBattleIds.contains(battleId) {
+                    self.rewardedBattleIds.insert(battleId)
+                    if winner == myUid {
+                        FirebaseService.shared.awardBattleRewards(xp: 250, gold: 60, isPvP: true, isPvPWinner: true)
+                    } else if winner != "draw" {
+                        FirebaseService.shared.awardBattleRewards(xp: 50, gold: 15, isPvP: true, isPvPWinner: false)
+                    } else {
+                        FirebaseService.shared.awardBattleRewards(xp: 100, gold: 30, isPvP: true, isPvPWinner: nil)
+                    }
                 }
 
                 // Battle is fully resolved — clear the starting guard
@@ -1162,19 +1176,22 @@ class MultiplayerService: ObservableObject {
         clientBattle.status = .completed
         clientBattle.winnerId = winner
         
-        if isHost {
+        if isHost || elapsed >= 58 {
             Task { try? await self.db.collection("battles").document(clientBattle.id).updateData([
                 "status": BattleStatus.completed.rawValue,
                 "winnerId": winner
             ])}
         }
         
-        if winner == myUid {
-            FirebaseService.shared.awardBattleRewards(xp: 250, gold: 60, isPvP: true, isPvPWinner: true)
-        } else if winner != "draw" {
-            FirebaseService.shared.awardBattleRewards(xp: 50, gold: 15, isPvP: true, isPvPWinner: false)
-        } else {
-            FirebaseService.shared.awardBattleRewards(xp: 100, gold: 30, isPvP: true, isPvPWinner: nil)
+        if !rewardedBattleIds.contains(clientBattle.id) {
+            rewardedBattleIds.insert(clientBattle.id)
+            if winner == myUid {
+                FirebaseService.shared.awardBattleRewards(xp: 250, gold: 60, isPvP: true, isPvPWinner: true)
+            } else if winner != "draw" {
+                FirebaseService.shared.awardBattleRewards(xp: 50, gold: 15, isPvP: true, isPvPWinner: false)
+            } else {
+                FirebaseService.shared.awardBattleRewards(xp: 100, gold: 30, isPvP: true, isPvPWinner: nil)
+            }
         }
         
         self.isBattleStarting = false
@@ -1185,6 +1202,7 @@ class MultiplayerService: ObservableObject {
         guard let battle = activeBattle, battle.status == .active, let char = FirebaseService.shared.currentCharacter else { return }
         let myUid = char.id
         let serverBattleRef = db.collection("battles").document(battle.id)
+        let clanDamageMult = FirebaseService.shared.userClan?.damageMultiplier ?? 1.0
         
         db.runTransaction({ (transaction, errorPointer) -> Any? in
             let doc: DocumentSnapshot
@@ -1205,17 +1223,18 @@ class MultiplayerService: ObservableObject {
                 myTeamRef[myIdx].reps += 1
             }
             
-            var damage = Int(Double(char.combatPower) * 0.15)
+            var damage = max(2, Int(Double(char.combatPower) * 0.15 * clanDamageMult))
             if !isCorrectForm { damage = max(1, damage / 2) }
             
             let aliveOpponents = oppTeamRef.enumerated().filter { $0.element.health > 0 }
-            if let target = aliveOpponents.randomElement() {
+            let pickedTarget = aliveOpponents.randomElement()
+            if let target = pickedTarget {
                 oppTeamRef[target.offset].health = max(0, target.element.health - damage)
             }
             
             let formText = isCorrectForm ? "" : "[BAD FORM] "
             let critText = isCritical ? "[CRIT] " : ""
-            let targetName = aliveOpponents.randomElement()?.element.name ?? "Enemy"
+            let targetName = pickedTarget?.element.name ?? "Enemy"
             let event = CombatEvent(
                 actorName: char.username,
                 targetName: targetName,
@@ -1258,6 +1277,8 @@ class MultiplayerService: ObservableObject {
         self.isSearching = false
         self.isBattleStarting = false
         self.isInTeamLobby = false
+        self.teamInviteTimeoutTask?.cancel()
+        self.teamInviteTimeoutTask = nil
         self.teammateFallbackTimer?.invalidate()
         self.teammateFallbackTimer = nil
         self.opponentFallbackTimer?.invalidate()
@@ -1274,6 +1295,11 @@ class MultiplayerService: ObservableObject {
         if let ticketId = currentTicketId {
             Task { try? await db.collection("matchmaking").document(ticketId).delete() }
             self.currentTicketId = nil
+        }
+
+        if let placeholderId = activePlaceholderBattleId {
+            Task { try? await db.collection("battles").document(placeholderId).delete() }
+            self.activePlaceholderBattleId = nil
         }
         
         self.activeBattle = nil

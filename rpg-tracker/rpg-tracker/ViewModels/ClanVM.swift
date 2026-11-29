@@ -107,9 +107,8 @@ class ClanVM: ObservableObject {
         firebaseService.cancelClanWarSearch()
     }
     
-    func contributeWarScore() {
-        // Simulate contributing points from exercises
-        firebaseService.contributeWarScore(points: 5)
+    func contributeWarScore(points: Int = 5) {
+        firebaseService.contributeWarScore(points: points)
     }
     
     private var clansListener: ListenerRegistration?
@@ -130,6 +129,34 @@ class ClanVM: ObservableObject {
     }
     
     private func checkWarEnd() {
-        // Handled by Cloud Functions
+        guard var clan = userClan,
+              let war = clan.activeWar,
+              war.phase == .active,
+              Date() >= war.phaseEndsAt,
+              showWarResults == nil else { return }
+
+        let won = war.myClanScore >= war.opponentClanScore
+        let xpEarned = won ? 500 : 150
+        let trophyDelta = won ? 40 : -15
+        let oldLevel = clan.level
+        clan.xp += xpEarned
+        clan.trophies = max(0, clan.trophies + trophyDelta)
+        while clan.xp >= clan.level * 1000 {
+            clan.xp -= clan.level * 1000
+            clan.level += 1
+        }
+        clan.activeWar = nil
+        firebaseService.userClan = clan
+        firebaseService.syncClan(clan)
+
+        showWarResults = ClanWarResult(
+            won: won,
+            myScore: war.myClanScore,
+            oppScore: war.opponentClanScore,
+            xpEarned: xpEarned,
+            trophiesChange: trophyDelta,
+            clanLeveledUp: clan.level > oldLevel,
+            lootRewarded: nil
+        )
     }
 }

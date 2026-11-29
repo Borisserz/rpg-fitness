@@ -7,7 +7,17 @@ enum ItemRarity: String, Codable, CaseIterable {
     case epic = "Epic"
     case legendary = "Legendary"
     case mythical = "Mythical"
-    
+
+    var sortRank: Int {
+        switch self {
+        case .common: return 0
+        case .rare: return 1
+        case .epic: return 2
+        case .legendary: return 3
+        case .mythical: return 4
+        }
+    }
+
     var color: Color {
         switch self {
         case .common: return Color.gray

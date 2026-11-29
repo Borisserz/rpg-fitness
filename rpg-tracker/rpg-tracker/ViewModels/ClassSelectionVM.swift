@@ -5,12 +5,28 @@ import FirebaseFirestore
 
 class ClassSelectionVM: ObservableObject {
     @Published var username: String = ""
-    @Published var selectedClass: CharacterClass = .swordsman
+    @Published var selectedClass: CharacterClass
     @Published var isSubmitting: Bool = false
     @Published var showError: Bool = false
     @Published var errorMessage: String = ""
 
     private let firebaseService = FirebaseService.shared
+
+    init() {
+        if let existing = FirebaseService.shared.currentCharacter {
+            self.selectedClass = existing.selectedClass
+            self.username = existing.username
+        } else if let prefRaw = UserDefaults.standard.string(forKey: "preferred_starter_class"),
+                  let pref = CharacterClass(rawValue: prefRaw) {
+            self.selectedClass = pref
+        } else {
+            self.selectedClass = .swordsman
+        }
+    }
+
+    var isSwitchingExistingCharacter: Bool {
+        firebaseService.currentCharacter != nil
+    }
 
     var selectedWeapon: EquipmentItem? {
         EquipmentItem.starterWeapons[selectedClass]
@@ -21,6 +37,12 @@ class ClassSelectionVM: ObservableObject {
     }
 
     func confirmSelection(completion: @escaping (Bool) -> Void) {
+        if isSwitchingExistingCharacter {
+            firebaseService.switchPrimaryClass(selectedClass)
+            completion(true)
+            return
+        }
+
         let cleanName = username.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanName.isEmpty else {
             errorMessage = "Please enter a valid character name."

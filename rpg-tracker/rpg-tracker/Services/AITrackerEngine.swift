@@ -354,6 +354,7 @@ final class AITrackerEngine: ObservableObject {
     @Published private(set) var feedbackMessage: String = "Initializing AI..."
     @Published private(set) var isCorrectForm: Bool = true
     @Published private(set) var isPersonDetected: Bool = false
+    @Published private(set) var movementAmplitude: Double = 0.0
 
     private var profile: BiomechanicsProfile?
     private var repetitionTracker: RepetitionTracker?
@@ -395,6 +396,10 @@ final class AITrackerEngine: ObservableObject {
         if self.repsCount != state.repsCount {
             self.repsCount = state.repsCount
         }
+        let normalizedAmp = max(0.0, min(1.0, state.currentAmplitude / 100.0))
+        if abs(self.movementAmplitude - normalizedAmp) > 0.015 {
+            self.movementAmplitude = normalizedAmp
+        }
 
         let newFeedback: String
         switch state.phase {
@@ -430,6 +435,7 @@ final class AITrackerEngine: ObservableObject {
     func reset() {
         self.repsCount = 0
         self.isPersonDetected = false
+        self.movementAmplitude = 0.0
         if let profile = self.profile {
             self.repetitionTracker = RepetitionTracker(profile: profile)
             self.feedbackMessage = profile.texts.relaxed

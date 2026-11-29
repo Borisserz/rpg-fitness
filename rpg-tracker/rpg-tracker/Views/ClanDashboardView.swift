@@ -5,46 +5,64 @@ struct ClanDashboardView: View {
     @Binding var currentTab: Int
     @StateObject private var viewModel = ClanVM()
     @State private var selectedTab = 0 // 0: My Clan, 1: Leaderboards, 2: Friends
-    
+    @State private var selectedMemberForDetail: ClanMember? = nil
+
     var body: some View {
         ZStack {
-            Color.clear
-                .ignoresSafeArea()
-            
+            Color.clear.ignoresSafeArea()
+
             VStack(spacing: 0) {
-                // Header Segment Bar
                 PillSegmentPicker(
                     selection: $selectedTab,
                     items: ["CLAN SOCIAL", "LEADERBOARDS", "FRIENDS"],
-                    accentColor: FirebaseService.shared.currentCharacter?.selectedClass.themeColor ?? Theme.primary
+                    accentColor: Theme.kingdomGoldBright
                 )
                 .padding(.horizontal)
                 .padding(.top, 16)
                 .padding(.bottom, 8)
-                
+                .readableContainer()
+
                 if selectedTab == 0 {
-                    ScrollView {
-                        if let clan = viewModel.userClan {
-                            ActiveClanView(clan: clan, viewModel: viewModel)
-                        } else {
-                            NoClanView(viewModel: viewModel)
+                    ScrollView(showsIndicators: false) {
+                        Group {
+                            if let clan = viewModel.userClan {
+                                ActiveClanView(
+                                    clan: clan,
+                                    viewModel: viewModel,
+                                    selectedMemberForDetail: $selectedMemberForDetail
+                                )
+                            } else {
+                                NoClanView(viewModel: viewModel)
+                            }
                         }
+                        .readableContainer()
                     }
                 } else if selectedTab == 1 {
                     LeaderboardListView(viewModel: viewModel)
+                        .readableContainer()
                 } else {
                     FriendsView(isEmbedded: true)
                         .environmentObject(FirebaseService.shared)
                         .environmentObject(MultiplayerService.shared)
                 }
             }
-            
+
+            if let member = selectedMemberForDetail {
+                ClanTavernMemberDetailModal(member: member) {
+                    withAnimation {
+                        selectedMemberForDetail = nil
+                    }
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.95)))
+                .zIndex(90)
+            }
+
             if let result = viewModel.showWarResults {
-                WarResultOverlay(result: result, onClose: {
+                WarResultOverlay(result: result) {
                     withAnimation {
                         viewModel.showWarResults = nil
                     }
-                })
+                }
                 .zIndex(100)
             }
         }
@@ -56,28 +74,34 @@ struct ClanDashboardView: View {
 struct NoClanView: View {
     @ObservedObject var viewModel: ClanVM
     @State private var showCreateClanSheet: Bool = false
-    
+    @State private var clanQuery: String = ""
+
+    private var filteredClans: [Clan] {
+        let q = clanQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return viewModel.searchResults }
+        return viewModel.searchResults.filter {
+            $0.name.lowercased().contains(q) || $0.description.lowercased().contains(q)
+        }
+    }
+
     var body: some View {
-        VStack(spacing: 24) {
-            // Big Banner and Create Button
+        VStack(spacing: 22) {
             VStack(spacing: 16) {
-                ClanEmblemView(emblem: "shield.fill", size: 80)
-                    .padding(.top, 10)
-                    .glow(color: Theme.primary.opacity(0.35), radius: 8)
-                
+                ClanEmblemView(emblem: "shield.fill", size: 78)
+                    .padding(.top, 6)
+
                 Text("YOU ARE NOT IN A CLAN")
-                    .font(.system(.headline, design: .monospaced))
-                    .fontWeight(.black)
-                    .foregroundColor(Theme.textPrimary)
-                    .tracking(1.5)
-                
-                Text("Form or join a clan with other players to contribute reps, engage in epic wars, and conquer standings together.")
-                    .font(.system(.caption, design: .default))
-                    .foregroundColor(Theme.textSecondary)
+                    .font(.system(.headline, design: .monospaced).weight(.black))
+                    .foregroundStyle(Theme.kingdomGoldBright)
+                    .tracking(1.4)
+
+                Text("Form or join a guild with other heroes to unlock passive buffs, raid rewards, and guild wars.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
                     .lineSpacing(3)
                     .padding(.horizontal)
-                
+
                 Button(action: {
                     HapticManager.medium()
                     showCreateClanSheet = true
@@ -88,87 +112,89 @@ struct NoClanView: View {
                             .tracking(1.0)
                     }
                 }
-                .buttonStyle(RPGPrimaryButtonStyle(colors: [Theme.primary, Theme.accent]))
-                .padding(.horizontal)
-                .padding(.bottom, 6)
+                .buttonStyle(KingdomGoldButtonStyle())
             }
-            .obsidianCard(cornerRadius: 22, padding: 18, accentColor: Theme.primary)
-            .dndBorder(color: Theme.primary.opacity(0.45), length: 14, lineWidth: 1.5)
+            .royalCard(cornerRadius: 22, padding: 18, accentColor: Theme.kingdomGold)
             .padding(.horizontal)
-            .padding(.top, 14)
+            .padding(.top, 12)
             .sheet(isPresented: $showCreateClanSheet) {
                 CreateClanSheetView(viewModel: viewModel)
             }
-            
-            // Join Clan Section (Recommended clans list)
+
             VStack(alignment: .leading, spacing: 14) {
                 Text("RECOMMENDED CLANS")
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .foregroundColor(Theme.textSecondary)
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .foregroundStyle(Theme.textSecondary)
                     .tracking(1.5)
                     .padding(.horizontal)
-                
-                ForEach(viewModel.searchResults) { clan in
+
+                HStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(Theme.kingdomGold)
+                    TextField("Search guilds by name...", text: $clanQuery)
+                        .foregroundStyle(Theme.textPrimary)
+                        .autocorrectionDisabled()
+                }
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
+                .tavernCard(cornerRadius: 12, padding: 0, showMoss: false)
+                .padding(.horizontal)
+
+                ForEach(filteredClans) { clan in
+                    let isFull = clan.members.count >= clan.maxMembers
+
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(spacing: 12) {
                             ClanEmblemView(emblem: clan.emblem, size: 44)
-                                .glow(color: Theme.primary.opacity(0.25), radius: 5)
-                            
+
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(clan.name.uppercased())
-                                    .font(.system(.subheadline, design: .rounded))
-                                    .fontWeight(.black)
-                                    .foregroundColor(Theme.textPrimary)
+                                    .font(.system(.subheadline, design: .rounded).weight(.black))
+                                    .foregroundStyle(Theme.textPrimary)
                                     .lineLimit(1)
-                                
+
                                 Text(clan.description)
-                                    .font(.caption2)
-                                    .foregroundColor(Theme.textSecondary)
+                                    .font(.caption)
+                                    .foregroundStyle(Theme.textSecondary)
                                     .lineLimit(1)
                             }
-                            
+
                             Spacer()
-                            
+
                             Button(action: {
+                                guard !isFull else { return }
                                 HapticManager.success()
                                 viewModel.joinClan(clan)
                             }) {
-                                Text("JOIN")
-                                    .font(.system(.caption, design: .monospaced))
-                                    .fontWeight(.black)
+                                Text(LocalizedStringKey(isFull ? "FULL" : "JOIN"))
+                                    .font(.system(.caption, design: .monospaced).weight(.black))
                                     .padding(.horizontal, 16)
-                                    .padding(.vertical, 8)
-                                    .background(Theme.primary.opacity(0.22))
-                                    .foregroundColor(Theme.cyan)
+                                    .frame(minHeight: 40)
+                                    .background(isFull ? Color.gray.opacity(0.2) : Theme.mossBright)
+                                    .foregroundStyle(isFull ? Theme.textMuted : .white)
                                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                            .stroke(Theme.primary.opacity(0.5), lineWidth: 1)
-                                    )
                             }
                             .buttonStyle(TactileButtonStyle())
+                            .disabled(isFull)
                         }
-                        
-                        Divider()
-                            .background(Theme.border)
-                        
+
+                        Divider().background(Theme.border)
+
                         HStack(spacing: 16) {
                             Label("\(clan.members.count)/\(clan.maxMembers) members", systemImage: "person.3.fill")
                             Spacer()
                             Label("\(clan.trophies)", systemImage: "trophy.fill")
-                                .foregroundColor(Theme.healerColor)
-                                .glow(color: Theme.healerColor.opacity(0.35), radius: 4)
+                                .foregroundStyle(Theme.kingdomGoldBright)
                         }
-                        .font(.system(size: 10, design: .monospaced))
-                        .foregroundColor(Theme.textSecondary)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(Theme.textSecondary)
                     }
-                    .obsidianCard(cornerRadius: 18, padding: 16, accentColor: Theme.primary.opacity(0.7))
+                    .tavernCard(cornerRadius: 18, padding: 16, accentColor: Theme.mossBright, showMoss: true)
                     .padding(.horizontal)
                 }
             }
-            
-            Spacer()
-                .frame(height: 100)
+
+            Spacer().frame(height: 110)
         }
     }
 }
@@ -319,251 +345,216 @@ struct CreateClanSheetView: View {
 struct ActiveClanView: View {
     let clan: Clan
     @ObservedObject var viewModel: ClanVM
+    @Binding var selectedMemberForDetail: ClanMember?
+
     @State private var isEditingDescription: Bool = false
     @State private var editedDescription: String = ""
     @State private var showWarBattle: Bool = false
     @State private var showSettings: Bool = false
-    @State private var selectedMemberForDetail: ClanMember? = nil
-    
+    @State private var showLeaveConfirm: Bool = false
+
     var body: some View {
-        ZStack {
-            VStack(spacing: 20) {
-            // Clan Overview Card
+        VStack(spacing: 20) {
             VStack(spacing: 16) {
-                HStack(spacing: 16) {
+                HStack(spacing: 14) {
                     ClanEmblemView(emblem: clan.emblem, size: 56)
-                        .glow(color: Theme.primary.opacity(0.3), radius: 5)
-                    
+
                     VStack(alignment: .leading, spacing: 4) {
                         Text(clan.name.uppercased())
-                            .font(.system(.title3, design: .default))
-                            .fontWeight(.black)
-                            .foregroundColor(Theme.textPrimary)
-                            .tracking(1)
-                        
+                            .font(.system(.title3, design: .rounded).weight(.black))
+                            .foregroundStyle(Theme.kingdomGoldBright)
+                            .tracking(0.8)
+
                         Text("ID: \(clan.id)")
-                            .font(.system(.caption2, design: .monospaced))
-                            .foregroundColor(Theme.textMuted)
-                        
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(Theme.textMuted)
+
                         HStack(spacing: 6) {
                             Text("LVL \(clan.level)")
-                                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Theme.accent)
-                                .foregroundColor(.white)
-                                .cornerRadius(4)
-                            
+                                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(Theme.kingdomGoldBright)
+                                .foregroundStyle(Color(hex: "1B1206"))
+                                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+
                             Text("\(clan.xp) / \(clan.level * 2000) XP")
-                                .font(.system(size: 9, design: .monospaced))
-                                .foregroundColor(Theme.textSecondary)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(Theme.textSecondary)
+                                .monospacedDigit()
                         }
-                        .padding(.top, 2)
                     }
+
                     Spacer()
+
                     Label("\(clan.trophies)", systemImage: "trophy.fill")
-                        .font(.system(.headline, design: .monospaced))
-                        .fontWeight(.black)
-                        .foregroundColor(Theme.healerColor)
-                        .glow(color: Theme.healerColor.opacity(0.35), radius: 4)
+                        .font(.system(.headline, design: .monospaced).weight(.black))
+                        .foregroundStyle(Theme.kingdomGoldBright)
+                        .monospacedDigit()
                 }
-                
-                // Description: Editable only by Leader
+
                 if isEditingDescription {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
-                                Text("EDIT CLAN DESCRIPTION")
-                                    .font(.system(size: 9, design: .monospaced))
-                                    .fontWeight(.bold)
-                                    .foregroundColor(Theme.textSecondary)
-                                Spacer()
-                                Text("\(editedDescription.count)/150")
-                                    .font(.system(size: 9, design: .monospaced))
-                                    .foregroundColor(editedDescription.count > 150 ? Theme.danger : Theme.textMuted)
+                            Text("EDIT CLAN DESCRIPTION")
+                                .font(.system(size: 10, design: .monospaced).weight(.bold))
+                                .foregroundStyle(Theme.textSecondary)
+                            Spacer()
+                            Text("\(editedDescription.count)/150")
+                                .font(.system(size: 10, design: .monospaced))
+                                .foregroundStyle(editedDescription.count > 150 ? Theme.danger : Theme.textMuted)
+                        }
+
+                        ZStack(alignment: .topLeading) {
+                            if editedDescription.isEmpty {
+                                Text("Enter clan description...")
+                                    .font(.caption)
+                                    .foregroundStyle(Theme.textMuted)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 12)
                             }
-                            
-                            ZStack(alignment: .topLeading) {
-                                if editedDescription.isEmpty {
-                                    Text("Enter clan description...")
-                                        .font(.caption)
-                                        .foregroundColor(Theme.textMuted)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 12)
+
+                            TextEditor(text: Binding(
+                                get: { editedDescription },
+                                set: { if $0.count <= 150 { editedDescription = $0 } }
+                            ))
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.textPrimary)
+                            .padding(8)
+                            .frame(height: 76)
+                            .scrollContentBackground(.hidden)
+                            .background(Theme.royalObsidian)
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        }
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .stroke(Theme.kingdomGold.opacity(0.45), lineWidth: 1)
+                        )
+
+                        HStack(spacing: 8) {
+                            Button("SAVE") {
+                                let clean = editedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+                                if !clean.isEmpty {
+                                    viewModel.updateClanDescription(description: clean)
                                 }
-                                
-                                TextEditor(text: Binding(
-                                    get: { editedDescription },
-                                    set: { if $0.count <= 150 { editedDescription = $0 } }
-                                ))
-                                .font(.caption)
-                                .foregroundColor(Theme.textPrimary)
-                                .padding(8)
-                                .frame(height: 72)
-                                .scrollContentBackground(.hidden)
-                                .background(Theme.secondaryCard)
-                                .cornerRadius(8)
+                                isEditingDescription = false
                             }
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8)
-                                    .stroke(Theme.border, lineWidth: 1)
-                            )
-                            
-                            HStack(spacing: 8) {
-                                Button(action: {
-                                    let clean = editedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
-                                    if !clean.isEmpty {
-                                        viewModel.updateClanDescription(description: clean)
-                                    }
-                                    isEditingDescription = false
-                                }) {
-                                    Text("SAVE")
-                                        .font(.system(size: 10, design: .monospaced))
-                                        .fontWeight(.bold)
-                                        .foregroundColor(.white)
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 8)
-                                        .background(Theme.success)
-                                        .cornerRadius(6)
-                                }
-                                .buttonStyle(TactileButtonStyle())
-                                
-                                Button(action: {
-                                    isEditingDescription = false
-                                }) {
-                                    Text("CANCEL")
-                                        .font(.system(size: 10, design: .monospaced))
-                                        .fontWeight(.bold)
-                                        .foregroundColor(.white)
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 8)
-                                        .background(Theme.danger)
-                                        .cornerRadius(6)
-                                }
-                                .buttonStyle(TactileButtonStyle())
+                            .buttonStyle(TavernMossButtonStyle(colors: [Theme.mossBright, Theme.mossDark], verticalPadding: 9))
+
+                            Button("CANCEL") {
+                                isEditingDescription = false
                             }
+                            .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger, verticalPadding: 9, biome: .tavernMoss))
+                        }
                     }
                     .padding(.vertical, 4)
                 } else {
                     HStack(alignment: .top) {
                         Text(clan.description)
-                            .font(.caption)
-                            .foregroundColor(Theme.textSecondary)
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.textSecondary)
                             .lineSpacing(3)
-                        
+
                         Spacer()
-                        
-                        // Edit icon ONLY visible to the Leader
+
                         if clan.leaderId == FirebaseService.shared.currentCharacter?.id {
                             Button(action: {
                                 editedDescription = clan.description
                                 isEditingDescription = true
                             }) {
                                 Image(systemName: "pencil")
-                                    .font(.caption)
-                                    .foregroundColor(Theme.primary)
-                                    .padding(6)
-                                    .background(Theme.secondaryCard)
+                                    .font(.caption.bold())
+                                    .foregroundStyle(Theme.kingdomGoldBright)
+                                    .frame(width: 36, height: 36)
+                                    .background(Theme.royalObsidian)
                                     .clipShape(Circle())
-                                    .overlay(Circle().stroke(Theme.border, lineWidth: 1))
+                                    .overlay(Circle().stroke(Theme.kingdomGold.opacity(0.4), lineWidth: 1))
                             }
                             .buttonStyle(TactileButtonStyle())
+                            .accessibilityLabel("Edit clan description")
                         }
                     }
-                    .padding(.top, 2)
                 }
-                
+
                 HStack {
                     Spacer()
-                    // Leave / Clan Settings button
                     if clan.leaderId == FirebaseService.shared.currentCharacter?.id {
-                        Button(action: {
-                            showSettings = true
-                        }) {
+                        Button(action: { showSettings = true }) {
                             HStack(spacing: 6) {
                                 Image(systemName: "gearshape.fill")
                                 Text("CLAN SETTINGS")
-                                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                    .font(.system(size: 11, weight: .bold, design: .monospaced))
                             }
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(Theme.accent.opacity(0.85))
-                            .cornerRadius(8)
+                            .foregroundStyle(Color(hex: "1B1206"))
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 38)
+                            .background(Theme.kingdomGoldBright)
+                            .clipShape(Capsule())
                         }
                         .buttonStyle(TactileButtonStyle())
                     } else {
-                        Button(action: {
-                            viewModel.leaveClan()
-                        }) {
+                        Button(action: { showLeaveConfirm = true }) {
                             HStack(spacing: 6) {
                                 Image(systemName: "rectangle.portrait.and.arrow.right")
                                 Text("LEAVE CLAN")
-                                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                    .font(.system(size: 11, weight: .bold, design: .monospaced))
                             }
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 38)
                             .background(Theme.danger.opacity(0.85))
-                            .cornerRadius(8)
+                            .clipShape(Capsule())
                         }
                         .buttonStyle(TactileButtonStyle())
                     }
                 }
-                
-                // Castle Modules
+
                 ClanTreasuryCard(clan: clan, viewModel: viewModel)
-                
                 ClanBuffsCard(clan: clan)
-                
                 ClanRaidBossCard(clan: clan)
-                
                 ClanTavernSceneCard(clan: clan, selectedMember: $selectedMemberForDetail)
-                
-                Divider()
-                    .background(Theme.border)
-                
-                // Member Contribution List
+
+                Divider().background(Theme.border)
+
                 VStack(alignment: .leading, spacing: 12) {
                     Text("CLAN MEMBERS (\(clan.members.count)/\(clan.maxMembers))")
-                        .font(.system(size: 9, weight: .bold, design: .monospaced))
-                        .foregroundColor(Theme.textSecondary)
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .foregroundStyle(Theme.textSecondary)
                         .tracking(1)
-                    
+
                     ForEach(clan.members) { member in
                         HStack(spacing: 12) {
                             Circle()
-                                .fill(member.characterClass.themeColor.opacity(0.15))
-                                .frame(width: 32, height: 32)
+                                .fill(member.characterClass.themeColor.opacity(0.18))
+                                .frame(width: 36, height: 36)
                                 .overlay(
-                                    Image(systemName: "person.fill")
-                                        .font(.caption)
-                                        .foregroundColor(member.characterClass.themeColor)
+                                    Image(systemName: member.characterClass.iconName)
+                                        .font(.caption.bold())
+                                        .foregroundStyle(member.characterClass.themeColor)
                                 )
-                            
+
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(member.username)
-                                    .font(.system(.caption, design: .default))
-                                    .fontWeight(.bold)
-                                    .foregroundColor(Theme.textPrimary)
+                                    .font(.subheadline.weight(.bold))
+                                    .foregroundStyle(Theme.textPrimary)
                                 Text("Lvl \(member.level) • \(member.characterClass.rawValue)")
-                                    .font(.caption2)
-                                    .foregroundColor(Theme.textSecondary)
+                                    .font(.caption)
+                                    .foregroundStyle(Theme.textSecondary)
                             }
-                            
+
                             Spacer()
-                            
+
                             VStack(alignment: .trailing, spacing: 2) {
                                 Text("\(member.repsContributed) Reps")
-                                    .font(.system(.caption, design: .monospaced))
-                                    .fontWeight(.bold)
-                                    .foregroundColor(Theme.textPrimary)
-                                
-                                HStack(spacing: 4) {
+                                    .font(.system(.caption, design: .monospaced).weight(.bold))
+                                    .foregroundStyle(Theme.textPrimary)
+                                    .monospacedDigit()
+
+                                HStack(spacing: 6) {
                                     Text(member.role.rawValue)
-                                        .font(.system(size: 8, design: .monospaced))
-                                        .foregroundColor(Theme.textMuted)
-                                    
-                                    // Ranks administration: Leader-only promotion menu
+                                        .font(.system(size: 10, design: .monospaced))
+                                        .foregroundStyle(Theme.kingdomGold)
+
                                     if clan.leaderId == FirebaseService.shared.currentCharacter?.id && member.id != FirebaseService.shared.currentCharacter?.id {
                                         Menu {
                                             Button("Transfer Leadership") {
@@ -577,245 +568,164 @@ struct ActiveClanView: View {
                                             }
                                         } label: {
                                             Image(systemName: "arrow.up.and.down.circle.fill")
-                                                .foregroundColor(Theme.primary)
-                                                .font(.caption)
+                                                .foregroundStyle(Theme.kingdomGoldBright)
+                                                .font(.subheadline)
                                         }
                                     }
                                 }
                             }
                         }
-                        .padding(8)
-                        .background(Theme.secondaryCard.opacity(0.5))
-                        .cornerRadius(10)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10)
-                                .stroke(Theme.border, lineWidth: 0.5)
-                        )
+                        .tavernCard(cornerRadius: 12, padding: 10, accentColor: member.characterClass.themeColor, showMoss: false)
                     }
                 }
             }
-            .padding(18)
-            .background(
-                RoundedRectangle(cornerRadius: 18)
-                    .fill(Theme.cardBackground.opacity(0.8))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 18)
-                    .stroke(LinearGradient(
-                        colors: [Theme.primary.opacity(0.25), Color.clear],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ), lineWidth: 1.5)
-            )
+            .royalCard(cornerRadius: 20, padding: 16, accentColor: Theme.kingdomGold)
             .padding(.horizontal)
-            .padding(.top, 16)
-            
+            .padding(.top, 12)
+
             // Clan War panel
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 14) {
                 Text("CLAN WARS")
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
-                    .foregroundColor(Theme.textSecondary)
+                    .foregroundStyle(Theme.textSecondary)
                     .tracking(1.5)
                     .padding(.horizontal)
-                
+
                 if let war = clan.activeWar {
                     VStack(spacing: 14) {
                         if war.phase == .searching {
                             HStack(spacing: 12) {
-                                ProgressView()
-                                    .tint(Theme.accent)
+                                ProgressView().tint(Theme.kingdomGoldBright)
                                 Text("SEARCHING FOR OPPONENT...")
-                                    .font(.system(.subheadline, design: .monospaced))
-                                    .fontWeight(.bold)
-                                    .foregroundColor(Theme.textPrimary)
+                                    .font(.system(.subheadline, design: .monospaced).weight(.bold))
+                                    .foregroundStyle(Theme.textPrimary)
                                 Spacer()
                             }
-                            
+
                             HStack {
                                 LiveCountdownView(targetDate: war.phaseEndsAt, prefix: "Max wait:")
                                 Spacer()
                             }
-                            
+
                             Text("If no opponent is found within 1 hour, search will timeout.")
-                                .font(.caption2)
-                                .foregroundColor(Theme.textSecondary)
-                                
+                                .font(.caption)
+                                .foregroundStyle(Theme.textSecondary)
+
                             if clan.leaderId == FirebaseService.shared.currentCharacter?.id {
-                                Button(action: viewModel.cancelWarSearch) {
-                                    Text("CANCEL SEARCH")
-                                        .font(.system(.caption, design: .monospaced))
-                                        .fontWeight(.bold)
-                                        .padding(.vertical, 8)
-                                        .padding(.horizontal, 16)
-                                        .background(Theme.danger.opacity(0.8))
-                                        .foregroundColor(.white)
-                                        .cornerRadius(8)
-                                }
-                                .buttonStyle(TactileButtonStyle())
-                                .padding(.top, 8)
+                                Button("CANCEL SEARCH", action: viewModel.cancelWarSearch)
+                                    .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger, verticalPadding: 10, biome: .tavernMoss))
                             }
                         } else if war.phase == .preparation {
                             HStack {
-                                Text(clan.name.uppercased())
-                                    .font(.system(.caption, design: .monospaced))
-                                    .fontWeight(.black)
+                                Text(clan.name.uppercased()).font(.system(.caption, design: .monospaced).weight(.black))
                                 Spacer()
-                                Text("VS")
-                                    .font(.system(.caption2, design: .monospaced))
-                                    .foregroundColor(Theme.textMuted)
+                                Text("VS").font(.caption).foregroundStyle(Theme.textMuted)
                                 Spacer()
-                                Text(war.opponentClanName?.uppercased() ?? "UNKNOWN")
-                                    .font(.system(.caption, design: .monospaced))
-                                    .fontWeight(.black)
+                                Text(war.opponentClanName?.uppercased() ?? "UNKNOWN").font(.system(.caption, design: .monospaced).weight(.black))
                             }
-                            .foregroundColor(Theme.textPrimary)
-                            
+                            .foregroundStyle(Theme.textPrimary)
+
                             Text("PREPARATION PHASE")
-                                .font(.system(.subheadline, design: .monospaced))
-                                .fontWeight(.black)
-                                .foregroundColor(Theme.warning)
-                                .glow(color: Theme.warning.opacity(0.3), radius: 5)
-                            
+                                .font(.system(.subheadline, design: .monospaced).weight(.black))
+                                .foregroundStyle(Theme.kingdomGoldBright)
+
                             LiveCountdownView(targetDate: war.phaseEndsAt, prefix: "War starts in:")
-                                .padding(.top, 4)
                         } else {
                             HStack {
-                                Text(clan.name.uppercased())
-                                    .font(.system(.caption, design: .monospaced))
-                                    .fontWeight(.black)
+                                Text(clan.name.uppercased()).font(.system(.caption, design: .monospaced).weight(.black))
                                 Spacer()
-                                Text("VS")
-                                    .font(.system(.caption2, design: .monospaced))
-                                    .foregroundColor(Theme.textMuted)
+                                Text("VS").font(.caption).foregroundStyle(Theme.textMuted)
                                 Spacer()
-                                Text(war.opponentClanName?.uppercased() ?? "UNKNOWN")
-                                    .font(.system(.caption, design: .monospaced))
-                                    .fontWeight(.black)
+                                Text(war.opponentClanName?.uppercased() ?? "UNKNOWN").font(.system(.caption, design: .monospaced).weight(.black))
                             }
-                            .foregroundColor(Theme.textPrimary)
-                            
-                            // Score bar comparison
-                            HStack(spacing: 16) {
+                            .foregroundStyle(Theme.textPrimary)
+
+                            HStack(spacing: 14) {
                                 Text("\(war.myClanScore)")
-                                    .font(.system(.title3, design: .monospaced))
-                                    .fontWeight(.black)
-                                    .foregroundColor(Theme.primary)
-                                    .glow(color: Theme.primary.opacity(0.4), radius: 5)
-                                
-                                GeometryReader { geo in
-                                    ZStack(alignment: .leading) {
-                                        RoundedRectangle(cornerRadius: 6)
-                                            .fill(Theme.danger.opacity(0.8))
-                                        
-                                        let total = max(1, war.myClanScore + war.opponentClanScore)
-                                        RoundedRectangle(cornerRadius: 6)
-                                            .fill(Theme.primary)
-                                            .frame(width: CGFloat(war.myClanScore) / CGFloat(total) * geo.size.width)
-                                            .glow(color: Theme.primary.opacity(0.4), radius: 4)
-                                    }
+                                    .font(.system(.title3, design: .monospaced).weight(.black))
+                                    .foregroundStyle(Theme.mossBright)
+                                    .monospacedDigit()
+
+                                CombatHealthBarView(
+                                    currentHP: war.myClanScore,
+                                    maxHP: max(1, war.myClanScore + war.opponentClanScore),
+                                    colors: [Theme.mossBright, Theme.kingdomGoldBright],
+                                    height: 12
+                                )
+                                .overlay {
+                                    Image(systemName: "bolt.fill")
+                                        .font(.system(size: 11, weight: .black))
+                                        .foregroundStyle(Theme.kingdomGoldBright)
+                                        .shadow(color: .black, radius: 3)
                                 }
-                                .frame(height: 12)
-                                
+
                                 Text("\(war.opponentClanScore)")
-                                    .font(.system(.title3, design: .monospaced))
-                                    .fontWeight(.black)
-                                    .foregroundColor(Theme.danger)
-                                    .glow(color: Theme.danger.opacity(0.4), radius: 5)
+                                    .font(.system(.title3, design: .monospaced).weight(.black))
+                                    .foregroundStyle(Theme.danger)
+                                    .monospacedDigit()
                             }
-                            
-                            // Show MVP if anyone scored
+
                             if let mvp = clan.members.max(by: { $0.warScoreContributed < $1.warScoreContributed }), mvp.warScoreContributed > 0 {
                                 HStack {
                                     Image(systemName: "star.fill")
-                                        .foregroundColor(.yellow)
-                                        .font(.caption2)
+                                        .foregroundStyle(Theme.kingdomGoldBright)
+                                        .font(.caption)
                                     Text("MVP: \(mvp.username) (\(mvp.warScoreContributed) pts)")
-                                        .font(.system(size: 9, design: .monospaced))
-                                        .foregroundColor(Theme.textSecondary)
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundStyle(Theme.textSecondary)
                                     Spacer()
                                 }
-                                .padding(.top, 4)
                             }
-                            
+
                             HStack {
                                 LiveCountdownView(targetDate: war.phaseEndsAt, prefix: "Ends in:")
                                 Spacer()
                                 let myMember = clan.members.first { $0.id == FirebaseService.shared.currentCharacter?.id }
                                 let attacksUsed = myMember?.warAttacksUsed ?? 0
-                                
-                                VStack(alignment: .trailing, spacing: 4) {
+
+                                VStack(alignment: .trailing, spacing: 6) {
                                     Text("Attacks: \(attacksUsed)/3")
-                                        .font(.system(size: 8, weight: .bold, design: .monospaced))
-                                        .foregroundColor(attacksUsed >= 3 ? Theme.danger : Theme.textSecondary)
-                                    
-                                    Button(action: {
-                                        showWarBattle = true
-                                    }) {
+                                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                        .foregroundStyle(attacksUsed >= 3 ? Theme.danger : Theme.textSecondary)
+
+                                    Button(action: { showWarBattle = true }) {
                                         Text("BATTLE (WAR)")
-                                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                            .font(.system(size: 11, weight: .bold, design: .monospaced))
                                             .padding(.horizontal, 14)
-                                            .padding(.vertical, 8)
-                                            .background(attacksUsed >= 3 ? Theme.cardBackground : Theme.danger)
-                                            .foregroundColor(attacksUsed >= 3 ? Theme.textMuted : .white)
-                                            .cornerRadius(6)
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: 6)
-                                                    .stroke(attacksUsed >= 3 ? Theme.border : Color.clear, lineWidth: 1)
-                                            )
+                                            .frame(minHeight: 40)
+                                            .background(attacksUsed >= 3 ? Color.gray.opacity(0.2) : Theme.danger)
+                                            .foregroundStyle(attacksUsed >= 3 ? Theme.textMuted : .white)
+                                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                                     }
                                     .buttonStyle(TactileButtonStyle())
                                     .disabled(attacksUsed >= 3)
                                 }
                             }
-                            .padding(.top, 8)
                         }
                     }
-                    .padding()
-                    .background(Theme.cardBackground.opacity(0.8))
-                    .cornerRadius(16)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16)
-                            .stroke(Theme.border, lineWidth: 1)
-                    )
+                    .tavernCard(cornerRadius: 16, padding: 16, accentColor: Theme.danger, showMoss: false)
                     .padding(.horizontal)
                 } else {
-                    VStack(spacing: 16) {
+                    VStack(spacing: 14) {
                         Text("No active Clan War right now.")
-                            .font(.system(.caption, design: .monospaced))
-                            .foregroundColor(Theme.textSecondary)
-                        
+                            .font(.system(.subheadline, design: .monospaced))
+                            .foregroundStyle(Theme.textSecondary)
+
                         if clan.leaderId == FirebaseService.shared.currentCharacter?.id {
-                            Button(action: viewModel.startWar) {
-                                Text("INITIATE CLAN WAR")
-                                    .font(.system(.subheadline, design: .monospaced))
-                                    .fontWeight(.black)
-                                    .padding()
-                                    .frame(maxWidth: .infinity)
-                                    .background(Theme.accent)
-                                    .foregroundColor(.white)
-                                    .cornerRadius(12)
-                            }
-                            .buttonStyle(TactileButtonStyle())
+                            Button("INITIATE CLAN WAR", action: viewModel.startWar)
+                                .buttonStyle(KingdomGoldButtonStyle())
                         } else {
                             Text("Only the Clan Leader can initiate wars.")
-                                .font(.system(size: 10, design: .monospaced))
-                                .foregroundColor(Theme.textMuted)
-                                .padding(.top, 4)
+                                .font(.caption)
+                                .foregroundStyle(Theme.textMuted)
                         }
                     }
-                    .padding()
-                    .background(Theme.cardBackground.opacity(0.8))
-                    .cornerRadius(16)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16)
-                            .stroke(Theme.border, lineWidth: 1)
-                    )
+                    .tavernCard(cornerRadius: 16, padding: 16, accentColor: Theme.kingdomGold, showMoss: false)
                     .padding(.horizontal)
                 }
             }
-            
-            Spacer()
-                .frame(height: 100)
+
+            Spacer().frame(height: 110)
         }
         .fullScreenCover(isPresented: $showWarBattle) {
             NavigationView {
@@ -825,19 +735,16 @@ struct ActiveClanView: View {
         .sheet(isPresented: $showSettings) {
             ClanSettingsView(viewModel: viewModel, clan: clan)
         }
-        
-        // Detail popup modal overlay
-        if let member = selectedMemberForDetail {
-            ClanTavernMemberDetailModal(member: member) {
-                withAnimation {
-                    selectedMemberForDetail = nil
-                }
+        .alert("Leave \(clan.name)?", isPresented: $showLeaveConfirm) {
+            Button("Leave Clan", role: .destructive) {
+                viewModel.leaveClan()
+                HapticManager.medium()
             }
-            .transition(.opacity.combined(with: .scale(scale: 0.95)))
-            .zIndex(10)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("You will lose access to clan buffs and war rewards until you join another guild.")
         }
     }
-}
 }
 
 // 3. Leaderboards View list
@@ -1142,311 +1049,6 @@ struct RankIndicator: View {
         }
     }
 }
-struct FriendsSocialView: View {
-    @Binding var currentTab: Int
-    @ObservedObject var firebaseService = FirebaseService.shared
-    @State private var searchName: String = ""
-    @State private var toastMsg: String? = nil
-    @State private var isErrorToast: Bool = false
-    
-    // Duel sheet state
-    @State private var selectedFriendForBattle: String? = nil
-    @State private var playerClassForBattle: CharacterClass = .swordsman
-    @State private var friendClassForBattle: CharacterClass = .swordsman
-    
-    var body: some View {
-        ZStack {
-            ScrollView {
-                VStack(spacing: 20) {
-                    // Search & Add Friend Box
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("ADD NEW FIT ALLY")
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .foregroundColor(Theme.textSecondary)
-                            .tracking(1.5)
-                        
-                        HStack(spacing: 12) {
-                            HStack(spacing: 8) {
-                                Image(systemName: "magnifyingglass")
-                                    .foregroundColor(Theme.textMuted)
-                                
-                                TextField("Enter username...", text: $searchName)
-                                    .foregroundColor(Theme.textPrimary)
-                                    .font(.subheadline)
-                            }
-                            .padding()
-                            .background(Theme.secondaryCard.opacity(0.6))
-                            .cornerRadius(12)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .stroke(Theme.border, lineWidth: 1)
-                            )
-                            
-                            Button(action: performAddFriend) {
-                                Text("ADD")
-                                    .font(.system(size: 11, weight: .black, design: .monospaced))
-                                    .foregroundColor(.black)
-                                    .padding(.horizontal, 20)
-                                    .padding(.vertical, 14)
-                                    .background(firebaseService.currentCharacter?.selectedClass.themeColor ?? Theme.primary)
-                                    .cornerRadius(12)
-                                    .glow(color: (firebaseService.currentCharacter?.selectedClass.themeColor ?? Theme.primary).opacity(0.35), radius: 6)
-                            }
-                            .disabled(searchName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                            .buttonStyle(TactileButtonStyle())
-                        }
-                    }
-                    .padding(18)
-                    .background(
-                        RoundedRectangle(cornerRadius: 18)
-                            .fill(Theme.cardBackground.opacity(0.85))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 18)
-                            .stroke(LinearGradient(
-                                colors: [Color.white.opacity(0.12), Color.clear],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ), lineWidth: 1)
-                    )
-                    .padding(.horizontal)
-                    .padding(.top, 16)
-                    
-                    // Friends List Header
-                    HStack {
-                        Text("MY FRIENDS (\(firebaseService.friends.count))")
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .foregroundColor(Theme.textSecondary)
-                            .tracking(1.5)
-                        Spacer()
-                    }
-                    .padding(.horizontal)
-                    .padding(.top, 8)
-                    
-                    // Friends List
-                    if firebaseService.friends.isEmpty {
-                        VStack(spacing: 16) {
-                            Image(systemName: "person.badge.plus")
-                                .font(.system(size: 48))
-                                .foregroundColor(Theme.textMuted)
-                            
-                            Text("YOUR FRIENDS LIST IS EMPTY")
-                                .font(.system(.subheadline, design: .monospaced))
-                                .foregroundColor(Theme.textSecondary)
-                            
-                            Text("Invite companions to perform exercises together and double your damage output!")
-                                .font(.caption2)
-                                .foregroundColor(Theme.textMuted)
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal, 32)
-                        }
-                        .padding(.top, 60)
-                    } else {
-                        VStack(spacing: 12) {
-                            ForEach(firebaseService.friends, id: \.self) { name in
-                                let cls = getFriendClass(for: name)
-                                let lvl = getFriendLevel(for: name)
-                                let isOnline = abs(name.hashValue) % 2 == 0
-                                
-                                HStack(spacing: 14) {
-                                    // Status & Avatar Circle
-                                    ZStack(alignment: .bottomTrailing) {
-                                        Circle()
-                                            .fill(cls.themeColor.opacity(0.15))
-                                            .frame(width: 44, height: 44)
-                                            .overlay(
-                                                Image(systemName: "person.fill")
-                                                    .foregroundColor(cls.themeColor)
-                                            )
-                                            .glow(color: cls.themeColor.opacity(0.35), radius: 5)
-                                        
-                                        Circle()
-                                            .fill(isOnline ? Theme.success : Theme.textMuted)
-                                            .frame(width: 12, height: 12)
-                                            .overlay(Circle().stroke(Theme.cardBackground, lineWidth: 2))
-                                            .glow(color: isOnline ? Theme.success.opacity(0.4) : Color.clear, radius: 2)
-                                    }
-                                    
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(name)
-                                            .font(.system(.subheadline, design: .default))
-                                            .fontWeight(.black)
-                                            .foregroundColor(Theme.textPrimary)
-                                        
-                                        HStack(spacing: 8) {
-                                            Text("LVL \(lvl)")
-                                                .font(.system(size: 9, design: .monospaced))
-                                                .foregroundColor(cls.themeColor)
-                                                .fontWeight(.bold)
-                                            
-                                            Text("•")
-                                                .font(.caption2)
-                                                .foregroundColor(Theme.textMuted)
-                                            
-                                            Text(cls.rawValue.uppercased())
-                                                .font(.system(size: 9, design: .monospaced))
-                                                .foregroundColor(Theme.textSecondary)
-                                        }
-                                    }
-                                    
-                                    Spacer()
-                                    
-                                    HStack(spacing: 8) {
-                                        // Battle invite trigger
-                                        Button(action: {
-                                            // Initialize battle preparation class selections
-                                            playerClassForBattle = firebaseService.currentCharacter?.selectedClass ?? .swordsman
-                                            friendClassForBattle = cls
-                                            selectedFriendForBattle = name
-                                        }) {
-                                            Text("BATTLE")
-                                                .font(.system(size: 9, weight: .black, design: .monospaced))
-                                                .padding(.horizontal, 12)
-                                                .padding(.vertical, 8)
-                                                .background(Theme.primary.opacity(0.15))
-                                                .foregroundColor(Theme.primary)
-                                                .cornerRadius(8)
-                                                .overlay(
-                                                    RoundedRectangle(cornerRadius: 8)
-                                                        .stroke(Theme.primary.opacity(0.35), lineWidth: 1)
-                                                )
-                                        }
-                                        .buttonStyle(TactileButtonStyle())
-                                        
-                                        // Remove action
-                                        Button(action: {
-                                            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                                                firebaseService.removeFriend(name: name)
-                                                showToast("Removed \(name) from allies.", isError: false)
-                                            }
-                                        }) {
-                                            Image(systemName: "trash")
-                                                .font(.system(size: 11, weight: .bold))
-                                                .foregroundColor(Theme.danger.opacity(0.8))
-                                                .padding(8)
-                                                .background(Theme.danger.opacity(0.08))
-                                                .clipShape(RoundedRectangle(cornerRadius: 8))
-                                        }
-                                        .buttonStyle(TactileButtonStyle())
-                                    }
-                                }
-                                .padding()
-                                .background(Theme.cardBackground.opacity(0.85))
-                                .cornerRadius(16)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 16)
-                                        .stroke(Theme.border, lineWidth: 1)
-                                )
-                            }
-                        }
-                        .padding(.horizontal)
-                    }
-                    
-                    Spacer()
-                        .frame(height: 100) // tab bar offset
-                }
-            }
-            
-            // Inline Floating Toast notifications
-            if let msg = toastMsg {
-                VStack {
-                    Spacer()
-                    
-                    HStack(spacing: 10) {
-                        Image(systemName: isErrorToast ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
-                            .foregroundColor(isErrorToast ? Theme.danger : Theme.success)
-                        Text(msg)
-                            .font(.system(.caption, design: .monospaced))
-                            .fontWeight(.bold)
-                            .foregroundColor(.white)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(Color.black.opacity(0.85))
-                    .cornerRadius(20)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 20)
-                            .stroke(isErrorToast ? Theme.danger.opacity(0.4) : Theme.success.opacity(0.4), lineWidth: 1)
-                    )
-                    .shadow(color: Color.black.opacity(0.3), radius: 6, x: 0, y: 3)
-                    .padding(.bottom, 40)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .zIndex(100)
-                }
-            }
-        }
-        .sheet(isPresented: Binding(
-            get: { selectedFriendForBattle != nil },
-            set: { if !$0 { selectedFriendForBattle = nil } }
-        )) {
-            if let friendName = selectedFriendForBattle {
-                FriendBattlePrepSheet(
-                    friendName: friendName,
-                    playerClass: $playerClassForBattle,
-                    friendClass: $friendClassForBattle,
-                    onStart: {
-                        triggerBattleInvite(friendName: friendName)
-                    }
-                )
-            }
-        }
-    }
-    
-    private func performAddFriend() {
-        let name = searchName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return }
-        
-        let success = firebaseService.addFriend(name: name)
-        if success {
-            showToast("Successfully added \(name) as ally!", isError: false)
-            searchName = ""
-        } else {
-            showToast("Ally \(name) is already in your friends list.", isError: true)
-        }
-    }
-    
-    private func triggerBattleInvite(friendName: String) {
-        showToast("Challenging \(friendName) to a 1v1 Duel...", isError: false)
-        firebaseService.startFriendDuel(
-            playerClass: playerClassForBattle,
-            friendName: friendName,
-            friendClass: friendClassForBattle
-        ) { success in
-            if success {
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
-                    currentTab = 1 // Switch automatically to PvP Arena tab
-                }
-            }
-        }
-    }
-    
-    private func showToast(_ message: String, isError: Bool) {
-        toastMsg = message
-        isErrorToast = isError
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-            if toastMsg == message {
-                withAnimation {
-                    toastMsg = nil
-                }
-            }
-        }
-    }
-    
-    private func getFriendClass(for name: String) -> CharacterClass {
-        if name.lowercased().contains("healer") { return .healer }
-        if name.lowercased().contains("mage") { return .mage }
-        if name.lowercased().contains("archer") { return .archer }
-        if name.lowercased().contains("swordsman") || name.lowercased().contains("knight") { return .swordsman }
-        let choices: [CharacterClass] = [.archer, .mage, .swordsman, .healer]
-        let index = abs(name.hashValue) % choices.count
-        return choices[index]
-    }
-    
-    private func getFriendLevel(for name: String) -> Int {
-        return 5 + (abs(name.hashValue) % 15)
-    }
-}
-
 struct ClanDashboardView_Previews: PreviewProvider {
     static var previews: some View {
         ClanDashboardView(currentTab: .constant(3))
@@ -1456,117 +1058,85 @@ struct ClanDashboardView_Previews: PreviewProvider {
 struct WarResultOverlay: View {
     let result: ClanWarResult
     let onClose: () -> Void
-    
+
     var body: some View {
         ZStack {
-            Color.black.opacity(0.85).ignoresSafeArea()
-            
-            VStack(spacing: 24) {
+            Color.black.opacity(0.86).ignoresSafeArea()
+
+            VStack(spacing: 22) {
                 Text("WAR RESULTS")
-                    .font(.system(size: 32, weight: .black, design: .monospaced))
-                    .foregroundColor(result.won ? Theme.healerColor : Theme.danger)
-                    .glow(color: (result.won ? Theme.healerColor : Theme.danger).opacity(0.5), radius: 10)
-                
-                Text(result.won ? "VICTORY!" : "DEFEAT")
-                    .font(.title2)
-                    .fontWeight(.bold)
-                    .foregroundColor(.white)
-                
-                HStack(spacing: 40) {
+                    .font(.system(size: 30, weight: .black, design: .monospaced))
+                    .foregroundStyle(result.won ? Theme.kingdomGoldBright : Theme.danger)
+
+                Text(LocalizedStringKey(result.won ? "VICTORY!" : "DEFEAT"))
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(.white)
+
+                HStack(spacing: 36) {
                     VStack {
-                        Text("Us")
-                            .font(.caption)
-                            .foregroundColor(Theme.textSecondary)
+                        Text("Us").font(.caption).foregroundStyle(Theme.textSecondary)
                         Text("\(result.myScore)")
-                            .font(.title)
-                            .fontWeight(.black)
-                            .foregroundColor(result.won ? Theme.healerColor : .white)
+                            .font(.title.weight(.black))
+                            .foregroundStyle(result.won ? Theme.kingdomGoldBright : .white)
+                            .monospacedDigit()
                     }
-                    
-                    Text("VS")
-                        .font(.headline)
-                        .foregroundColor(Theme.textSecondary)
-                    
+
+                    Text("VS").font(.headline).foregroundStyle(Theme.textSecondary)
+
                     VStack {
-                        Text("Them")
-                            .font(.caption)
-                            .foregroundColor(Theme.textSecondary)
+                        Text("Them").font(.caption).foregroundStyle(Theme.textSecondary)
                         Text("\(result.oppScore)")
-                            .font(.title)
-                            .fontWeight(.black)
-                            .foregroundColor(!result.won ? Theme.healerColor : .white)
+                            .font(.title.weight(.black))
+                            .foregroundStyle(!result.won ? Theme.kingdomGoldBright : .white)
+                            .monospacedDigit()
                     }
                 }
-                .padding()
-                .background(Theme.cardBackground)
-                .cornerRadius(12)
-                
-                VStack(spacing: 12) {
+                .tavernCard(cornerRadius: 14, padding: 14, showMoss: false)
+
+                VStack(spacing: 10) {
                     Text("REWARDS")
                         .font(.headline)
-                        .foregroundColor(Theme.textSecondary)
-                    
-                    HStack(spacing: 16) {
+                        .foregroundStyle(Theme.textSecondary)
+
+                    HStack(spacing: 18) {
                         Label("+\(result.xpEarned) XP", systemImage: "star.fill")
-                            .foregroundColor(.yellow)
-                        
+                            .foregroundStyle(Theme.success)
+
                         Label("\(result.trophiesChange > 0 ? "+" : "")\(result.trophiesChange)", systemImage: "trophy.fill")
-                            .foregroundColor(Theme.healerColor)
+                            .foregroundStyle(Theme.kingdomGoldBright)
                     }
-                    .font(.system(.body, design: .monospaced))
-                    .fontWeight(.bold)
-                    
+                    .font(.system(.body, design: .monospaced).weight(.bold))
+
                     if result.clanLeveledUp {
                         Text("CLAN LEVELED UP!")
-                            .font(.subheadline)
-                            .fontWeight(.black)
-                            .foregroundColor(Theme.accent)
+                            .font(.subheadline.weight(.black))
+                            .foregroundStyle(Theme.kingdomGoldBright)
                             .padding(.top, 4)
                     }
                 }
-                .padding()
                 .frame(maxWidth: .infinity)
-                .background(Theme.cardBackground)
-                .cornerRadius(12)
-                
+                .royalCard(cornerRadius: 14, padding: 14, accentColor: Theme.kingdomGold)
+
                 if let loot = result.lootRewarded {
-                    VStack {
+                    VStack(spacing: 4) {
                         Text("WAR CHEST LOOT")
                             .font(.caption)
-                            .foregroundColor(Theme.textSecondary)
-                        
-                        Text(loot.name)
-                            .font(.headline)
-                            .foregroundColor(loot.rarity.color)
+                            .foregroundStyle(Theme.textSecondary)
+
+                        Text(LocalizedStringKey(loot.name))
+                            .font(.headline.weight(.bold))
+                            .foregroundStyle(loot.rarity.color)
                     }
-                    .padding()
                     .frame(maxWidth: .infinity)
-                    .background(Theme.cardBackground)
-                    .cornerRadius(12)
+                    .royalCard(cornerRadius: 14, padding: 14, accentColor: loot.rarity.color)
                 }
-                
-                Button(action: onClose) {
-                    Text("CLAIM")
-                        .font(.headline)
-                        .fontWeight(.black)
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                        .background(Theme.primary)
-                        .foregroundColor(.white)
-                        .cornerRadius(12)
-                }
-                .padding(.top, 16)
+
+                Button("CLAIM", action: onClose)
+                    .buttonStyle(KingdomGoldButtonStyle())
             }
-            .padding(24)
-            .background(
-                RoundedRectangle(cornerRadius: 24)
-                    .fill(Theme.background)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 24)
-                            .stroke(result.won ? Theme.healerColor : Theme.danger, lineWidth: 2)
-                    )
-            )
-            .padding(32)
+            .royalCard(cornerRadius: 24, padding: 24, accentColor: result.won ? Theme.kingdomGoldBright : Theme.danger)
+            .padding(28)
+            .readableContainer(maxWidth: 480)
         }
     }
 }
@@ -1691,79 +1261,69 @@ struct ClanTreasuryCard: View {
 
 struct ClanBuffsCard: View {
     let clan: Clan
-    
+
+    private var xpPct: Int { Int(((clan.xpMultiplier - 1.0) * 100).rounded()) }
+    private var dmgPct: Int { Int(((clan.damageMultiplier - 1.0) * 100).rounded()) }
+    private var raidHP: Int { clan.bonusRaidHP }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Image(systemName: "sparkles")
-                    .foregroundColor(Theme.primary)
+                    .foregroundStyle(Theme.kingdomGoldBright)
                     .font(.title3)
-                
+
                 Text("GUILD BUFFS")
-                    .font(.system(.subheadline, design: .monospaced))
-                    .fontWeight(.black)
-                    .foregroundColor(.white)
+                    .font(.system(.subheadline, design: .monospaced).weight(.black))
+                    .foregroundStyle(.white)
                     .tracking(1)
             }
-            
+
             VStack(spacing: 8) {
-                // Buff 1
-                HStack {
-                    Image(systemName: "bolt.fill")
-                        .foregroundColor(Theme.primary)
-                        .font(.caption)
-                    Text("CRUSADER'S EXP")
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundColor(.white)
-                    Spacer()
-                    Text("+15% XP")
-                        .font(.system(size: 10, weight: .black, design: .monospaced))
-                        .foregroundColor(Theme.success)
-                }
-                .padding(8)
-                .background(Color.white.opacity(0.05))
-                .cornerRadius(8)
-                
-                // Buff 2
-                HStack {
-                    Image(systemName: "flame.fill")
-                        .foregroundColor(Theme.warning)
-                        .font(.caption)
-                    Text("VALOROUS SWORD")
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundColor(.white)
-                    Spacer()
-                    Text("+10% DMG")
-                        .font(.system(size: 10, weight: .black, design: .monospaced))
-                        .foregroundColor(Theme.success)
-                }
-                .padding(8)
-                .background(Color.white.opacity(0.05))
-                .cornerRadius(8)
-                
-                // Buff 3
-                HStack {
-                    Image(systemName: "lock.fill")
-                        .foregroundColor(Theme.textMuted)
-                        .font(.caption)
-                    Text("CELESTIAL REGEN")
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundColor(Theme.textMuted)
-                    Spacer()
-                    Text("REQUIRES LVL 5")
-                        .font(.system(size: 8, weight: .black, design: .monospaced))
-                        .foregroundColor(Theme.textMuted)
-                }
-                .padding(8)
-                .background(Color.white.opacity(0.02))
-                .cornerRadius(8)
+                buffRow(
+                    icon: "bolt.fill",
+                    color: Theme.kingdomGoldBright,
+                    title: "TAVERN'S BLESSING",
+                    value: "+\(xpPct)% XP",
+                    unlocked: true
+                )
+                buffRow(
+                    icon: "flame.fill",
+                    color: Theme.danger,
+                    title: "WAR CRY (BOSS & DUNGEON)",
+                    value: "+\(dmgPct)% DMG",
+                    unlocked: true
+                )
+                buffRow(
+                    icon: raidHP > 0 ? "shield.fill" : "lock.fill",
+                    color: raidHP > 0 ? Theme.mossBright : Theme.textMuted,
+                    title: "CITADEL FORTITUDE",
+                    value: raidHP > 0 ? "+\(raidHP) RAID HP" : "REQUIRES LVL 3",
+                    unlocked: raidHP > 0
+                )
             }
         }
-        .padding(14)
-        .background(Theme.secondaryCard.opacity(0.85))
-        .cornerRadius(14)
-        .dndBorder()
+        .tavernCard(cornerRadius: 16, padding: 14, accentColor: Theme.kingdomGold, showMoss: true)
         .padding(.horizontal)
+    }
+
+    @ViewBuilder
+    private func buffRow(icon: String, color: Color, title: String, value: String, unlocked: Bool) -> some View {
+        HStack {
+            Image(systemName: icon)
+                .foregroundStyle(color)
+                .font(.caption.weight(.bold))
+            Text(LocalizedStringKey(title))
+                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                .foregroundStyle(unlocked ? .white : Theme.textMuted)
+            Spacer()
+            Text(LocalizedStringKey(value))
+                .font(.system(size: 11, weight: .black, design: .monospaced))
+                .foregroundStyle(unlocked ? Theme.success : Theme.textMuted)
+        }
+        .padding(10)
+        .background(Color.white.opacity(unlocked ? 0.06 : 0.02))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
 
@@ -1771,73 +1331,102 @@ struct ClanBuffsCard: View {
 
 struct ClanRaidBossCard: View {
     let clan: Clan
+    @ObservedObject private var firebaseService = FirebaseService.shared
+    @State private var claimFeedback: String? = nil
 
     private let dailyTargetReps = 500
+    private var completedCycles: Int { clan.totalReps / dailyTargetReps }
+    private var claimedCycles: Int { firebaseService.currentCharacter?.unwrappedClaimedClanCycles ?? 0 }
+    private var unclaimedCycles: Int { max(0, completedCycles - claimedCycles) }
     private var cycleReps: Int { clan.totalReps % dailyTargetReps }
     private var bossMaxHP: Int { dailyTargetReps * 400 }
     private var bossRemainingHP: Int { max(0, bossMaxHP - (cycleReps * 400)) }
-    private var bossHPFraction: Double { Double(bossRemainingHP) / Double(max(1, bossMaxHP)) }
-    
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Image(systemName: "flame.circle.fill")
-                    .foregroundColor(Theme.danger)
+                    .foregroundStyle(Theme.danger)
                     .font(.title3)
-                
+
                 Text("GUILD DAILY BOSS RAID")
-                    .font(.system(.subheadline, design: .monospaced))
-                    .fontWeight(.black)
-                    .foregroundColor(.white)
+                    .font(.system(.subheadline, design: .monospaced).weight(.black))
+                    .foregroundStyle(.white)
                     .tracking(1)
             }
-            
+
             HStack(spacing: 14) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Theme.danger.opacity(0.14))
-                        .frame(width: 56, height: 56)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .stroke(Theme.danger.opacity(0.4), lineWidth: 1)
-                        )
-                    Image("boss_ice_colossus")
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: 52, height: 52)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-                .glow(color: Theme.danger.opacity(0.35), radius: 6)
-                
-                VStack(alignment: .leading, spacing: 5) {
+                Image("boss_ice_colossus")
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 56, height: 56)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(Theme.danger.opacity(0.5), lineWidth: 1.2)
+                    )
+
+                VStack(alignment: .leading, spacing: 6) {
                     Text("ICE DRAGON OVERLORD")
-                        .font(.system(size: 12, weight: .black, design: .rounded))
-                        .foregroundColor(Theme.textPrimary)
-                    
+                        .font(.system(size: 13, weight: .black, design: .rounded))
+                        .foregroundStyle(Theme.textPrimary)
+
                     Text("HP: \(bossRemainingHP) / \(bossMaxHP)")
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundColor(Theme.textSecondary)
-                    
-                    RPGAnimatedProgressBar(
-                        progress: bossHPFraction,
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .foregroundStyle(Theme.textSecondary)
+                        .monospacedDigit()
+
+                    CombatHealthBarView(
+                        currentHP: bossRemainingHP,
+                        maxHP: max(1, bossMaxHP),
                         colors: [Theme.danger, Color(hex: "F97316")],
-                        height: 6
+                        height: 8
                     )
                 }
             }
-            
+
             HStack {
                 Text("Cycle Clan Reps:")
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundColor(Theme.textSecondary)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(Theme.textSecondary)
                 Spacer()
                 Text("\(cycleReps) / \(dailyTargetReps) Reps")
-                    .font(.system(size: 10, weight: .black, design: .monospaced))
-                    .foregroundColor(Theme.cyan)
+                    .font(.system(size: 11, weight: .black, design: .monospaced))
+                    .foregroundStyle(Theme.kingdomGoldBright)
+                    .monospacedDigit()
+            }
+
+            if unclaimedCycles > 0 {
+                Button(action: {
+                    if firebaseService.claimClanBossCycleReward() {
+                        HapticManager.success()
+                        claimFeedback = "+500 XP · +150 Gold Claimed!"
+                    }
+                }) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "shippingbox.fill")
+                        Text("CLAIM BOSS CHEST (\(unclaimedCycles)) · +500 XP +150g")
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                }
+                .buttonStyle(KingdomGoldButtonStyle(verticalPadding: 11))
+                .overlay {
+                    RoyalSheenOverlay(cornerRadius: 16, ambientPeriodSeconds: 2.6)
+                }
+            } else {
+                Text("Next Boss Chest in \(dailyTargetReps - cycleReps) guild reps (+500 XP · +150g)")
+                    .font(.system(size: 11, design: .rounded))
+                    .foregroundStyle(Theme.textMuted)
+            }
+
+            if let fb = claimFeedback {
+                Text(fb)
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .foregroundStyle(Theme.success)
             }
         }
-        .obsidianCard(cornerRadius: 18, padding: 16, accentColor: Theme.danger)
-        .dndBorder(color: Theme.danger.opacity(0.45), length: 12, lineWidth: 1.4)
+        .tavernCard(cornerRadius: 18, padding: 16, accentColor: Theme.danger, showMoss: false)
         .padding(.horizontal)
     }
 }
@@ -1845,9 +1434,10 @@ struct ClanRaidBossCard: View {
 // MARK: - Clan Tavern Scene Components
 
 struct TavernFireplace: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var flameScale: CGFloat = 1.0
     @State private var sparks: [SparkParticle] = []
-    
+
     struct SparkParticle: Identifiable {
         let id = UUID()
         var x: CGFloat
@@ -1855,10 +1445,9 @@ struct TavernFireplace: View {
         var scale: CGFloat
         var opacity: Double
     }
-    
+
     var body: some View {
         ZStack {
-            // Logs structure
             HStack(spacing: -3) {
                 RoundedRectangle(cornerRadius: 1.5)
                     .fill(Color(hex: "4E342E"))
@@ -1870,28 +1459,17 @@ struct TavernFireplace: View {
                     .rotationEffect(.degrees(15))
             }
             .offset(y: 10)
-            
-            // Fire ambient glowing leak
+
             Circle()
-                .fill(Color.orange.opacity(0.35))
-                .frame(width: 48, height: 48)
-                .blur(radius: 6)
+                .fill(Color.orange.opacity(0.32))
+                .frame(width: 44, height: 44)
                 .scaleEffect(flameScale)
-            
-            // Outer fire core
-            Circle()
-                .fill(Color.red.opacity(0.2))
-                .frame(width: 60, height: 60)
-                .blur(radius: 8)
-                .scaleEffect(flameScale * 1.1)
-            
-            // Flame emoji
+
             Text("🔥")
                 .font(.title2)
                 .scaleEffect(flameScale)
                 .offset(y: 2)
-            
-            // Rising sparks particle simulation
+
             ForEach(sparks) { spark in
                 Circle()
                     .fill(Color(hex: "FFB300").opacity(spark.opacity))
@@ -1899,13 +1477,14 @@ struct TavernFireplace: View {
                     .offset(x: spark.x, y: spark.y)
             }
         }
-        .onAppear {
-            withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) {
-                flameScale = 1.15
+        .task {
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 0.85).repeatForever(autoreverses: true)) {
+                flameScale = 1.12
             }
-            
-            // Emit sparks on timer
-            Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { _ in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(180))
+                guard !Task.isCancelled else { break }
                 let newSpark = SparkParticle(
                     x: CGFloat.random(in: -8...8),
                     y: 8,
@@ -1913,14 +1492,13 @@ struct TavernFireplace: View {
                     opacity: 1.0
                 )
                 sparks.append(newSpark)
-                if sparks.count > 12 {
+                if sparks.count > 10 {
                     sparks.removeFirst()
                 }
-                
                 if let idx = sparks.firstIndex(where: { $0.id == newSpark.id }) {
                     withAnimation(.easeOut(duration: 0.75)) {
-                        sparks[idx].y = -CGFloat.random(in: 25...45)
-                        sparks[idx].x += CGFloat.random(in: -12...12)
+                        sparks[idx].y = -CGFloat.random(in: 22...42)
+                        sparks[idx].x += CGFloat.random(in: -10...10)
                         sparks[idx].opacity = 0.0
                     }
                 }

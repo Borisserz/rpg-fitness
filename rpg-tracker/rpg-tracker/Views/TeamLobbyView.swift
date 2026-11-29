@@ -4,100 +4,93 @@ struct TeamLobbyView: View {
     @EnvironmentObject var multiplayerService: MultiplayerService
     @EnvironmentObject var firebaseService: FirebaseService
     @Environment(\.dismiss) private var dismiss
-    
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var onBattleStarted: () -> Void
-    
-    @State private var countdown: Int = 20
+
+    @State private var countdown: Int = 10
     @State private var countdownTimer: Timer?
-    @State private var showingStartPulse = false
-    
-    private var myChar: Character? { firebaseService.currentCharacter }
-    
+
     var body: some View {
         ZStack {
-            // Background
-            AnimatedBackgroundView(backgroundType: .arena)
-            
-            VStack(spacing: 0) {
-                // Header
-                VStack(spacing: 6) {
-                    Text("3V3 TEAM LOBBY")
-                        .font(.system(size: 11, weight: .black, design: .monospaced))
-                        .foregroundStyle(Theme.warning.opacity(0.8))
-                        .tracking(3)
-                    Text("WAITING FOR YOUR SQUAD")
-                        .font(.system(.title3, design: .monospaced))
-                        .fontWeight(.black)
-                        .foregroundStyle(Theme.textPrimary)
-                }
-                .padding(.top, 60)
-                .padding(.bottom, 36)
-                
-                // Team Slots
-                VStack(spacing: 16) {
-                    ForEach(multiplayerService.teamLobbySlots) { slot in
-                        TeamSlotCard(slot: slot)
+            AnimatedBackgroundView(backgroundType: .arena, isAnimated: false)
+
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 0) {
+                    VStack(spacing: 6) {
+                        Text("3V3 TEAM LOBBY")
+                            .font(.system(size: 11, weight: .black, design: .monospaced))
+                            .foregroundStyle(Theme.kingdomGoldBright)
+                            .tracking(3)
+                        Text("WAITING FOR YOUR SQUAD")
+                            .font(.system(.title3, design: .monospaced).weight(.black))
+                            .foregroundStyle(Theme.textPrimary)
                     }
-                    
-                    // Empty placeholder slots
-                    let filledCount = multiplayerService.teamLobbySlots.count
-                    ForEach(filledCount..<3, id: \.self) { _ in
-                        BotSlotCard(countdown: countdown)
-                    }
-                }
-                .padding(.horizontal, 24)
-                
-                Spacer()
-                
-                // Bot countdown info
-                VStack(spacing: 6) {
-                    Text("Empty slots fill with bots in")
-                        .font(.system(size: 12, weight: .medium, design: .monospaced))
-                        .foregroundStyle(Theme.textSecondary)
-                    Text("\(countdown)s")
-                        .font(.system(size: 32, weight: .black, design: .monospaced))
-                        .foregroundStyle(countdown <= 5 ? Theme.warning : Theme.textPrimary)
-                        .contentTransition(.numericText())
-                        .animation(.spring, value: countdown)
-                }
-                .padding(.bottom, 24)
-                
-                // Buttons
-                VStack(spacing: 12) {
-                    Button {
-                        HapticManager.heavy()
-                        startBattle()
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "bolt.fill")
-                            Text("START BATTLE NOW")
-                                .tracking(1.0)
+                    .padding(.top, 36)
+                    .padding(.bottom, 26)
+
+                    VStack(spacing: 14) {
+                        ForEach(multiplayerService.teamLobbySlots) { slot in
+                            TeamSlotCard(slot: slot)
+                        }
+
+                        let filledCount = min(3, multiplayerService.teamLobbySlots.count)
+                        ForEach(filledCount..<3, id: \.self) { _ in
+                            BotSlotCard(countdown: countdown)
                         }
                     }
-                    .buttonStyle(RPGPrimaryButtonStyle(colors: [Theme.gold, Color(hex: "EA580C")], textColor: .black))
-                    
-                    Button {
-                        cancelLobby()
-                    } label: {
-                        Text("Cancel Lobby")
+                    .padding(.horizontal, 20)
+
+                    VStack(spacing: 6) {
+                        Text("Empty slots fill with bots in")
+                            .font(.system(size: 12, weight: .medium, design: .monospaced))
+                            .foregroundStyle(Theme.textSecondary)
+                        Text("\(countdown)s")
+                            .font(.system(size: 32, weight: .black, design: .monospaced))
+                            .foregroundStyle(countdown <= 5 ? Theme.warning : Theme.kingdomGoldBright)
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                            .animation(reduceMotion ? nil : Theme.Motion.snappy, value: countdown)
                     }
-                    .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger))
+                    .padding(.vertical, 26)
+
+                    VStack(spacing: 12) {
+                        Button {
+                            HapticManager.heavy()
+                            startBattle()
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "bolt.fill")
+                                Text("START BATTLE NOW")
+                                    .tracking(1.0)
+                            }
+                        }
+                        .buttonStyle(KingdomGoldButtonStyle())
+
+                        Button("Cancel Lobby", action: cancelLobby)
+                            .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger, biome: .tavernMoss))
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 110)
                 }
-                .padding(.horizontal, 24)
-                .padding(.bottom, 48)
+                .readableContainer(maxWidth: 520)
             }
         }
         .onAppear { startCountdown() }
-        .onDisappear { countdownTimer?.invalidate() }
+        .onDisappear {
+            countdownTimer?.invalidate()
+            countdownTimer = nil
+        }
         .onChange(of: multiplayerService.activeBattle) { _, battle in
             if battle != nil {
                 countdownTimer?.invalidate()
+                countdownTimer = nil
                 dismiss()
                 onBattleStarted()
             }
         }
     }
-    
+
     private func startCountdown() {
         countdown = 10
         countdownTimer?.invalidate()
@@ -111,81 +104,75 @@ struct TeamLobbyView: View {
                 }
             }
         }
-        // Pulse animation
-        withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) {
-            showingStartPulse = true
-        }
     }
-    
+
     private func startBattle() {
         countdownTimer?.invalidate()
+        countdownTimer = nil
         multiplayerService.startTeamBattleFromLobby()
     }
-    
+
     private func cancelLobby() {
         countdownTimer?.invalidate()
+        countdownTimer = nil
         multiplayerService.leaveMatch()
         dismiss()
     }
 }
 
-// MARK: - Team Slot Card
 struct TeamSlotCard: View {
     let slot: TeamSlot
-    
+
     var body: some View {
         HStack(spacing: 14) {
-            // Status icon
             ZStack {
                 Circle()
-                    .fill(statusColor.opacity(0.15))
+                    .fill(statusColor.opacity(0.16))
                     .frame(width: 48, height: 48)
                 Image(systemName: statusIcon)
                     .font(.title3.bold())
                     .foregroundStyle(statusColor)
             }
-            
+
             VStack(alignment: .leading, spacing: 3) {
                 Text(slot.displayName)
-                    .font(.system(.subheadline, design: .default))
-                    .fontWeight(.bold)
+                    .font(.subheadline.weight(.bold))
                     .foregroundStyle(Theme.textPrimary)
                 Text(statusLabel)
                     .font(.system(size: 11, weight: .medium, design: .monospaced))
                     .foregroundStyle(statusColor)
             }
-            
+
             Spacer()
-            
-            // Class badge for joined members
+
             if case .joined(_, _, let cls) = slot.state {
-                Text(cls.rawValue.uppercased())
-                    .font(.system(size: 9, weight: .black, design: .monospaced))
+                Text(LocalizedStringKey(cls.rawValue.uppercased()))
+                    .font(.system(size: 10, weight: .black, design: .monospaced))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
                     .background(cls.themeColor)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
-            
+
             if case .me = slot.state {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.title3)
-                    .foregroundStyle(.green)
+                    .foregroundStyle(Theme.success)
             }
         }
-        .obsidianCard(cornerRadius: 16, padding: 16, accentColor: statusColor)
+        .tavernCard(cornerRadius: 16, padding: 16, accentColor: statusColor, showMoss: false)
     }
-    
+
     private var statusColor: Color {
         switch slot.state {
-        case .me: return .green
+        case .me: return Theme.success
         case .invited: return Theme.warning
-        case .joined: return .green
+        case .joined: return Theme.success
         case .bot: return Theme.textSecondary
         }
     }
-    
+
     private var statusIcon: String {
         switch slot.state {
         case .me: return "person.fill.checkmark"
@@ -194,7 +181,7 @@ struct TeamSlotCard: View {
         case .bot: return "cpu.fill"
         }
     }
-    
+
     private var statusLabel: String {
         switch slot.state {
         case .me: return "YOU • READY"
@@ -205,40 +192,38 @@ struct TeamSlotCard: View {
     }
 }
 
-// MARK: - Bot Slot Card (empty slot)
 struct BotSlotCard: View {
     let countdown: Int
-    
+
     var body: some View {
         HStack(spacing: 14) {
             ZStack {
                 Circle()
-                    .fill(Theme.textSecondary.opacity(0.1))
+                    .fill(Theme.textMuted.opacity(0.12))
                     .frame(width: 48, height: 48)
                 Image(systemName: "cpu.fill")
                     .font(.title3.bold())
-                    .foregroundStyle(Theme.textSecondary.opacity(0.6))
+                    .foregroundStyle(Theme.textMuted)
             }
-            
+
             VStack(alignment: .leading, spacing: 3) {
                 Text("Empty Slot")
-                    .font(.system(.subheadline, design: .default))
-                    .fontWeight(.bold)
-                    .foregroundStyle(Theme.textSecondary.opacity(0.6))
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(Theme.textSecondary)
                 Text("BOT IN \(countdown)S")
                     .font(.system(size: 11, weight: .medium, design: .monospaced))
-                    .foregroundStyle(Theme.textSecondary.opacity(0.5))
+                    .foregroundStyle(Theme.textMuted)
                     .contentTransition(.numericText())
             }
-            
+
             Spacer()
         }
         .padding(16)
-        .background(ObsidianSurfaceBackground(cornerRadius: 16, opacity: 0.72))
+        .background(ObsidianSurfaceBackground(cornerRadius: 16, opacity: 0.78, biome: .tavernMoss))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [6, 4]))
-                .foregroundColor(Theme.borderHighlight.opacity(0.4))
+                .foregroundStyle(Theme.border)
         )
     }
 }

@@ -12,88 +12,165 @@ struct FitRPGWidgetBundle: WidgetBundle {
 
 extension View {
     @ViewBuilder func widgetBackground(_ backgroundView: some View) -> some View {
-        if #available(iOS 17.0, *) {
-            self.containerBackground(for: .widget) {
-                backgroundView
-            }
-        } else {
-            self.background(backgroundView)
+        self.containerBackground(for: .widget) {
+            backgroundView
         }
     }
 }
 
 struct CharacterProgressProvider: TimelineProvider {
     func placeholder(in context: Context) -> CharacterProgressEntry {
-        CharacterProgressEntry(date: Date(), level: 5, xp: 250, nextLevelXp: 500, gold: 120, className: "MAGE", color: .blue)
+        CharacterProgressEntry(
+            date: Date(),
+            username: "Tavern Hero",
+            level: 5,
+            xp: 320,
+            nextLevelXp: 750,
+            gold: 240,
+            streakDays: 4,
+            className: "SWORDSMAN",
+            color: Color(red: 0.91, green: 0.76, blue: 0.35)
+        )
     }
 
     func getSnapshot(in context: Context, completion: @escaping (CharacterProgressEntry) -> Void) {
-        let entry = CharacterProgressEntry(date: Date(), level: 5, xp: 250, nextLevelXp: 500, gold: 120, className: "MAGE", color: .blue)
-        completion(entry)
+        completion(loadLiveOrFallbackEntry())
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<CharacterProgressEntry>) -> Void) {
-        // AppGroup user defaults should be used here, but we will use placeholders until configured
-        let entry = CharacterProgressEntry(
+        let entry = loadLiveOrFallbackEntry()
+        let nextRefresh = Date().addingTimeInterval(1800)
+        let timeline = Timeline(entries: [entry], policy: .after(nextRefresh))
+        completion(timeline)
+    }
+
+    private func loadLiveOrFallbackEntry() -> CharacterProgressEntry {
+        if let snap = SharedWidgetStore.load() {
+            return CharacterProgressEntry(
+                date: Date(),
+                username: snap.username,
+                level: snap.level,
+                xp: snap.xp,
+                nextLevelXp: max(1, snap.nextLevelXP),
+                gold: snap.gold,
+                streakDays: snap.streakDays,
+                className: snap.className.uppercased(),
+                color: classTint(for: snap.className)
+            )
+        }
+        return CharacterProgressEntry(
             date: Date(),
+            username: "FitnessHero",
             level: 1,
             xp: 0,
-            nextLevelXp: 100,
+            nextLevelXp: 150,
             gold: 0,
-            className: "HERO",
-            color: .green
+            streakDays: 0,
+            className: "ARCHER",
+            color: Color(red: 0.19, green: 0.65, blue: 0.43)
         )
-        let timeline = Timeline(entries: [entry], policy: .atEnd)
-        completion(timeline)
+    }
+
+    private func classTint(for rawClass: String) -> Color {
+        switch rawClass.lowercased() {
+        case "archer": return Color(red: 0.19, green: 0.65, blue: 0.43)
+        case "mage": return Color(red: 0.56, green: 0.49, blue: 0.92)
+        case "healer": return Color(red: 0.91, green: 0.76, blue: 0.35)
+        default: return Color(red: 0.88, green: 0.34, blue: 0.28)
+        }
     }
 }
 
 struct CharacterProgressEntry: TimelineEntry {
     let date: Date
+    let username: String
     let level: Int
     let xp: Int
     let nextLevelXp: Int
     let gold: Int
+    let streakDays: Int
     let className: String
     let color: Color
 }
 
-struct CharacterProgressWidgetEntryView : View {
+struct CharacterProgressWidgetEntryView: View {
     var entry: CharacterProgressProvider.Entry
+
+    private var xpRatio: Double {
+        min(1.0, max(0.0, Double(entry.xp) / Double(max(1, entry.nextLevelXp))))
+    }
+
+    private let kingdomGold = Color(red: 0.95, green: 0.80, blue: 0.40)
+    private let tavernWoodDark = Color(red: 0.08, green: 0.065, blue: 0.055)
+    private let tavernWoodWarm = Color(red: 0.15, green: 0.11, blue: 0.09)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("LEVEL \(entry.level) \(entry.className)")
-                .font(.system(size: 14, weight: .black, design: .monospaced))
-                .foregroundColor(.white)
-            
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(Color.black.opacity(0.6))
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(entry.color)
-                        .frame(width: CGFloat(entry.xp) / CGFloat(max(1, entry.nextLevelXp)) * geo.size.width)
+            HStack {
+                Text("LV \(entry.level) \(entry.className)")
+                    .font(.system(size: 12, weight: .black, design: .monospaced))
+                    .foregroundStyle(kingdomGold)
+                    .lineLimit(1)
+
+                Spacer()
+
+                if entry.streakDays > 0 {
+                    HStack(spacing: 3) {
+                        Image(systemName: "flame.fill")
+                            .font(.system(size: 10))
+                        Text("\(entry.streakDays)d")
+                            .font(.system(size: 10, weight: .black, design: .monospaced))
+                    }
+                    .foregroundStyle(Color.orange)
                 }
             }
-            .frame(height: 10)
-            
+
+            Text(entry.username)
+                .font(.system(size: 15, weight: .black, design: .rounded))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.black.opacity(0.65))
+                Capsule()
+                    .fill(
+                        LinearGradient(
+                            colors: [entry.color, kingdomGold],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                    .scaleEffect(x: xpRatio > 0 ? max(0.03, xpRatio) : 0.0, y: 1.0, anchor: .leading)
+            }
+            .frame(height: 8)
+            .clipShape(Capsule())
+
             Text("\(entry.xp) / \(entry.nextLevelXp) XP")
                 .font(.system(size: 10, weight: .bold, design: .monospaced))
-                .foregroundColor(.gray)
-            
-            HStack(spacing: 4) {
-                Image(systemName: "centsign.circle.fill")
-                    .foregroundColor(.yellow)
+                .foregroundStyle(Color.white.opacity(0.7))
+                .monospacedDigit()
+
+            Spacer(minLength: 2)
+
+            HStack(spacing: 5) {
+                Image(systemName: "dollarsign.circle.fill")
+                    .foregroundStyle(kingdomGold)
                     .font(.system(size: 12))
                 Text("\(entry.gold) GOLD")
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .foregroundColor(.yellow)
+                    .font(.system(size: 11, weight: .black, design: .monospaced))
+                    .foregroundStyle(kingdomGold)
+                    .monospacedDigit()
             }
-            .padding(.top, 4)
         }
-        .padding()
-        .widgetBackground(Color(red: 0.1, green: 0.1, blue: 0.15))
+        .padding(14)
+        .widgetBackground(
+            LinearGradient(
+                colors: [tavernWoodWarm, tavernWoodDark],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        )
     }
 }
 
@@ -105,7 +182,7 @@ struct CharacterProgressWidget: Widget {
             CharacterProgressWidgetEntryView(entry: entry)
         }
         .configurationDisplayName("Character Progress")
-        .description("Track your RPG Fitness character's level and XP.")
+        .description("Track your RPG Fitness hero's level, XP, streak, and gold.")
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
@@ -113,27 +190,25 @@ struct CharacterProgressWidget: Widget {
 struct FitRPGLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: FitRPGLiveActivityAttributes.self) { context in
-            // Lock Screen UI
             LiveActivityLockScreenView(context: context)
         } dynamicIsland: { context in
             DynamicIsland {
-                // Expanded region
                 DynamicIslandExpandedRegion(.leading) {
                     VStack(alignment: .leading) {
                         HStack(spacing: 4) {
                             Image(systemName: "figure.strengthtraining.functional")
-                                .foregroundColor(.green)
+                                .foregroundStyle(.green)
                             Text(context.attributes.exerciseName.uppercased())
                                 .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                .foregroundColor(.gray)
+                                .foregroundStyle(.gray)
                         }
                         Spacer()
                         Text("\(context.state.repCount)")
                             .font(.system(size: 26, weight: .black, design: .monospaced))
-                            .foregroundColor(.white)
+                            .foregroundStyle(.white)
                         Text("REPS")
-                            .font(.system(size: 8, weight: .bold))
-                            .foregroundColor(.gray)
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.gray)
                     }
                     .padding(.leading, 8)
                 }
@@ -142,19 +217,19 @@ struct FitRPGLiveActivity: Widget {
                         if let bossName = context.attributes.bossName {
                             Text(bossName.uppercased())
                                 .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                .foregroundColor(.red)
+                                .foregroundStyle(.red)
                             Spacer()
                             Text("\(context.state.bossCurrentHP) HP")
                                 .font(.system(size: 14, weight: .bold, design: .monospaced))
-                                .foregroundColor(.white)
+                                .foregroundStyle(.white)
                         } else {
                             Text("TRAINING")
                                 .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                .foregroundColor(.green)
+                                .foregroundStyle(.green)
                             Spacer()
                             Text("PRACTICE")
                                 .font(.system(size: 14, weight: .bold, design: .monospaced))
-                                .foregroundColor(.white)
+                                .foregroundStyle(.white)
                         }
                     }
                     .padding(.trailing, 8)
@@ -169,12 +244,12 @@ struct FitRPGLiveActivity: Widget {
                         }
                         HStack {
                             Text("Time remaining:")
-                                .font(.system(size: 9))
-                                .foregroundColor(.gray)
+                                .font(.system(size: 10))
+                                .foregroundStyle(.gray)
                             Spacer()
                             Text(context.state.endDate, style: .timer)
                                 .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                .foregroundColor(.white)
+                                .foregroundStyle(.white)
                         }
                     }
                     .padding(.horizontal, 8)
@@ -182,7 +257,7 @@ struct FitRPGLiveActivity: Widget {
             } compactLeading: {
                 HStack(spacing: 4) {
                     Image(systemName: "figure.strengthtraining.functional")
-                        .foregroundColor(.green)
+                        .foregroundStyle(.green)
                         .font(.system(size: 11))
                     Text("\(context.state.repCount)")
                         .font(.system(size: 12, weight: .black, design: .monospaced))
@@ -191,22 +266,22 @@ struct FitRPGLiveActivity: Widget {
                 if context.state.bossMaxHP > 0 {
                     HStack(spacing: 3) {
                         Image(systemName: "heart.fill")
-                            .foregroundColor(.red)
+                            .foregroundStyle(.red)
                             .font(.system(size: 10))
                         let hpPercent = Int((Double(context.state.bossCurrentHP) / Double(context.state.bossMaxHP)) * 100)
                         Text("\(hpPercent)%")
                             .font(.system(size: 11, weight: .bold, design: .monospaced))
-                            .foregroundColor(.red)
+                            .foregroundStyle(.red)
                     }
                 } else {
                     Text("FIT")
                         .font(.system(size: 11, weight: .black, design: .monospaced))
-                        .foregroundColor(.green)
+                        .foregroundStyle(.green)
                 }
             } minimal: {
                 Text("\(context.state.repCount)")
                     .font(.system(size: 11, weight: .black, design: .monospaced))
-                    .foregroundColor(.green)
+                    .foregroundStyle(.green)
             }
         }
     }
@@ -214,46 +289,46 @@ struct FitRPGLiveActivity: Widget {
 
 struct LiveActivityLockScreenView: View {
     let context: ActivityViewContext<FitRPGLiveActivityAttributes>
-    
+
     var body: some View {
         VStack(spacing: 12) {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(context.attributes.exerciseName.uppercased())
                         .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundColor(.green)
+                        .foregroundStyle(.green)
                     Text("\(context.state.repCount)")
                         .font(.system(size: 32, weight: .black, design: .monospaced))
-                        .foregroundColor(.white)
+                        .foregroundStyle(.white)
                     Text("REPS COMPLETED")
                         .font(.system(size: 9, weight: .bold))
-                        .foregroundColor(.gray)
+                        .foregroundStyle(.gray)
                 }
-                
+
                 Spacer()
-                
+
                 VStack(alignment: .trailing, spacing: 4) {
                     if let bossName = context.attributes.bossName {
                         Text(bossName.uppercased())
                             .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .foregroundColor(.red)
+                            .foregroundStyle(.red)
                         Text("\(context.state.bossCurrentHP) / \(context.state.bossMaxHP)")
                             .font(.system(size: 18, weight: .black, design: .monospaced))
-                            .foregroundColor(.white)
+                            .foregroundStyle(.white)
                         Text("BOSS HEALTH")
                             .font(.system(size: 9, weight: .bold))
-                            .foregroundColor(.gray)
+                            .foregroundStyle(.gray)
                     } else {
                         Text("TRAINING ACTIVE")
                             .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .foregroundColor(.green)
+                            .foregroundStyle(.green)
                         Text("FREE MODE")
                             .font(.system(size: 18, weight: .black, design: .monospaced))
-                            .foregroundColor(.white)
+                            .foregroundStyle(.white)
                     }
                 }
             }
-            
+
             if context.state.bossMaxHP > 0 {
                 let hpProgress = Double(context.state.bossCurrentHP) / Double(context.state.bossMaxHP)
                 ProgressView(value: max(0, min(1, hpProgress)))
@@ -262,6 +337,6 @@ struct LiveActivityLockScreenView: View {
             }
         }
         .padding(16)
-        .background(Color(red: 0.08, green: 0.09, blue: 0.13))
+        .background(Color(red: 0.08, green: 0.07, blue: 0.06))
     }
 }

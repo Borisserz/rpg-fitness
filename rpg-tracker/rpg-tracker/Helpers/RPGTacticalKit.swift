@@ -54,6 +54,7 @@ struct TavernMossDrapeOverlay: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var reboundOffset: CGFloat = 0
+    @State private var shakeX: CGFloat = 0
 
     var body: some View {
         GeometryReader { geo in
@@ -95,21 +96,26 @@ struct TavernMossDrapeOverlay: View {
                 .frame(maxWidth: .infinity, alignment: .topTrailing)
                 .padding(.trailing, max(8, cornerRadius * 0.55))
             }
-            .scaleEffect(x: 1.0, y: (!reduceMotion && isPressed) ? 0.76 : 1.0, anchor: .top)
-            .offset(y: (!reduceMotion && isPressed) ? 1.5 : reboundOffset)
+            .scaleEffect(x: 1.0, y: (!reduceMotion && isPressed) ? 0.72 : 1.0, anchor: .top)
+            .offset(x: shakeX, y: (!reduceMotion && isPressed) ? 2.0 : reboundOffset)
             .animation(reduceMotion ? nil : .spring(duration: 0.26, bounce: 0.36), value: isPressed)
             .overlay(alignment: .top) {
-                if !reduceMotion && shedTrigger > 0 {
+                if !reduceMotion {
                     MossShedBurstLayer(trigger: shedTrigger, cornerRadius: cornerRadius, density: density)
                 }
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .onChange(of: shedTrigger) { _, _ in
-            guard !reduceMotion else { return }
-            reboundOffset = -1.5
-            withAnimation(.spring(duration: 0.34, bounce: 0.4)) {
+        .onChange(of: shedTrigger) { _, newVal in
+            guard !reduceMotion, newVal > 0 else { return }
+            reboundOffset = -2.0
+            shakeX = -3.0
+            withAnimation(.spring(duration: 0.12, bounce: 0.5)) {
+                shakeX = 2.5
+            }
+            withAnimation(.spring(duration: 0.28, bounce: 0.45).delay(0.08)) {
+                shakeX = 0
                 reboundOffset = 0
             }
         }
@@ -130,7 +136,7 @@ struct MossShedBurstLayer: View {
     @State private var waves: [MossBurstWave] = []
     @State private var isAnimating: Bool = false
 
-    private let particleLifetime: TimeInterval = 0.72
+    private let particleLifetime: TimeInterval = 0.85
 
     var body: some View {
         Group {
@@ -141,7 +147,7 @@ struct MossShedBurstLayer: View {
                         drawParticles(ctx: &ctx, size: size, now: now)
                     }
                     .task(id: waves.last?.id) {
-                        try? await Task.sleep(for: .milliseconds(760))
+                        try? await Task.sleep(for: .milliseconds(900))
                         let cutoff = Date().timeIntervalSinceReferenceDate - particleLifetime
                         waves.removeAll { $0.startTime < cutoff }
                         if waves.isEmpty {
@@ -151,52 +157,54 @@ struct MossShedBurstLayer: View {
                 }
             }
         }
-        .frame(height: 58)
+        .frame(height: 112)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .onChange(of: trigger) { _, newVal in
+        .onChange(of: trigger, initial: true) { _, newVal in
+            guard newVal > 0 else { return }
             let now = Date().timeIntervalSinceReferenceDate
             let cutoff = now - particleLifetime
             waves.removeAll { $0.startTime < cutoff }
             waves.append(MossBurstWave(id: newVal, startTime: now))
-            if waves.count > 3 {
-                waves.removeFirst(waves.count - 3)
+            if waves.count > 4 {
+                waves.removeFirst(waves.count - 4)
             }
             isAnimating = true
         }
     }
 
     private func drawParticles(ctx: inout GraphicsContext, size: CGSize, now: TimeInterval) {
-        let count = max(6, Int(round(9 * density)))
-        let leftZone = max(12, cornerRadius * 0.6)
-        let rightZoneStart = max(leftZone + 30, size.width - leftZone - min(54, size.width * 0.22))
+        let count = max(14, Int(round(18 * density)))
+        let leftZone = max(10, cornerRadius * 0.5)
+        let rightZoneStart = max(leftZone + 30, size.width - leftZone - min(68, size.width * 0.28))
 
         for wave in waves {
             let age = now - wave.startTime
             guard age >= 0 && age <= particleLifetime else { continue }
             let t = age / particleLifetime
-            let alpha = (1.0 - t) * (1.0 - t * 0.35)
+            let alpha = (1.0 - t * t)
 
             for i in 0..<count {
                 let hash = ((wave.id &* 73) &+ (i &* 31))
                 let fromLeft = (i % 3 != 2)
                 let frac = CGFloat(abs(hash % 100)) / 100.0
                 let originX: CGFloat = fromLeft
-                    ? leftZone + frac * min(78, size.width * 0.32)
-                    : rightZoneStart + frac * min(54, size.width * 0.22)
-                let originY: CGFloat = 5 + CGFloat(i % 4) * 2.0
+                    ? leftZone + frac * min(88, size.width * 0.36)
+                    : rightZoneStart + frac * min(64, size.width * 0.26)
+                let originY: CGFloat = 6 + CGFloat(i % 4) * 2.5
 
-                let sway = sin(CGFloat(t) * 7.5 + CGFloat(i) * 1.4) * (4.0 + CGFloat(i % 3) * 1.8)
-                let dropDist = CGFloat(24 + (abs(hash / 7) % 24)) * CGFloat(1.0 - pow(1.0 - t, 2.2))
-                let px = originX + sway + CGFloat(t) * (fromLeft ? -3.0 : 4.0)
+                let sway = sin(CGFloat(t) * 6.5 + CGFloat(i) * 1.4) * (6.0 + CGFloat(i % 3) * 2.5)
+                let drift = CGFloat(((abs(hash / 11) % 16) - 8)) * CGFloat(t)
+                let dropDist = CGFloat(42 + (abs(hash / 7) % 42)) * CGFloat(t * (0.45 + 0.55 * t))
+                let px = originX + sway + drift
                 let py = originY + dropDist
 
                 let isSpore = (i % 4 == 3)
-                let leafSize = isSpore ? CGFloat(2.8) : CGFloat(4.2 + CGFloat(i % 3) * 1.4) * CGFloat(max(0.45, 1.0 - t * 0.45))
+                let leafSize = isSpore ? CGFloat(3.8) : CGFloat(5.6 + CGFloat(i % 3) * 1.8) * CGFloat(max(0.55, 1.0 - t * 0.35))
 
                 let color: Color
                 if isSpore {
-                    color = Theme.goldBright.opacity(alpha * 0.9)
+                    color = Theme.kingdomGoldBright.opacity(alpha * 0.95)
                 } else if i % 2 == 0 {
                     color = Theme.mossBright.opacity(alpha)
                 } else {
@@ -205,9 +213,9 @@ struct MossShedBurstLayer: View {
 
                 var subCtx = ctx
                 subCtx.translateBy(x: px, y: py)
-                subCtx.rotate(by: .radians(Double(t) * Double((i.isMultiple(of: 2) ? 1 : -1)) * 2.4 + Double(i)))
+                subCtx.rotate(by: .radians(Double(t) * Double((i.isMultiple(of: 2) ? 1 : -1)) * 3.2 + Double(i)))
 
-                let rect = CGRect(x: -leafSize * 0.6, y: -leafSize * 0.42, width: leafSize * 1.2, height: leafSize * 0.84)
+                let rect = CGRect(x: -leafSize * 0.65, y: -leafSize * 0.45, width: leafSize * 1.3, height: leafSize * 0.90)
                 let path = Path(roundedRect: rect, cornerRadius: leafSize * 0.35)
                 subCtx.fill(path, with: .color(color))
             }
@@ -521,6 +529,7 @@ struct RPGTacticalReticleOverlay: View {
     @State private var shockScale: CGFloat = 0.72
     @State private var shockOpacity: Double = 0.0
     @State private var comboRotation: Double = 0.0
+    @State private var scanRotation: Double = 0.0
 
     private var activeTint: Color {
         if !isPersonDetected {
@@ -589,9 +598,11 @@ struct RPGTacticalReticleOverlay: View {
                     // Class-specific central aiming sight
                     classCenterReticle
                         .frame(width: centerSize, height: centerSize)
+                        .rotationEffect(.degrees(isPersonDetected || reduceMotion ? 0 : scanRotation * 0.25))
                         .scaleEffect(recoilScale)
                 }
                 .frame(width: frameW, height: frameH)
+                .shadow(color: Color.black.opacity(0.75), radius: 3, x: 0, y: 1)
                 .scaleEffect(reduceMotion ? 1.0 : entryScale)
                 .opacity(reduceMotion ? 1.0 : entryOpacity)
                 .position(x: w * 0.5, y: h * 0.49)
@@ -640,6 +651,9 @@ struct RPGTacticalReticleOverlay: View {
                     entryScale = 1.0
                     entryOpacity = 1.0
                 }
+                withAnimation(.linear(duration: 14.0).repeatForever(autoreverses: false)) {
+                    scanRotation = 360.0
+                }
             }
         }
         .animation(reduceMotion ? nil : Theme.Motion.snappy, value: isPersonDetected)
@@ -671,7 +685,7 @@ struct RPGTacticalReticleOverlay: View {
 
     @ViewBuilder
     private func tacticalCorners(width: CGFloat, height: CGFloat, inset: CGFloat) -> some View {
-        let len: CGFloat = 24
+        let len: CGFloat = 28
         Canvas { ctx, size in
             let r = CGRect(
                 x: max(4, inset),
@@ -699,11 +713,16 @@ struct RPGTacticalReticleOverlay: View {
 
             ctx.stroke(
                 p,
-                with: .color(activeTint.opacity(isPersonDetected ? 0.85 : 0.55)),
+                with: .color(Color.black.opacity(0.60)),
+                style: StrokeStyle(lineWidth: 5.0, lineCap: .square)
+            )
+            ctx.stroke(
+                p,
+                with: .color(activeTint.opacity(isPersonDetected ? 0.96 : 0.82)),
                 style: StrokeStyle(
-                    lineWidth: 2.2,
+                    lineWidth: 2.8,
                     lineCap: .square,
-                    dash: isPersonDetected ? [] : [6, 5]
+                    dash: isPersonDetected ? [] : [8, 5]
                 )
             )
         }
@@ -717,8 +736,8 @@ struct RPGTacticalReticleOverlay: View {
                 VStack(spacing: 0) {
                     ForEach(0..<count, id: \.self) { idx in
                         Rectangle()
-                            .fill(activeTint.opacity(idx == count / 2 ? 0.75 : 0.35))
-                            .frame(width: idx == count / 2 ? 12 : 6, height: 1.5)
+                            .fill(activeTint.opacity(idx == count / 2 ? 0.90 : 0.58))
+                            .frame(width: idx == count / 2 ? 14 : 8, height: 2.0)
                         if idx < count - 1 {
                             Spacer()
                         }
@@ -730,14 +749,14 @@ struct RPGTacticalReticleOverlay: View {
                 if isPersonDetected {
                     Circle()
                         .fill(clamped >= 0.78 ? Theme.success : Theme.kingdomGoldBright)
-                        .frame(width: 7, height: 7)
-                        .overlay(Circle().stroke(Color.black.opacity(0.75), lineWidth: 1))
-                        .offset(y: CGFloat(clamped) * max(1, geo.size.height - 7))
+                        .frame(width: 9, height: 9)
+                        .overlay(Circle().stroke(Color.black.opacity(0.85), lineWidth: 1.5))
+                        .offset(y: CGFloat(clamped) * max(1, geo.size.height - 9))
                         .animation(reduceMotion ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.10), value: clamped)
                 }
             }
         }
-        .frame(width: 16)
+        .frame(width: 18)
     }
 
     @ViewBuilder
@@ -748,29 +767,29 @@ struct RPGTacticalReticleOverlay: View {
             ZStack {
                 Circle()
                     .stroke(
-                        activeTint.opacity(0.45),
-                        style: StrokeStyle(lineWidth: 1.4, dash: isPersonDetected ? [14, 10] : [5, 7])
+                        activeTint.opacity(0.82),
+                        style: StrokeStyle(lineWidth: 2.2, dash: isPersonDetected ? [16, 8] : [7, 6])
                     )
                 Circle()
-                    .stroke(activeTint.opacity(0.28), lineWidth: 1)
+                    .stroke(activeTint.opacity(0.58), lineWidth: 1.5)
                     .padding(24)
 
                 // Horizontal & vertical sight pins
                 HStack {
-                    Rectangle().fill(activeTint.opacity(0.65)).frame(width: 18, height: 1.5)
+                    Rectangle().fill(activeTint.opacity(0.90)).frame(width: 22, height: 2.2)
                     Spacer()
-                    Rectangle().fill(activeTint.opacity(0.65)).frame(width: 18, height: 1.5)
+                    Rectangle().fill(activeTint.opacity(0.90)).frame(width: 22, height: 2.2)
                 }
                 VStack {
-                    Rectangle().fill(activeTint.opacity(0.65)).frame(width: 1.5, height: 18)
+                    Rectangle().fill(activeTint.opacity(0.90)).frame(width: 2.2, height: 22)
                     Spacer()
-                    Rectangle().fill(activeTint.opacity(0.65)).frame(width: 1.5, height: 18)
+                    Rectangle().fill(activeTint.opacity(0.90)).frame(width: 2.2, height: 22)
                 }
 
-                // Center aiming diamond
+                // Center aiming crosshair
                 Image(systemName: "plus")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(activeTint.opacity(0.85))
+                    .font(.system(size: 20, weight: .black))
+                    .foregroundStyle(activeTint)
             }
 
         case .swordsman:
@@ -778,19 +797,19 @@ struct RPGTacticalReticleOverlay: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .stroke(
-                        activeTint.opacity(0.42),
-                        style: StrokeStyle(lineWidth: 1.6, dash: [22, 16])
+                        activeTint.opacity(0.80),
+                        style: StrokeStyle(lineWidth: 2.4, dash: [22, 12])
                     )
                     .rotationEffect(.degrees(45))
                     .padding(18)
 
                 Circle()
-                    .stroke(activeTint.opacity(0.32), lineWidth: 1.2)
+                    .stroke(activeTint.opacity(0.62), lineWidth: 1.8)
                     .padding(32)
 
                 Image(systemName: "scope")
-                    .font(.system(size: 24, weight: .bold))
-                    .foregroundStyle(activeTint.opacity(0.7))
+                    .font(.system(size: 28, weight: .bold))
+                    .foregroundStyle(activeTint)
             }
 
         case .mage:
@@ -798,41 +817,41 @@ struct RPGTacticalReticleOverlay: View {
             ZStack {
                 Circle()
                     .stroke(
-                        activeTint.opacity(0.45),
-                        style: StrokeStyle(lineWidth: 1.4, dash: [10, 6, 3, 6])
+                        activeTint.opacity(0.82),
+                        style: StrokeStyle(lineWidth: 2.2, dash: [12, 6, 4, 6])
                     )
                 Circle()
-                    .stroke(activeTint.opacity(0.30), lineWidth: 1)
+                    .stroke(activeTint.opacity(0.58), lineWidth: 1.5)
                     .padding(20)
 
                 ForEach(0..<4, id: \.self) { idx in
                     Image(systemName: "diamond.fill")
-                        .font(.system(size: 6))
-                        .foregroundStyle(activeTint.opacity(0.75))
+                        .font(.system(size: 8))
+                        .foregroundStyle(activeTint)
                         .offset(y: -86)
                         .rotationEffect(.degrees(Double(idx) * 90))
                 }
 
                 Image(systemName: "sparkle")
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(activeTint.opacity(0.8))
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundStyle(activeTint)
             }
 
         case .healer:
             // Sacred Sanctuary halo sight
             ZStack {
                 Circle()
-                    .stroke(activeTint.opacity(0.45), lineWidth: 1.4)
+                    .stroke(activeTint.opacity(0.82), lineWidth: 2.2)
                 Circle()
                     .stroke(
-                        activeTint.opacity(0.35),
-                        style: StrokeStyle(lineWidth: 1.2, dash: [6, 8])
+                        activeTint.opacity(0.62),
+                        style: StrokeStyle(lineWidth: 1.8, dash: [7, 7])
                     )
                     .padding(16)
 
                 Image(systemName: "cross.circle")
-                    .font(.system(size: 26, weight: .medium))
-                    .foregroundStyle(activeTint.opacity(0.75))
+                    .font(.system(size: 30, weight: .semibold))
+                    .foregroundStyle(activeTint)
             }
         }
     }

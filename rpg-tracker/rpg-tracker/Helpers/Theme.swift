@@ -434,24 +434,36 @@ private struct TactileButtonBody: View {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var mossTapTrigger: Int = 0
+    @State private var lastBurstTimestamp: TimeInterval = 0
+
+    private func fireMossBurst() {
+        guard shedMossOnPress, isEnabled else { return }
+        let now = Date().timeIntervalSinceReferenceDate
+        guard now - lastBurstTimestamp > 0.16 else { return }
+        lastBurstTimestamp = now
+        mossTapTrigger += 1
+    }
 
     var body: some View {
         let pressed = configuration.isPressed && isEnabled
         configuration.label
             .overlay(alignment: .top) {
-                if shedMossOnPress && !reduceMotion && mossTapTrigger > 0 {
-                    MossShedBurstLayer(trigger: mossTapTrigger, cornerRadius: 16, density: 0.85)
+                if shedMossOnPress && !reduceMotion {
+                    MossShedBurstLayer(trigger: mossTapTrigger, cornerRadius: 16, density: 0.95)
                 }
             }
             .scaleEffect(!reduceMotion && pressed ? scale : 1.0)
             .brightness(pressed ? 0.04 : 0.0)
             .opacity(isEnabled ? (configuration.isPressed ? 0.92 : 1.0) : 0.55)
             .animation(reduceMotion ? nil : Theme.Motion.press, value: pressed)
+            .simultaneousGesture(
+                TapGesture().onEnded {
+                    fireMossBurst()
+                }
+            )
             .onChange(of: configuration.isPressed) { _, nowPressed in
                 if nowPressed && isEnabled {
-                    if shedMossOnPress {
-                        mossTapTrigger += 1
-                    }
+                    fireMossBurst()
                     if withHaptic {
                         HapticManager.light()
                     }
@@ -494,6 +506,15 @@ private struct RPGPrimaryButtonBody: View {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tapTrigger: Int = 0
+    @State private var lastTapTimestamp: TimeInterval = 0
+
+    private func fireTapEffect() {
+        guard isEnabled else { return }
+        let now = Date().timeIntervalSinceReferenceDate
+        guard now - lastTapTimestamp > 0.16 else { return }
+        lastTapTimestamp = now
+        tapTrigger += 1
+    }
 
     private var shouldShowMoss: Bool {
         withMoss ?? (biome == .tavernMoss)
@@ -580,17 +601,17 @@ private struct RPGPrimaryButtonBody: View {
                         ArenaSparkOverlay(cornerRadius: cornerRadius, accentColor: resolvedColors.first ?? Theme.warning, trigger: tapTrigger)
                     }
                 }
-                .overlay(alignment: .top) {
-                    if shouldShowMoss && isEnabled {
-                        TavernMossDrapeOverlay(
-                            cornerRadius: cornerRadius,
-                            density: 0.96,
-                            isPressed: pressed,
-                            shedTrigger: tapTrigger
-                        )
-                    }
-                }
             )
+            .overlay(alignment: .top) {
+                if shouldShowMoss && isEnabled {
+                    TavernMossDrapeOverlay(
+                        cornerRadius: cornerRadius,
+                        density: 1.0,
+                        isPressed: pressed,
+                        shedTrigger: tapTrigger
+                    )
+                }
+            }
             .shadow(
                 color: isEnabled ? (resolvedColors.first ?? Theme.primary).opacity(pressed ? 0.20 : 0.38) : .clear,
                 radius: pressed ? 5 : 12,
@@ -600,9 +621,14 @@ private struct RPGPrimaryButtonBody: View {
             .scaleEffect(!reduceMotion && pressed ? 0.965 : 1.0)
             .offset(y: !reduceMotion && pressed ? 1.5 : 0)
             .animation(reduceMotion ? nil : Theme.Motion.press, value: pressed)
+            .simultaneousGesture(
+                TapGesture().onEnded {
+                    fireTapEffect()
+                }
+            )
             .onChange(of: configuration.isPressed) { _, isNowPressed in
                 if isNowPressed && isEnabled {
-                    tapTrigger += 1
+                    fireTapEffect()
                     HapticManager.medium()
                 }
             }
@@ -678,6 +704,15 @@ private struct RPGSecondaryButtonBody: View {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tapTrigger: Int = 0
+    @State private var lastTapTimestamp: TimeInterval = 0
+
+    private func fireTapEffect() {
+        guard isEnabled else { return }
+        let now = Date().timeIntervalSinceReferenceDate
+        guard now - lastTapTimestamp > 0.16 else { return }
+        lastTapTimestamp = now
+        tapTrigger += 1
+    }
 
     var body: some View {
         let pressed = configuration.isPressed && isEnabled

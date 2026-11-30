@@ -8,26 +8,32 @@ class BattleEngine: ObservableObject {
     @Published var activeBattle: Battle?
     @Published var activeBoss: Boss?
     @Published var droppedLoot: EquipmentItem?
+    /// Camera tracking pauses the raid clock while the player is out of frame.
     @Published var isCombatPaused: Bool = false
+    /// Honest CF settlement for BossRaidResultOverlay (no opaque XP BTY / GOLD BTY).
+    @Published var raidRewardSettlement: RaidRewardSettlement = .idle
+
+    enum RaidRewardSettlement: Equatable {
+        case idle
+        case settling
+        case settled(xp: Int, gold: Int)
+        case failed
+    }
     
     private var battleTimer: Timer?
-    private var initialDuration: Int = 120
     
     private init() {}
     
     func startBossRaid(bossTemplate: Boss, player: Character) {
-        let bonusHP = FirebaseService.shared.userClan?.bonusRaidHP ?? 0
-        let maxPlayerHP = 100 + (player.level * 15) + bonusHP
         let localPlayer = BattlePlayer(
             id: player.id,
             name: player.username,
             characterClass: player.selectedClass,
-            health: maxPlayerHP,
-            maxHealth: maxPlayerHP,
+            health: 100 + (player.level * 15),
+            maxHealth: 100 + (player.level * 15),
             avatarName: player.avatarName
         )
         
-        self.initialDuration = 120
         let newBattle = Battle(
             id: "raid_\(UUID().uuidString.prefix(6))",
             type: .bossRaid,
@@ -45,6 +51,8 @@ class BattleEngine: ObservableObject {
         
         self.activeBoss = scaledBoss
         self.activeBattle = newBattle
+        self.droppedLoot = nil
+        self.raidRewardSettlement = .idle
         
         startTimer()
     }
@@ -74,7 +82,6 @@ class BattleEngine: ObservableObject {
             avatarName: scaledBot.avatarName
         )
         
-        self.initialDuration = 60
         let newBattle = Battle(
             id: "bot_duel_\(UUID().uuidString.prefix(6))",
             type: type,
@@ -92,6 +99,7 @@ class BattleEngine: ObservableObject {
     
     private func startTimer() {
         droppedLoot = nil
+        isCombatPaused = false
         battleTimer?.invalidate()
         battleTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
@@ -101,32 +109,32 @@ class BattleEngine: ObservableObject {
     }
     
     private func tick() {
-        guard !isCombatPaused else { return }
         guard var battle = activeBattle, var boss = activeBoss else { return }
         guard battle.status == .active else {
             battleTimer?.invalidate()
             return
         }
+        if isCombatPaused { return }
         
         battle.secondsRemaining -= 1
         
         let isEnraged = Double(boss.currentHealth) < Double(boss.maxHealth) * 0.5
         let currentInterval = isEnraged ? boss.attackInterval * 0.7 : boss.attackInterval
         
-        // Use a persistent property or just math to find if it's time to attack
-        // To avoid state, check if elapsed crossed a multiple of currentInterval
-        let totalElapsed = max(0, initialDuration - battle.secondsRemaining)
-        let prevElapsed = max(0, initialDuration - (battle.secondsRemaining + 1))
+        // Match countdown length for this mode (duels are 60s; raids 120s).
+        let matchDuration = (battle.type == .duel1v1 || battle.type == .team3v3 || battle.type == .clanWar) ? 60 : 120
+        let totalElapsed = matchDuration - battle.secondsRemaining
+        let prevElapsed = matchDuration - (battle.secondsRemaining + 1)
         
         if totalElapsed > 0 && Int(Double(totalElapsed) / currentInterval) > Int(Double(prevElapsed) / currentInterval) {
             performBossAttack(boss: &boss, battle: &battle, isEnraged: isEnraged)
         }
         
         // Check win/loss
-        if battle.type == .duel1v1 {
-            // Duel win conditions: time runs out or someone dies
-            let localDead = battle.localTeam.first?.isDead == true
-            let oppDead = battle.opponentTeam.first?.isDead == true
+        if battle.type == .duel1v1 || battle.type == .team3v3 || battle.type == .clanWar {
+            // Duel / team win conditions: time runs out or a side is wiped
+            let localDead = !battle.localTeam.contains { !$0.isDead }
+            let oppDead = !battle.opponentTeam.contains { !$0.isDead }
             
             if localDead {
                 battle.status = .completed
@@ -142,8 +150,8 @@ class BattleEngine: ObservableObject {
                 FirebaseService.shared.activeBattle = nil
             } else if battle.secondsRemaining <= 0 {
                 battle.status = .completed
-                let myReps = battle.localTeam.first?.reps ?? 0
-                let oppReps = battle.opponentTeam.first?.reps ?? 0
+                let myReps = battle.localTeam.map(\.reps).reduce(0, +)
+                let oppReps = battle.opponentTeam.map(\.reps).reduce(0, +)
                 
                 if myReps > oppReps {
                     battle.winnerId = battle.localTeam.first?.id
@@ -170,13 +178,18 @@ class BattleEngine: ObservableObject {
                 battleTimer?.invalidate()
                 
                 // Server-Side Loot & Rewards resolution
-                FirebaseService.shared.resolvePvEBattle(won: true, bossLootChance: boss.lootDropChance, xp: boss.xpReward, gold: boss.goldReward) { droppedId in
+                let capped = FitRPGEconomyCaps.clampPvE(xp: boss.xpReward, gold: boss.goldReward)
+                self.raidRewardSettlement = .settling
+                FirebaseService.shared.resolvePvEBattle(won: true, bossLootChance: boss.lootDropChance, xp: capped.xp, gold: capped.gold) { result in
                     DispatchQueue.main.async {
-                        DailyQuestStore.shared.recordGoldEarned(boss.goldReward)
-                        if let id = droppedId, let item = EquipmentItem.findAny(by: id) {
+                        if !result.success {
+                            self.raidRewardSettlement = .failed
+                            // lastActionError already set — do not treat as loot win
+                            return
+                        }
+                        self.raidRewardSettlement = .settled(xp: result.xp, gold: result.gold)
+                        if let id = result.droppedItemId, let item = EquipmentItem.findItem(by: id) {
                             self.droppedLoot = item
-                            // The server already granted XP, Gold, and the Item.
-                            // The local Firestore snapshot listener will automatically update `currentCharacter`.
                         }
                     }
                 }
@@ -219,10 +232,12 @@ class BattleEngine: ObservableObject {
             isUnblockable = skill.isUnblockable
         }
         
-        // Apply full player defense (all gear + vitality)
+        // Apply player defense
         if !isUnblockable {
-            if let char = FirebaseService.shared.currentCharacter {
-                damage = max(1, damage - char.totalDefense)
+            if let char = FirebaseService.shared.currentCharacter,
+               let armorId = char.equippedArmorId,
+               let armor = EquipmentItem.findArmor(by: armorId) {
+                damage = max(1, damage - armor.defense)
             }
         } else {
             skillText += "(Unblockable) "
@@ -231,8 +246,9 @@ class BattleEngine: ObservableObject {
         player.health = max(0, player.health - damage)
         battle.localTeam[0] = player
         
-        // If it's a duel, also update the bot's reps
-        if battle.type == .duel1v1, !battle.opponentTeam.isEmpty {
+        // Duel / team bot: count the strike as a bot rep
+        if (battle.type == .duel1v1 || battle.type == .team3v3 || battle.type == .clanWar),
+           !battle.opponentTeam.isEmpty {
             battle.opponentTeam[0].reps += 1
         }
         
@@ -254,17 +270,20 @@ class BattleEngine: ObservableObject {
         player.reps += 1
         battle.localTeam[0] = player
         
-        // Calculate damage (scaled with Combat Power and active Clan damage buff)
+        // Calculate damage
         let basePower = FirebaseService.shared.currentCharacter?.combatPower ?? 10
-        let clanMult = FirebaseService.shared.userClan?.damageMultiplier ?? 1.0
-        var damage = Int(Double(basePower) * 0.15 * clanMult) // 15% of combat power per rep
+        var damage = Int(Double(basePower) * 0.15) // 15% of combat power per rep
         
         if !isCorrectForm {
             damage = max(1, damage / 2) // 50% damage penalty for bad form
         }
         
-        if battle.type == .duel1v1 && !battle.opponentTeam.isEmpty {
-            battle.opponentTeam[0].health = max(0, battle.opponentTeam[0].health - damage)
+        if (battle.type == .duel1v1 || battle.type == .team3v3 || battle.type == .clanWar),
+           !battle.opponentTeam.isEmpty {
+            let alive = battle.opponentTeam.enumerated().filter { !$0.element.isDead }
+            if let target = alive.randomElement() {
+                battle.opponentTeam[target.offset].health = max(0, target.element.health - damage)
+            }
         } else {
             boss.currentHealth = max(0, boss.currentHealth - damage)
             if boss.isGlobalWorldBoss {

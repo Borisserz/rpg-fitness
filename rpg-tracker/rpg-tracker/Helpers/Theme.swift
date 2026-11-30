@@ -160,15 +160,6 @@ extension CharacterClass {
         }
     }
 
-    var defaultAvatarName: String {
-        switch self {
-        case .archer: return "avatar_archer"
-        case .mage: return "avatar_mage"
-        case .swordsman: return "avatar_knight"
-        case .healer: return "avatar_healer"
-        }
-    }
-
     var gradientColors: [Color] {
         switch self {
         case .archer: return [Color(hex: "10B981"), Color(hex: "059669")]

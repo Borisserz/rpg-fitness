@@ -20,42 +20,54 @@ class HealthKitService: ObservableObject {
     @Published var isAuthorized: Bool = false
     @Published var isSyncing: Bool = false
     @Published var lastErrorMessage: String? = nil
-    @Published var didRequestAuthorization: Bool = false
     
     private let healthStore = HKHealthStore()
+
+    private var readTypes: Set<HKObjectType> {
+        [
+            HKQuantityType(.stepCount),
+            HKQuantityType(.activeEnergyBurned),
+            HKObjectType.workoutType()
+        ]
+    }
     
-    private init() { }
+    private init() {
+        Task { await refreshAuthorizationStatus() }
+    }
     
     var isAvailable: Bool {
         return HKHealthStore.isHealthDataAvailable()
+    }
+
+    /// HealthKit does not expose read authorization status directly. We treat the user as connected
+    /// after they have completed the authorization prompt (`.unnecessary` request status).
+    func refreshAuthorizationStatus() async {
+        guard isAvailable else {
+            isAuthorized = false
+            return
+        }
+
+        let status = await withCheckedContinuation { (continuation: CheckedContinuation<HKAuthorizationRequestStatus, Never>) in
+            healthStore.getRequestStatusForAuthorization(toShare: [], read: readTypes) { status, _ in
+                continuation.resume(returning: status)
+            }
+        }
+
+        isAuthorized = status == .unnecessary
     }
     
     func requestAuthorization() async throws {
         guard isAvailable else {
             lastErrorMessage = "Apple Health is unavailable on this device."
-            isAuthorized = false
             throw NSError(domain: "HealthKit", code: 1, userInfo: [NSLocalizedDescriptionKey: "HealthKit is not available on this device"])
         }
         
-        let typesToRead: Set<HKObjectType> = [
-            HKQuantityType(.stepCount),
-            HKQuantityType(.activeEnergyBurned),
-            HKObjectType.workoutType()
-        ]
-        
-        try await healthStore.requestAuthorization(toShare: [], read: typesToRead)
-        self.didRequestAuthorization = true
-        self.lastErrorMessage = nil
-        // HealthKit preserves privacy by not exposing read denial directly; probe today's status request
-        let reqStatus = try? await healthStore.statusForAuthorizationRequest(toShare: [], read: typesToRead)
-        self.isAuthorized = (reqStatus == .unnecessary) || didRequestAuthorization
+        try await healthStore.requestAuthorization(toShare: [], read: readTypes)
+        lastErrorMessage = nil
+        await refreshAuthorizationStatus()
     }
     
     func syncHealthData(since lastSync: Date?) async throws -> HealthSyncResult {
-        guard isAvailable else {
-            lastErrorMessage = "Apple Health is unavailable on this device."
-            throw NSError(domain: "HealthKit", code: 1, userInfo: [NSLocalizedDescriptionKey: "HealthKit unavailable"])
-        }
         guard isAuthorized else {
             lastErrorMessage = "Grant Health permissions in Settings to sync workouts."
             throw NSError(domain: "HealthKit", code: 2, userInfo: [NSLocalizedDescriptionKey: "Not authorized"])
@@ -83,11 +95,12 @@ class HealthKitService: ObservableObject {
         
         // Rules:
         // 10 steps = 1 XP
-        // 1 kcal = 5 XP + 1 Energy
-        // 1 min workout = 10 XP + 5 Energy + 1 Gold
+        // 1 kcal = 5 XP
+        // 1 min workout = 10 XP + 1 Gold
+        // Energy is CF-only — Health Sync must NEVER grant energy.
         
         let xpGained = Int(totalSteps / 10.0) + Int(totalCalories * 5.0) + (totalMins * 10)
-        let energyGained = Int(totalCalories) + (totalMins * 5)
+        let energyGained = 0
         let goldGained = totalMins
         let damageDealt = Int(totalSteps) + (Int(totalCalories) * 10)
         

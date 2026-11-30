@@ -1,8 +1,81 @@
 import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
+import { randomUUID } from "crypto";
+import { onRequest as onRequestV2, onCall as onCallV2, HttpsError as HttpsErrorV2 } from "firebase-functions/v2/https";
+import { onDocumentCreated as onDocCreated } from "firebase-functions/v2/firestore";
+import { defineSecret } from "firebase-functions/params";
+import { getAppCheck } from "firebase-admin/app-check";
+import { getAuth } from "firebase-admin/auth";
+import { SHOP_ITEM_COSTS, SHOP_ITEM_SLOTS } from "./shopCatalog";
+import {
+    WORLD_BOSS_ATTACK_ENERGY,
+    WORLD_BOSS_MAX_DAMAGE_PER_CALL,
+    WORLD_BOSS_ATTACKS_PER_HOUR,
+    ACTIVITY_REWARDS_PER_HOUR,
+    allocateStatPointUpdate,
+    applyXpToProgression,
+    clampActivityRewards,
+    clampPvERewards,
+    computeClanBuffActivation,
+    computeClanBuffMultipliers,
+    computeClanTreasuryDeposit,
+    computeDailyQuestClaim,
+    computePassiveRegen,
+    computeTrainEnergyGrant,
+    consumeEnergyChargeForRefund,
+    FITRPG_USER_FIELD_KEYS,
+    pvpOutcomeForPlayer,
+    registerEnergySpend,
+    rewardsForPvpOutcome,
+    rollClanWarWin,
+    TRAIN_ENERGY_PER_SESSION,
+    utcDayKey,
+} from "./economyHelpers";
+import {
+    derivePvpWinnerId,
+    isAllowedActivityReason,
+    isBattleParticipant,
+    participantUidsFromTeams,
+    stripUserForPublic,
+    teamPlayerIds,
+} from "./battleHelpers";
+import {
+    mergeTeamGuests,
+    requireMyTicketId,
+} from "./matchmakingHelpers";
+import {
+    CLAN_WAR_BOT_CLAN_ID,
+    buildActiveWarVsBot,
+    buildActiveWarVsOpponent,
+    buildSearchingWar,
+    clanWarToFirestoreFields,
+    isBotClanId,
+    shouldAssignBotAfterSearch,
+    shouldSkipBotScoreUpdate,
+} from "./clanWarHelpers";
 
 admin.initializeApp();
 const db = admin.firestore();
+
+/** FitRPG callables — App Check required. Shared Food/Workout endpoints stay separate (v2/onRequest). */
+const fitRpgOnCall = (handler: (data: any, context: functions.https.CallableContext) => any | Promise<any>) =>
+    functions.runWith({ enforceAppCheck: true }).https.onCall(handler);
+
+function timestampFromSeconds(seconds: number): admin.firestore.Timestamp {
+    return new admin.firestore.Timestamp(seconds, 0);
+}
+
+function firestoreWarFromState(war: ReturnType<typeof buildSearchingWar>) {
+    return clanWarToFirestoreFields(war, timestampFromSeconds);
+}
+
+function resetMembersWarCounters(members: any[] = []) {
+    return members.map((m: any) => ({
+        ...m,
+        warAttacksUsed: 0,
+        warScoreContributed: 0
+    }));
+}
 
 // -------------------------------------------------------------------
 // Helper: Send Push Notification
@@ -27,15 +100,15 @@ async function sendPushNotification(uid: string, title: string, body: string, da
 // -------------------------------------------------------------------
 // 1. HTTP Callable: Matchmake Clan War
 // -------------------------------------------------------------------
-export const matchmakeClanWar = functions.https.onCall(async (data, context) => {
-    // Ensure user is authenticated
+export const matchmakeClanWar = fitRpgOnCall(async (data, context) => {
     if (!context.auth) {
         throw new functions.https.HttpsError("unauthenticated", "User must be logged in.");
     }
 
     const uid = context.auth.uid;
+    const acceptBot = data?.acceptBot === true;
+    const preferImmediateBot = data?.immediateBot === true;
 
-    // Get user's clan
     const userDoc = await db.collection("users").doc(uid).get();
     const userData = userDoc.data();
     if (!userData || !userData.clanId) {
@@ -44,202 +117,361 @@ export const matchmakeClanWar = functions.https.onCall(async (data, context) => 
 
     const clanId = userData.clanId;
     const clanRef = db.collection("clans").doc(clanId);
-    
-    // We use a transaction to safely try and lock two clans together
+
     return await db.runTransaction(async (transaction) => {
         const myClanDoc = await transaction.get(clanRef);
         if (!myClanDoc.exists) {
             throw new functions.https.HttpsError("not-found", "Clan not found.");
         }
-        
+
         const myClanData = myClanDoc.data()!;
-        
-        // Prevent starting if already searching or in war
-        if (myClanData.activeWar && myClanData.activeWar.phase !== "none") {
-            throw new functions.https.HttpsError("already-exists", "Clan is already in a war or searching.");
+        if (myClanData.leaderId !== uid) {
+            throw new functions.https.HttpsError("permission-denied", "Only the clan leader can start a war.");
         }
 
-        // Try to find another clan that is currently 'searching'
-        // Note: Firestore transactions require all reads before writes.
-        // Doing a query inside a transaction is allowed in Admin SDK.
+        const now = admin.firestore.Timestamp.now();
+        const existingWar = myClanData.activeWar;
+        const existingPhase = existingWar?.phase;
+
+        // Claim bot after search timeout (client or cron), or force immediate bot for solo play.
+        if (existingPhase === "searching") {
+            const endsAt = existingWar?.phaseEndsAt;
+            const endsMs = endsAt && typeof endsAt.toMillis === "function" ? endsAt.toMillis() : null;
+            const timedOut = shouldAssignBotAfterSearch(
+                { phase: "searching", phaseEndsAtMs: endsMs },
+                now.toMillis()
+            );
+            if (!acceptBot && !timedOut && !preferImmediateBot) {
+                throw new functions.https.HttpsError("already-exists", "Clan is already searching for a war.");
+            }
+            const botWar = firestoreWarFromState(buildActiveWarVsBot(now.seconds));
+            transaction.update(clanRef, {
+                activeWar: botWar,
+                members: resetMembersWarCounters(myClanData.members || []),
+            });
+            return {
+                success: true,
+                opponentName: botWar.opponentClanName,
+                isBot: true,
+                searching: false,
+                phase: "active",
+            };
+        }
+
+        if (existingPhase === "preparation" || existingPhase === "active") {
+            // Allow leader to force-activate a stuck preparation war (legacy 24h prep).
+            if (existingPhase === "preparation" && (acceptBot || data?.forceActive === true)) {
+                const war = existingWar || {};
+                const oppId = war.opponentClanId || CLAN_WAR_BOT_CLAN_ID;
+                const oppName = war.opponentClanName || "Rival Clan";
+                const activeWar = isBotClanId(oppId)
+                    ? firestoreWarFromState(buildActiveWarVsBot(now.seconds))
+                    : firestoreWarFromState(buildActiveWarVsOpponent(now.seconds, oppId, oppName));
+                (activeWar as any).myClanScore = war.myClanScore || 0;
+                (activeWar as any).opponentClanScore = war.opponentClanScore || 0;
+                transaction.update(clanRef, { activeWar });
+                return {
+                    success: true,
+                    opponentName: oppName,
+                    isBot: isBotClanId(oppId),
+                    searching: false,
+                    phase: "active",
+                };
+            }
+            throw new functions.https.HttpsError("already-exists", "Clan is already in a war.");
+        }
+
+        // Immediate bot path (screenshots / solo): skip queue entirely.
+        if (preferImmediateBot) {
+            const botWar = firestoreWarFromState(buildActiveWarVsBot(now.seconds));
+            transaction.update(clanRef, {
+                activeWar: botWar,
+                members: resetMembersWarCounters(myClanData.members || []),
+            });
+            return {
+                success: true,
+                opponentName: botWar.opponentClanName,
+                isBot: true,
+                searching: false,
+                phase: "active",
+            };
+        }
+
+        // Try to find another clan currently searching.
         const searchingClansSnapshot = await transaction.get(
             db.collection("clans")
-              .where("activeWar.phase", "==", "searching")
-              .limit(1)
+                .where("activeWar.phase", "==", "searching")
+                .limit(5)
         );
 
         let opponentId: string | null = null;
         let opponentName: string | null = null;
+        let opponentMembers: any[] = [];
 
-        // Found a real clan?
-        if (!searchingClansSnapshot.empty) {
-            const oppDoc = searchingClansSnapshot.docs[0];
+        for (const oppDoc of searchingClansSnapshot.docs) {
             if (oppDoc.id !== clanId) {
                 opponentId = oppDoc.id;
-                opponentName = oppDoc.data().name;
+                opponentName = oppDoc.data().name || "Rival Clan";
+                opponentMembers = oppDoc.data().members || [];
+                break;
             }
         }
 
-        const now = admin.firestore.Timestamp.now();
-        // 24 hours from now for preparation
-        const prepEndDate = new admin.firestore.Timestamp(now.seconds + 24 * 3600, now.nanoseconds);
-
         if (opponentId && opponentName) {
-            // MATCH FOUND: Link both clans
             const oppRef = db.collection("clans").doc(opponentId);
-            
-            const myWar = {
-                phase: "preparation",
-                phaseEndsAt: prepEndDate,
-                opponentClanId: opponentId,
-                opponentClanName: opponentName,
-                myClanScore: 0,
-                opponentClanScore: 0
+            const myWar = firestoreWarFromState(
+                buildActiveWarVsOpponent(now.seconds, opponentId, opponentName)
+            );
+            const oppWar = firestoreWarFromState(
+                buildActiveWarVsOpponent(now.seconds, clanId, myClanData.name || "Clan")
+            );
+
+            transaction.update(clanRef, {
+                activeWar: myWar,
+                members: resetMembersWarCounters(myClanData.members || []),
+            });
+            transaction.update(oppRef, {
+                activeWar: oppWar,
+                members: resetMembersWarCounters(opponentMembers),
+            });
+
+            return {
+                success: true,
+                opponentName,
+                isBot: false,
+                searching: false,
+                phase: "active",
             };
-            
-            const oppWar = {
-                phase: "preparation",
-                phaseEndsAt: prepEndDate,
-                opponentClanId: clanId,
-                opponentClanName: myClanData.name,
-                myClanScore: 0,
-                opponentClanScore: 0
-            };
-
-            transaction.update(clanRef, { activeWar: myWar });
-            transaction.update(oppRef, { activeWar: oppWar });
-
-            return { success: true, opponentName: opponentName, isBot: false };
-        } else {
-            // NO MATCH: Generate a Shadow Bot immediately
-            const botId = "bot_" + Math.random().toString(36).substring(7);
-            const botName = "ShadowFiend (Bot)";
-
-            const myWar = {
-                phase: "preparation",
-                phaseEndsAt: prepEndDate,
-                opponentClanId: botId,
-                opponentClanName: botName,
-                myClanScore: 0,
-                opponentClanScore: 0
-            };
-
-            // We don't save the bot to the DB to save reads/writes.
-            // When processing scores, if opponent is bot, we simulate their score on the fly.
-            transaction.update(clanRef, { activeWar: myWar });
-
-            return { success: true, opponentName: botName, isBot: true };
         }
+
+        // No human opponent: enter short search queue (bot claim after timeout).
+        const searching = buildSearchingWar(now.seconds);
+        const myWar = firestoreWarFromState(searching);
+        transaction.update(clanRef, { activeWar: myWar });
+
+        return {
+            success: true,
+            opponentName: null,
+            isBot: false,
+            searching: true,
+            phase: "searching",
+            searchSeconds: searching.phaseEndsAtSeconds - now.seconds,
+        };
     });
 });
+
+// -------------------------------------------------------------------
+// 1b. HTTP Callable: Cancel Clan War Search
+// -------------------------------------------------------------------
+export const cancelClanWarSearch = fitRpgOnCall(async (data, context) => {
+    if (!context.auth) {
+        throw new functions.https.HttpsError("unauthenticated", "User must be logged in.");
+    }
+
+    const uid = context.auth.uid;
+    const userDoc = await db.collection("users").doc(uid).get();
+    const userData = userDoc.data();
+    if (!userData || !userData.clanId) {
+        throw new functions.https.HttpsError("failed-precondition", "User is not in a clan.");
+    }
+
+    const clanRef = db.collection("clans").doc(userData.clanId);
+
+    await db.runTransaction(async (transaction) => {
+        const clanDoc = await transaction.get(clanRef);
+        if (!clanDoc.exists) {
+            throw new functions.https.HttpsError("not-found", "Clan not found.");
+        }
+        const clan = clanDoc.data()!;
+        if (clan.leaderId !== uid) {
+            throw new functions.https.HttpsError("permission-denied", "Only the clan leader can cancel search.");
+        }
+        if (!clan.activeWar || clan.activeWar.phase !== "searching") {
+            throw new functions.https.HttpsError("failed-precondition", "Clan is not searching for a war.");
+        }
+        transaction.update(clanRef, {
+            activeWar: admin.firestore.FieldValue.delete()
+        });
+    });
+
+    return { success: true };
+});
+
 
 
 // -------------------------------------------------------------------
 // 2. PubSub Cron: Process Clan War Phases
 // -------------------------------------------------------------------
 // Runs every 5 minutes
-export const processClanWarPhases = functions.pubsub.schedule("*/5 * * * *").onRun(async (context) => {
+export const processClanWarPhases = functions.pubsub.schedule("*/5 * * * *").onRun(async () => {
     const now = admin.firestore.Timestamp.now();
 
-    // 1. Find all clans in 'preparation' where phaseEndsAt <= now
+    // 0a. Pair searching clans with each other → active immediately
+    const allSearching = await db.collection("clans")
+        .where("activeWar.phase", "==", "searching")
+        .get();
+
+    const searchingDocs = allSearching.docs.slice();
+    const unpaired: typeof searchingDocs = [];
+    const pairBatch = db.batch();
+    let pairedCount = 0;
+    while (searchingDocs.length >= 2) {
+        const a = searchingDocs.shift()!;
+        const b = searchingDocs.shift()!;
+        const aName = a.data().name || "Clan";
+        const bName = b.data().name || "Clan";
+        pairBatch.update(a.ref, {
+            activeWar: firestoreWarFromState(
+                buildActiveWarVsOpponent(now.seconds, b.id, bName)
+            ),
+            members: resetMembersWarCounters(a.data().members || []),
+        });
+        pairBatch.update(b.ref, {
+            activeWar: firestoreWarFromState(
+                buildActiveWarVsOpponent(now.seconds, a.id, aName)
+            ),
+            members: resetMembersWarCounters(b.data().members || []),
+        });
+        pairedCount += 2;
+    }
+    unpaired.push(...searchingDocs);
+    if (pairedCount > 0) {
+        await pairBatch.commit();
+        console.log(`Paired ${pairedCount} clans into active clan wars.`);
+    }
+
+    // 0b. Searching timeout → bot opponent, start active (skip 24h prep)
+    const searchBatch = db.batch();
+    let botAssigned = 0;
+    for (const doc of unpaired) {
+        const war = doc.data().activeWar;
+        const endsAt = war?.phaseEndsAt;
+        const endsMs = endsAt && typeof endsAt.toMillis === "function" ? endsAt.toMillis() : null;
+        if (!shouldAssignBotAfterSearch({ phase: war?.phase, phaseEndsAtMs: endsMs }, now.toMillis())) {
+            continue;
+        }
+        searchBatch.update(doc.ref, {
+            activeWar: firestoreWarFromState(buildActiveWarVsBot(now.seconds)),
+            members: resetMembersWarCounters(doc.data().members || []),
+        });
+        botAssigned++;
+    }
+    if (botAssigned > 0) {
+        await searchBatch.commit();
+        console.log(`Assigned bot opponents to ${botAssigned} clans after search timeout.`);
+    }
+
+    // 1. Legacy preparation → active (older wars may still be in prep)
     const prepSnapshot = await db.collection("clans")
         .where("activeWar.phase", "==", "preparation")
         .where("activeWar.phaseEndsAt", "<=", now)
         .get();
 
-    const batch = db.batch();
-
+    const prepBatch = db.batch();
     const clansToNotify: any[] = [];
-
     prepSnapshot.docs.forEach((doc) => {
-        // Transition to 'active'
-        const activeEndDate = new admin.firestore.Timestamp(now.seconds + 24 * 3600, now.nanoseconds);
-        batch.update(doc.ref, {
-            "activeWar.phase": "active",
-            "activeWar.phaseEndsAt": activeEndDate
-        });
+        const war = doc.data().activeWar || {};
+        const oppId = war.opponentClanId || CLAN_WAR_BOT_CLAN_ID;
+        const oppName = war.opponentClanName || "Rival Clan";
+        const activeWar = isBotClanId(oppId)
+            ? firestoreWarFromState(buildActiveWarVsBot(now.seconds))
+            : firestoreWarFromState(buildActiveWarVsOpponent(now.seconds, oppId, oppName));
+        // Preserve scores if any
+        (activeWar as any).myClanScore = war.myClanScore || 0;
+        (activeWar as any).opponentClanScore = war.opponentClanScore || 0;
+        prepBatch.update(doc.ref, { activeWar });
         clansToNotify.push(doc.data());
     });
+    if (prepSnapshot.size > 0) {
+        await prepBatch.commit();
+        console.log(`Transitioned ${prepSnapshot.size} clans from preparation to active.`);
+    }
 
-    // 2. Find all clans in 'active' where phaseEndsAt <= now
-    const activeSnapshot = await db.collection("clans")
+    // 2. End active wars past phaseEndsAt (separate batch from bot scoring)
+    const activeEndingSnapshot = await db.collection("clans")
         .where("activeWar.phase", "==", "active")
         .where("activeWar.phaseEndsAt", "<=", now)
         .get();
 
-    activeSnapshot.docs.forEach((doc) => {
+    const endingIds = new Set(activeEndingSnapshot.docs.map((d) => d.id));
+    const endBatch = db.batch();
+    activeEndingSnapshot.docs.forEach((doc) => {
         const clanData = doc.data();
         const war = clanData.activeWar;
-        
-        let myScore = war.myClanScore || 0;
-        let oppScore = war.opponentClanScore || 0;
-
-        // If opponent is a bot, simulate their score here if needed,
-        // or rely on client-side simulation during the active phase.
-        // For server safety, let's just use whatever score is recorded.
-
+        const myScore = war?.myClanScore || 0;
+        const oppScore = war?.opponentClanScore || 0;
         const won = myScore > oppScore;
         const tied = myScore === oppScore;
-
-        // Distribute rewards? (In a full app we'd iterate over clan members)
         const trophyChange = won ? 50 : (tied ? 0 : -25);
-        
-        batch.update(doc.ref, {
+        endBatch.update(doc.ref, {
             trophies: admin.firestore.FieldValue.increment(trophyChange),
-            activeWar: admin.firestore.FieldValue.delete() // Reset war
+            activeWar: admin.firestore.FieldValue.delete(),
         });
     });
+    if (activeEndingSnapshot.size > 0) {
+        await endBatch.commit();
+        console.log(`Completed ${activeEndingSnapshot.size} clan wars.`);
+    }
 
-    // 3. Find all clans in 'active' to simulate bot scores
+    // 3. Bot score simulation — never write the same doc as an ending war (Firestore batch rule)
     const activeOngoingSnapshot = await db.collection("clans")
         .where("activeWar.phase", "==", "active")
         .get();
-        
-    activeOngoingSnapshot.docs.forEach((doc) => {
-        const clanData = doc.data();
-        const war = clanData.activeWar;
-        
-        if (war && war.opponentClanId && war.opponentClanId.startsWith("bot_")) {
-            // It's a bot opponent. Give them random points (e.g. 10 to 50 every 5 minutes)
-            const randomPoints = Math.floor(Math.random() * 41) + 10;
-            batch.update(doc.ref, {
-                "activeWar.opponentClanScore": admin.firestore.FieldValue.increment(randomPoints)
-            });
-        }
-    });
 
-    if (prepSnapshot.size > 0 || activeSnapshot.size > 0 || activeOngoingSnapshot.size > 0) {
-        await batch.commit();
-        console.log(`Processed ${prepSnapshot.size} preparation transitions, ${activeSnapshot.size} active completions, and updated bots in ${activeOngoingSnapshot.size} clans.`);
-        
-        // Send push notifications for clans that transitioned to 'active'
-        for (const clan of clansToNotify) {
-            const members = clan.members || [];
-            const opponentName = clan.activeWar?.opponentClanName || "an enemy";
-            for (const member of members) {
-                if (member.id) {
-                    await sendPushNotification(member.id, "Clan War Started! ⚔️", `Your clan is now at war with ${opponentName}! Attack now!`);
-                }
+    const botBatch = db.batch();
+    let botScoreUpdates = 0;
+    activeOngoingSnapshot.docs.forEach((doc) => {
+        if (shouldSkipBotScoreUpdate(doc.id, endingIds)) return;
+        const war = doc.data().activeWar;
+        if (!war || !isBotClanId(war.opponentClanId)) return;
+        const randomPoints = Math.floor(Math.random() * 41) + 10;
+        botBatch.update(doc.ref, {
+            "activeWar.opponentClanScore": admin.firestore.FieldValue.increment(randomPoints),
+        });
+        botScoreUpdates++;
+    });
+    if (botScoreUpdates > 0) {
+        await botBatch.commit();
+        console.log(`Updated bot scores in ${botScoreUpdates} active wars.`);
+    }
+
+    for (const clan of clansToNotify) {
+        const members = clan.members || [];
+        const opponentName = clan.activeWar?.opponentClanName || "an enemy";
+        for (const member of members) {
+            if (member.id) {
+                await sendPushNotification(
+                    member.id,
+                    "Clan War Started!",
+                    `Your clan is now at war with ${opponentName}! Attack now!`
+                );
             }
         }
-    } else {
+    }
+
+    if (
+        pairedCount === 0 &&
+        botAssigned === 0 &&
+        prepSnapshot.size === 0 &&
+        activeEndingSnapshot.size === 0 &&
+        botScoreUpdates === 0
+    ) {
         console.log("No clan wars to transition.");
     }
-    
+
     return null;
 });
 
 // -------------------------------------------------------------------
 // 3. HTTP Callable: Record Clan War Attack
 // -------------------------------------------------------------------
-export const recordClanWarAttack = functions.https.onCall(async (data, context) => {
+export const recordClanWarAttack = fitRpgOnCall(async (data, context) => {
     if (!context.auth) {
         throw new functions.https.HttpsError("unauthenticated", "User must be logged in.");
     }
 
     const uid = context.auth.uid;
-    const won = data.won as boolean;
-    const scoreToAdd = won ? 100 : 0;
+    // Ignore client `won` — server rolls outcome from power.
 
     const userDoc = await db.collection("users").doc(uid).get();
     const userData = userDoc.data();
@@ -250,7 +482,6 @@ export const recordClanWarAttack = functions.https.onCall(async (data, context) 
     const clanId = userData.clanId;
     const clanRef = db.collection("clans").doc(clanId);
 
-    // Use a transaction to safely update member score and total clan score
     const result = await db.runTransaction(async (transaction) => {
         const clanDoc = await transaction.get(clanRef);
         if (!clanDoc.exists) {
@@ -262,27 +493,71 @@ export const recordClanWarAttack = functions.https.onCall(async (data, context) 
             throw new functions.https.HttpsError("failed-precondition", "Clan is not currently in an active war.");
         }
 
-        // Increment the overall clan score
-        transaction.update(clanRef, {
-            "activeWar.myClanScore": admin.firestore.FieldValue.increment(scoreToAdd)
-        });
-
-        // Also we should ideally update the specific member's warScoreContributed
-        // Since members is an array, we read it, modify the element, and write it back.
         const members = clanData.members || [];
         const memberIndex = members.findIndex((m: any) => m.id === uid);
-        if (memberIndex !== -1) {
-            members[memberIndex].warAttacksUsed = (members[memberIndex].warAttacksUsed || 0) + 1;
-            if (won) {
-                members[memberIndex].warScoreContributed = (members[memberIndex].warScoreContributed || 0) + scoreToAdd;
-            }
-            transaction.update(clanRef, { members: members });
+        if (memberIndex === -1) {
+            throw new functions.https.HttpsError("permission-denied", "Not a clan member.");
+        }
+        if ((members[memberIndex].warAttacksUsed || 0) >= 3) {
+            throw new functions.https.HttpsError("resource-exhausted", "Attack limit reached for this war.");
         }
 
-        return { success: true, scoreAdded: scoreToAdd, opponentClanId: clanData.activeWar?.opponentClanId, myName: userData.name || "A rival" };
+        const nowMs = Date.now();
+        const buffs = computeClanBuffMultipliers(clanData.activeBuffs, nowMs);
+        const effectivePower = Math.round((userData.basePower || 100) * (1 + buffs.warPowerBonus));
+        const won = rollClanWarWin(effectivePower);
+        const scoreToAdd = won ? 100 : 0;
+
+        const opponentClanId = clanData.activeWar.opponentClanId || null;
+        let oppRef: admin.firestore.DocumentReference | null = null;
+        let oppDoc: admin.firestore.DocumentSnapshot | null = null;
+        if (opponentClanId && !isBotClanId(opponentClanId)) {
+            oppRef = db.collection("clans").doc(opponentClanId);
+            oppDoc = await transaction.get(oppRef);
+        }
+
+        members[memberIndex].warAttacksUsed = (members[memberIndex].warAttacksUsed || 0) + 1;
+        if (won) {
+            members[memberIndex].warScoreContributed = (members[memberIndex].warScoreContributed || 0) + scoreToAdd;
+        }
+
+        transaction.update(clanRef, {
+            "activeWar.myClanScore": admin.firestore.FieldValue.increment(scoreToAdd),
+            members: members
+        });
+
+        if (oppRef && oppDoc && oppDoc.exists && scoreToAdd > 0) {
+            transaction.update(oppRef, {
+                "activeWar.opponentClanScore": admin.firestore.FieldValue.increment(scoreToAdd)
+            });
+        }
+
+        // Single reward path: grant war attack rewards server-side (client must not award).
+        const userRef = db.collection("users").doc(uid);
+        const xpGain = Math.round((won ? 80 : 25) * buffs.xpMultiplier);
+        const goldGain = Math.round((won ? 40 : 10) * buffs.goldMultiplier);
+        const selectedClass = userData.selectedClass || "Archer";
+        const { updates: progUpdates } = applyXpToProgression(
+            userData.progressions || {},
+            selectedClass,
+            xpGain,
+            userData
+        );
+        const cls = selectedClass;
+        const trophies = { ...(userData.classTrophies || {}) };
+        const deltaT = won ? 20 : -10;
+        trophies[cls] = Math.max(0, (trophies[cls] || 0) + deltaT);
+        transaction.update(userRef, {
+            ...progUpdates,
+            gold: admin.firestore.FieldValue.increment(goldGain),
+            classTrophies: trophies,
+            pvpTrophies: trophies[cls] || 0,
+        });
+
+        return { success: true, scoreAdded: scoreToAdd, won, opponentClanId, myName: userData.name || userData.username || "A rival" };
     });
 
-    if (result.success && result.opponentClanId && !result.opponentClanId.startsWith("bot_")) {
+    if (result.success && result.won && result.opponentClanId && !isBotClanId(result.opponentClanId)) {
         const oppClanDoc = await db.collection("clans").doc(result.opponentClanId).get();
         if (oppClanDoc.exists) {
             const oppClan = oppClanDoc.data() || {};
@@ -296,56 +571,85 @@ export const recordClanWarAttack = functions.https.onCall(async (data, context) 
         }
     }
 
-    return { success: result.success, scoreAdded: result.scoreAdded };
+    return { success: result.success, scoreAdded: result.scoreAdded, won: result.won };
 });
 
 // -------------------------------------------------------------------
 // 4. HTTP Callable: Attack World Boss
 // -------------------------------------------------------------------
-export const attackWorldBoss = functions.https.onCall(async (data, context) => {
+export const attackWorldBoss = fitRpgOnCall(async (data, context) => {
     if (!context.auth) {
         throw new functions.https.HttpsError("unauthenticated", "User must be authenticated.");
     }
-    
+
     const uid = context.auth.uid;
     const damage = data.damage;
-    
-    // Anti-cheat limit: Max 5000 damage per call (covers a full 60s raid session)
-    if (typeof damage !== "number" || damage <= 0 || damage > 5000) {
+
+    if (typeof damage !== "number" || damage <= 0 || damage > WORLD_BOSS_MAX_DAMAGE_PER_CALL) {
         throw new functions.https.HttpsError("invalid-argument", "Invalid or excessive damage amount.");
     }
 
     const bossRef = db.collection("world_bosses").doc("current");
-    
+    const userRef = db.collection("users").doc(uid);
+
     await db.runTransaction(async (transaction) => {
         const bossDoc = await transaction.get(bossRef);
+        const userDoc = await transaction.get(userRef);
         if (!bossDoc.exists) {
             throw new functions.https.HttpsError("not-found", "World boss not found.");
         }
-        
-        const bossData = bossDoc.data();
-        if (!bossData || !bossData.isActive || bossData.currentHealth <= 0) {
+        if (!userDoc.exists) {
+            throw new functions.https.HttpsError("not-found", "User not found.");
+        }
+
+        const bossData = bossDoc.data()!;
+        const userData = userDoc.data()!;
+        if (!bossData.isActive || bossData.currentHealth <= 0) {
             throw new functions.https.HttpsError("failed-precondition", "World boss is dead or inactive.");
         }
-        
-        const currentHealth = Math.max(0, bossData.currentHealth - damage);
-        const topAttackers = bossData.topAttackers || {};
-        const currentDmg = topAttackers[uid] || 0;
-        topAttackers[uid] = currentDmg + damage;
-        
-        const updates: any = {
-            currentHealth: currentHealth,
-            topAttackers: topAttackers
-        };
 
-        if (currentHealth <= 0) {
-            updates.isActive = false;
+        const nowMs = Date.now();
+        const windowStart = userData.worldBossAttackWindowStart
+            ? (userData.worldBossAttackWindowStart.toMillis
+                ? userData.worldBossAttackWindowStart.toMillis()
+                : Number(userData.worldBossAttackWindowStart))
+            : 0;
+        let attackCount = userData.worldBossAttackCount || 0;
+        if (!windowStart || nowMs - windowStart > 60 * 60 * 1000) {
+            attackCount = 0;
+        }
+        if (attackCount >= WORLD_BOSS_ATTACKS_PER_HOUR) {
+            throw new functions.https.HttpsError("resource-exhausted", "World boss attack rate limit reached.");
         }
 
-        transaction.update(bossRef, updates);
+        const energy = userData.energy || 0;
+        if (energy < WORLD_BOSS_ATTACK_ENERGY) {
+            throw new functions.https.HttpsError("failed-precondition", "Not enough energy.");
+        }
+
+        const currentHealth = Math.max(0, bossData.currentHealth - damage);
+        const topAttackers = { ...(bossData.topAttackers || {}) };
+        topAttackers[uid] = (topAttackers[uid] || 0) + damage;
+
+        const bossUpdates: any = {
+            currentHealth,
+            topAttackers,
+        };
+        if (currentHealth <= 0) {
+            bossUpdates.isActive = false;
+        }
+        transaction.update(bossRef, bossUpdates);
+
+        transaction.update(userRef, {
+            energy: energy - WORLD_BOSS_ATTACK_ENERGY,
+            worldBossAttackCount: attackCount + 1,
+            worldBossAttackWindowStart: attackCount === 0
+                ? admin.firestore.Timestamp.now()
+                : (userData.worldBossAttackWindowStart || admin.firestore.Timestamp.now()),
+        });
     });
-    
-    return { success: true };
+
+    return { success: true, energySpent: WORLD_BOSS_ATTACK_ENERGY };
 });
 
 // -------------------------------------------------------------------
@@ -353,82 +657,110 @@ export const attackWorldBoss = functions.https.onCall(async (data, context) => {
 // -------------------------------------------------------------------
 export const processWorldBossCycle = functions.pubsub.schedule("0 * * * *").onRun(async (context) => {
     const bossRef = db.collection("world_bosses").doc("current");
-    const bossDoc = await bossRef.get();
-    
-    if (!bossDoc.exists) {
-        // Create initial boss if none exists
-        const defaultBoss = {
-            id: "current",
-            bossTemplateId: "boss_dragon",
-            maxHealth: 10000000,
-            currentHealth: 10000000,
-            isActive: true,
-            startedAt: admin.firestore.Timestamp.now(),
-            topAttackers: {}
-        };
-        await bossRef.set(defaultBoss);
-        console.log("Initialized first world boss.");
-        return null;
-    }
 
-    const bossData = bossDoc.data()!;
-    const now = admin.firestore.Timestamp.now().toMillis();
-    const startedAt = bossData.startedAt ? bossData.startedAt.toMillis() : now;
-    const isOld = (now - startedAt) > 7 * 24 * 60 * 60 * 1000; // 7 days
-
-    if (!bossData.isActive || bossData.currentHealth <= 0 || isOld) {
-        if (bossData.currentHealth <= 0) {
-            // Distribute rewards to top attackers
-            const topAttackers = bossData.topAttackers || {};
-            const batch = db.batch();
-            
-            // Limit to top 100 to avoid batch size limits
-            const sortedAttackers = Object.entries(topAttackers)
-                .sort((a: any, b: any) => b[1] - a[1])
-                .slice(0, 100);
-
-            sortedAttackers.forEach(([uid, damage], index) => {
-                const userRef = db.collection("users").doc(uid);
-                let rewardGold = 0;
-                let rewardXP = 0;
-                
-                if (index === 0) { rewardGold = 5000; rewardXP = 10000; }
-                else if (index < 10) { rewardGold = 2000; rewardXP = 5000; }
-                else if (index < 50) { rewardGold = 500; rewardXP = 1500; }
-                else { rewardGold = 100; rewardXP = 500; }
-
-                batch.update(userRef, {
-                    gold: admin.firestore.FieldValue.increment(rewardGold),
-                    xp: admin.firestore.FieldValue.increment(rewardXP)
-                });
-            });
-
-            if (sortedAttackers.length > 0) {
-                await batch.commit();
-                console.log(`Distributed rewards to ${sortedAttackers.length} players for defeating world boss.`);
-            }
+    // Settlement lock via transaction to prevent double rewards from overlapping cron runs.
+    const settlement = await db.runTransaction(async (transaction) => {
+        const bossDoc = await transaction.get(bossRef);
+        if (!bossDoc.exists) {
+            const defaultBoss = {
+                id: "current",
+                bossTemplateId: "boss_dragon",
+                maxHealth: 10000000,
+                currentHealth: 10000000,
+                isActive: true,
+                startedAt: admin.firestore.Timestamp.now(),
+                topAttackers: {},
+                rewardsSettled: false,
+            };
+            transaction.set(bossRef, defaultBoss);
+            return { action: "initialized" as const };
         }
 
-        // Spawn new boss
+        const bossData = bossDoc.data()!;
+        const now = admin.firestore.Timestamp.now().toMillis();
+        const startedAt = bossData.startedAt ? bossData.startedAt.toMillis() : now;
+        const isOld = (now - startedAt) > 7 * 24 * 60 * 60 * 1000;
+
+        if (bossData.isActive && bossData.currentHealth > 0 && !isOld) {
+            return { action: "noop" as const };
+        }
+
+        if (bossData.currentHealth <= 0 && !bossData.rewardsSettled) {
+            transaction.update(bossRef, { rewardsSettled: true, isActive: false });
+            return {
+                action: "reward" as const,
+                topAttackers: bossData.topAttackers || {},
+            };
+        }
+
+        // Spawn replacement (defeated+settled, expired, or inactive)
         const templates = [
             { id: "boss_goblin", health: 5000000 },
             { id: "boss_orc", health: 15000000 },
-            { id: "boss_dragon", health: 30000000 }
+            { id: "boss_dragon", health: 30000000 },
         ];
         const randomTemplate = templates[Math.floor(Math.random() * templates.length)];
-        
-        const newBoss = {
+        transaction.set(bossRef, {
             id: "current",
             bossTemplateId: randomTemplate.id,
             maxHealth: randomTemplate.health,
             currentHealth: randomTemplate.health,
             isActive: true,
             startedAt: admin.firestore.Timestamp.now(),
-            topAttackers: {}
-        };
-        
-        await bossRef.set(newBoss);
+            topAttackers: {},
+            rewardsSettled: false,
+        });
+        return { action: "spawned" as const, templateId: randomTemplate.id };
+    });
+
+    if (settlement.action === "reward") {
+        const topAttackers = settlement.topAttackers || {};
+        const sortedAttackers = Object.entries(topAttackers)
+            .sort((a: any, b: any) => b[1] - a[1])
+            .slice(0, 100);
+
+        const batch = db.batch();
+        sortedAttackers.forEach(([uid], index) => {
+            const userRef = db.collection("users").doc(uid);
+            let rewardGold = 100;
+            let rewardXP = 500;
+            if (index === 0) { rewardGold = 5000; rewardXP = 10000; }
+            else if (index < 10) { rewardGold = 2000; rewardXP = 5000; }
+            else if (index < 50) { rewardGold = 500; rewardXP = 1500; }
+
+            batch.set(userRef, {
+                gold: admin.firestore.FieldValue.increment(rewardGold),
+                pendingWorldBossXp: admin.firestore.FieldValue.increment(rewardXP),
+            }, { merge: true });
+        });
+
+        if (sortedAttackers.length > 0) {
+            await batch.commit();
+            console.log(`Distributed rewards to ${sortedAttackers.length} players for defeating world boss.`);
+        }
+
+        // Spawn next boss after settlement
+        const templates = [
+            { id: "boss_goblin", health: 5000000 },
+            { id: "boss_orc", health: 15000000 },
+            { id: "boss_dragon", health: 30000000 },
+        ];
+        const randomTemplate = templates[Math.floor(Math.random() * templates.length)];
+        await bossRef.set({
+            id: "current",
+            bossTemplateId: randomTemplate.id,
+            maxHealth: randomTemplate.health,
+            currentHealth: randomTemplate.health,
+            isActive: true,
+            startedAt: admin.firestore.Timestamp.now(),
+            topAttackers: {},
+            rewardsSettled: false,
+        });
         console.log(`Spawned new world boss: ${randomTemplate.id}`);
+    } else if (settlement.action === "spawned") {
+        console.log(`Spawned new world boss: ${settlement.templateId}`);
+    } else if (settlement.action === "initialized") {
+        console.log("Initialized first world boss.");
     }
 
     return null;
@@ -437,7 +769,7 @@ export const processWorldBossCycle = functions.pubsub.schedule("0 * * * *").onRu
 // -------------------------------------------------------------------
 // 5. HTTP Callable: Send Friend Request
 // -------------------------------------------------------------------
-export const sendFriendRequest = functions.https.onCall(async (data, context) => {
+export const sendFriendRequest = fitRpgOnCall(async (data, context) => {
     if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
     
     const myUid = context.auth.uid;
@@ -476,10 +808,11 @@ export const sendFriendRequest = functions.https.onCall(async (data, context) =>
     return { success: true };
 });
 
+
 // -------------------------------------------------------------------
 // 5b. HTTP Callable: Search Players (by username prefix or UID)
 // -------------------------------------------------------------------
-export const searchPlayers = functions.https.onCall(async (data, context) => {
+export const searchPlayers = fitRpgOnCall(async (data, context) => {
     if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
     
     const query: string = (data.query || "").trim();
@@ -493,7 +826,7 @@ export const searchPlayers = functions.https.onCall(async (data, context) => {
         try {
             const directDoc = await db.collection("users").doc(query).get();
             if (directDoc.exists && directDoc.id !== myUid) {
-                results.push({ id: directDoc.id, ...directDoc.data() });
+                results.push(stripUserForPublic({ id: directDoc.id, ...directDoc.data() }));
                 return { players: results };
             }
         } catch (_) { /* ignore */ }
@@ -509,7 +842,7 @@ export const searchPlayers = functions.https.onCall(async (data, context) => {
     
     for (const doc of snap.docs) {
         if (doc.id !== myUid) {
-            results.push({ id: doc.id, ...doc.data() });
+            results.push(stripUserForPublic({ id: doc.id, ...doc.data() }));
         }
     }
     
@@ -521,7 +854,7 @@ export const searchPlayers = functions.https.onCall(async (data, context) => {
             .get();
         for (const doc of exactSnap.docs) {
             if (doc.id !== myUid) {
-                results.push({ id: doc.id, ...doc.data() });
+                results.push(stripUserForPublic({ id: doc.id, ...doc.data() }));
             }
         }
     }
@@ -532,7 +865,7 @@ export const searchPlayers = functions.https.onCall(async (data, context) => {
 // -------------------------------------------------------------------
 // 5c. HTTP Callable: Invite Friend to 3v3 Team
 // -------------------------------------------------------------------
-export const inviteToTeam3v3 = functions.https.onCall(async (data, context) => {
+export const inviteToTeam3v3 = fitRpgOnCall(async (data, context) => {
     if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
     
     const myUid = context.auth.uid;
@@ -574,10 +907,11 @@ export const inviteToTeam3v3 = functions.https.onCall(async (data, context) => {
     return { success: true };
 });
 
+
 // -------------------------------------------------------------------
 // 6. HTTP Callable: Accept Friend Request
 // -------------------------------------------------------------------
-export const acceptFriendRequest = functions.https.onCall(async (data, context) => {
+export const acceptFriendRequest = fitRpgOnCall(async (data, context) => {
     if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
     
     const myUid = context.auth.uid;
@@ -595,28 +929,29 @@ export const acceptFriendRequest = functions.https.onCall(async (data, context) 
         const myDoc = await transaction.get(myRef);
         const senderDoc = await transaction.get(senderRef);
         
-        if (!myDoc.exists || !senderDoc.exists) return;
+        if (!myDoc.exists || !senderDoc.exists) {
+            throw new functions.https.HttpsError("not-found", "User not found.");
+        }
         
         const myData = myDoc.data() || {};
         const senderData = senderDoc.data() || {};
         
-        const myRequests = myData.friendRequests || [];
-        const myFriends = myData.friends || [];
+        const myRequests = [...(myData.friendRequests || [])];
+        const myFriends = [...(myData.friends || [])];
+        const senderFriends = [...(senderData.friends || [])];
         
-        const senderFriends = senderData.friends || [];
-        
-        // Remove from my requests
         const requestIndex = myRequests.indexOf(senderUid);
-        if (requestIndex > -1) {
-            myRequests.splice(requestIndex, 1);
+        if (requestIndex === -1) {
+            throw new functions.https.HttpsError(
+                "failed-precondition",
+                "No pending friend request from this user."
+            );
         }
+        myRequests.splice(requestIndex, 1);
         
-        // Add to my friends
         if (!myFriends.includes(senderUid)) {
             myFriends.push(senderUid);
         }
-        
-        // Add to sender's friends
         if (!senderFriends.includes(myUid)) {
             senderFriends.push(myUid);
         }
@@ -634,104 +969,410 @@ export const acceptFriendRequest = functions.https.onCall(async (data, context) 
 
     if (accepted) {
         const myDoc = await db.collection("users").doc(myUid).get();
-        const myName = myDoc.data()?.name || "Someone";
+        const myName = myDoc.data()?.name || myDoc.data()?.username || "Someone";
         await sendPushNotification(senderUid, "Friend Request Accepted", `${myName} accepted your request!`);
     }
     
     return { success: true };
 });
 
+
 // -------------------------------------------------------------------
-// 7. HTTP Callable: Join Team
+// 6b. HTTP Callable: Decline Friend Request
 // -------------------------------------------------------------------
-export const joinTeam = functions.https.onCall(async (data, context) => {
+export const declineFriendRequest = fitRpgOnCall(async (data, context) => {
+    if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
+
+    const myUid = context.auth.uid;
+    const senderUid = data.senderUid;
+
+    if (!senderUid || myUid === senderUid) {
+        throw new functions.https.HttpsError("invalid-argument", "Invalid sender.");
+    }
+
+    const myRef = db.collection("users").doc(myUid);
+    const senderRef = db.collection("users").doc(senderUid);
+
+    await db.runTransaction(async (transaction) => {
+        const myDoc = await transaction.get(myRef);
+        const senderDoc = await transaction.get(senderRef);
+
+        if (!myDoc.exists || !senderDoc.exists) return;
+
+        const myData = myDoc.data() || {};
+        const myRequests: string[] = myData.friendRequests || [];
+        const requestIndex = myRequests.indexOf(senderUid);
+        if (requestIndex > -1) {
+            myRequests.splice(requestIndex, 1);
+            transaction.update(myRef, { friendRequests: myRequests });
+        }
+    });
+
+    return { success: true };
+});
+
+
+// -------------------------------------------------------------------
+// 6b2. HTTP Callable: Remove Friend (server-authoritative bidirectional)
+// -------------------------------------------------------------------
+export const removeFriend = fitRpgOnCall(async (data, context) => {
+    if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
+
+    const myUid = context.auth.uid;
+    const targetUid = String(data?.targetUid || "").trim();
+    if (!targetUid || myUid === targetUid) {
+        throw new functions.https.HttpsError("invalid-argument", "Invalid targetUid.");
+    }
+
+    const myRef = db.collection("users").doc(myUid);
+    const targetRef = db.collection("users").doc(targetUid);
+
+    await db.runTransaction(async (transaction) => {
+        const myDoc = await transaction.get(myRef);
+        const targetDoc = await transaction.get(targetRef);
+
+        if (myDoc.exists) {
+            const myFriends: string[] = Array.isArray(myDoc.data()?.friends) ? myDoc.data()!.friends : [];
+            transaction.update(myRef, { friends: myFriends.filter((id) => id !== targetUid) });
+        }
+        if (targetDoc.exists) {
+            const targetFriends: string[] = Array.isArray(targetDoc.data()?.friends) ? targetDoc.data()!.friends : [];
+            transaction.update(targetRef, { friends: targetFriends.filter((id) => id !== myUid) });
+        }
+    });
+
+    return { success: true };
+});
+
+// -------------------------------------------------------------------
+// -------------------------------------------------------------------
+// 6c. HTTP Callable: Accept Friend Duel
+// -------------------------------------------------------------------
+export const acceptFriendDuel = fitRpgOnCall(async (data, context) => {
+    if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
+
+    const uid = context.auth.uid;
+    const ticketId = data.ticketId;
+    const acceptor = data.acceptor; // { id, name, characterClass, health, maxHealth, avatarName, reps? }
+
+    if (!ticketId || !acceptor || acceptor.id !== uid) {
+        throw new functions.https.HttpsError("invalid-argument", "Invalid duel accept payload.");
+    }
+
+    const ticketRef = db.collection("matchmaking").doc(ticketId);
+
+    const result = await db.runTransaction(async (transaction) => {
+        const ticketDoc = await transaction.get(ticketRef);
+        if (!ticketDoc.exists) {
+            throw new functions.https.HttpsError("not-found", "Duel challenge not found.");
+        }
+        const ticket = ticketDoc.data()!;
+        if (ticket.status !== "waitingForFriend") {
+            throw new functions.https.HttpsError("failed-precondition", "Challenge is no longer available.");
+        }
+        if (ticket.targetUid !== uid) {
+            throw new functions.https.HttpsError("permission-denied", "Not the challenged player.");
+        }
+        const battleId = ticket.battleId;
+        if (!battleId) {
+            throw new functions.https.HttpsError("failed-precondition", "Challenge missing battle.");
+        }
+
+        const battleRef = db.collection("battles").doc(battleId);
+        const battleDoc = await transaction.get(battleRef);
+        if (!battleDoc.exists) {
+            throw new functions.https.HttpsError("not-found", "Battle not found.");
+        }
+
+        const battleData = battleDoc.data() || {};
+        const localTeam = battleData.localTeam || ticket.team || [];
+        const acceptorPlayer = {
+            id: acceptor.id,
+            name: acceptor.name || "Player",
+            characterClass: acceptor.characterClass || "Swordsman",
+            health: Number(acceptor.health) || 110,
+            maxHealth: Number(acceptor.maxHealth) || 110,
+            avatarName: acceptor.avatarName || "avatar_knight",
+            reps: 0
+        };
+
+        transaction.update(battleRef, {
+            opponentTeam: [acceptorPlayer],
+            // Must match iOS BattleStatus.active rawValue ("Active Combat")
+            status: "Active Combat",
+            participantUids: participantUidsFromTeams(localTeam, [acceptorPlayer]),
+            createdByServer: true,
+            createdAt: admin.firestore.FieldValue.serverTimestamp()
+        });
+        transaction.update(ticketRef, {
+            status: "matched"
+        });
+
+        const challenger = (ticket.team && ticket.team[0]) || {
+            id: ticket.uid,
+            name: ticket.playerName,
+            characterClass: ticket.playerClass,
+            health: 100 + (ticket.playerLevel || 1) * 10,
+            maxHealth: 100 + (ticket.playerLevel || 1) * 10,
+            avatarName: ticket.playerAvatar,
+            reps: 0
+        };
+
+        return { battleId, challenger, acceptor: acceptorPlayer };
+    });
+
+    return { success: true, ...result };
+});
+
+// -------------------------------------------------------------------
+// 6d. HTTP Callable: Decline Friend Duel
+// -------------------------------------------------------------------
+export const declineFriendDuel = fitRpgOnCall(async (data, context) => {
+    if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
+
+    const uid = context.auth.uid;
+    const ticketId = data.ticketId;
+    if (!ticketId) throw new functions.https.HttpsError("invalid-argument", "Missing ticketId.");
+
+    const ticketRef = db.collection("matchmaking").doc(ticketId);
+    await db.runTransaction(async (transaction) => {
+        const ticketDoc = await transaction.get(ticketRef);
+        if (!ticketDoc.exists) return;
+        const ticket = ticketDoc.data()!;
+        if (ticket.targetUid !== uid && ticket.uid !== uid) {
+            throw new functions.https.HttpsError("permission-denied", "Not part of this duel.");
+        }
+        if (ticket.battleId) {
+            const battleRef = db.collection("battles").doc(ticket.battleId);
+            transaction.set(battleRef, {
+                status: "completed",
+                winnerId: "declined"
+            }, { merge: true });
+        }
+        transaction.delete(ticketRef);
+    });
+
+    return { success: true };
+});
+
+
+// -------------------------------------------------------------------
+// 7. HTTP Callable: Join Team (queue join + 3v3 lobby invite accept)
+// -------------------------------------------------------------------
+export const joinTeam = fitRpgOnCall(async (data, context) => {
     if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
     
+    const uid = context.auth.uid;
     const ticketId = data.ticketId;
     const guests = data.guests || [];
     
-    if (!ticketId || !Array.isArray(guests)) {
+    if (!ticketId || !Array.isArray(guests) || guests.length === 0) {
         throw new functions.https.HttpsError("invalid-argument", "Invalid parameters.");
+    }
+
+    const callerIsGuest = guests.some((g: any) => g && g.id === uid);
+    if (!callerIsGuest) {
+        throw new functions.https.HttpsError("permission-denied", "Caller must be included in guests.");
     }
 
     const ref = db.collection("matchmaking").doc(ticketId);
     
     let success = false;
+    let battleId: string | null = null;
+    let joinedPlayer: any = null;
     await db.runTransaction(async (transaction) => {
         const doc = await transaction.get(ref);
         if (!doc.exists) return;
         
         const ticket = doc.data();
         if (!ticket || ticket.status !== "searchingTeammates") return;
+
+        const pending: string[] = ticket.pendingInvites || [];
+        const isLobby = typeof ticket.battleId === "string" && ticket.battleId.length > 0;
+        // Private 3v3 lobby: only pending invitees may join via this CF.
+        if (isLobby && !pending.includes(uid)) {
+            return;
+        }
         
-        const currentTeam = ticket.team || [];
-        if (currentTeam.length + guests.length > 3) return;
+        const merged = mergeTeamGuests(ticket.team || [], guests, 3);
+        if (!merged.ok) return;
         
-        currentTeam.push(...guests);
-        
-        const updates: any = { team: currentTeam };
-        if (currentTeam.length === 3) {
+        const updates: any = { team: merged.team };
+        if (pending.includes(uid)) {
+            updates.pendingInvites = admin.firestore.FieldValue.arrayRemove(uid);
+        }
+        // Open queue promotes at 3; lobby stays searchingTeammates until host starts.
+        if (!isLobby && merged.team.length === 3) {
             updates.status = "searchingOpponent";
         }
         
         transaction.update(ref, updates);
+        battleId = isLobby ? ticket.battleId : null;
+        joinedPlayer = guests.find((g: any) => g && g.id === uid) || null;
         success = true;
     });
+
+    // Sync acceptor onto lobby battle doc outside ticket transaction
+    if (success && battleId && joinedPlayer) {
+        try {
+            await db.collection("battles").doc(battleId).update({
+                localTeam: admin.firestore.FieldValue.arrayUnion(joinedPlayer),
+                participantUids: admin.firestore.FieldValue.arrayUnion(uid),
+            });
+        } catch (e) {
+            console.warn("joinTeam battle sync failed:", e);
+        }
+    }
     
-    return { success: success };
+    return { success: success, battleId };
 });
 
 // -------------------------------------------------------------------
 // 8. HTTP Callable: Match With Opponent
 // -------------------------------------------------------------------
-import { randomUUID } from "crypto";
 
-export const matchWithOpponent = functions.https.onCall(async (data, context) => {
+export const matchWithOpponent = fitRpgOnCall(async (data, context) => {
     if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
     
-    const opponentTicketId = data.opponentTicketId;
-    // opponent and myTeam are passed by client but we don't need them on the server side for this atomic update
-    
-    if (!opponentTicketId) {
-        throw new functions.https.HttpsError("invalid-argument", "Invalid opponent.");
+    const uid = context.auth.uid;
+    const ticketCheck = requireMyTicketId(data.myTicketId, data.opponentTicketId);
+    if (!ticketCheck.ok) {
+        throw new functions.https.HttpsError(
+            "invalid-argument",
+            ticketCheck.reason === "missing_my_ticket"
+                ? "myTicketId required — create your ticket before matching."
+                : "Invalid opponent."
+        );
     }
+    const opponentTicketId = ticketCheck.opponentTicketId!;
+    const myTicketId = ticketCheck.myTicketId!;
 
     const opponentRef = db.collection("matchmaking").doc(opponentTicketId);
-    const newBattleId = randomUUID();
+    const myRef = db.collection("matchmaking").doc(myTicketId);
     
     let success = false;
     let actualOpponentData: any = null;
+    let resolvedBattleId = "";
     await db.runTransaction(async (transaction) => {
-        const opDoc = await transaction.get(opponentRef);
-        if (!opDoc.exists) return;
+        const [opDoc, myDoc] = await Promise.all([
+            transaction.get(opponentRef),
+            transaction.get(myRef)
+        ]);
+        if (!opDoc.exists || !myDoc.exists) return;
         
         const currentOpp = opDoc.data();
+        const myTicket = myDoc.data();
         if (!currentOpp || currentOpp.status !== "searchingOpponent") return;
+        if (!myTicket || myTicket.status !== "searchingOpponent") return;
+        if (myTicket.uid !== uid) return;
         
         actualOpponentData = currentOpp;
+        resolvedBattleId = currentOpp.battleId || myTicket.battleId || randomUUID();
         
         transaction.update(opponentRef, {
             status: "matched",
-            battleId: newBattleId
+            battleId: resolvedBattleId
         });
+        transaction.update(myRef, {
+            status: "matched",
+            battleId: resolvedBattleId
+        });
+
+        const localTeam = myTicket.team || [];
+        const opponentTeam = currentOpp.team || [];
+        const battleRef = db.collection("battles").doc(resolvedBattleId);
+        transaction.set(battleRef, {
+            id: resolvedBattleId,
+            type: myTicket.teamType || currentOpp.teamType || "1v1 Duel",
+            // Must match iOS BattleStatus.active rawValue ("Active Combat")
+            status: "Active Combat",
+            localTeam,
+            opponentTeam,
+            participantUids: participantUidsFromTeams(localTeam, opponentTeam),
+            secondsRemaining: 60,
+            combatLog: [],
+            createdByServer: true,
+            createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        }, { merge: true });
+
         success = true;
     });
     
-    return { success: success, battleId: newBattleId, opponentData: actualOpponentData };
+    return { success: success, battleId: resolvedBattleId, opponentData: actualOpponentData };
+});
+
+// -------------------------------------------------------------------
+// 8b. HTTP Callable: Purchase Shop Item
+// -------------------------------------------------------------------
+export const purchaseItem = fitRpgOnCall(async (data, context) => {
+    if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
+
+    const uid = context.auth.uid;
+    const itemId = data.itemId as string;
+    if (!itemId || !(itemId in SHOP_ITEM_COSTS)) {
+        throw new functions.https.HttpsError("invalid-argument", "Unknown shop item.");
+    }
+
+    const cost = SHOP_ITEM_COSTS[itemId];
+    const slot = (SHOP_ITEM_SLOTS[itemId] || "weapon").toLowerCase();
+    const userRef = db.collection("users").doc(uid);
+
+    const result = await db.runTransaction(async (transaction) => {
+        const userDoc = await transaction.get(userRef);
+        if (!userDoc.exists) throw new functions.https.HttpsError("not-found", "User not found.");
+        const userData = userDoc.data() || {};
+        const owned: string[] = userData.ownedEquipmentIds || [];
+        if (owned.includes(itemId)) {
+            return { success: true, alreadyOwned: true, gold: userData.gold || 0 };
+        }
+        const gold = userData.gold || 0;
+        if (gold < cost) {
+            throw new functions.https.HttpsError("failed-precondition", "Not enough gold.");
+        }
+        owned.push(itemId);
+        const updates: any = {
+            gold: gold - cost,
+            ownedEquipmentIds: owned
+        };
+        if (slot === "weapon" && !userData.equippedWeaponId) updates.equippedWeaponId = itemId;
+        if (slot === "armor" && !userData.equippedArmorId) updates.equippedArmorId = itemId;
+        if (slot === "ring" && !userData.equippedRingId) updates.equippedRingId = itemId;
+        if (slot === "amulet" && !userData.equippedAmuletId) updates.equippedAmuletId = itemId;
+        transaction.update(userRef, updates);
+        return { success: true, alreadyOwned: false, gold: gold - cost, cost };
+    });
+
+    return result;
 });
 
 // -------------------------------------------------------------------
 // 9. HTTP Callable: Equip Item
 // -------------------------------------------------------------------
-export const equipItem = functions.https.onCall(async (data, context) => {
+export const equipItem = fitRpgOnCall(async (data, context) => {
     if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
     
     const uid = context.auth.uid;
-    const itemId = data.itemId;
-    const slot = data.slot; // "Weapon" or "Armor"
+    const itemId = typeof data.itemId === "string" ? data.itemId : "";
+    const slot = typeof data.slot === "string" ? data.slot : "";
+    const unequip = data.unequip === true;
     
-    if (!itemId || !slot) {
+    if (!slot) {
+        throw new functions.https.HttpsError("invalid-argument", "Missing slot.");
+    }
+    if (!unequip && !itemId) {
         throw new functions.https.HttpsError("invalid-argument", "Missing itemId or slot.");
+    }
+    
+    const slotKey = (() => {
+        const s = slot.toLowerCase();
+        if (s === "weapon") return "equippedWeaponId";
+        if (s === "armor") return "equippedArmorId";
+        if (s === "ring") return "equippedRingId";
+        if (s === "amulet") return "equippedAmuletId";
+        return null;
+    })();
+    if (!slotKey) {
+        throw new functions.https.HttpsError("invalid-argument", "Invalid slot.");
     }
     
     const userRef = db.collection("users").doc(uid);
@@ -742,56 +1383,195 @@ export const equipItem = functions.https.onCall(async (data, context) => {
         
         const userData = userDoc.data();
         if (!userData) return;
+
+        if (unequip) {
+            transaction.update(userRef, { [slotKey]: admin.firestore.FieldValue.delete() });
+            return;
+        }
         
         const ownedIds = userData.ownedEquipmentIds || [];
-        // Optional: Ensure the user actually owns the item.
-        // Even starter gear should be explicitly in ownedEquipmentIds,
-        // but to be safe, we allow any equip request IF the user owns it.
-        // Wait, starter armors are dynamically loaded based on selectedClass.
-        // We will just enforce that the user's `ownedEquipmentIds` contains it,
-        // or it's one of the basic starters (e.g. w_arch_1).
-        
-        // Let's just trust that the client added starter weapons to ownedEquipmentIds upon creation.
-        // Actually, if we look at ClassSelectionVM, it sets equippedWeaponId but doesn't put them in ownedEquipmentIds?
-        // Wait, we need to be careful not to lock users out of their starter gear.
-        // Let's just update the equipped ID. The client UI does the ownership check.
-        // If we want to be strict:
         const isStarter = ["w_arch_1", "w_mage_1", "w_swor_1", "w_heal_1", "a_arch_1", "a_mage_1", "a_swor_1", "a_heal_1"].includes(itemId);
         if (!isStarter && !ownedIds.includes(itemId)) {
              throw new functions.https.HttpsError("failed-precondition", "User does not own this item.");
         }
         
-        const updates: any = {};
-        if (slot.toLowerCase() === "weapon") {
-            updates.equippedWeaponId = itemId;
-        } else if (slot.toLowerCase() === "armor") {
-            updates.equippedArmorId = itemId;
-        } else if (slot.toLowerCase() === "ring") {
-            updates.equippedRingId = itemId;
-        } else if (slot.toLowerCase() === "amulet") {
-            updates.equippedAmuletId = itemId;
-        }
-        
-        transaction.update(userRef, updates);
+        transaction.update(userRef, { [slotKey]: itemId });
     });
     
-    return { success: true };
+    return { success: true, unequip };
+});
+
+// -------------------------------------------------------------------
+// 9b. HTTP Callable: Allocate Stat Point (Constellation Skill Tree)
+// -------------------------------------------------------------------
+export const allocateStatPoint = fitRpgOnCall(async (data, context) => {
+    if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
+
+    const uid = context.auth.uid;
+    const stat = String(data?.stat || "");
+    const userRef = db.collection("users").doc(uid);
+
+    const result = await db.runTransaction(async (transaction) => {
+        const userDoc = await transaction.get(userRef);
+        if (!userDoc.exists) throw new functions.https.HttpsError("not-found", "User not found.");
+        const userData = userDoc.data() || {};
+
+        const allocation = allocateStatPointUpdate(stat, userData);
+        if (!allocation.ok) {
+            if (allocation.reason === "invalid_stat") {
+                throw new functions.https.HttpsError("invalid-argument", "Invalid stat code.");
+            }
+            throw new functions.https.HttpsError("failed-precondition", "No stat points available.");
+        }
+
+        transaction.update(userRef, allocation.updates);
+        return {
+            success: true,
+            stat: allocation.stat,
+            statPoints: allocation.updates.statPoints,
+            newValue: allocation.newValue,
+        };
+    });
+
+    return result;
+});
+
+// -------------------------------------------------------------------
+// 9c. HTTP Callable: Deposit Gold to Clan Treasury
+// -------------------------------------------------------------------
+export const depositClanGold = fitRpgOnCall(async (data, context) => {
+    if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
+
+    const uid = context.auth.uid;
+    const userRef = db.collection("users").doc(uid);
+
+    const result = await db.runTransaction(async (transaction) => {
+        const userDoc = await transaction.get(userRef);
+        if (!userDoc.exists) throw new functions.https.HttpsError("not-found", "User not found.");
+        const userData = userDoc.data() || {};
+        const clanId = typeof userData.clanId === "string" ? userData.clanId : "";
+        if (!clanId) {
+            throw new functions.https.HttpsError("failed-precondition", "Join a clan before depositing gold.");
+        }
+
+        const clanRef = db.collection("clans").doc(clanId);
+        const clanDoc = await transaction.get(clanRef);
+        if (!clanDoc.exists) {
+            throw new functions.https.HttpsError("not-found", "Clan not found.");
+        }
+        const clanData = clanDoc.data() || {};
+        const members = Array.isArray(clanData.members) ? clanData.members : [];
+        if (!members.some((m: any) => m.id === uid)) {
+            throw new functions.https.HttpsError("permission-denied", "Not a clan member.");
+        }
+
+        const dep = computeClanTreasuryDeposit({
+            userGold: userData.gold,
+            treasuryGold: clanData.treasuryGold,
+            amount: data?.amount,
+        });
+        if (!dep.ok) {
+            if (dep.reason === "invalid_amount") {
+                throw new functions.https.HttpsError("invalid-argument", "Invalid deposit amount.");
+            }
+            throw new functions.https.HttpsError("failed-precondition", "Not enough gold.");
+        }
+
+        transaction.update(userRef, { gold: dep.nextUserGold });
+        transaction.update(clanRef, { treasuryGold: dep.nextTreasuryGold });
+
+        return {
+            success: true,
+            gold: dep.nextUserGold,
+            treasuryGold: dep.nextTreasuryGold,
+        };
+    });
+
+    return result;
+});
+
+// -------------------------------------------------------------------
+// 9d. HTTP Callable: Activate Clan Buff (Leader / Officer)
+// -------------------------------------------------------------------
+export const activateClanBuff = fitRpgOnCall(async (data, context) => {
+    if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
+
+    const uid = context.auth.uid;
+    const userRef = db.collection("users").doc(uid);
+
+    const result = await db.runTransaction(async (transaction) => {
+        const userDoc = await transaction.get(userRef);
+        if (!userDoc.exists) throw new functions.https.HttpsError("not-found", "User not found.");
+        const userData = userDoc.data() || {};
+        const clanId = typeof userData.clanId === "string" ? userData.clanId : "";
+        if (!clanId) {
+            throw new functions.https.HttpsError("failed-precondition", "Join a clan first.");
+        }
+
+        const clanRef = db.collection("clans").doc(clanId);
+        const clanDoc = await transaction.get(clanRef);
+        if (!clanDoc.exists) {
+            throw new functions.https.HttpsError("not-found", "Clan not found.");
+        }
+        const clanData = clanDoc.data() || {};
+        const members = Array.isArray(clanData.members) ? clanData.members : [];
+        const me = members.find((m: any) => m.id === uid);
+        if (!me) {
+            throw new functions.https.HttpsError("permission-denied", "Not a clan member.");
+        }
+
+        const activation = computeClanBuffActivation({
+            buffId: data?.buffId,
+            role: me.role,
+            treasuryGold: clanData.treasuryGold,
+            activeBuffs: clanData.activeBuffs,
+            nowMs: Date.now(),
+        });
+        if (!activation.ok) {
+            if (activation.reason === "forbidden") {
+                throw new functions.https.HttpsError("permission-denied", "Only Leaders and Officers can activate Guild Blessings.");
+            }
+            if (activation.reason === "invalid_buff") {
+                throw new functions.https.HttpsError("invalid-argument", "Unknown guild blessing.");
+            }
+            if (activation.reason === "insufficient_treasury") {
+                throw new functions.https.HttpsError("failed-precondition", "Not enough gold in Castle Treasury.");
+            }
+            throw new functions.https.HttpsError("already-exists", "This Guild Blessing is already active.");
+        }
+
+        transaction.update(clanRef, {
+            treasuryGold: activation.nextTreasuryGold,
+            activeBuffs: activation.nextActiveBuffs,
+        });
+
+        return {
+            success: true,
+            buffId: activation.buffId,
+            treasuryGold: activation.nextTreasuryGold,
+            activeBuffs: activation.nextActiveBuffs,
+            expiresAt: activation.expiresAt,
+        };
+    });
+
+    return result;
 });
 
 // -------------------------------------------------------------------
 // 10. HTTP Callable: Resolve PvE Battle
 // -------------------------------------------------------------------
-export const resolvePvEBattle = functions.https.onCall(async (data, context) => {
+export const resolvePvEBattle = fitRpgOnCall(async (data, context) => {
     if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
     
     const uid = context.auth.uid;
-    const won = data.won;
-    const bossLootChance = data.bossLootChance || 0.2; // default 20%
-    const bossXp = data.xp || 0;
-    const bossGold = data.gold || 0;
+    const won = data.won === true;
+    const bossLootChance = Math.min(Math.max(Number(data.bossLootChance) || 0.2, 0), 0.35);
+    const { xp: bossXp, gold: bossGold } = clampPvERewards(data.xp, data.gold);
     
     const userRef = db.collection("users").doc(uid);
     let droppedItemId: string | null = null;
+    let finalXp = 0;
+    let finalGold = 0;
     
     await db.runTransaction(async (transaction) => {
         const userDoc = await transaction.get(userRef);
@@ -799,56 +1579,60 @@ export const resolvePvEBattle = functions.https.onCall(async (data, context) => 
         
         const userData = userDoc.data();
         if (!userData) return;
+
+        let clanBuffs = { xpMultiplier: 1.0, goldMultiplier: 1.0, warPowerBonus: 0.0 };
+        if (typeof userData.clanId === "string" && userData.clanId) {
+            const clanDoc = await transaction.get(db.collection("clans").doc(userData.clanId));
+            if (clanDoc.exists) {
+                clanBuffs = computeClanBuffMultipliers(clanDoc.data()?.activeBuffs, Date.now());
+            }
+        }
+
+        // Rate limit: max 30 PvE resolves / hour
+        const nowMs = Date.now();
+        const windowStart = userData.pveResolveWindowStart?.toMillis
+            ? userData.pveResolveWindowStart.toMillis()
+            : Number(userData.pveResolveWindowStart || 0);
+        let resolveCount = userData.pveResolveCount || 0;
+        if (!windowStart || nowMs - windowStart > 60 * 60 * 1000) {
+            resolveCount = 0;
+        }
+        if (resolveCount >= 30) {
+            throw new functions.https.HttpsError("resource-exhausted", "PvE resolve rate limit reached.");
+        }
+
+        const updates: any = {
+            pveResolveCount: resolveCount + 1,
+            pveResolveWindowStart: resolveCount === 0
+                ? admin.firestore.Timestamp.now()
+                : (userData.pveResolveWindowStart || admin.firestore.Timestamp.now()),
+        };
         
-        const updates: any = {};
-        
-        // Grant Rewards
         if (won) {
-            updates.gold = (userData.gold || 0) + bossGold;
+            finalXp = Math.round(bossXp * clanBuffs.xpMultiplier);
+            finalGold = Math.round(bossGold * clanBuffs.goldMultiplier);
+            updates.gold = admin.firestore.FieldValue.increment(finalGold);
             
-            // Level up logic per class
             const selectedClass = userData.selectedClass || "Archer";
-            const progressions = userData.progressions || {};
-            let classProg = progressions[selectedClass] || { level: 1, xp: 0, totalReps: 0, storyStage: 1 };
+            const { updates: progUpdates } = applyXpToProgression(
+                userData.progressions || {},
+                selectedClass,
+                finalXp,
+                userData
+            );
+            Object.assign(updates, progUpdates);
             
-            classProg.xp += bossXp;
-            
-            let leveledUp = false;
-            let earnedStatPoints = 0;
-            
-            while (classProg.xp >= classProg.level * 150) {
-                classProg.xp -= classProg.level * 150;
-                classProg.level += 1;
-                earnedStatPoints += 3;
-                leveledUp = true;
-            }
-            
-            progressions[selectedClass] = classProg;
-            updates.progressions = progressions;
-            
-            if (leveledUp) {
-                updates.statPoints = (userData.statPoints || 0) + earnedStatPoints;
-                updates.maxEnergy = (userData.maxEnergy || 100) + (earnedStatPoints / 3) * 5;
-                updates.energy = updates.maxEnergy; // Restore energy on level up
-                updates.basePower = (userData.basePower || 100) + (earnedStatPoints / 3) * 15;
-            }
-            
-            // Loot Drop
             if (Math.random() <= bossLootChance) {
-                // Simplified loot table based on available shop IDs
                 const possibleLoot = [
                     "arm_com_1", "arm_com_2", "arm_com_3", "arm_com_4", "arm_com_5", "arm_com_6", "arm_com_7", "arm_com_8",
                     "arm_rar_1", "arm_rar_2", "arm_rar_3", "arm_rar_4", "arm_rar_5", "arm_rar_6", "arm_rar_7", "arm_rar_8",
                     "arm_epi_1", "arm_epi_2", "arm_epi_3", "arm_epi_4", "arm_epi_5", "arm_epi_6", "arm_epi_7", "arm_epi_8",
                     "arm_leg_1", "arm_leg_2", "arm_leg_3", "arm_leg_4", "arm_leg_5", "arm_leg_6",
                     "arm_myt_1", "arm_myt_2", "arm_myt_3", "arm_myt_4", "arm_myt_5",
-                    // Rings
                     "rng_com_1", "rng_rar_1", "rng_epi_1", "rng_leg_1", "rng_myt_1",
-                    // Amulets
                     "amu_com_1", "amu_rar_1", "amu_epi_1", "amu_leg_1", "amu_myt_1"
                 ];
                 
-                // Roll rarity: 60% Common, 25% Rare, 10% Epic, 4% Legendary, 1% Mythical
                 const roll = Math.random();
                 let rarityFilter = "com";
                 if (roll > 0.6 && roll <= 0.85) rarityFilter = "rar";
@@ -860,8 +1644,8 @@ export const resolvePvEBattle = functions.https.onCall(async (data, context) => 
                 if (filteredLoot.length > 0) {
                     droppedItemId = filteredLoot[Math.floor(Math.random() * filteredLoot.length)];
                     
-                    const ownedIds = userData.ownedEquipmentIds || [];
-                    if (!ownedIds.includes(droppedItemId)) {
+                    const ownedIds = [...(userData.ownedEquipmentIds || [])];
+                    if (droppedItemId && !ownedIds.includes(droppedItemId)) {
                         ownedIds.push(droppedItemId);
                         updates.ownedEquipmentIds = ownedIds;
                     }
@@ -872,7 +1656,481 @@ export const resolvePvEBattle = functions.https.onCall(async (data, context) => 
         transaction.update(userRef, updates);
     });
     
-    return { success: true, droppedItemId: droppedItemId };
+    return { success: true, droppedItemId: droppedItemId, won, xp: won ? finalXp : 0, gold: won ? finalGold : 0 };
+});
+
+// -------------------------------------------------------------------
+// 10b. HTTP Callable: Resolve PvP Battle (server-authoritative rewards)
+// -------------------------------------------------------------------
+export const resolvePvPBattle = fitRpgOnCall(async (data, context) => {
+    if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
+
+    const uid = context.auth.uid;
+    const battleId = data.battleId;
+    if (!battleId || typeof battleId !== "string") {
+        throw new functions.https.HttpsError("invalid-argument", "battleId required.");
+    }
+
+    const battleRef = db.collection("battles").doc(battleId);
+    const userRef = db.collection("users").doc(uid);
+
+    const result = await db.runTransaction(async (transaction) => {
+        const battleDoc = await transaction.get(battleRef);
+        const userDoc = await transaction.get(userRef);
+        if (!battleDoc.exists) throw new functions.https.HttpsError("not-found", "Battle not found.");
+        if (!userDoc.exists) throw new functions.https.HttpsError("not-found", "User not found.");
+
+        const battle = battleDoc.data()!;
+        const userData = userDoc.data()!;
+
+        if (!isBattleParticipant(battle, uid)) {
+            throw new functions.https.HttpsError("permission-denied", "Not a battle participant.");
+        }
+
+        // Ranked settle requires a CF matchmaking/duel/bot stamp (blocks client-forged battles).
+        if (battle.createdByServer !== true) {
+            throw new functions.https.HttpsError(
+                "failed-precondition",
+                "Battle is not server-stamped; ranked rewards unavailable."
+            );
+        }
+
+        const settled = battle.rewardsSettled || {};
+        if (settled[uid]) {
+            return { alreadySettled: true, outcome: settled[uid] };
+        }
+
+        const statusDone = battle.status === "Finished"
+            || battle.status === "completed"
+            || battle.status === "Completed";
+        const hasSurrender = typeof battle.surrenderedBy === "string" && battle.surrenderedBy.length > 0;
+        if (!statusDone && !hasSurrender) {
+            // Allow early settle only when a side is already wiped (HP-derived)
+            const localAlive = (battle.localTeam || []).some((p: any) => (p.health || 0) > 0);
+            const oppAlive = (battle.opponentTeam || []).some((p: any) => (p.health || 0) > 0);
+            if (localAlive && oppAlive) {
+                throw new functions.https.HttpsError("failed-precondition", "Battle not completed yet.");
+            }
+        }
+
+        // Ignore client winnerId — derive from HP/reps/surrender
+        const winnerId = derivePvpWinnerId(battle);
+        const outcome = pvpOutcomeForPlayer(
+            winnerId,
+            uid,
+            teamPlayerIds(battle.localTeam),
+            teamPlayerIds(battle.opponentTeam)
+        );
+        const rewards = rewardsForPvpOutcome(outcome);
+        const selectedClass = userData.selectedClass || "Archer";
+        const { updates: progUpdates } = applyXpToProgression(
+            userData.progressions || {},
+            selectedClass,
+            rewards.xp,
+            userData
+        );
+
+        const trophies = { ...(userData.classTrophies || {}) };
+        trophies[selectedClass] = Math.max(0, (trophies[selectedClass] || 0) + rewards.trophies);
+
+        const userUpdates: any = {
+            ...progUpdates,
+            gold: admin.firestore.FieldValue.increment(rewards.gold),
+            classTrophies: trophies,
+            pvpTrophies: trophies[selectedClass] || 0,
+        };
+        if (outcome === "win") {
+            userUpdates.pvpWins = admin.firestore.FieldValue.increment(1);
+        }
+
+        settled[uid] = outcome;
+        transaction.update(battleRef, {
+            status: "Finished",
+            winnerId,
+            rewardsSettled: settled,
+            participantUids: battle.participantUids
+                || participantUidsFromTeams(battle.localTeam, battle.opponentTeam),
+        });
+        transaction.update(userRef, userUpdates);
+
+        return { alreadySettled: false, outcome, rewards, winnerId };
+    });
+
+    return { success: true, ...result };
+});
+
+// -------------------------------------------------------------------
+// 10b2. HTTP Callable: Adjust energy (spend / refund / regen) — CF-only increases
+// -------------------------------------------------------------------
+const ENERGY_REGEN_INTERVAL_SEC = 5 * 60; // match client: 1 energy / 5 min
+
+export const adjustEnergy = fitRpgOnCall(async (data, context) => {
+    if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
+    const uid = context.auth.uid;
+    const op = String(data.op || "");
+    if (!["spend", "refund", "regen", "train"].includes(op)) {
+        throw new functions.https.HttpsError("invalid-argument", "op must be spend|refund|regen|train.");
+    }
+    const amount = Math.floor(Number(data.amount) || 0);
+    if ((op === "spend" || op === "refund") && amount <= 0) {
+        throw new functions.https.HttpsError("invalid-argument", "amount required.");
+    }
+
+    const userRef = db.collection("users").doc(uid);
+    const result = await db.runTransaction(async (transaction) => {
+        const userDoc = await transaction.get(userRef);
+        if (!userDoc.exists) throw new functions.https.HttpsError("not-found", "User not found.");
+        const userData = userDoc.data()!;
+        const maxEnergy = Number(userData.maxEnergy) || 100;
+        let energy = Number(userData.energy);
+        if (!Number.isFinite(energy)) energy = maxEnergy;
+
+        const now = admin.firestore.Timestamp.now();
+        const nowMs = now.toMillis();
+        const lastMs = userData.lastEnergyRegenAt?.toMillis
+            ? userData.lastEnergyRegenAt.toMillis()
+            : Number(userData.lastEnergyRegenAt || 0);
+
+        // Always apply pending regen first. Preserve fractional interval on pure regen;
+        // spend/refund/train snap the clock to `now` after the action.
+        const regen = computePassiveRegen({
+            energy,
+            maxEnergy,
+            lastRegenAtMs: lastMs,
+            nowMs,
+            intervalMs: ENERGY_REGEN_INTERVAL_SEC * 1000,
+        });
+        energy = regen.energy;
+        const regenPoints = regen.points;
+
+        const updates: any = {
+            energy,
+            lastEnergyRegenAt: admin.firestore.Timestamp.fromMillis(regen.nextRegenAtMs),
+        };
+        let chargeIdOut: string | undefined;
+        let trainAwarded = 0;
+
+        if (op === "spend") {
+            if (energy < amount) {
+                throw new functions.https.HttpsError("failed-precondition", "Not enough energy.");
+            }
+            energy -= amount;
+            const chargeId = String(data.chargeId || randomUUID()).slice(0, 64);
+            if (!chargeId) {
+                throw new functions.https.HttpsError("invalid-argument", "chargeId required.");
+            }
+            updates.energy = energy;
+            updates.lastEnergyRegenAt = now;
+            updates.pendingEnergyCharges = registerEnergySpend(
+                userData.pendingEnergyCharges,
+                chargeId,
+                amount,
+                nowMs
+            );
+            chargeIdOut = chargeId;
+        } else if (op === "refund") {
+            const chargeId = String(data.chargeId || "");
+            if (!chargeId) {
+                throw new functions.https.HttpsError("invalid-argument", "chargeId required for refund.");
+            }
+            const consumed = consumeEnergyChargeForRefund(
+                userData.pendingEnergyCharges,
+                chargeId,
+                amount,
+                nowMs
+            );
+            if (!consumed.ok) {
+                throw new functions.https.HttpsError(
+                    "failed-precondition",
+                    `Refund rejected (${consumed.reason}).`
+                );
+            }
+            energy = Math.min(maxEnergy, energy + consumed.refundAmount);
+            updates.energy = energy;
+            updates.lastEnergyRegenAt = now;
+            updates.pendingEnergyCharges = consumed.remaining;
+        } else if (op === "train") {
+            // Camera free-train session complete → +5 energy, max +40/day (UTC).
+            // Health Sync must NOT use this op.
+            const todayKey = utcDayKey(nowMs);
+            const grant = computeTrainEnergyGrant({
+                requested: amount > 0 ? amount : TRAIN_ENERGY_PER_SESSION,
+                awardedToday: userData.trainEnergyAwardedToday,
+                dayKey: userData.lastTrainEnergyDay,
+                todayKey,
+            });
+            const room = Math.max(0, maxEnergy - energy);
+            trainAwarded = Math.min(grant.awarded, room);
+            const sameDay = String(userData.lastTrainEnergyDay || "") === todayKey;
+            const used = sameDay ? Math.max(0, Math.floor(Number(userData.trainEnergyAwardedToday) || 0)) : 0;
+            energy = Math.min(maxEnergy, energy + trainAwarded);
+            updates.energy = energy;
+            updates.lastEnergyRegenAt = now;
+            updates.lastTrainEnergyDay = todayKey;
+            // Only count energy actually granted (full bar does not burn daily budget).
+            updates.trainEnergyAwardedToday = used + trainAwarded;
+        }
+        // regen: energy / lastEnergyRegenAt already set above (remainder preserved)
+
+        transaction.update(userRef, updates);
+        return { energy, maxEnergy, chargeId: chargeIdOut, trainAwarded, regenPoints };
+    });
+
+    return { success: true, ...result };
+});
+
+// -------------------------------------------------------------------
+// 10b3. HTTP Callable: Fill gold/energy for App Store screenshots (gated)
+// Gate: auth + (uid allowlist OR config/fitrpg.screenshotFillEnabled OR RC fitrpg_screenshot_fill)
+// -------------------------------------------------------------------
+const SCREENSHOT_FILL_GOLD = 9999;
+const SCREENSHOT_FILL_MIN_MAX_ENERGY = 100;
+
+async function assertScreenshotFillAllowed(uid: string): Promise<void> {
+    const allowlist = String(process.env.SCREENSHOT_FILL_UIDS || "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+    if (allowlist.includes(uid)) return;
+
+    const cfg = await db.collection("config").doc("fitrpg").get();
+    if (cfg.exists && cfg.data()?.screenshotFillEnabled === true) return;
+
+    try {
+        const template = await admin.remoteConfig().getTemplate();
+        const param = template.parameters?.["fitrpg_screenshot_fill"];
+        const defaultValue = param?.defaultValue;
+        if (
+            defaultValue &&
+            "value" in defaultValue &&
+            String(defaultValue.value).toLowerCase() === "true"
+        ) {
+            return;
+        }
+    } catch (e) {
+        console.warn("screenshot fill RC check failed", e);
+    }
+
+    throw new functions.https.HttpsError(
+        "permission-denied",
+        "Screenshot fill is disabled. Enable fitrpg_screenshot_fill RC or config/fitrpg.screenshotFillEnabled."
+    );
+}
+
+export const fillScreenshotWallet = fitRpgOnCall(async (_data, context) => {
+    if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
+    const uid = context.auth.uid;
+    await assertScreenshotFillAllowed(uid);
+
+    const userRef = db.collection("users").doc(uid);
+    const result = await db.runTransaction(async (transaction) => {
+        const userDoc = await transaction.get(userRef);
+        if (!userDoc.exists) throw new functions.https.HttpsError("not-found", "User not found.");
+        const userData = userDoc.data()!;
+
+        const prevMax = Number(userData.maxEnergy) || 0;
+        const maxEnergy = Math.max(prevMax, SCREENSHOT_FILL_MIN_MAX_ENERGY);
+        const gold = SCREENSHOT_FILL_GOLD;
+        const energy = maxEnergy;
+
+        transaction.update(userRef, {
+            gold,
+            energy,
+            maxEnergy,
+            lastEnergyRegenAt: admin.firestore.Timestamp.now(),
+        });
+        return { gold, energy, maxEnergy };
+    });
+
+    return { success: true, ...result };
+});
+
+// -------------------------------------------------------------------
+// 10c. HTTP Callable: Award capped activity rewards (training / quests / health)
+// -------------------------------------------------------------------
+export const awardActivityRewards = fitRpgOnCall(async (data, context) => {
+    if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
+
+    const uid = context.auth.uid;
+    const reason = String(data.reason || "activity").slice(0, 40).toLowerCase();
+    if (!isAllowedActivityReason(reason)) {
+        throw new functions.https.HttpsError("invalid-argument", "Activity reason not allowed.");
+    }
+    // Offline/local PvP must not mint via activity path
+    if (reason.includes("pvp") || reason.includes("duel") || reason.includes("arena")) {
+        throw new functions.https.HttpsError("invalid-argument", "Use resolvePvPBattle for PvP rewards.");
+    }
+    const { xp, gold } = clampActivityRewards(data.xp, data.gold);
+    const completedStoryStage = reason === "story"
+        ? Math.floor(Number(data.completedStoryStage) || 0)
+        : 0;
+    const shouldAdvanceStory = completedStoryStage >= 1 && completedStoryStage <= 40;
+    if (xp <= 0 && gold <= 0 && !shouldAdvanceStory) {
+        return { success: true, xp: 0, gold: 0 };
+    }
+
+    const questId = typeof data.questId === "string" ? data.questId.trim().slice(0, 64) : "";
+    const isQuestClaim = (reason === "quest" || reason === "daily_quest" || reason.startsWith("quest_")) && questId.length > 0;
+
+    const userRef = db.collection("users").doc(uid);
+    let storyStageOut: number | undefined;
+    let finalXp = xp;
+    let finalGold = gold;
+    let claimedDayKey: string | undefined;
+    await db.runTransaction(async (transaction) => {
+        const userDoc = await transaction.get(userRef);
+        if (!userDoc.exists) throw new functions.https.HttpsError("not-found", "User not found.");
+        const userData = userDoc.data()!;
+
+        const nowMs = Date.now();
+        let clanBuffs = { xpMultiplier: 1.0, goldMultiplier: 1.0, warPowerBonus: 0.0 };
+        if (typeof userData.clanId === "string" && userData.clanId) {
+            const clanDoc = await transaction.get(db.collection("clans").doc(userData.clanId));
+            if (clanDoc.exists) {
+                clanBuffs = computeClanBuffMultipliers(clanDoc.data()?.activeBuffs, nowMs);
+            }
+        }
+
+        const windowStart = userData.activityRewardWindowStart?.toMillis
+            ? userData.activityRewardWindowStart.toMillis()
+            : Number(userData.activityRewardWindowStart || 0);
+        let count = userData.activityRewardCount || 0;
+        if (!windowStart || nowMs - windowStart > 60 * 60 * 1000) {
+            count = 0;
+        }
+        if (count >= ACTIVITY_REWARDS_PER_HOUR) {
+            throw new functions.https.HttpsError("resource-exhausted", "Activity reward rate limit reached.");
+        }
+
+        const updates: any = {
+            activityRewardCount: count + 1,
+            activityRewardWindowStart: count === 0
+                ? admin.firestore.Timestamp.now()
+                : (userData.activityRewardWindowStart || admin.firestore.Timestamp.now()),
+            lastActivityRewardReason: reason,
+        };
+
+        if (isQuestClaim) {
+            const dayKey = utcDayKey(nowMs);
+            const claimRes = computeDailyQuestClaim({
+                claimedDailyQuests: userData.claimedDailyQuests,
+                dayKey,
+                questId,
+            });
+            if (!claimRes.ok) {
+                throw new functions.https.HttpsError("already-exists", "Daily quest already claimed today.");
+            }
+            updates.claimedDailyQuests = claimRes.nextClaimed;
+            claimedDayKey = dayKey;
+        }
+
+        finalXp = Math.round(xp * clanBuffs.xpMultiplier);
+        finalGold = Math.round(gold * clanBuffs.goldMultiplier);
+
+        const selectedClass = userData.selectedClass || "Archer";
+        if (finalGold > 0) {
+            updates.gold = admin.firestore.FieldValue.increment(finalGold);
+        }
+        let progressions = { ...(userData.progressions || {}) };
+        if (finalXp > 0) {
+            const { updates: progUpdates } = applyXpToProgression(
+                progressions,
+                selectedClass,
+                finalXp,
+                userData
+            );
+            Object.assign(updates, progUpdates);
+            progressions = progUpdates.progressions || progressions;
+        }
+        if (shouldAdvanceStory) {
+            const classProg = { ...(progressions[selectedClass] || { level: 1, xp: 0, totalReps: 0, storyStage: 1 }) };
+            if (completedStoryStage >= (classProg.storyStage || 1)) {
+                classProg.storyStage = completedStoryStage + 1;
+                progressions[selectedClass] = classProg;
+                updates.progressions = progressions;
+                storyStageOut = classProg.storyStage;
+            }
+        }
+        transaction.update(userRef, updates);
+    });
+
+    return { success: true, xp: finalXp, gold: finalGold, storyStage: storyStageOut, claimedDayKey };
+});
+
+// -------------------------------------------------------------------
+// 10d. HTTP Callable: FitRPG-scoped account cleanup (NO recursive users/{uid})
+// -------------------------------------------------------------------
+export const cleanupFitRPGAccount = fitRpgOnCall(async (data, context) => {
+    if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
+    const uid = context.auth.uid;
+    const userRef = db.collection("users").doc(uid);
+    const userDoc = await userRef.get();
+    const userData = userDoc.data() || {};
+
+    // Leave clan membership if present
+    const clanId = userData.clanId;
+    if (clanId) {
+        const clanRef = db.collection("clans").doc(clanId);
+        await db.runTransaction(async (transaction) => {
+            const clanDoc = await transaction.get(clanRef);
+            if (!clanDoc.exists) return;
+            const clan = clanDoc.data()!;
+            const members = (clan.members || []).filter((m: any) => m.id !== uid);
+            if (clan.leaderId === uid) {
+                if (members.length === 0) {
+                    transaction.delete(clanRef);
+                } else {
+                    transaction.update(clanRef, {
+                        leaderId: members[0].id,
+                        members: members.map((m: any, i: number) =>
+                            i === 0 ? { ...m, role: "leader" } : m
+                        ),
+                    });
+                }
+            } else {
+                transaction.update(clanRef, { members });
+            }
+        });
+    }
+
+    // Strip FitRPG fields only — preserve sibling-app data on the same doc
+    const deletions: Record<string, admin.firestore.FieldValue> = {};
+    for (const key of FITRPG_USER_FIELD_KEYS) {
+        deletions[key] = admin.firestore.FieldValue.delete();
+    }
+    deletions["pendingWorldBossXp"] = admin.firestore.FieldValue.delete();
+    deletions["worldBossAttackCount"] = admin.firestore.FieldValue.delete();
+    deletions["worldBossAttackWindowStart"] = admin.firestore.FieldValue.delete();
+    deletions["pveResolveCount"] = admin.firestore.FieldValue.delete();
+    deletions["pveResolveWindowStart"] = admin.firestore.FieldValue.delete();
+    deletions["activityRewardCount"] = admin.firestore.FieldValue.delete();
+    deletions["activityRewardWindowStart"] = admin.firestore.FieldValue.delete();
+    deletions["lastActivityRewardReason"] = admin.firestore.FieldValue.delete();
+    deletions["fitrpgDeletedAt"] = admin.firestore.FieldValue.serverTimestamp();
+
+    if (userDoc.exists) {
+        await userRef.update(deletions);
+    }
+
+    // Delete FitRPG notifications + UGC block list subcollections
+    for (const sub of ["notifications", "blocked"] as const) {
+        const docs = await userRef.collection(sub).listDocuments();
+        for (let i = 0; i < docs.length; i += 400) {
+            const batch = db.batch();
+            docs.slice(i, i + 400).forEach((ref) => batch.delete(ref));
+            await batch.commit();
+        }
+    }
+
+    // Cancel open matchmaking tickets owned by user
+    const tickets = await db.collection("matchmaking").where("uid", "==", uid).limit(50).get();
+    if (!tickets.empty) {
+        const batch = db.batch();
+        tickets.docs.forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+    }
+
+    return { success: true, scoped: true };
 });
 
 // -------------------------------------------------------------------
@@ -891,7 +2149,11 @@ export const onMatchmakingTicketCreated = functions.firestore
                 "Duel Request! ⚔️", 
                 `${senderName} challenged you to a duel! Open the app to accept.`
             );
-        } else if (ticket.teamType === "team3v3" && ticket.status === "searchingTeammates" && ticket.uid) {
+        } else if (
+            (ticket.teamType === "3v3 Team Battle" || ticket.teamType === "team3v3")
+            && ticket.status === "searchingTeammates"
+            && ticket.uid
+        ) {
             const senderDoc = await db.collection("users").doc(ticket.uid).get();
             const userData = senderDoc.data();
             const senderName = userData?.name || "A clanmate";
@@ -916,35 +2178,42 @@ export const onMatchmakingTicketCreated = functions.firestore
 // -------------------------------------------------------------------
 // 13. HTTP Callable: Fill Teammates With Bots
 // -------------------------------------------------------------------
-export const fillTeammatesWithBots = functions.https.onCall(async (data, context) => {
+export const fillTeammatesWithBots = fitRpgOnCall(async (data, context) => {
     if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
     
+    const uid = context.auth.uid;
     const ticketId = data.ticketId;
     if (!ticketId) throw new functions.https.HttpsError("invalid-argument", "Missing ticketId.");
 
     const ref = db.collection("matchmaking").doc(ticketId);
     
+    let lobbyBattleId: string | null = null;
+    let updated = false;
     await db.runTransaction(async (transaction) => {
         const doc = await transaction.get(ref);
         if (!doc.exists) return;
         
         const ticket = doc.data();
-        if (!ticket || ticket.status !== "searchingTeammates") return;
+        if (!ticket) return;
+        if (ticket.uid !== uid) return;
+        if (ticket.status !== "searchingTeammates") return;
+        lobbyBattleId = ticket.battleId || null;
         
         const team = ticket.team || [];
-        const bots = ["HealerBot", "TankBot", "MageBot"];
+        const allyNames = ["Life Binder", "Rune Companion", "Keen Scout"];
+        const allyAvatars = ["avatar_healer", "avatar_mage", "avatar_archer"];
         
         let botIdx = 0;
         while (team.length < 3) {
             const botClass = team.length === 1 ? "Healer" : "Mage";
-            const botClassLower = botClass.toLowerCase();
+            const avatar = allyAvatars[botIdx % allyAvatars.length];
             team.push({
                 id: `bot_${admin.firestore.Timestamp.now().toMillis()}_${botIdx}`,
-                name: bots[botIdx % bots.length] || "Bot",
+                name: allyNames[botIdx % allyNames.length] || "Dawn Sentinel",
                 characterClass: botClass,
                 health: 110,
                 maxHealth: 110,
-                avatarName: `avatar_${botClassLower}`,
+                avatarName: avatar,
                 reps: 0
             });
             botIdx++;
@@ -954,18 +2223,33 @@ export const fillTeammatesWithBots = functions.https.onCall(async (data, context
             team: team,
             status: "searchingOpponent"
         });
+
+        if (lobbyBattleId) {
+            const battleRef = db.collection("battles").doc(lobbyBattleId);
+            transaction.update(battleRef, {
+                localTeam: team,
+                status: "Searching..."
+            });
+        }
+        updated = true;
     });
+
+    if (!updated) {
+        throw new functions.https.HttpsError("permission-denied", "Not ticket host or invalid ticket state.");
+    }
     
     return { success: true };
 });
+
 
 // -------------------------------------------------------------------
 // 14. HTTP Callable: Trigger Opponent Bot Fallback
 // -------------------------------------------------------------------
 
-export const triggerOpponentBotFallback = functions.https.onCall(async (data, context) => {
+export const triggerOpponentBotFallback = fitRpgOnCall(async (data, context) => {
     if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
     
+    const uid = context.auth.uid;
     const ticketId = data.ticketId;
     const type = data.type || "duel1v1";
     if (!ticketId) throw new functions.https.HttpsError("invalid-argument", "Missing ticketId.");
@@ -978,25 +2262,31 @@ export const triggerOpponentBotFallback = functions.https.onCall(async (data, co
         if (!doc.exists) return;
         
         const ticket = doc.data();
+        if (!ticket || ticket.uid !== uid) return;
         if (!ticket || ticket.status !== "searchingOpponent") return;
         
-        const battleId = randomUUID();
+        const battleId = ticket.battleId || randomUUID();
         finalBattleId = battleId;
         const opponentTeam: any[] = [];
         
-        if (type === "team3v3") {
-            const bots = ["ShadowFiend", "DoomBringer", "NightStalker"];
-            const classes = ["Swordsman", "Mage", "Archer"];
+        // Client sends BattleType.rawValue ("3v3 Team Battle"); accept legacy "team3v3" too.
+        const isTeam3v3 = type === "3v3 Team Battle" || type === "team3v3"
+            || ticket.teamType === "3v3 Team Battle" || ticket.teamType === "team3v3";
+        if (isTeam3v3) {
+            const bots = [
+                { name: "Shadow Warrior", cls: "Swordsman", avatar: "avatar_knight" },
+                { name: "Frost Hexer", cls: "Mage", avatar: "avatar_mage" },
+                { name: "Silent Arrow", cls: "Archer", avatar: "avatar_archer" },
+            ];
             for (let i = 0; i < 3; i++) {
                 const health = 110 + (i * 10);
-                const classLower = classes[i].toLowerCase();
                 opponentTeam.push({
                     id: `bot_${admin.firestore.Timestamp.now().toMillis()}_${i}`,
-                    name: bots[i],
-                    characterClass: classes[i],
+                    name: bots[i].name,
+                    characterClass: bots[i].cls,
                     health: health,
                     maxHealth: health,
-                    avatarName: `avatar_${classLower}`,
+                    avatarName: bots[i].avatar,
                     reps: 0
                 });
             }
@@ -1008,7 +2298,7 @@ export const triggerOpponentBotFallback = functions.https.onCall(async (data, co
                 characterClass: "Swordsman",
                 health: myCharLevel,
                 maxHealth: myCharLevel,
-                avatarName: "avatar_swordsman",
+                avatarName: "avatar_knight",
                 reps: 0
             });
         }
@@ -1016,15 +2306,32 @@ export const triggerOpponentBotFallback = functions.https.onCall(async (data, co
         const newBattle = {
             id: battleId,
             type: ticket.teamType || type,
-            status: "active",
+            // Must match iOS BattleStatus.active rawValue ("Active Combat")
+            status: "Active Combat",
             localTeam: ticket.team || [],
             opponentTeam: opponentTeam,
+            participantUids: participantUidsFromTeams(ticket.team || [], opponentTeam),
             secondsRemaining: 60,
-            combatLog: []
+            combatLog: [],
+            createdByServer: true,
         };
         
         const battleRef = db.collection("battles").doc(battleId);
-        transaction.set(battleRef, { ...newBattle, createdAt: admin.firestore.FieldValue.serverTimestamp() });
+        const existingBattle = await transaction.get(battleRef);
+        if (existingBattle.exists) {
+            transaction.update(battleRef, {
+                type: newBattle.type,
+                status: newBattle.status,
+                localTeam: newBattle.localTeam,
+                opponentTeam: newBattle.opponentTeam,
+                participantUids: newBattle.participantUids,
+                secondsRemaining: newBattle.secondsRemaining,
+                createdByServer: true,
+                createdAt: admin.firestore.FieldValue.serverTimestamp()
+            });
+        } else {
+            transaction.set(battleRef, { ...newBattle, createdAt: admin.firestore.FieldValue.serverTimestamp() });
+        }
         
         transaction.update(ref, {
             status: "matched",
@@ -1033,6 +2340,10 @@ export const triggerOpponentBotFallback = functions.https.onCall(async (data, co
         
         return { ...newBattle, createdAt: new Date() };
     });
+
+    if (!finalBattleId || !finalBattleData) {
+        throw new functions.https.HttpsError("permission-denied", "Not ticket host or invalid ticket state.");
+    }
     
     return { success: true, battleId: finalBattleId, battleData: finalBattleData };
 });
@@ -1040,7 +2351,7 @@ export const triggerOpponentBotFallback = functions.https.onCall(async (data, co
 // -------------------------------------------------------------------
 // 15. HTTP Callable: Get Leaderboards
 // -------------------------------------------------------------------
-export const getLeaderboards = functions.https.onCall(async (data, context) => {
+export const getLeaderboards = fitRpgOnCall(async (data, context) => {
     if (!context.auth) {
         throw new functions.https.HttpsError("unauthenticated", "Auth required.");
     }
@@ -1058,20 +2369,40 @@ export const getLeaderboards = functions.https.onCall(async (data, context) => {
                     .orderBy("pvpTrophies", "desc")
                     .limit(50)
                     .get();
-                result[type] = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+                result[type] = snap.docs.map(d => stripUserForPublic({ id: d.id, ...d.data() }));
             } else if (type === "global") {
                 // Global leaderboard: sort by currentLevel (stored field, synced every login)
                 const snap = await db.collection("users")
                     .orderBy("currentLevel", "desc")
                     .limit(50)
                     .get();
-                result[type] = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+                result[type] = snap.docs.map(d => stripUserForPublic({ id: d.id, ...d.data() }));
             } else if (type === "clans") {
                 const snap = await db.collection("clans")
                     .orderBy("trophies", "desc")
                     .limit(30)
                     .get();
-                result[type] = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+                result[type] = snap.docs.map(d => {
+                    const raw = d.data() || {};
+                    return {
+                        id: d.id,
+                        name: raw.name || "Clan",
+                        description: raw.description || "",
+                        emblem: raw.emblem || "shield.fill",
+                        trophies: raw.trophies ?? 1000,
+                        totalReps: raw.totalReps ?? 0,
+                        level: raw.level ?? 1,
+                        xp: raw.xp ?? 0,
+                        leaderId: raw.leaderId || "",
+                        members: (raw.members || []).map((m: any) => ({
+                            id: m.id,
+                            username: m.username,
+                            level: m.level,
+                            characterClass: m.characterClass,
+                            role: m.role,
+                        })),
+                    };
+                });
             } else if (allowedClasses.includes(type)) {
                 // Per-class leaderboard: rank by classTrophies[type].
                 // We fetch top 200 by currentLevel then sort in memory by the class-specific trophies.
@@ -1099,7 +2430,7 @@ export const getLeaderboards = functions.https.onCall(async (data, context) => {
                     return classLevel > 1 || trophies > 0 || p.selectedClass === type;
                 });
 
-                result[type] = filtered.slice(0, 30);
+                result[type] = filtered.slice(0, 30).map((p: any) => stripUserForPublic(p));
             }
         } catch (err) {
             console.error(`Failed to fetch leaderboard type=${type}:`, err);
@@ -1109,3 +2440,439 @@ export const getLeaderboards = functions.https.onCall(async (data, context) => {
 
     return result;
 });
+
+// =============================================================================
+// SHARED AI PROXY FUNCTIONS
+// (FoodTracker + WorkoutTracker AI endpoints)
+// Re-added here because rpg-fitness deploys to the same Firebase project
+// (serzhanovich-ecosystem-ce700) and was wiping these functions on each deploy.
+// =============================================================================
+
+const GEMINI_API_KEY_SECRET = defineSecret("GEMINI_API_KEY");
+const PEXELS_API_KEY_SECRET = defineSecret("PEXELS_API_KEY");
+
+const AI_SERVICE_ACCOUNT = "firebase-adminsdk-fbsvc@serzhanovich-ecosystem-ce700.iam.gserviceaccount.com";
+const GEMINI_MODEL = "gemini-2.5-flash-lite";
+const AI_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+const DEFAULT_AI_WEEKLY_LIMIT = 150;
+const AUTO_BLOCK_REPORT_THRESHOLD_AI = 3;
+
+const SAFETY_SETTINGS_USER = [
+  { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_MEDIUM_AND_ABOVE" },
+  { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_MEDIUM_AND_ABOVE" },
+  { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_LOW_AND_ABOVE" },
+  { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_MEDIUM_AND_ABOVE" },
+];
+
+const SAFETY_SETTINGS_MODERATOR = [
+  { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
+  { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
+  { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_NONE" },
+  { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" },
+];
+
+class RateLimitError extends Error {
+  retryAfterSeconds: number;
+  limit: number;
+  constructor(retryAfterSeconds: number, limit: number) {
+    super("rate_limited");
+    this.retryAfterSeconds = retryAfterSeconds;
+    this.limit = limit;
+  }
+}
+
+async function enforceAIRateLimit(uid: string): Promise<void> {
+  const firestoreDb = admin.firestore();
+  const configSnap = await firestoreDb.collection("config").doc("ai_settings").get();
+  const configData = configSnap.data() || {};
+  const aiWeeklyLimit = typeof configData["weeklyLimit"] === "number"
+    ? configData["weeklyLimit"] as number
+    : DEFAULT_AI_WEEKLY_LIMIT;
+  const ref = firestoreDb.collection("ai_usage").doc(uid);
+
+  await firestoreDb.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const now = Date.now();
+    let windowStart = now;
+    let count = 0;
+
+    if (snap.exists) {
+      const data = snap.data() || {};
+      const ws = typeof data["windowStart"] === "number" ? data["windowStart"] as number : 0;
+      if (now - ws < AI_WINDOW_MS) {
+        windowStart = ws;
+        count = (data["count"] as number) || 0;
+      }
+    }
+
+    if (count >= aiWeeklyLimit) {
+      const retryAfterSeconds = Math.ceil((windowStart + AI_WINDOW_MS - now) / 1000);
+      throw new RateLimitError(retryAfterSeconds, aiWeeklyLimit);
+    }
+
+    tx.set(ref, {
+      windowStart,
+      count: count + 1,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    }, { merge: true });
+  });
+}
+
+async function geminiApiFetch(body: Record<string, unknown>, apiKey: string): Promise<Record<string, unknown>> {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${apiKey}`;
+  const resp = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const text = await resp.text();
+  if (!resp.ok) throw new Error(`Gemini error ${resp.status}: ${text}`);
+  return JSON.parse(text) as Record<string, unknown>;
+}
+
+function normalizeImageKey(keywords: unknown, title: string): string {
+  let parts: string[] = Array.isArray(keywords)
+    ? (keywords as unknown[]).map((k) => String(k).toLowerCase().trim()).filter(Boolean)
+    : [];
+  if (parts.length === 0 && title) {
+    parts = String(title).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
+  }
+  parts = [...new Set(parts)].sort();
+  return parts.slice(0, 4).join("-") || "food-meal";
+}
+
+// ── 1. vertexProxy ─────────────────────────────────────────────────────────
+export const vertexProxy = onRequestV2(
+  {
+    region: "us-central1",
+    serviceAccount: AI_SERVICE_ACCOUNT,
+    secrets: [GEMINI_API_KEY_SECRET],
+    memory: "512MiB",
+    timeoutSeconds: 300,
+  },
+  async (req, res) => {
+    const appCheckToken = req.header("X-Firebase-AppCheck");
+    if (!appCheckToken) {
+      res.status(401).json({ error: "Missing App Check token" });
+      return;
+    }
+    try {
+      await getAppCheck().verifyToken(appCheckToken);
+    } catch {
+      res.status(401).json({ error: "Invalid App Check token" });
+      return;
+    }
+
+    const authHeader = req.header("Authorization") || "";
+    const m = authHeader.match(/^Bearer (.+)$/i);
+    if (!m) {
+      res.status(401).json({ error: "Missing Firebase ID token" });
+      return;
+    }
+    let uid: string;
+    try {
+      const decoded = await getAuth().verifyIdToken(m[1]);
+      uid = decoded.uid;
+    } catch {
+      res.status(401).json({ error: "Invalid Firebase ID token" });
+      return;
+    }
+
+    try {
+      await enforceAIRateLimit(uid);
+    } catch (e) {
+      if (e instanceof RateLimitError) {
+        try {
+          await admin.firestore().collection("limit_hits").add({
+            uid,
+            limit: e.limit,
+            timestamp: admin.firestore.FieldValue.serverTimestamp(),
+          });
+        } catch (logErr) {
+          console.error("Failed to log limit hit:", logErr);
+        }
+        res.set("Retry-After", String(e.retryAfterSeconds));
+        res.status(429).json({
+          error: "weekly_limit_reached",
+          message: `You've reached your weekly limit of ${e.limit} AI requests.`,
+          retryAfter: e.retryAfterSeconds,
+        });
+        return;
+      }
+      console.error("Rate limit check failed:", e);
+      res.status(500).json({ error: "Rate limit check failed" });
+      return;
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const body = (req.body || {}) as any;
+    body.safetySettings = SAFETY_SETTINGS_USER;
+
+    const streaming = req.query["stream"] === "true";
+    const method = streaming ? "streamGenerateContent" : "generateContent";
+    const sse = streaming ? "&alt=sse" : "";
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:${method}?key=${GEMINI_API_KEY_SECRET.value()}${sse}`;
+
+    const upstream = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+    if (!streaming) {
+      const data = await upstream.text();
+      if (!upstream.ok) console.error(`Vertex API Error: ${upstream.status} - ${data}`);
+      res.status(upstream.status).set("Content-Type", "application/json").send(data);
+      return;
+    }
+
+    if (!upstream.ok) console.error(`Vertex API Error (Streaming): ${upstream.status}`);
+    res.status(upstream.status).set("Content-Type", "text/event-stream");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const reader = (upstream.body as any).getReader();
+    const decoder = new TextDecoder();
+    for (;;) {
+      const { done, value } = await reader.read() as { done: boolean; value: Uint8Array };
+      if (done) break;
+      res.write(decoder.decode(value, { stream: true }));
+    }
+    res.end();
+  }
+);
+
+// ── 2. imageProxy ──────────────────────────────────────────────────────────
+export const imageProxy = onRequestV2(
+  {
+    region: "us-central1",
+    serviceAccount: AI_SERVICE_ACCOUNT,
+    secrets: [PEXELS_API_KEY_SECRET],
+    memory: "256MiB",
+    timeoutSeconds: 30,
+  },
+  async (req, res) => {
+    const appCheckToken = req.header("X-Firebase-AppCheck");
+    if (!appCheckToken) {
+      res.status(401).json({ error: "Missing App Check token" });
+      return;
+    }
+    try {
+      await getAppCheck().verifyToken(appCheckToken);
+    } catch {
+      res.status(401).json({ error: "Invalid App Check token" });
+      return;
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const body = (req.body || {}) as any;
+    const keywords: unknown = body.keywords;
+    const title: string = body.title || "";
+    const key = normalizeImageKey(keywords, title);
+
+    const firestoreDb = admin.firestore();
+    const ref = firestoreDb.collection("meal_images").doc(key);
+
+    try {
+      const snap = await ref.get();
+      const snapData = snap.data();
+      if (snap.exists && snapData && snapData["url"]) {
+        res.status(200).json({ url: snapData["url"], cached: true });
+        return;
+      }
+    } catch (e) {
+      console.error("meal_images read error:", e);
+    }
+
+    const query = Array.isArray(keywords) && (keywords as unknown[]).length
+      ? (keywords as unknown[]).join(" ")
+      : title || "food meal";
+    try {
+      const pexUrl = "https://api.pexels.com/v1/search?per_page=1&orientation=landscape&query=" +
+        encodeURIComponent(query);
+      const r = await fetch(pexUrl, { headers: { "Authorization": PEXELS_API_KEY_SECRET.value() } });
+      if (!r.ok) {
+        console.error("PEXELS ERROR", r.status, (await r.text()).slice(0, 200));
+        res.status(200).json({ url: null });
+        return;
+      }
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const data = await r.json() as any;
+      const photoUrl: string | null = data?.photos?.[0]?.src?.large || null;
+      console.log("PEXELS OK", { query, total: data?.total_results, photoUrl });
+
+      if (photoUrl) {
+        await ref.set({
+          url: photoUrl,
+          query,
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+      }
+      res.status(200).json({ url: photoUrl });
+    } catch (e) {
+      console.error("pexels error:", e);
+      res.status(200).json({ url: null });
+    }
+  }
+);
+
+// ── 3. deleteAccount (Food/Workout shared) ───────────────────────────────────
+// WARNING: recursiveDelete(users/{uid}) wipes sibling apps. FitRPG MUST use
+// cleanupFitRPGAccount + client Auth.user.delete() instead of this callable.
+export const deleteAccount = onCallV2(
+  {
+    region: "us-central1",
+    serviceAccount: AI_SERVICE_ACCOUNT,
+    enforceAppCheck: true,
+    memory: "512MiB",
+    timeoutSeconds: 300,
+  },
+  async (request) => {
+    // DANGER: recursiveDelete(users/{uid}) wipes sibling apps (Food/Workout/Yoga).
+    // FitRPG MUST NEVER call this — use cleanupFitRPGAccount only.
+    const uid = request.auth?.uid;
+    if (!uid) {
+      throw new HttpsErrorV2("unauthenticated", "You must be signed in to delete your account.");
+    }
+
+    const firestoreDb = admin.firestore();
+    const sharedSnap = await firestoreDb.collection("shared_workouts")
+      .where("creatorUid", "==", uid).get();
+    const reportsSnap = await firestoreDb.collection("reports")
+      .where("reporterUid", "==", uid).get();
+
+    const refs = [
+      ...sharedSnap.docs.map((d) => d.ref),
+      ...reportsSnap.docs.map((d) => d.ref),
+    ];
+    for (let i = 0; i < refs.length; i += 450) {
+      const batch = firestoreDb.batch();
+      refs.slice(i, i + 450).forEach((r) => batch.delete(r));
+      await batch.commit();
+    }
+
+    await firestoreDb.recursiveDelete(firestoreDb.collection("users").doc(uid));
+    return { ok: true };
+  }
+);
+
+// ── 4. moderateSharedWorkout ────────────────────────────────────────────────
+export const moderateSharedWorkout = onDocCreated(
+  {
+    document: "shared_workouts/{workoutId}",
+    region: "us-central1",
+    serviceAccount: AI_SERVICE_ACCOUNT,
+    secrets: [GEMINI_API_KEY_SECRET],
+  },
+  async (event) => {
+    const snap = event.data;
+    if (!snap) return;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const data = snap.data() as any || {};
+    const ref = snap.ref;
+
+    const title = String(data.title || "").slice(0, 300);
+    const description = String(data.description || "").slice(0, 2000);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const exercises: any[] = Array.isArray(data.exercises) ? data.exercises.slice(0, 50) : [];
+    const exerciseTexts = exercises
+      .map((e) => {
+        const name = String(e?.name || "").slice(0, 200);
+        const notes = String(e?.notes || "").slice(0, 500);
+        return notes ? `${name} — ${notes}` : name;
+      })
+      .filter(Boolean)
+      .join("\n");
+
+    const systemPrompt = `You are a strict content moderator for a fitness app.\nDecide if user-submitted workout text is acceptable on a public platform that may be used by minors.\nBLOCK any of:\n- Sexual content, suggestive language, or pornography\n- Hate speech, slurs, harassment of any group\n- Threats, violence promotion, self-harm encouragement\n- Illegal activity, drug promotion (including PEDs as instructions), spam, advertising\n- Personal data (phone numbers, emails, home addresses)\n- Off-topic content unrelated to fitness/workouts\nAPPROVE otherwise.\nRespond ONLY with JSON: {"decision":"approved"|"blocked","reason":"short reason"}.`;
+    const userPayload = `TITLE: ${title}\nDESCRIPTION: ${description}\nEXERCISES:\n${exerciseTexts}`;
+
+    let decision = "blocked";
+    let reason = "Moderation service error";
+
+    try {
+      const body: Record<string, unknown> = {
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents: [{ role: "user", parts: [{ text: userPayload }] }],
+        generationConfig: {
+          temperature: 0.0,
+          maxOutputTokens: 100,
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: "object",
+            properties: {
+              decision: { type: "string", enum: ["approved", "blocked"] },
+              reason: { type: "string" },
+            },
+            required: ["decision", "reason"],
+          },
+        },
+        safetySettings: SAFETY_SETTINGS_MODERATOR,
+      };
+      const resp = await geminiApiFetch(body, GEMINI_API_KEY_SECRET.value());
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const textRaw = (resp as any)?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+      const parsed = JSON.parse(textRaw) as { decision?: string; reason?: string };
+      if (parsed.decision === "approved" || parsed.decision === "blocked") {
+        decision = parsed.decision;
+        reason = String(parsed.reason || "").slice(0, 500);
+      }
+    } catch (e) {
+      console.error("Moderation error:", e);
+      decision = "blocked";
+      reason = "Moderation service error";
+    }
+
+    await ref.update({
+      status: decision,
+      moderationReason: reason,
+      moderatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+    console.log(`Moderated workout ${event.params.workoutId}: ${decision} — ${reason}`);
+  }
+);
+
+// ── 5. onReportCreated ─────────────────────────────────────────────────────
+export const onReportCreated = onDocCreated(
+  {
+    document: "reports/{reportId}",
+    region: "us-central1",
+    serviceAccount: AI_SERVICE_ACCOUNT,
+  },
+  async (event) => {
+    const snap = event.data;
+    if (!snap) return;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const data = snap.data() as any || {};
+    const workoutId: unknown = data.workoutId;
+    if (!workoutId || typeof workoutId !== "string") {
+      console.warn("Report has no workoutId:", event.params.reportId);
+      return;
+    }
+
+    const firestoreDb = admin.firestore();
+    const workoutRef = firestoreDb.collection("shared_workouts").doc(workoutId);
+
+    try {
+      await firestoreDb.runTransaction(async (tx) => {
+        const doc = await tx.get(workoutRef);
+        if (!doc.exists) {
+          console.warn(`Reported workout ${workoutId} does not exist`);
+          return;
+        }
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const current = doc.data() as any || {};
+        const newCount = ((current.reportCount as number) || 0) + 1;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const updates: any = { reportCount: newCount };
+        if (newCount >= AUTO_BLOCK_REPORT_THRESHOLD_AI && current.status !== "blocked") {
+          updates.status = "blocked";
+          updates.moderationReason = `Auto-blocked after ${newCount} user reports`;
+          updates.moderatedAt = admin.firestore.FieldValue.serverTimestamp();
+        }
+        tx.update(workoutRef, updates);
+      });
+      console.log(`Report ${event.params.reportId} processed for workout ${workoutId}`);
+    } catch (e) {
+      console.error("Report processing error:", e);
+    }
+  }
+);

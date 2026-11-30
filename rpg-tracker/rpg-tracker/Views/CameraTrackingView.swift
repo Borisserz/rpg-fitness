@@ -741,9 +741,10 @@ struct CameraTrackingView: View {
 
     private func finishFreeWorkout() {
         HapticManager.success()
-        let earned = FirebaseService.shared.awardWorkoutRewards(reps: viewModel.repCount)
-        withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
-            workoutCompletionRewards = earned
+        FirebaseService.shared.awardWorkoutRewards(reps: viewModel.repCount) { xp, gold, _ in
+            withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
+                workoutCompletionRewards = (xp: xp, gold: gold)
+            }
         }
     }
 

@@ -19,6 +19,7 @@
 		AC7766A52FE736EE0067B7D3 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = 5F7203E8C8463C592AFE691E /* GoogleSignIn */; };
 		AC7766A62FE736EE0067B7D3 /* GoogleSignInSwift in Frameworks */ = {isa = PBXBuildFile; productRef = 8EB1AEBA9744F78D8CB919FC /* GoogleSignInSwift */; };
 		AC7769E92FE73D970067B7D3 /* FirebaseFunctions in Frameworks */ = {isa = PBXBuildFile; productRef = AC7769E82FE73D970067B7D3 /* FirebaseFunctions */; };
+		B1WIDGET001SHARED0000000001 /* WidgetSharedData.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1WIDGET001SHARED0000000002 /* WidgetSharedData.swift */; };
 		F8C4E889E7C344B7086CCE31 /* LiveActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64891D2319AF89FD8223E730 /* LiveActivityAttributes.swift */; };
 		A1B2C3D4E5F60718293A4B5C /* SharedWidgetStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B5D /* SharedWidgetStore.swift */; };
 /* End PBXBuildFile section */
@@ -30,6 +31,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = F6E963CFBACEF4944DFE0F1D;
 			remoteInfo = FitRPGWidget;
+		};
+		T00100000000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 93E04F122FE41A0700C2384D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 93E04F192FE41A0700C2384D;
+			remoteInfo = "rpg-tracker";
 		};
 /* End PBXContainerItemProxy section */
 
@@ -53,14 +61,22 @@
 		64891D2319AF89FD8223E730 /* LiveActivityAttributes.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LiveActivityAttributes.swift; path = "rpg-tracker/Models/LiveActivityAttributes.swift"; sourceTree = "<group>"; };
 		A1B2C3D4E5F60718293A4B5D /* SharedWidgetStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SharedWidgetStore.swift; path = "rpg-tracker/Models/SharedWidgetStore.swift"; sourceTree = "<group>"; };
 		93E04F1A2FE41A0700C2384D /* rpg-tracker.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "rpg-tracker.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		B1WIDGET001ENTIT0000000003 /* FitRPGWidget.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; name = FitRPGWidget.entitlements; path = FitRPGWidget/FitRPGWidget.entitlements; sourceTree = "<group>"; };
+		B1WIDGET001SHARED0000000002 /* WidgetSharedData.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WidgetSharedData.swift; path = FitRPGWidget/WidgetSharedData.swift; sourceTree = "<group>"; };
 		B5FB13102CFD3F5C27BFC044 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		E17EF1D2C58DAEDDB74FBADD /* FitRPGWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = FitRPGWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		T00100000000000000000002 /* rpg-trackerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "rpg-trackerTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		93E04F1C2FE41A0700C2384D /* rpg-tracker */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = "rpg-tracker";
+			sourceTree = "<group>";
+		};
+		T00100000000000000000003 /* rpg-trackerTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = "rpg-trackerTests";
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -90,6 +106,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		T00100000000000000000004 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -105,6 +128,7 @@
 			isa = PBXGroup;
 			children = (
 				93E04F1C2FE41A0700C2384D /* rpg-tracker */,
+				T00100000000000000000003 /* rpg-trackerTests */,
 				AC7769582FE73A9B0067B7D3 /* Frameworks */,
 				93E04F1B2FE41A0700C2384D /* Products */,
 				94999E9769E42475B26538D0 /* FitRPGWidgetSources */,
@@ -116,6 +140,7 @@
 			children = (
 				93E04F1A2FE41A0700C2384D /* rpg-tracker.app */,
 				E17EF1D2C58DAEDDB74FBADD /* FitRPGWidget.appex */,
+				T00100000000000000000002 /* rpg-trackerTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -124,8 +149,10 @@
 			isa = PBXGroup;
 			children = (
 				6449F96403895101857D41DF /* FitRPGWidget.swift */,
+				B1WIDGET001SHARED0000000002 /* WidgetSharedData.swift */,
 				64891D2319AF89FD8223E730 /* LiveActivityAttributes.swift */,
 				A1B2C3D4E5F60718293A4B5D /* SharedWidgetStore.swift */,
+				B1WIDGET001ENTIT0000000003 /* FitRPGWidget.entitlements */,
 				14FCF11A86FEFA7A2C6674C2 /* FitRPGWidget-Info.plist */,
 			);
 			name = FitRPGWidgetSources;
@@ -192,6 +219,27 @@
 			productReference = E17EF1D2C58DAEDDB74FBADD /* FitRPGWidget.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		T00100000000000000000005 /* rpg-trackerTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = T00100000000000000000006 /* Build configuration list for PBXNativeTarget "rpg-trackerTests" */;
+			buildPhases = (
+				T00100000000000000000007 /* Sources */,
+				T00100000000000000000004 /* Frameworks */,
+				T00100000000000000000008 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				T00100000000000000000009 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				T00100000000000000000003 /* rpg-trackerTests */,
+			);
+			name = "rpg-trackerTests";
+			productName = "rpg-trackerTests";
+			productReference = T00100000000000000000002 /* rpg-trackerTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -236,6 +284,7 @@
 			targets = (
 				93E04F192FE41A0700C2384D /* rpg-tracker */,
 				F6E963CFBACEF4944DFE0F1D /* FitRPGWidget */,
+				T00100000000000000000005 /* rpg-trackerTests */,
 			);
 		};
 /* End PBXProject section */
@@ -249,6 +298,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		93E04F182FE41A0700C2384D /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		T00100000000000000000008 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -270,8 +326,16 @@
 			buildActionMask = 2147483647;
 			files = (
 				8E806396EF342D6A3044CC3D /* FitRPGWidget.swift in Sources */,
+				B1WIDGET001SHARED0000000001 /* WidgetSharedData.swift in Sources */,
 				F8C4E889E7C344B7086CCE31 /* LiveActivityAttributes.swift in Sources */,
 				A1B2C3D4E5F60718293A4B5C /* SharedWidgetStore.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		T00100000000000000000007 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -284,6 +348,11 @@
 			target = F6E963CFBACEF4944DFE0F1D /* FitRPGWidget */;
 			targetProxy = CE68A9B02B886F44BEE48542 /* PBXContainerItemProxy */;
 		};
+		T00100000000000000000009 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 93E04F192FE41A0700C2384D /* rpg-tracker */;
+			targetProxy = T00100000000000000000001 /* PBXContainerItemProxy */;
+		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
@@ -291,8 +360,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = FitRPGWidget/FitRPGWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
+				DEVELOPMENT_TEAM = LSCCP92LMG;
 				GENERATE_INFOPLIST = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "FitRPGWidget/FitRPGWidget-Info.plist";
@@ -437,18 +508,20 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = "rpg-tracker/rpg-tracker.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = LSCCP92LMG;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "RPG Tracker";
 				INFOPLIST_KEY_CFBundleIconName = AppIcon;
 				INFOPLIST_KEY_CFBundleURLTypes = "(\n    {\n      CFBundleTypeRole = Editor;\n      CFBundleURLSchemes = (\n        \"com.googleusercontent.apps.667537183554-7qepnov5fh8erlq0kl97tb951i5pkpie\",\n        \"rpgfitness\",\n      );\n    }\n  )";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Camera is required to track your exercises during workouts.";
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "RPG Fitness reads your steps, calories and workouts to reward you with XP, gold and in-game power.";
-				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "RPG Fitness needs permission to save workout data to your Health app.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "FitRPG reads your steps, active energy, and workouts (with your permission) to award XP, gold, and in-game power. We do not write data to Apple Health.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "FitRPG does not write workout data to Apple Health. This permission is required by HealthKit even for read-only access.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -488,20 +561,22 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = "rpg-tracker/rpg-tracker.entitlements";
+				CODE_SIGN_ENTITLEMENTS = "rpg-tracker/rpg-tracker.Release.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = LSCCP92LMG;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "RPG Tracker";
 				INFOPLIST_KEY_CFBundleIconName = AppIcon;
 				INFOPLIST_KEY_CFBundleURLTypes = "(\n    {\n      CFBundleTypeRole = Editor;\n      CFBundleURLSchemes = (\n        \"com.googleusercontent.apps.667537183554-7qepnov5fh8erlq0kl97tb951i5pkpie\",\n        \"rpgfitness\",\n      );\n    }\n  )";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Camera is required to track your exercises during workouts.";
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "RPG Fitness reads your steps, calories and workouts to reward you with XP, gold and in-game power.";
-				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "RPG Fitness needs permission to save workout data to your Health app.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "FitRPG reads your steps, active energy, and workouts (with your permission) to award XP, gold, and in-game power. We do not write data to Apple Health.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "FitRPG does not write workout data to Apple Health. This permission is required by HealthKit even for read-only access.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -540,8 +615,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = FitRPGWidget/FitRPGWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
+				DEVELOPMENT_TEAM = LSCCP92LMG;
 				GENERATE_INFOPLIST = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "FitRPGWidget/FitRPGWidget-Info.plist";
@@ -561,6 +638,48 @@
 				WRAPPER_EXTENSION = appex;
 			};
 			name = Debug;
+		};
+		T0010000000000000000000A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = LSCCP92LMG;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.borisdev.rpg-trackerTests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/rpg-tracker.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/rpg-tracker";
+			};
+			name = Debug;
+		};
+		T0010000000000000000000B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = LSCCP92LMG;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.borisdev.rpg-trackerTests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/rpg-tracker.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/rpg-tracker";
+			};
+			name = Release;
 		};
 /* End XCBuildConfiguration section */
 
@@ -588,6 +707,15 @@
 			buildConfigurations = (
 				66217B7B0AA35DC2E303A80C /* Release */,
 				A5D8EB76B6BF414DCE8779FB /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		T00100000000000000000006 /* Build configuration list for PBXNativeTarget "rpg-trackerTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				T0010000000000000000000A /* Debug */,
+				T0010000000000000000000B /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

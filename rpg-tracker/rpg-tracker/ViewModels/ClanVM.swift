@@ -27,6 +27,10 @@ class ClanVM: ObservableObject {
     @Published var clanEmblemInput: String = "shield.fill"
     @Published var leaderboardPlayers: [Character] = []
     @Published var showWarResults: ClanWarResult? = nil
+    @Published var isWarActionInFlight: Bool = false
+    /// Last war snapshot while phase was active — used when cron clears activeWar.
+    private var lastActiveWarSnapshot: ClanWar? = nil
+    private var searchClaimTask: Task<Void, Never>? = nil
     
     private let firebaseService = FirebaseService.shared
     private var cancellables = Set<AnyCancellable>()
@@ -35,7 +39,11 @@ class ClanVM: ObservableObject {
         // Bind to FirebaseService clan states
         firebaseService.$userClan
             .receive(on: DispatchQueue.main)
-            .assign(to: &$userClan)
+            .sink { [weak self] clan in
+                self?.userClan = clan
+                self?.scheduleBotClaimIfNeeded(for: clan)
+            }
+            .store(in: &cancellables)
             
         // Bind to FirebaseService leaderboards
         firebaseService.$leaderboards
@@ -45,13 +53,23 @@ class ClanVM: ObservableObject {
                 self.leaderboardPlayers = dict[self.leaderboardType] ?? []
             }
             .store(in: &cancellables)
+
+        firebaseService.$leaderboardClans
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] clans in
+                guard let self = self, !clans.isEmpty else { return }
+                self.leaderboardClans = clans
+            }
+            .store(in: &cancellables)
             
         $leaderboardType
             .receive(on: DispatchQueue.main)
             .sink { [weak self] lType in
                 guard let self = self else { return }
                 // Show cached data immediately if available
-                self.leaderboardPlayers = self.firebaseService.leaderboards[lType] ?? []
+                if lType != "clans" {
+                    self.leaderboardPlayers = self.firebaseService.leaderboards[lType] ?? []
+                }
                 // Fetch fresh data from server for this type
                 self.firebaseService.fetchLeaderboards(for: [lType])
             }
@@ -94,68 +112,125 @@ class ClanVM: ObservableObject {
     func depositGold(amount: Int) {
         firebaseService.depositClanGold(amount: amount)
     }
+
+    func activateBuff(_ buff: ClanBuffType, completion: @escaping (Bool, String?) -> Void) {
+        firebaseService.activateClanBuff(buff, completion: completion)
+    }
     
     func changeMemberRole(memberId: String, newRole: ClanRole) {
         firebaseService.changeMemberRole(memberId: memberId, newRole: newRole)
     }
     
     func startWar() {
+        guard !isWarActionInFlight else { return }
+        isWarActionInFlight = true
         firebaseService.startClanWar()
+        // Clear in-flight when listener updates or after a short grace (CF may no-op locally).
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            self.isWarActionInFlight = false
+        }
     }
     
     func cancelWarSearch() {
+        guard !isWarActionInFlight else { return }
+        isWarActionInFlight = true
         firebaseService.cancelClanWarSearch()
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            self.isWarActionInFlight = false
+        }
+    }
+
+    func claimBotOpponentNow() {
+        guard !isWarActionInFlight else { return }
+        isWarActionInFlight = true
+        firebaseService.claimClanWarBotOpponent()
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            self.isWarActionInFlight = false
+        }
+    }
+
+    func forceActivatePreparation() {
+        guard userClan?.activeWar?.phase == .preparation else { return }
+        guard !isWarActionInFlight else { return }
+        isWarActionInFlight = true
+        firebaseService.startClanWar(acceptBot: true)
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            self.isWarActionInFlight = false
+        }
+    }
+
+    private func scheduleBotClaimIfNeeded(for clan: Clan?) {
+        searchClaimTask?.cancel()
+        searchClaimTask = nil
+        guard let war = clan?.activeWar, war.phase == .searching else { return }
+        let delay = max(0.5, war.phaseEndsAt.timeIntervalSinceNow + 0.5)
+        searchClaimTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            guard let self,
+                  let current = self.userClan?.activeWar,
+                  current.phase == .searching else { return }
+            self.claimBotOpponentNow()
+        }
     }
     
-    func contributeWarScore(points: Int = 5) {
-        firebaseService.contributeWarScore(points: points)
+    func contributeWarScore() {
+        // Server-authoritative score via recordClanWarAttack (+100 on win during active phase)
+        firebaseService.contributeWarScore(points: 5)
     }
     
     private var clansListener: ListenerRegistration?
     
-    func fetchClans() {
+    func fetchClans(completion: (() -> Void)? = nil) {
         clansListener?.remove()
         clansListener = Firestore.firestore().collection("clans")
             .order(by: "trophies", descending: true)
             .limit(to: 50)
             .addSnapshotListener { [weak self] snapshot, error in
-                guard let self = self, let snapshot = snapshot else { return }
-                let clans = snapshot.documents.compactMap { try? $0.data(as: Clan.self) }
+                guard let self = self else {
+                    DispatchQueue.main.async { completion?() }
+                    return
+                }
+                let clans = snapshot?.documents.compactMap { try? $0.data(as: Clan.self) } ?? []
                 DispatchQueue.main.async {
                     self.searchResults = clans
                     self.leaderboardClans = clans
+                    completion?()
                 }
             }
     }
     
     private func checkWarEnd() {
-        guard var clan = userClan,
-              let war = clan.activeWar,
-              war.phase == .active,
-              Date() >= war.phaseEndsAt,
-              showWarResults == nil else { return }
-
-        let won = war.myClanScore >= war.opponentClanScore
-        let xpEarned = won ? 500 : 150
-        let trophyDelta = won ? 40 : -15
-        let oldLevel = clan.level
-        clan.xp += xpEarned
-        clan.trophies = max(0, clan.trophies + trophyDelta)
-        while clan.xp >= clan.level * 1000 {
-            clan.xp -= clan.level * 1000
-            clan.level += 1
+        if let war = userClan?.activeWar, war.phase == .active {
+            lastActiveWarSnapshot = war
+            return
         }
-        clan.activeWar = nil
-        firebaseService.userClan = clan
-        firebaseService.syncClan(clan)
+        // Keep tracking score updates during preparation→active transition
+        if let war = userClan?.activeWar, war.phase == .preparation {
+            lastActiveWarSnapshot = nil
+            return
+        }
+        guard userClan?.activeWar == nil, let last = lastActiveWarSnapshot else { return }
+        lastActiveWarSnapshot = nil
+
+        let my = last.myClanScore
+        let opp = last.opponentClanScore
+        let won = my > opp
+        let tied = my == opp
+        // Clan trophies are applied by processClanWarPhases CF — do not invent member XP/loot.
+        let trophies = won ? 50 : (tied ? 0 : -25)
 
         showWarResults = ClanWarResult(
             won: won,
-            myScore: war.myClanScore,
-            oppScore: war.opponentClanScore,
-            xpEarned: xpEarned,
-            trophiesChange: trophyDelta,
-            clanLeveledUp: clan.level > oldLevel,
+            myScore: my,
+            oppScore: opp,
+            xpEarned: 0,
+            trophiesChange: trophies,
+            clanLeveledUp: false,
             lootRewarded: nil
         )
     }

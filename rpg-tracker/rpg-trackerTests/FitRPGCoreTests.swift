@@ -85,4 +85,15 @@ final class FitRPGCoreTests: XCTestCase {
         XCTAssertTrue(DailyQuestProgressStore.isClaimed(questId: "q_squat_15", character: hero))
         XCTAssertFalse(DailyQuestProgressStore.isClaimed(questId: "q_push_10", character: hero))
     }
+
+    func testHeroNameRejectsSlursLinksAndShortNames() {
+        XCTAssertEqual(UGCText.heroName("  Ada  "), "Ada")
+        XCTAssertNil(UGCText.heroName("A"))
+        XCTAssertNil(UGCText.heroName("bad fuck name"))
+        XCTAssertNil(UGCText.heroName("see https://x.test"))
+        XCTAssertEqual(UGCText.clanName("Iron Guild"), "Iron Guild")
+        XCTAssertEqual(UGCText.clanDescription(""), "")
+        XCTAssertNil(UGCText.clanDescription("mail a@b.co"))
+        XCTAssertEqual(UGCText.clanEmblem("shield.fill"), "shield.fill")
+    }
 }

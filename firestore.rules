@@ -183,7 +183,8 @@ service cloud.firestore {
         'equippedWeaponId', 'equippedArmorId', 'equippedRingId', 'equippedAmuletId',
         'lastEnergyRegenAt', 'pendingEnergyCharges',
         'lastTrainEnergyDay', 'trainEnergyAwardedToday',
-        'claimedDailyQuests'
+        'claimedDailyQuests',
+        'fitrpgReportCount', 'fitrpgModerationStatus'
       ].toSet();
     }
 
@@ -237,6 +238,33 @@ service cloud.firestore {
         && fitrpgClanIdOk();
     }
 
+    function isFitRPGClass(cls) {
+      return cls in ['Archer', 'Mage', 'Swordsman', 'Healer'];
+    }
+
+    function fitrpgUsernameShapeOk(name) {
+      return name is string
+        && name.size() >= 2
+        && name.size() <= 18
+        && name.matches('^[A-Za-zА-Яа-яЁё0-9][A-Za-zА-Яа-яЁё0-9 ._-]{1,17}$');
+    }
+
+    // Shape only. Slurs are reverted by moderateFitRPGProfile. Food/Workout docs skip this.
+    // Existing names may stay until the player changes them, so an old profile can still sync.
+    function fitrpgUsernameOnCreateOk() {
+      return !('selectedClass' in request.resource.data)
+        || !isFitRPGClass(request.resource.data.selectedClass)
+        || !('username' in request.resource.data)
+        || fitrpgUsernameShapeOk(request.resource.data.username);
+    }
+
+    function fitrpgUsernameOnUpdateOk() {
+      return !('selectedClass' in request.resource.data)
+        || !isFitRPGClass(request.resource.data.selectedClass)
+        || !('username' in request.resource.data.diff(resource.data).affectedKeys())
+        || fitrpgUsernameShapeOk(request.resource.data.username);
+    }
+
     function fitrpgCreateEconomyOk() {
       return request.resource.data.gold is int
         && request.resource.data.gold >= 0
@@ -257,10 +285,11 @@ service cloud.firestore {
                     && (
                       !('gold' in request.resource.data)
                       || fitrpgCreateEconomyOk()
-                    );
+                    )
+                    && fitrpgUsernameOnCreateOk();
 
       // Owner may update profile / stats — not economy increases (energy/gold CF-only up).
-      allow update: if isUser(userId) && (
+      allow update: if isUser(userId) && fitrpgUsernameOnUpdateOk() && (
         // Non-FitRPG / partial merges (FoodTracker etc.): no protected keys touched
         (
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(fitrpgProtectedKeys())
@@ -293,7 +322,7 @@ service cloud.firestore {
       }
     }
 
-    // Clans — create own clan; trophies/activeWar CF-only; members only by leader or self-join via memberIds
+    // Clans — create is shape-checked. Membership, name, reps, and roles are Cloud Functions only.
     match /clans/{clanId} {
       allow read: if isSignedIn();
 
@@ -303,51 +332,23 @@ service cloud.firestore {
                     && request.resource.data.trophies is int
                     && request.resource.data.trophies == 1000
                     && request.resource.data.memberIds is list
+                    && request.resource.data.memberIds.size() == 1
                     && request.auth.uid in request.resource.data.memberIds
+                    && request.resource.data.name is string
+                    && request.resource.data.name.size() >= 2
+                    && request.resource.data.name.size() <= 24
+                    && request.resource.data.name.matches('^[A-Za-zА-Яа-яЁё0-9][A-Za-zА-Яа-яЁё0-9 ._-]{1,23}$')
+                    && request.resource.data.description is string
+                    && request.resource.data.description.size() <= 200
+                    && request.resource.data.emblem is string
+                    && request.resource.data.emblem.matches('^[A-Za-z0-9.]{1,40}$')
+                    && (!('totalReps' in request.resource.data) || request.resource.data.totalReps == 0)
                     && (!('treasuryGold' in request.resource.data)
                         || (request.resource.data.treasuryGold is int
                             && request.resource.data.treasuryGold == 0));
 
-      allow update: if isSignedIn()
-                    && (
-                      !('activeWar' in resource.data)
-                      || request.resource.data.activeWar == resource.data.activeWar
-                    )
-                    && request.resource.data.trophies == resource.data.trophies
-                    && request.resource.data.diff(resource.data)
-                         .affectedKeys()
-                         .hasOnly(['totalReps', 'members', 'description', 'emblem', 'name', 'memberIds', 'leaderId'])
-                    && (
-                      // leaderId may only change to a remaining member, and only by the current leader
-                      // (covers leave-as-leader handoff and promote-to-leader).
-                      !('leaderId' in request.resource.data.diff(resource.data).affectedKeys())
-                      || (
-                        resource.data.leaderId == request.auth.uid
-                        && request.resource.data.leaderId is string
-                        && request.resource.data.memberIds is list
-                        && request.resource.data.leaderId in request.resource.data.memberIds
-                      )
-                    )
-                    && (
-                      resource.data.leaderId == request.auth.uid
-                      || (
-                        resource.data.memberIds is list
-                        && request.auth.uid in resource.data.memberIds
-                      )
-                      || (
-                        // Self-join: add own uid to memberIds exactly once
-                        request.resource.data.memberIds is list
-                        && request.auth.uid in request.resource.data.memberIds
-                        && (
-                          !(resource.data.memberIds is list)
-                          || !(request.auth.uid in resource.data.memberIds)
-                        )
-                        && (
-                          !(resource.data.memberIds is list)
-                          || request.resource.data.memberIds.size() == resource.data.memberIds.size() + 1
-                        )
-                      )
-                    );
+      // Join, leave, kick, rename, description, and rep totals go through callables.
+      allow update: if false;
 
       allow delete: if isSignedIn()
                     && resource.data.leaderId == request.auth.uid;
@@ -399,6 +400,17 @@ service cloud.firestore {
                     // createdByServer is CF-only (immutable once set; client cannot add)
                     && (
                       !('createdByServer' in request.resource.data.diff(resource.data).affectedKeys())
+                    )
+                    // Ranked battles: client may only finish or surrender. HP and reps are CF-only.
+                    && (
+                      resource.data.createdByServer != true
+                      || (
+                        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'surrenderedBy'])
+                        && (
+                          !('status' in request.resource.data.diff(resource.data).affectedKeys())
+                          || request.resource.data.status == 'Finished'
+                        )
+                      )
                     )
                     // Surrender: only set surrenderedBy to self
                     && (

@@ -43,6 +43,22 @@ import {
     mergeTeamGuests,
     requireMyTicketId,
 } from "./matchmakingHelpers";
+import { isFitRPGClass, validateHeroName, validateClanName, validateClanDescription } from "./ugcText";
+import { isFitRpgPlayerReport } from "./accountSafety";
+import {
+    handleAddClanReps,
+    handleCreateClan,
+    handleDisbandClan,
+    handleFitRpgReport,
+    handleJoinClan,
+    handleKickClanMember,
+    handleLeaveClan,
+    handleRecordBattleRep,
+    handleSetClanRole,
+    handleTickBotCombat,
+    handleUpdateClanDescription,
+    readAuthDeleteSafe,
+} from "./p0Handlers";
 import {
     CLAN_WAR_BOT_CLAN_ID,
     buildActiveWarVsBot,
@@ -2093,6 +2109,9 @@ export const cleanupFitRPGAccount = fitRpgOnCall(async (data, context) => {
         });
     }
 
+    // Decide before stripping fields. Shared logins (Food / Workout / Yoga) stay.
+    const authDeleteSafe = await readAuthDeleteSafe(db, uid);
+
     // Strip FitRPG fields only — preserve sibling-app data on the same doc
     const deletions: Record<string, admin.firestore.FieldValue> = {};
     for (const key of FITRPG_USER_FIELD_KEYS) {
@@ -2112,15 +2131,7 @@ export const cleanupFitRPGAccount = fitRpgOnCall(async (data, context) => {
         await userRef.update(deletions);
     }
 
-    // Delete FitRPG notifications + UGC block list subcollections
-    for (const sub of ["notifications", "blocked"] as const) {
-        const docs = await userRef.collection(sub).listDocuments();
-        for (let i = 0; i < docs.length; i += 400) {
-            const batch = db.batch();
-            docs.slice(i, i + 400).forEach((ref) => batch.delete(ref));
-            await batch.commit();
-        }
-    }
+    // notifications/ and blocked/ are shared with Workout Tracker. Leave them.
 
     // Cancel open matchmaking tickets owned by user
     const tickets = await db.collection("matchmaking").where("uid", "==", uid).limit(50).get();
@@ -2130,7 +2141,7 @@ export const cleanupFitRPGAccount = fitRpgOnCall(async (data, context) => {
         await batch.commit();
     }
 
-    return { success: true, scoped: true };
+    return { success: true, scoped: true, authDeleteSafe };
 });
 
 // -------------------------------------------------------------------
@@ -2440,6 +2451,100 @@ export const getLeaderboards = fitRpgOnCall(async (data, context) => {
 
     return result;
 });
+
+// -------------------------------------------------------------------
+// P0: clan membership, ranked strikes, and UGC backstop.
+// Admin SDK writes. Client updates of clan docs and stamped battle HP are denied in rules.
+// -------------------------------------------------------------------
+export const createClan = fitRpgOnCall(async (data, context) => {
+    if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
+    return handleCreateClan(db, context.auth.uid, data || {});
+});
+
+export const joinClan = fitRpgOnCall(async (data, context) => {
+    if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
+    return handleJoinClan(db, context.auth.uid, String(data?.clanId || ""));
+});
+
+export const leaveClan = fitRpgOnCall(async (_data, context) => {
+    if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
+    return handleLeaveClan(db, context.auth.uid);
+});
+
+export const kickClanMember = fitRpgOnCall(async (data, context) => {
+    if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
+    return handleKickClanMember(db, context.auth.uid, String(data?.clanId || ""), String(data?.memberId || ""));
+});
+
+export const setClanMemberRole = fitRpgOnCall(async (data, context) => {
+    if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
+    return handleSetClanRole(
+        db,
+        context.auth.uid,
+        String(data?.clanId || ""),
+        String(data?.memberId || ""),
+        String(data?.role || "")
+    );
+});
+
+export const updateClanDescription = fitRpgOnCall(async (data, context) => {
+    if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
+    return handleUpdateClanDescription(db, context.auth.uid, String(data?.clanId || ""), data?.description);
+});
+
+export const addClanReps = fitRpgOnCall(async (data, context) => {
+    if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
+    return handleAddClanReps(db, context.auth.uid, data?.reps);
+});
+
+export const disbandClan = fitRpgOnCall(async (_data, context) => {
+    if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
+    return handleDisbandClan(db, context.auth.uid);
+});
+
+export const recordBattleRep = fitRpgOnCall(async (data, context) => {
+    if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
+    return handleRecordBattleRep(db, context.auth.uid, String(data?.battleId || ""), data?.correctForm !== false);
+});
+
+export const tickBotCombat = fitRpgOnCall(async (data, context) => {
+    if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
+    return handleTickBotCombat(db, context.auth.uid, String(data?.battleId || ""));
+});
+
+export const moderateFitRPGProfile = functions.firestore
+    .document("users/{userId}")
+    .onWrite(async (change) => {
+        if (!change.after.exists) return;
+        const after = change.after.data() || {};
+        if (!isFitRPGClass(after.selectedClass)) return;
+        const beforeName = change.before.exists ? change.before.data()?.username : undefined;
+        if (beforeName === after.username) return;
+        const verdict = validateHeroName(after.username);
+        if (verdict.ok && verdict.value === after.username) return;
+        const safe = verdict.ok ? verdict.value : `Hero${String(change.after.id).slice(0, 4)}`;
+        if (safe === after.username) return;
+        await change.after.ref.update({
+            username: safe,
+            usernameLower: safe.toLowerCase(),
+        });
+    });
+
+export const moderateFitRPGClan = functions.firestore
+    .document("clans/{clanId}")
+    .onWrite(async (change) => {
+        if (!change.after.exists) return;
+        const after = change.after.data() || {};
+        const name = validateClanName(after.name);
+        const description = validateClanDescription(after.description ?? "");
+        const updates: Record<string, string> = {};
+        if (!name.ok) updates.name = "Guild";
+        else if (name.value !== after.name) updates.name = name.value;
+        if (!description.ok) updates.description = "";
+        else if (description.value !== (after.description || "")) updates.description = description.value;
+        if (Object.keys(updates).length === 0) return;
+        await change.after.ref.update(updates);
+    });
 
 // =============================================================================
 // SHARED AI PROXY FUNCTIONS
@@ -2842,6 +2947,14 @@ export const onReportCreated = onDocCreated(
     if (!snap) return;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const data = snap.data() as any || {};
+    if (isFitRpgPlayerReport(data)) {
+      try {
+        await handleFitRpgReport(admin.firestore(), String(data.targetUid));
+      } catch (e) {
+        console.error("FitRPG report handling failed:", e);
+      }
+      return;
+    }
     const workoutId: unknown = data.workoutId;
     if (!workoutId || typeof workoutId !== "string") {
       console.warn("Report has no workoutId:", event.params.reportId);

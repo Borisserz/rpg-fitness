@@ -1327,9 +1327,34 @@ class MultiplayerService: ObservableObject {
     }
 
     func registerRepetition(isCorrectForm: Bool = true, isCritical: Bool = false) {
-        guard let battle = activeBattle, battle.status == .active, let char = FirebaseService.shared.currentCharacter else { return }
+        _ = isCritical
+        guard let battle = activeBattle, battle.status == .active else { return }
+        let battleId = battle.id
+        let correctForm = isCorrectForm
+        Task {
+            do {
+                let result = try await Functions.functions().httpsCallable("recordBattleRep").call([
+                    "battleId": battleId,
+                    "correctForm": correctForm
+                ])
+                let reason = (result.data as? [String: Any])?["reason"] as? String
+                if reason == "unstamped" {
+                    await MainActor.run { self.applyUnstampedRep(battleId: battleId, isCorrectForm: correctForm) }
+                }
+            } catch {
+                if FirebaseService.isMissingCallable(error) {
+                    await MainActor.run { self.applyUnstampedRep(battleId: battleId, isCorrectForm: correctForm) }
+                } else {
+                    print("recordBattleRep failed: \(error)")
+                }
+            }
+        }
+    }
+
+    private func applyUnstampedRep(battleId: String, isCorrectForm: Bool) {
+        guard let char = FirebaseService.shared.currentCharacter else { return }
         let myUid = Auth.auth().currentUser?.uid ?? char.id
-        let serverBattleRef = db.collection("battles").document(battle.id)
+        let serverBattleRef = db.collection("battles").document(battleId)
         
         db.runTransaction({ (transaction, errorPointer) -> Any? in
             let doc: DocumentSnapshot
@@ -1430,10 +1455,32 @@ class MultiplayerService: ObservableObject {
             return
         }
         
+        let battleId = battle.id
+        Task {
+            do {
+                let result = try await Functions.functions().httpsCallable("tickBotCombat").call([
+                    "battleId": battleId
+                ])
+                let reason = (result.data as? [String: Any])?["reason"] as? String
+                if reason == "unstamped" {
+                    await MainActor.run { self.applyUnstampedBotTick(battleId: battleId) }
+                }
+            } catch {
+                if FirebaseService.isMissingCallable(error) {
+                    await MainActor.run { self.applyUnstampedBotTick(battleId: battleId) }
+                } else {
+                    print("tickBotCombat failed: \(error)")
+                }
+            }
+        }
+    }
+
+    private func applyUnstampedBotTick(battleId: String) {
+        guard let battle = activeBattle, battle.id == battleId, battle.status == .active else { return }
         let level = FirebaseService.shared.currentCharacter?.level ?? 1
         // Scale near player hit power so bots feel like a real opponent.
         let damagePerHit = max(6, Int(Double(100 + level * 10) * 0.12))
-        let serverBattleRef = db.collection("battles").document(battle.id)
+        let serverBattleRef = db.collection("battles").document(battleId)
         
         db.runTransaction({ (transaction, errorPointer) -> Any? in
             let doc: DocumentSnapshot

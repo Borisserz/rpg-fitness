@@ -514,7 +514,7 @@
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = "RPG Tracker";
+				INFOPLIST_KEY_CFBundleDisplayName = FitRPG;
 				INFOPLIST_KEY_CFBundleIconName = AppIcon;
 				INFOPLIST_KEY_CFBundleURLTypes = "(\n    {\n      CFBundleTypeRole = Editor;\n      CFBundleURLSchemes = (\n        \"com.googleusercontent.apps.667537183554-7qepnov5fh8erlq0kl97tb951i5pkpie\",\n        \"rpgfitness\",\n      );\n    }\n  )";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
@@ -569,7 +569,7 @@
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = "RPG Tracker";
+				INFOPLIST_KEY_CFBundleDisplayName = FitRPG;
 				INFOPLIST_KEY_CFBundleIconName = AppIcon;
 				INFOPLIST_KEY_CFBundleURLTypes = "(\n    {\n      CFBundleTypeRole = Editor;\n      CFBundleURLSchemes = (\n        \"com.googleusercontent.apps.667537183554-7qepnov5fh8erlq0kl97tb951i5pkpie\",\n        \"rpgfitness\",\n      );\n    }\n  )";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;

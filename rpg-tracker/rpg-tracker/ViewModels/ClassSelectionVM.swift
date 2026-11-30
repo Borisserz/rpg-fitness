@@ -43,9 +43,8 @@ class ClassSelectionVM: ObservableObject {
             return
         }
 
-        let cleanName = username.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanName.isEmpty else {
-            errorMessage = "Please enter a valid character name."
+        guard let cleanName = UGCText.heroName(username) else {
+            errorMessage = "Use 2–18 letters or numbers. No links or slurs."
             showError = true
             return
         }

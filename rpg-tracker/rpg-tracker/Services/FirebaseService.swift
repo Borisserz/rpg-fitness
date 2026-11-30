@@ -331,17 +331,8 @@ class FirebaseService: ObservableObject {
             }
         }
 
-        if let clan = userClan {
-            let ref = Firestore.firestore().collection("clans").document(clan.id)
-            ref.updateData([
-                "totalReps": FieldValue.increment(Int64(10))
-            ])
-            var updatedClan = clan
-            if let index = updatedClan.members.firstIndex(where: { $0.id == char.id }) {
-                updatedClan.members[index].repsContributed += 10
-                updatedClan.totalReps += 10
-                self.userClan = updatedClan
-            }
+        if userClan != nil {
+            addClanReps(10)
         }
     }
 
@@ -545,18 +536,8 @@ class FirebaseService: ObservableObject {
             DailyQuestProgressStore.recordExercise(for: char.selectedClass, amount: cappedReps)
         }
         
-        if cappedReps > 0, let clan = userClan {
-            let ref = Firestore.firestore().collection("clans").document(clan.id)
-            ref.updateData([
-                "totalReps": FieldValue.increment(Int64(cappedReps))
-            ])
-            
-            var updatedClan = clan
-            if let index = updatedClan.members.firstIndex(where: { $0.id == char.id }) {
-                updatedClan.members[index].repsContributed += cappedReps
-                updatedClan.totalReps += cappedReps
-                self.userClan = updatedClan
-            }
+        if cappedReps > 0, userClan != nil {
+            addClanReps(cappedReps)
         }
     }
     
@@ -638,6 +619,49 @@ class FirebaseService: ObservableObject {
     }
     // MARK: - Clan Operations
     func createClan(name: String, description: String, emblem: String) {
+        guard let char = currentCharacter else { return }
+        guard let cleanName = UGCText.clanName(name) else {
+            lastActionError = "Clan name is not allowed."
+            return
+        }
+        guard let cleanDescription = UGCText.clanDescription(description) else {
+            lastActionError = "Clan description is not allowed."
+            return
+        }
+        let cleanEmblem = UGCText.clanEmblem(emblem) ?? "shield.fill"
+        Task {
+            do {
+                let result = try await Functions.functions().httpsCallable("createClan").call([
+                    "name": cleanName,
+                    "description": cleanDescription,
+                    "emblem": cleanEmblem
+                ])
+                let clanId = (result.data as? [String: Any])?["clanId"] as? String
+                await MainActor.run {
+                    guard let clanId else {
+                        self.lastActionError = "Couldn't create clan. Try again."
+                        return
+                    }
+                    var updated = self.currentCharacter ?? char
+                    updated.clanId = clanId
+                    self.syncCharacter(updated)
+                    self.startListeningToClan(clanId: clanId)
+                }
+            } catch {
+                if Self.isMissingCallable(error) {
+                    await MainActor.run {
+                        self.createClanLegacy(name: cleanName, description: cleanDescription, emblem: cleanEmblem)
+                    }
+                } else {
+                    await MainActor.run {
+                        self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't create clan. Try again.")
+                    }
+                }
+            }
+        }
+    }
+
+    private func createClanLegacy(name: String, description: String, emblem: String) {
         guard let char = currentCharacter else { return }
         let member = ClanMember(
             id: char.id,
@@ -1061,6 +1085,36 @@ class FirebaseService: ObservableObject {
     }
     
     func updateClanDescription(description: String) {
+        guard let clan = userClan else { return }
+        guard let clean = UGCText.clanDescription(description) else {
+            lastActionError = "Clan description is not allowed."
+            return
+        }
+        Task {
+            do {
+                _ = try await Functions.functions().httpsCallable("updateClanDescription").call([
+                    "clanId": clan.id,
+                    "description": clean
+                ])
+                await MainActor.run {
+                    if var live = self.userClan, live.id == clan.id {
+                        live.description = clean
+                        self.userClan = live
+                    }
+                }
+            } catch {
+                if Self.isMissingCallable(error) {
+                    await MainActor.run { self.updateClanDescriptionLegacy(clean) }
+                } else {
+                    await MainActor.run {
+                        self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't update the clan.")
+                    }
+                }
+            }
+        }
+    }
+
+    private func updateClanDescriptionLegacy(_ description: String) {
         guard var clan = userClan else { return }
         clan.description = description
         self.userClan = clan
@@ -1148,6 +1202,36 @@ class FirebaseService: ObservableObject {
     
     func joinClan(_ clan: Clan) {
         guard let char = currentCharacter else { return }
+        if clan.members.contains(where: { $0.id == char.id }) {
+            var updatedChar = char
+            updatedChar.clanId = clan.id
+            syncCharacter(updatedChar)
+            startListeningToClan(clanId: clan.id)
+            return
+        }
+        Task {
+            do {
+                _ = try await Functions.functions().httpsCallable("joinClan").call(["clanId": clan.id])
+                await MainActor.run {
+                    var updated = self.currentCharacter ?? char
+                    updated.clanId = clan.id
+                    self.syncCharacter(updated)
+                    self.startListeningToClan(clanId: clan.id)
+                }
+            } catch {
+                if Self.isMissingCallable(error) {
+                    await MainActor.run { self.joinClanLegacy(clan) }
+                } else {
+                    await MainActor.run {
+                        self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't join that clan.")
+                    }
+                }
+            }
+        }
+    }
+
+    private func joinClanLegacy(_ clan: Clan) {
+        guard let char = currentCharacter else { return }
         // Person can only be in one clan: enforce leaving first if they belong to one
         if char.clanId != nil {
             leaveClan()
@@ -1232,6 +1316,27 @@ class FirebaseService: ObservableObject {
     }
     
     func changeMemberRole(memberId: String, newRole: ClanRole) {
+        guard let clan = userClan else { return }
+        Task {
+            do {
+                _ = try await Functions.functions().httpsCallable("setClanMemberRole").call([
+                    "clanId": clan.id,
+                    "memberId": memberId,
+                    "role": newRole.rawValue
+                ])
+            } catch {
+                if Self.isMissingCallable(error) {
+                    await MainActor.run { self.changeMemberRoleLegacy(memberId: memberId, newRole: newRole) }
+                } else {
+                    await MainActor.run {
+                        self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't change that role.")
+                    }
+                }
+            }
+        }
+    }
+
+    private func changeMemberRoleLegacy(memberId: String, newRole: ClanRole) {
         guard var clan = userClan else { return }
         
         if newRole == .leader {
@@ -1255,6 +1360,26 @@ class FirebaseService: ObservableObject {
         self.syncClan(clan)
     }
     func kickMember(memberId: String) {
+        guard let clan = userClan, memberId != currentCharacter?.id else { return }
+        Task {
+            do {
+                _ = try await Functions.functions().httpsCallable("kickClanMember").call([
+                    "clanId": clan.id,
+                    "memberId": memberId
+                ])
+            } catch {
+                if Self.isMissingCallable(error) {
+                    await MainActor.run { self.kickMemberLegacy(memberId) }
+                } else {
+                    await MainActor.run {
+                        self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't remove that member.")
+                    }
+                }
+            }
+        }
+    }
+
+    private func kickMemberLegacy(_ memberId: String) {
         guard var clan = userClan else { return }
         guard memberId != currentCharacter?.id else { return }
         clan.members.removeAll(where: { $0.id == memberId })
@@ -1271,6 +1396,32 @@ class FirebaseService: ObservableObject {
     }
     
     func disbandClan() {
+        guard let char = currentCharacter, let clan = userClan, clan.leaderId == char.id else { return }
+        Task {
+            do {
+                _ = try await Functions.functions().httpsCallable("disbandClan").call([:])
+                await MainActor.run {
+                    self.userClan = nil
+                    self.clanListener?.remove()
+                    self.currentListenedClanId = nil
+                    if var updated = self.currentCharacter {
+                        updated.clanId = nil
+                        self.currentCharacter = updated
+                    }
+                }
+            } catch {
+                if Self.isMissingCallable(error) {
+                    await MainActor.run { self.disbandClanLegacy() }
+                } else {
+                    await MainActor.run {
+                        self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't disband the clan.")
+                    }
+                }
+            }
+        }
+    }
+
+    private func disbandClanLegacy() {
         guard let char = currentCharacter, let clan = userClan else { return }
         if clan.leaderId == char.id {
             self.userClan = nil
@@ -1284,6 +1435,63 @@ class FirebaseService: ObservableObject {
     }
     
     func leaveClan() {
+        guard currentCharacter != nil, userClan != nil else { return }
+        Task {
+            do {
+                _ = try await Functions.functions().httpsCallable("leaveClan").call([:])
+                await MainActor.run {
+                    self.userClan = nil
+                    self.clanListener?.remove()
+                    self.currentListenedClanId = nil
+                    if var updated = self.currentCharacter {
+                        updated.clanId = nil
+                        self.syncCharacter(updated)
+                    }
+                }
+            } catch {
+                if Self.isMissingCallable(error) {
+                    await MainActor.run { self.leaveClanLegacy() }
+                } else {
+                    await MainActor.run {
+                        self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't leave the clan.")
+                    }
+                }
+            }
+        }
+    }
+
+    func addClanReps(_ reps: Int) {
+        let amount = min(50, max(0, reps))
+        guard amount > 0, let clan = userClan, let char = currentCharacter else { return }
+        var updated = clan
+        updated.totalReps += amount
+        if let index = updated.members.firstIndex(where: { $0.id == char.id }) {
+            updated.members[index].repsContributed += amount
+        }
+        userClan = updated
+        Task {
+            do {
+                _ = try await Functions.functions().httpsCallable("addClanReps").call(["reps": amount])
+            } catch {
+                if Self.isMissingCallable(error) {
+                    await MainActor.run { self.addClanRepsLegacy(amount) }
+                } else {
+                    await MainActor.run {
+                        self.lastActionError = "Couldn't save guild reps."
+                    }
+                }
+            }
+        }
+    }
+
+    private func addClanRepsLegacy(_ reps: Int) {
+        guard let clan = userClan else { return }
+        Firestore.firestore().collection("clans").document(clan.id).updateData([
+            "totalReps": FieldValue.increment(Int64(reps))
+        ])
+    }
+
+    private func leaveClanLegacy() {
         guard let char = currentCharacter, var clan = userClan else { return }
         
         clan.members.removeAll(where: { $0.id == char.id })
@@ -1748,6 +1956,13 @@ class FirebaseService: ObservableObject {
         }
     }
 
+    static func isMissingCallable(_ error: Error) -> Bool {
+        let ns = error as NSError
+        guard ns.domain == FunctionsErrorDomain,
+              let code = FunctionsErrorCode(rawValue: ns.code) else { return false }
+        return code == .notFound || code == .unimplemented
+    }
+
     /// Maps Cloud Functions / App Check failures to a short UI string.
     static func userFacingCallableError(_ error: Error, fallback: String) -> String {
         let ns = error as NSError
@@ -1849,12 +2064,16 @@ class FirebaseService: ObservableObject {
         return false
     }
 
-    /// Reauthenticate, wipe FitRPG fields, then delete the Firebase Auth user.
+    /// Reauthenticate, strip FitRPG fields, then delete Auth only when this uid is not shared.
     func deleteAccountAndData() async throws {
         try await SocialAuthService.shared.reauthenticateForDeletion()
         let uid = currentCharacter?.id ?? Auth.auth().currentUser?.uid ?? ""
-        try await deleteFitRPGAccountData(uid: uid)
-        try await AuthManager.shared.deleteCurrentUser()
+        let authDeleteSafe = try await deleteFitRPGAccountData(uid: uid)
+        if authDeleteSafe {
+            try await AuthManager.shared.deleteCurrentUser()
+        } else {
+            try await AuthManager.shared.signOut()
+        }
     }
 
     // MARK: - FCM Token
@@ -1877,8 +2096,10 @@ class FirebaseService: ObservableObject {
     ]
 
     /// Removes FitRPG game data via CF (scoped). Does not wipe sibling-app fields or Auth.
-    func deleteFitRPGAccountData(uid: String) async throws {
-        _ = try await Functions.functions().httpsCallable("cleanupFitRPGAccount").call([:])
+    /// Returns whether this uid has no sibling-app data, so Auth.user.delete() is safe.
+    func deleteFitRPGAccountData(uid: String) async throws -> Bool {
+        let result = try await Functions.functions().httpsCallable("cleanupFitRPGAccount").call([:])
+        let authDeleteSafe = (result.data as? [String: Any])?["authDeleteSafe"] as? Bool ?? false
 
         if currentCharacter?.clanId != nil {
             // Best-effort local clan clear; server already removed membership.
@@ -1891,5 +2112,6 @@ class FirebaseService: ObservableObject {
         userClan = nil
         UserDefaults.standard.removeObject(forKey: "saved_character")
         _ = uid
+        return authDeleteSafe
     }
 }

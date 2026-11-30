@@ -51,6 +51,8 @@ struct BattleArenaView: View {
     @State private var selectedStoryBossMaxHP: Int = 0
     @State private var selectedStoryDamagePerRep: Int = 0
     @State private var showStoryWinOverlay: Bool = false
+    @State private var storyRewardXP: Int = 0
+    @State private var storyRewardGold: Int = 0
     
     var body: some View {
         ZStack {
@@ -143,9 +145,14 @@ struct BattleArenaView: View {
                             }
                         }
                         if showStoryWinOverlay {
-                            StoryWinOverlay(stage: selectedStoryStage ?? 1, closeAction: {
-                                showStoryWinOverlay = false
-                            })
+                            StoryWinOverlay(
+                                stage: selectedStoryStage ?? 1,
+                                xp: storyRewardXP,
+                                gold: storyRewardGold,
+                                closeAction: {
+                                    showStoryWinOverlay = false
+                                }
+                            )
                         }
                     }
                 )
@@ -306,17 +313,13 @@ struct BattleArenaView: View {
     }
     
     private func handleStoryStageWin() {
-        guard let stage = selectedStoryStage, var char = FirebaseService.shared.currentCharacter else { return }
-        
-        char.advanceStoryStage(completedStage: stage)
-        
-        let xpReward = stage * 50
-        let goldReward = stage * 10
-        _ = char.addXP(xpReward)
-        char.gold += goldReward
-        
-        FirebaseService.shared.syncCharacter(char)
-        showStoryWinOverlay = true
+        guard let stage = selectedStoryStage else { return }
+        FirebaseService.shared.awardStoryStageRewards(stage: stage) { awarded in
+            guard let awarded else { return }
+            storyRewardXP = awarded.0
+            storyRewardGold = awarded.1
+            showStoryWinOverlay = true
+        }
     }
 }
 
@@ -2982,6 +2985,8 @@ struct StoryStagePrepView: View {
 
 struct StoryWinOverlay: View {
     let stage: Int
+    let xp: Int
+    let gold: Int
     let closeAction: () -> Void
     @State private var sharePayload: RPGShareCardPayload? = nil
 
@@ -3007,8 +3012,8 @@ struct StoryWinOverlay: View {
                         .foregroundStyle(Theme.textMuted)
 
                     HStack(spacing: 20) {
-                        RewardBadge(icon: "star.fill", value: "+\(stage * 50) XP", color: Theme.success)
-                        RewardBadge(icon: Theme.goldCoinIcon, value: "+\(stage * 10) Gold", color: Theme.kingdomGoldBright)
+                        RewardBadge(icon: "star.fill", value: "+\(xp) XP", color: Theme.success)
+                        RewardBadge(icon: Theme.goldCoinIcon, value: "+\(gold) Gold", color: Theme.kingdomGoldBright)
                     }
                 }
                 .tavernCard(cornerRadius: 14, padding: 14, accentColor: Theme.kingdomGold, showMoss: false)
@@ -3024,9 +3029,9 @@ struct StoryWinOverlay: View {
                         level: char?.level ?? 1,
                         metricValue: "STAGE \(stage)",
                         metricLabel: "EXPEDITION PROGRESS",
-                        funComparison: "Earned +\(stage * 50) XP and +\(stage * 10) Gold",
-                        xpGained: stage * 50,
-                        goldGained: stage * 10,
+                        funComparison: "Earned +\(xp) XP and +\(gold) Gold",
+                        xpGained: xp,
+                        goldGained: gold,
                         streakDays: char?.unwrappedStreak ?? 1
                     )
                 }) {

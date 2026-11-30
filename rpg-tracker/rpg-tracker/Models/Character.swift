@@ -188,7 +188,7 @@ struct Character: Codable, Identifiable {
         case stats, equippedWeaponId, equippedArmorId, equippedRingId, equippedAmuletId
         case ownedEquipmentIds, clanId, pvpWins, pvpTrophies, friends, friendRequests
         case currentLevel, classTrophies, fcmToken, lastActive, lastHealthSyncDate
-        case progressions, claimedDailyQuests
+        case progressions, claimedDailyQuests, claimedClanBossCycles
     }
 
     init(from decoder: Decoder) throws {
@@ -223,6 +223,7 @@ struct Character: Codable, Identifiable {
         lastActive = try c.decodeIfPresent(Date.self, forKey: .lastActive)
         lastHealthSyncDate = try c.decodeIfPresent(Date.self, forKey: .lastHealthSyncDate)
         claimedDailyQuests = try c.decodeIfPresent([String: [String]].self, forKey: .claimedDailyQuests)
+        claimedClanBossCycles = try c.decodeIfPresent(Int.self, forKey: .claimedClanBossCycles) ?? 0
 
         var decodedProg = try c.decodeIfPresent([String: ClassProgression].self, forKey: .progressions) ?? [:]
         for cls in CharacterClass.allCases where decodedProg[cls.rawValue] == nil {

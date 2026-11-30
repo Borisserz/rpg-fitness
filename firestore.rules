@@ -184,6 +184,7 @@ service cloud.firestore {
         'lastEnergyRegenAt', 'pendingEnergyCharges',
         'lastTrainEnergyDay', 'trainEnergyAwardedToday',
         'claimedDailyQuests',
+        'claimedClanBossCycles', 'fitrpgRewardBudget',
         'fitrpgReportCount', 'fitrpgModerationStatus'
       ].toSet();
     }

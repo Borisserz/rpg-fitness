@@ -260,10 +260,7 @@ class DungeonVM: ObservableObject {
     }
 
     private func grantVictoryRewards() {
-        let rawXP = 1000 + (boss?.maxHP ?? 0) / 10
-        let rawGold = 500 + repCount * 5
-        let capped = FitRPGEconomyCaps.clampPvE(xp: rawXP, gold: rawGold)
-        FirebaseService.shared.resolvePvEBattle(won: true, bossLootChance: 1.0, xp: capped.xp, gold: capped.gold) { result in
+        FirebaseService.shared.resolvePvEBattle(won: true, bossId: "dungeon") { result in
             DispatchQueue.main.async {
                 guard result.success else {
                     // No victory celebration when CF mint fails (lastActionError toast).

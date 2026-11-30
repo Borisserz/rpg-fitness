@@ -886,8 +886,7 @@ struct BossRaidCameraView: View {
             Button("Retreat", role: .destructive) {
                 bossAttackTimer?.invalidate()
                 vm.cameraManager.stopSession()
-                let dealt = max(0, boss.maxHP - vm.bossCurrentHP)
-                onExit(dealt)
+                onExit(vm.repCount)
             }
             Button("Keep Fighting", role: .cancel) {}
         } message: {

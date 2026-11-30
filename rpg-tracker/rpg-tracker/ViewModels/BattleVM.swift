@@ -85,9 +85,6 @@ class BattleVM: ObservableObject {
                             if let bossPlayer = battle.opponentTeam.first {
                                 let damageDealt = bossPlayer.maxHealth - bossPlayer.health
                                 self.winnerName = "\(damageDealt) DMG!"
-                                if battle.type == .worldBoss {
-                                    self.firebaseService.attackWorldBoss(damage: damageDealt)
-                                }
                             }
                         } else {
                             if let winnerId = battle.winnerId {

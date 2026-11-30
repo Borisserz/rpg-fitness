@@ -1,0 +1,242 @@
+import { strikeDamage } from "./battleStrike";
+import {
+  ACTIVITY_GOLD_CAP,
+  ACTIVITY_XP_CAP,
+  clampActivityRewards,
+  clampPvERewards,
+  PVE_GOLD_CAP,
+  PVE_XP_CAP,
+  WORLD_BOSS_MAX_DAMAGE_PER_CALL,
+} from "./economyHelpers";
+
+export const FREE_TRAIN_REPS_PER_DAY = 50;
+export const WORLD_BOSS_REPS_PER_CALL = 80;
+export const CLAN_BOSS_CYCLE_REPS = 500;
+export const CLAN_BOSS_CHEST_XP = 500;
+export const CLAN_BOSS_CHEST_GOLD = 150;
+export const CLAN_BOSS_CHESTS_PER_DAY = 4;
+
+const HEALTH_STEPS_PER_CALL = 40000;
+const HEALTH_CALORIES_PER_CALL = 3000;
+const HEALTH_MINUTES_PER_CALL = 300;
+
+/** Same amounts as DailyQuestEngine, then clamped to the activity caps. */
+const DAILY_QUEST_REWARDS: Record<string, { xp: number; gold: number }> = {
+  q_squat_15: { xp: 80, gold: 20 },
+  q_squat_30: { xp: 140, gold: 35 },
+  q_push_10: { xp: 70, gold: 18 },
+  q_push_25: { xp: 130, gold: 30 },
+  q_pull_5: { xp: 90, gold: 22 },
+  q_pull_12: { xp: 160, gold: 40 },
+  q_dips_8: { xp: 75, gold: 18 },
+  q_dips_20: { xp: 150, gold: 38 },
+  q_dips_30: { xp: 200, gold: 50 },
+  q_squat_50: { xp: 220, gold: 55 },
+  q_push_50: { xp: 250, gold: 65 },
+  q_mix_20: { xp: 180, gold: 45 },
+  q_pvp_1: { xp: 100, gold: 30 },
+  q_pvp_3: { xp: 250, gold: 75 },
+  q_dungeon_1: { xp: 120, gold: 35 },
+  q_dungeon_3: { xp: 280, gold: 80 },
+  q_steps_5k: { xp: 90, gold: 22 },
+  q_steps_10k: { xp: 200, gold: 50 },
+  q_cal_200: { xp: 110, gold: 28 },
+  q_cal_500: { xp: 240, gold: 60 },
+  q_shop_1: { xp: 40, gold: 10 },
+  q_equip_1: { xp: 60, gold: 15 },
+  q_earn_100g: { xp: 80, gold: 0 },
+};
+
+const PVE_BOSSES: Record<string, { xp: number; gold: number; loot: number }> = {
+  boss_goblin: { xp: 300, gold: 50, loot: 0.3 },
+  boss_orc: { xp: 800, gold: 150, loot: 0.6 },
+  boss_dragon: { xp: 2500, gold: 1000, loot: 1 },
+  boss_abyssal: { xp: 10000, gold: 5000, loot: 1 },
+  dungeon: { xp: 1000, gold: 500, loot: 1 },
+};
+
+export type RewardBudget = {
+  day: string;
+  workoutReps: number;
+  workoutXp: number;
+  workoutGold: number;
+  healthXp: number;
+  healthGold: number;
+  chestClaims: number;
+};
+
+export function emptyRewardBudget(day: string): RewardBudget {
+  return {
+    day,
+    workoutReps: 0,
+    workoutXp: 0,
+    workoutGold: 0,
+    healthXp: 0,
+    healthGold: 0,
+    chestClaims: 0,
+  };
+}
+
+export function readRewardBudget(raw: unknown, todayKey: string): RewardBudget {
+  const src = raw && typeof raw === "object" ? (raw as Partial<RewardBudget>) : {};
+  if (src.day !== todayKey) return emptyRewardBudget(todayKey);
+  return {
+    day: todayKey,
+    workoutReps: nonNeg(src.workoutReps),
+    workoutXp: nonNeg(src.workoutXp),
+    workoutGold: nonNeg(src.workoutGold),
+    healthXp: nonNeg(src.healthXp),
+    healthGold: nonNeg(src.healthGold),
+    chestClaims: nonNeg(src.chestClaims),
+  };
+}
+
+function nonNeg(value: unknown): number {
+  const n = Math.floor(Number(value));
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return n;
+}
+
+function workoutRaw(reps: number): { xp: number; gold: number } {
+  if (reps <= 0) return { xp: 0, gold: 0 };
+  return clampActivityRewards(10 + reps * 6, 3 + Math.floor(reps * 1.5));
+}
+
+export type ActivityFactInput = {
+  reason: string;
+  reps?: unknown;
+  questId?: unknown;
+  stage?: unknown;
+  currentStoryStage?: unknown;
+  steps?: unknown;
+  calories?: unknown;
+  minutes?: unknown;
+  clientXp?: unknown;
+  clientGold?: unknown;
+  todayKey: string;
+  budget?: RewardBudget;
+};
+
+export type ActivityFactResult =
+  | {
+    ok: true;
+    xp: number;
+    gold: number;
+    budget: RewardBudget;
+    advanceStoryTo?: number;
+    questId?: string;
+  }
+  | { ok: false; reason: string };
+
+export function activityRewardFromFacts(input: ActivityFactInput): ActivityFactResult {
+  const reason = String(input.reason || "").toLowerCase();
+  const budget = readRewardBudget(input.budget, input.todayKey);
+  // Client sums are never an input. The unused fields keep call sites honest.
+  void input.clientXp;
+  void input.clientGold;
+
+  if (reason === "workout" || reason === "free_training" || reason === "training" || reason === "practice") {
+    const requested = nonNeg(input.reps);
+    if (requested <= 0) return { ok: false, reason: "no_reps" };
+    const room = Math.max(0, FREE_TRAIN_REPS_PER_DAY - budget.workoutReps);
+    if (room <= 0) return { ok: false, reason: "daily_cap" };
+    const reps = Math.min(requested, room, FREE_TRAIN_REPS_PER_DAY);
+    const raw = workoutRaw(reps);
+    const xp = Math.min(raw.xp, Math.max(0, ACTIVITY_XP_CAP - budget.workoutXp));
+    const gold = Math.min(raw.gold, Math.max(0, ACTIVITY_GOLD_CAP - budget.workoutGold));
+    if (xp <= 0 && gold <= 0) return { ok: false, reason: "daily_cap" };
+    budget.workoutReps += reps;
+    budget.workoutXp += xp;
+    budget.workoutGold += gold;
+    return { ok: true, xp, gold, budget };
+  }
+
+  if (reason === "quest" || reason === "daily_quest" || reason.startsWith("quest_")) {
+    const questId = String(input.questId || "").trim().slice(0, 64);
+    const row = DAILY_QUEST_REWARDS[questId];
+    if (!row) return { ok: false, reason: "unknown_quest" };
+    const capped = clampActivityRewards(row.xp, row.gold);
+    return { ok: true, xp: capped.xp, gold: capped.gold, budget, questId };
+  }
+
+  if (reason === "story") {
+    const stage = Math.floor(Number(input.stage));
+    if (!Number.isFinite(stage) || stage < 1 || stage > 40) return { ok: false, reason: "bad_stage" };
+    const current = Math.max(1, nonNeg(input.currentStoryStage) || 1);
+    if (stage !== current) return { ok: false, reason: "wrong_stage" };
+    const capped = clampActivityRewards(stage * 50, stage * 10);
+    return { ok: true, xp: capped.xp, gold: capped.gold, budget, advanceStoryTo: stage + 1 };
+  }
+
+  if (reason === "health" || reason === "health_sync") {
+    const steps = Math.min(HEALTH_STEPS_PER_CALL, nonNeg(input.steps));
+    const calories = Math.min(HEALTH_CALORIES_PER_CALL, nonNeg(input.calories));
+    const minutes = Math.min(HEALTH_MINUTES_PER_CALL, nonNeg(input.minutes));
+    if (steps <= 0 && calories <= 0 && minutes <= 0) return { ok: false, reason: "no_activity" };
+    const raw = clampActivityRewards(
+      Math.floor(steps / 10) + Math.floor(calories * 5) + minutes * 10,
+      minutes
+    );
+    const xp = Math.min(raw.xp, Math.max(0, ACTIVITY_XP_CAP - budget.healthXp));
+    const gold = Math.min(raw.gold, Math.max(0, ACTIVITY_GOLD_CAP - budget.healthGold));
+    if (xp <= 0 && gold <= 0) return { ok: false, reason: "daily_cap" };
+    budget.healthXp += xp;
+    budget.healthGold += gold;
+    return { ok: true, xp, gold, budget };
+  }
+
+  return { ok: false, reason: "untrusted" };
+}
+
+export function pveBossReward(
+  bossId: unknown,
+  won: boolean
+):
+  | { ok: true; xp: number; gold: number; lootChance: number }
+  | { ok: false; reason: "unknown_boss" } {
+  const row = PVE_BOSSES[String(bossId || "")];
+  if (!row) return { ok: false, reason: "unknown_boss" };
+  if (!won) return { ok: true, xp: 0, gold: 0, lootChance: 0 };
+  const capped = clampPvERewards(row.xp, row.gold);
+  return {
+    ok: true,
+    xp: capped.xp,
+    gold: capped.gold,
+    lootChance: Math.min(0.35, Math.max(0, row.loot)),
+  };
+}
+
+/** Damage from stored power and rep count. Client damage is not an argument. */
+export function worldBossDamageFromReps(basePower: unknown, reps: unknown, correctForm: boolean): number {
+  const n = Math.min(WORLD_BOSS_REPS_PER_CALL, nonNeg(reps));
+  if (n <= 0) return 0;
+  const perStrike = strikeDamage(basePower, correctForm);
+  return Math.min(WORLD_BOSS_MAX_DAMAGE_PER_CALL, perStrike * n);
+}
+
+export function claimClanBossChest(opts: {
+  totalReps: unknown;
+  claimedCycles: unknown;
+  claimsToday: unknown;
+  claimDay: unknown;
+  todayKey: string;
+  isMember: boolean;
+}):
+  | { ok: true; xp: number; gold: number; claimedCycles: number; claimsToday: number; day: string }
+  | { ok: false; reason: "not_member" | "nothing_to_claim" | "daily_cap" } {
+  if (!opts.isMember) return { ok: false, reason: "not_member" };
+  const completed = Math.floor(nonNeg(opts.totalReps) / CLAN_BOSS_CYCLE_REPS);
+  const claimed = nonNeg(opts.claimedCycles);
+  if (claimed >= completed) return { ok: false, reason: "nothing_to_claim" };
+  const sameDay = String(opts.claimDay || "") === opts.todayKey;
+  const used = sameDay ? nonNeg(opts.claimsToday) : 0;
+  if (used >= CLAN_BOSS_CHESTS_PER_DAY) return { ok: false, reason: "daily_cap" };
+  return {
+    ok: true,
+    xp: Math.min(PVE_XP_CAP, CLAN_BOSS_CHEST_XP),
+    gold: Math.min(PVE_GOLD_CAP, CLAN_BOSS_CHEST_GOLD),
+    claimedCycles: claimed + 1,
+    claimsToday: used + 1,
+    day: opts.todayKey,
+  };
+}

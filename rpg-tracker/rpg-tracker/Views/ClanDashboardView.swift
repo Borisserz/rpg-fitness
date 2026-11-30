@@ -1398,7 +1398,8 @@ struct ClanRaidBossCard: View {
 
             if unclaimedCycles > 0 {
                 Button(action: {
-                    if firebaseService.claimClanBossCycleReward() {
+                    firebaseService.claimClanBossCycleReward { claimed in
+                        guard claimed else { return }
                         HapticManager.success()
                         claimFeedback = "+500 XP · +150 Gold Claimed!"
                     }

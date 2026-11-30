@@ -259,6 +259,8 @@ export const FITRPG_USER_FIELD_KEYS = [
   "lastTrainEnergyDay",
   "trainEnergyAwardedToday",
   "claimedDailyQuests",
+  "claimedClanBossCycles",
+  "fitrpgRewardBudget",
   "progressions",
   "fcmToken",
 ] as const;

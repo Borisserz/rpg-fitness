@@ -178,9 +178,8 @@ class BattleEngine: ObservableObject {
                 battleTimer?.invalidate()
                 
                 // Server-Side Loot & Rewards resolution
-                let capped = FitRPGEconomyCaps.clampPvE(xp: boss.xpReward, gold: boss.goldReward)
                 self.raidRewardSettlement = .settling
-                FirebaseService.shared.resolvePvEBattle(won: true, bossLootChance: boss.lootDropChance, xp: capped.xp, gold: capped.gold) { result in
+                FirebaseService.shared.resolvePvEBattle(won: true, bossId: boss.id) { result in
                     DispatchQueue.main.async {
                         if !result.success {
                             self.raidRewardSettlement = .failed
@@ -287,7 +286,7 @@ class BattleEngine: ObservableObject {
         } else {
             boss.currentHealth = max(0, boss.currentHealth - damage)
             if boss.isGlobalWorldBoss {
-                FirebaseService.shared.attackWorldBoss(damage: damage)
+                FirebaseService.shared.attackWorldBoss(reps: 1, correctForm: isCorrectForm)
             }
         }
         

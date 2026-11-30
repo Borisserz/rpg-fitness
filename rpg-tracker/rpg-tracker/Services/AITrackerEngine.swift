@@ -44,7 +44,7 @@ struct BiomechanicsProfile: Sendable {
 }
 
 // MARK: - Side Selector
-final class SideSelector {
+struct SideSelector {
     private var leftScore: Float = 0
     private var rightScore: Float = 0
     private let smoothingAlpha: Float = 0.25
@@ -52,7 +52,7 @@ final class SideSelector {
 
     private(set) var preferLeft: Bool = true
 
-    func update(points: [VNHumanBodyPoseObservation.JointName: VNRecognizedPoint]) {
+    mutating func update(points: [VNHumanBodyPoseObservation.JointName: VNRecognizedPoint]) {
         let leftJoints: [VNHumanBodyPoseObservation.JointName] =
             [.leftShoulder, .leftElbow, .leftWrist, .leftHip, .leftKnee, .leftAnkle]
         let rightJoints: [VNHumanBodyPoseObservation.JointName] =
@@ -213,7 +213,7 @@ struct TrackingState: Sendable {
 
 // MARK: - RepetitionTracker
 
-final class RepetitionTracker {
+struct RepetitionTracker {
     private let profile: BiomechanicsProfile
     private(set) var state: TrackingState
 
@@ -225,7 +225,7 @@ final class RepetitionTracker {
         self.state = TrackingState()
     }
 
-    func process(joints: [AgnosticJointName: CGPoint]) -> TrackingState {
+    mutating func process(joints: [AgnosticJointName: CGPoint]) -> TrackingState {
         guard let rawMetricValue = extractMetricValue(profile.metric, from: joints) else {
             return handleOcclusion()
         }
@@ -262,7 +262,7 @@ final class RepetitionTracker {
         return emaAlphaMin + normalizedVelocity * (emaAlphaMax - emaAlphaMin)
     }
 
-    private func handleOcclusion() -> TrackingState {
+    private mutating func handleOcclusion() -> TrackingState {
         state.missingFramesCount += 1
         if state.missingFramesCount > profile.maxOccludedFrames {
             state.phase = .unknown
@@ -272,7 +272,7 @@ final class RepetitionTracker {
         return state
     }
 
-    private func updatePhase(with value: Double) {
+    private mutating func updatePhase(with value: Double) {
         let t = profile.thresholds
         let isDecreasing = t.contracted < t.relaxed
 
@@ -348,8 +348,7 @@ final class RepetitionTracker {
 
 // MARK: - AITrackerEngine
 
-@MainActor
-final class AITrackerEngine: ObservableObject {
+nonisolated final class AITrackerEngine: ObservableObject {
     @Published private(set) var repsCount: Int = 0
     @Published private(set) var feedbackMessage: String = "Initializing AI..."
     @Published private(set) var isCorrectForm: Bool = true
@@ -358,7 +357,7 @@ final class AITrackerEngine: ObservableObject {
 
     private var profile: BiomechanicsProfile?
     private var repetitionTracker: RepetitionTracker?
-    private let sideSelector = SideSelector()
+    private var sideSelector = SideSelector()
 
     init() { }
 
@@ -372,7 +371,7 @@ final class AITrackerEngine: ObservableObject {
     }
 
     func processFrame(joints rawJoints: [VNHumanBodyPoseObservation.JointName: CGPoint]?) {
-        guard let tracker = repetitionTracker, let profile = self.profile else { return }
+        guard var tracker = repetitionTracker, let profile = self.profile else { return }
         guard let rawJoints = rawJoints, !rawJoints.isEmpty else {
             self.isPersonDetected = false
             return
@@ -389,6 +388,7 @@ final class AITrackerEngine: ObservableObject {
         )
 
         let state = tracker.process(joints: agnosticJoints)
+        repetitionTracker = tracker
         syncStateToUI(state: state, profile: profile)
     }
 
@@ -445,7 +445,7 @@ final class AITrackerEngine: ObservableObject {
 
 // SideSelector extension for dictionary checks
 extension SideSelector {
-    func updateSidePreference(points: [VNHumanBodyPoseObservation.JointName: CGPoint]) {
+    mutating func updateSidePreference(points: [VNHumanBodyPoseObservation.JointName: CGPoint]) {
         let leftJoints: [VNHumanBodyPoseObservation.JointName] =
             [.leftShoulder, .leftElbow, .leftWrist, .leftHip, .leftKnee, .leftAnkle]
         let rightJoints: [VNHumanBodyPoseObservation.JointName] =

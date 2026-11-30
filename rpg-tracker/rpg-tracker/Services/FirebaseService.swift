@@ -300,40 +300,15 @@ class FirebaseService: ObservableObject {
         }
     }
     
-    /// Optimistic local update + server award. Online PvP must use `resolvePvPBattle(battleId:)`.
+    /// Local/offline PvP does not mint. Ranked rewards go through `resolvePvPBattle`.
+    /// A bare xp/gold sum is not a reward fact, so this no longer writes economy.
     func awardBattleRewards(xp: Int, gold: Int, isPvP: Bool = false, isPvPWinner: Bool? = nil, reason: String = "activity") {
-        // Offline/local PvP must not mint economy or trophies (use online resolvePvPBattle).
+        _ = (xp, gold, isPvPWinner, reason)
         if isPvP {
             print("Skipping server mint for local/offline PvP — use resolvePvPBattle for ranked rewards.")
             return
         }
-        guard var char = currentCharacter else { return }
-        _ = char.addXP(xp)
-        char.gold += gold
-        self.currentCharacter = char
-        writeWidgetSnapshot(from: char)
-
-        Task {
-            do {
-                _ = try await Functions.functions().httpsCallable("awardActivityRewards").call([
-                    "xp": xp,
-                    "gold": gold,
-                    "reason": reason
-                ])
-                if gold > 0 {
-                    DailyQuestProgressStore.record(.goldEarned, amount: gold)
-                }
-            } catch {
-                await MainActor.run {
-                    self.lastActionError = "Couldn't save rewards. Check your connection."
-                }
-                print("awardActivityRewards failed: \(error)")
-            }
-        }
-
-        if userClan != nil {
-            addClanReps(10)
-        }
+        lastActionError = "Couldn't save rewards. Check your connection."
     }
 
     func resolvePvPBattle(battleId: String) {
@@ -382,33 +357,34 @@ class FirebaseService: ObservableObject {
     }
 
     /// Story stage clear: CF mints capped XP/gold and advances storyStage server-side.
-    func awardStoryStageRewards(stage: Int, xp: Int, gold: Int, completion: @escaping ((Int, Int)?) -> Void = { _ in }) {
-        let capped = FitRPGEconomyCaps.clampActivity(xp: xp, gold: gold)
-        guard var char = currentCharacter else {
+    func awardStoryStageRewards(stage: Int, completion: @escaping ((Int, Int)?) -> Void = { _ in }) {
+        guard currentCharacter != nil else {
             completion(nil)
             return
         }
-        char.advanceStoryStage(completedStage: stage)
-        if capped.xp > 0 { _ = char.addXP(capped.xp) }
-        if capped.gold > 0 { char.gold += capped.gold }
-        currentCharacter = char
-        writeWidgetSnapshot(from: char)
 
         Task {
             do {
                 let result = try await Functions.functions().httpsCallable("awardActivityRewards").call([
-                    "xp": capped.xp,
-                    "gold": capped.gold,
                     "reason": "story",
                     "completedStoryStage": stage
                 ])
                 let data = result.data as? [String: Any]
-                let awardedXP = data?["xp"] as? Int ?? capped.xp
-                let awardedGold = data?["gold"] as? Int ?? capped.gold
-                if awardedGold > 0 {
-                    DailyQuestProgressStore.record(.goldEarned, amount: awardedGold)
+                let awardedXP = Self.intValue(data?["xp"])
+                let awardedGold = Self.intValue(data?["gold"])
+                await MainActor.run {
+                    if var char = self.currentCharacter {
+                        char.advanceStoryStage(completedStage: stage)
+                        if awardedXP > 0 { _ = char.addXP(awardedXP) }
+                        if awardedGold > 0 { char.gold += awardedGold }
+                        self.currentCharacter = char
+                        self.writeWidgetSnapshot(from: char)
+                    }
+                    if awardedGold > 0 {
+                        DailyQuestProgressStore.record(.goldEarned, amount: awardedGold)
+                    }
+                    completion((awardedXP, awardedGold))
                 }
-                await MainActor.run { completion((awardedXP, awardedGold)) }
             } catch {
                 await MainActor.run {
                     self.lastActionError = "Couldn't save story rewards. Check your connection."
@@ -473,8 +449,7 @@ class FirebaseService: ObservableObject {
             Task {
                 do {
                     _ = try await Functions.functions().httpsCallable("awardActivityRewards").call([
-                        "xp": xpReward,
-                        "gold": goldReward,
+                        "reps": cappedReps,
                         "reason": "workout"
                     ])
                 } catch {
@@ -555,14 +530,11 @@ class FirebaseService: ObservableObject {
         let gold: Int
     }
 
-    func resolvePvEBattle(won: Bool, bossLootChance: Double, xp: Int, gold: Int, completion: @escaping (PvEResolveResult) -> Void) {
-        let capped = FitRPGEconomyCaps.clampPvE(xp: xp, gold: gold)
+    func resolvePvEBattle(won: Bool, bossId: String, completion: @escaping (PvEResolveResult) -> Void) {
         let functions = Functions.functions()
         functions.httpsCallable("resolvePvEBattle").call([
             "won": won,
-            "bossLootChance": bossLootChance,
-            "xp": capped.xp,
-            "gold": capped.gold
+            "bossId": bossId
         ]) { result, error in
             if let error = error {
                 print("Error resolving PvE battle on server: \(error)")
@@ -574,8 +546,8 @@ class FirebaseService: ObservableObject {
             }
             let data = result?.data as? [String: Any]
             let droppedItemId = data?["droppedItemId"] as? String
-            let serverXP = data?["xp"] as? Int ?? (won ? capped.xp : 0)
-            let serverGold = data?["gold"] as? Int ?? (won ? capped.gold : 0)
+            let serverXP = data?["xp"] as? Int ?? Self.intValue(data?["xp"])
+            let serverGold = data?["gold"] as? Int ?? Self.intValue(data?["gold"])
             DispatchQueue.main.async {
                 completion(PvEResolveResult(
                     success: true,
@@ -603,12 +575,15 @@ class FirebaseService: ObservableObject {
         blockedUsersRevision += 1
     }
     
-    func attackWorldBoss(damage: Int) {
-        guard damage > 0 else { return }
+    func attackWorldBoss(reps: Int, correctForm: Bool = true) {
+        guard reps > 0 else { return }
         let functions = Functions.functions()
         Task {
             do {
-                _ = try await functions.httpsCallable("attackWorldBoss").call(["damage": min(damage, 50000)])
+                _ = try await functions.httpsCallable("attackWorldBoss").call([
+                    "reps": min(reps, 80),
+                    "correctForm": correctForm
+                ])
             } catch {
                 await MainActor.run {
                     self.lastActionError = "World Boss attack failed. Energy may not have been charged."
@@ -1059,8 +1034,9 @@ class FirebaseService: ObservableObject {
             Task {
                 do {
                     _ = try await Functions.functions().httpsCallable("awardActivityRewards").call([
-                        "xp": min(result.xpGained, 400),
-                        "gold": min(result.goldGained, 200),
+                        "steps": result.steps,
+                        "activeCalories": result.activeCalories,
+                        "workoutMinutes": result.workoutMinutes,
                         "reason": "health_sync"
                     ])
                 } catch {
@@ -1818,8 +1794,6 @@ class FirebaseService: ObservableObject {
         Task {
             do {
                 _ = try await Functions.functions().httpsCallable("awardActivityRewards").call([
-                    "xp": quest.xpReward,
-                    "gold": quest.goldReward,
                     "reason": "quest",
                     "questId": quest.id
                 ])
@@ -2058,10 +2032,46 @@ class FirebaseService: ObservableObject {
         }
     }
 
-    /// Guild chest. Gold and XP are Cloud Function only, and no claim callable exists yet.
-    func claimClanBossCycleReward() -> Bool {
-        lastActionError = "Boss chest rewards are not on the server yet."
-        return false
+    /// One guild-boss cycle. The server checks clan reps and pays inside the PvE cap.
+    func claimClanBossCycleReward(completion: @escaping (Bool) -> Void = { _ in }) {
+        guard currentCharacter != nil else {
+            completion(false)
+            return
+        }
+        Task {
+            do {
+                let result = try await Functions.functions().httpsCallable("claimClanBossCycleReward").call([:])
+                let data = result.data as? [String: Any]
+                let xp = Self.intValue(data?["xp"])
+                let gold = Self.intValue(data?["gold"])
+                let claimed = Self.intValue(data?["claimedCycles"])
+                await MainActor.run {
+                    if var char = self.currentCharacter {
+                        if xp > 0 { _ = char.addXP(xp) }
+                        if gold > 0 { char.gold += gold }
+                        if claimed > 0 { char.claimedClanBossCycles = claimed }
+                        self.currentCharacter = char
+                        self.writeWidgetSnapshot(from: char)
+                    }
+                    if gold > 0 {
+                        DailyQuestProgressStore.record(.goldEarned, amount: gold)
+                    }
+                    completion(true)
+                }
+            } catch {
+                await MainActor.run {
+                    self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't claim the boss chest.")
+                    completion(false)
+                }
+            }
+        }
+    }
+
+    private static func intValue(_ raw: Any?) -> Int {
+        if let value = raw as? Int { return value }
+        if let value = raw as? Double { return Int(value) }
+        if let value = raw as? NSNumber { return value.intValue }
+        return 0
     }
 
     /// Reauthenticate, strip FitRPG fields, then delete Auth only when this uid is not shared.

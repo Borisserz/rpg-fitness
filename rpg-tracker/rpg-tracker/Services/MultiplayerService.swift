@@ -1327,10 +1327,10 @@ class MultiplayerService: ObservableObject {
     }
 
     func registerRepetition(isCorrectForm: Bool = true, isCritical: Bool = false) {
-        _ = isCritical
         guard let battle = activeBattle, battle.status == .active else { return }
         let battleId = battle.id
         let correctForm = isCorrectForm
+        let critical = isCritical
         Task {
             do {
                 let result = try await Functions.functions().httpsCallable("recordBattleRep").call([
@@ -1339,11 +1339,11 @@ class MultiplayerService: ObservableObject {
                 ])
                 let reason = (result.data as? [String: Any])?["reason"] as? String
                 if reason == "unstamped" {
-                    await MainActor.run { self.applyUnstampedRep(battleId: battleId, isCorrectForm: correctForm) }
+                    await MainActor.run { self.applyUnstampedRep(battleId: battleId, isCorrectForm: correctForm, isCritical: critical) }
                 }
             } catch {
                 if FirebaseService.isMissingCallable(error) {
-                    await MainActor.run { self.applyUnstampedRep(battleId: battleId, isCorrectForm: correctForm) }
+                    await MainActor.run { self.applyUnstampedRep(battleId: battleId, isCorrectForm: correctForm, isCritical: critical) }
                 } else {
                     print("recordBattleRep failed: \(error)")
                 }
@@ -1351,7 +1351,7 @@ class MultiplayerService: ObservableObject {
         }
     }
 
-    private func applyUnstampedRep(battleId: String, isCorrectForm: Bool) {
+    private func applyUnstampedRep(battleId: String, isCorrectForm: Bool, isCritical: Bool) {
         guard let char = FirebaseService.shared.currentCharacter else { return }
         let myUid = Auth.auth().currentUser?.uid ?? char.id
         let serverBattleRef = db.collection("battles").document(battleId)

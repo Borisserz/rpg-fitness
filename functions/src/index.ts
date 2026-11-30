@@ -9,13 +9,10 @@ import { getAuth } from "firebase-admin/auth";
 import { SHOP_ITEM_COSTS, SHOP_ITEM_SLOTS } from "./shopCatalog";
 import {
     WORLD_BOSS_ATTACK_ENERGY,
-    WORLD_BOSS_MAX_DAMAGE_PER_CALL,
     WORLD_BOSS_ATTACKS_PER_HOUR,
     ACTIVITY_REWARDS_PER_HOUR,
     allocateStatPointUpdate,
     applyXpToProgression,
-    clampActivityRewards,
-    clampPvERewards,
     computeClanBuffActivation,
     computeClanBuffMultipliers,
     computeClanTreasuryDeposit,
@@ -59,6 +56,13 @@ import {
     handleUpdateClanDescription,
     readAuthDeleteSafe,
 } from "./p0Handlers";
+import {
+    activityRewardFromFacts,
+    claimClanBossChest,
+    pveBossReward,
+    readRewardBudget,
+    worldBossDamageFromReps,
+} from "./rewardFacts";
 import {
     CLAN_WAR_BOT_CLAN_ID,
     buildActiveWarVsBot,
@@ -599,14 +603,11 @@ export const attackWorldBoss = fitRpgOnCall(async (data, context) => {
     }
 
     const uid = context.auth.uid;
-    const damage = data.damage;
-
-    if (typeof damage !== "number" || damage <= 0 || damage > WORLD_BOSS_MAX_DAMAGE_PER_CALL) {
-        throw new functions.https.HttpsError("invalid-argument", "Invalid or excessive damage amount.");
-    }
+    const correctForm = data.correctForm !== false;
 
     const bossRef = db.collection("world_bosses").doc("current");
     const userRef = db.collection("users").doc(uid);
+    let damage = 0;
 
     await db.runTransaction(async (transaction) => {
         const bossDoc = await transaction.get(bossRef);
@@ -643,6 +644,11 @@ export const attackWorldBoss = fitRpgOnCall(async (data, context) => {
             throw new functions.https.HttpsError("failed-precondition", "Not enough energy.");
         }
 
+        damage = worldBossDamageFromReps(userData.basePower, data.reps, correctForm);
+        if (damage <= 0) {
+            throw new functions.https.HttpsError("invalid-argument", "Reps required.");
+        }
+
         const currentHealth = Math.max(0, bossData.currentHealth - damage);
         const topAttackers = { ...(bossData.topAttackers || {}) };
         topAttackers[uid] = (topAttackers[uid] || 0) + damage;
@@ -665,7 +671,7 @@ export const attackWorldBoss = fitRpgOnCall(async (data, context) => {
         });
     });
 
-    return { success: true, energySpent: WORLD_BOSS_ATTACK_ENERGY };
+    return { success: true, energySpent: WORLD_BOSS_ATTACK_ENERGY, damage };
 });
 
 // -------------------------------------------------------------------
@@ -1580,9 +1586,14 @@ export const resolvePvEBattle = fitRpgOnCall(async (data, context) => {
     if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
     
     const uid = context.auth.uid;
+    const reward = pveBossReward(data.bossId, data.won === true);
+    if (!reward.ok) {
+        throw new functions.https.HttpsError("invalid-argument", "Unknown boss.");
+    }
     const won = data.won === true;
-    const bossLootChance = Math.min(Math.max(Number(data.bossLootChance) || 0.2, 0), 0.35);
-    const { xp: bossXp, gold: bossGold } = clampPvERewards(data.xp, data.gold);
+    const bossLootChance = reward.lootChance;
+    const bossXp = reward.xp;
+    const bossGold = reward.gold;
     
     const userRef = db.collection("users").doc(uid);
     let droppedItemId: string | null = null;
@@ -1964,6 +1975,69 @@ export const fillScreenshotWallet = fitRpgOnCall(async (_data, context) => {
 // -------------------------------------------------------------------
 // 10c. HTTP Callable: Award capped activity rewards (training / quests / health)
 // -------------------------------------------------------------------
+export const claimClanBossCycleReward = fitRpgOnCall(async (_data, context) => {
+    if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
+    const uid = context.auth.uid;
+    const userRef = db.collection("users").doc(uid);
+
+    const result = await db.runTransaction(async (transaction) => {
+        const userDoc = await transaction.get(userRef);
+        if (!userDoc.exists) throw new functions.https.HttpsError("not-found", "User not found.");
+        const userData = userDoc.data()!;
+        const clanId = typeof userData.clanId === "string" ? userData.clanId : "";
+        if (!clanId) {
+            throw new functions.https.HttpsError("failed-precondition", "not_member");
+        }
+        const clanRef = db.collection("clans").doc(clanId);
+        const clanDoc = await transaction.get(clanRef);
+        if (!clanDoc.exists) {
+            throw new functions.https.HttpsError("failed-precondition", "not_member");
+        }
+        const clan = clanDoc.data() || {};
+        const members = Array.isArray(clan.members) ? clan.members : [];
+        const memberIds = Array.isArray(clan.memberIds) ? clan.memberIds : [];
+        const isMember = memberIds.includes(uid) || members.some((member: { id?: string }) => member?.id === uid);
+
+        const nowMs = Date.now();
+        const todayKey = utcDayKey(nowMs);
+        const budget = readRewardBudget(userData.fitrpgRewardBudget, todayKey);
+        const claim = claimClanBossChest({
+            totalReps: clan.totalReps,
+            claimedCycles: userData.claimedClanBossCycles,
+            claimsToday: budget.chestClaims,
+            claimDay: budget.day,
+            todayKey,
+            isMember,
+        });
+        if (!claim.ok) {
+            const code = claim.reason === "not_member" ? "permission-denied" : "failed-precondition";
+            throw new functions.https.HttpsError(code, claim.reason);
+        }
+
+        let clanBuffs = { xpMultiplier: 1.0, goldMultiplier: 1.0, warPowerBonus: 0.0 };
+        clanBuffs = computeClanBuffMultipliers(clan.activeBuffs, nowMs);
+        const xp = Math.round(claim.xp * clanBuffs.xpMultiplier);
+        const gold = Math.round(claim.gold * clanBuffs.goldMultiplier);
+        const selectedClass = userData.selectedClass || "Archer";
+        const { updates: progUpdates } = applyXpToProgression(
+            userData.progressions || {},
+            selectedClass,
+            xp,
+            userData
+        );
+        budget.chestClaims = claim.claimsToday;
+        transaction.update(userRef, {
+            ...progUpdates,
+            gold: admin.firestore.FieldValue.increment(gold),
+            claimedClanBossCycles: claim.claimedCycles,
+            fitrpgRewardBudget: budget,
+        });
+        return { xp, gold, claimedCycles: claim.claimedCycles };
+    });
+
+    return { success: true, ...result };
+});
+
 export const awardActivityRewards = fitRpgOnCall(async (data, context) => {
     if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
 
@@ -1976,29 +2050,44 @@ export const awardActivityRewards = fitRpgOnCall(async (data, context) => {
     if (reason.includes("pvp") || reason.includes("duel") || reason.includes("arena")) {
         throw new functions.https.HttpsError("invalid-argument", "Use resolvePvPBattle for PvP rewards.");
     }
-    const { xp, gold } = clampActivityRewards(data.xp, data.gold);
-    const completedStoryStage = reason === "story"
-        ? Math.floor(Number(data.completedStoryStage) || 0)
-        : 0;
-    const shouldAdvanceStory = completedStoryStage >= 1 && completedStoryStage <= 40;
-    if (xp <= 0 && gold <= 0 && !shouldAdvanceStory) {
-        return { success: true, xp: 0, gold: 0 };
-    }
-
-    const questId = typeof data.questId === "string" ? data.questId.trim().slice(0, 64) : "";
-    const isQuestClaim = (reason === "quest" || reason === "daily_quest" || reason.startsWith("quest_")) && questId.length > 0;
 
     const userRef = db.collection("users").doc(uid);
     let storyStageOut: number | undefined;
-    let finalXp = xp;
-    let finalGold = gold;
+    let finalXp = 0;
+    let finalGold = 0;
     let claimedDayKey: string | undefined;
+    let softZero = false;
     await db.runTransaction(async (transaction) => {
         const userDoc = await transaction.get(userRef);
         if (!userDoc.exists) throw new functions.https.HttpsError("not-found", "User not found.");
         const userData = userDoc.data()!;
-
         const nowMs = Date.now();
+        const selectedClass = userData.selectedClass || "Archer";
+        const grant = activityRewardFromFacts({
+            reason,
+            reps: data.reps,
+            questId: data.questId,
+            stage: data.completedStoryStage ?? data.stage,
+            currentStoryStage: userData.progressions?.[selectedClass]?.storyStage ?? 1,
+            steps: data.steps,
+            calories: data.activeCalories ?? data.calories,
+            minutes: data.workoutMinutes ?? data.minutes,
+            clientXp: data.xp,
+            clientGold: data.gold,
+            todayKey: utcDayKey(nowMs),
+            budget: userData.fitrpgRewardBudget,
+        });
+        if (!grant.ok && grant.reason === "no_activity") {
+            softZero = true;
+            return;
+        }
+        if (!grant.ok) {
+            const code = grant.reason === "daily_cap" || grant.reason === "wrong_stage"
+                ? "failed-precondition"
+                : "invalid-argument";
+            throw new functions.https.HttpsError(code, grant.reason);
+        }
+
         let clanBuffs = { xpMultiplier: 1.0, goldMultiplier: 1.0, warPowerBonus: 0.0 };
         if (typeof userData.clanId === "string" && userData.clanId) {
             const clanDoc = await transaction.get(db.collection("clans").doc(userData.clanId));
@@ -2024,14 +2113,15 @@ export const awardActivityRewards = fitRpgOnCall(async (data, context) => {
                 ? admin.firestore.Timestamp.now()
                 : (userData.activityRewardWindowStart || admin.firestore.Timestamp.now()),
             lastActivityRewardReason: reason,
+            fitrpgRewardBudget: grant.budget,
         };
 
-        if (isQuestClaim) {
+        if (grant.questId) {
             const dayKey = utcDayKey(nowMs);
             const claimRes = computeDailyQuestClaim({
                 claimedDailyQuests: userData.claimedDailyQuests,
                 dayKey,
-                questId,
+                questId: grant.questId,
             });
             if (!claimRes.ok) {
                 throw new functions.https.HttpsError("already-exists", "Daily quest already claimed today.");
@@ -2040,10 +2130,9 @@ export const awardActivityRewards = fitRpgOnCall(async (data, context) => {
             claimedDayKey = dayKey;
         }
 
-        finalXp = Math.round(xp * clanBuffs.xpMultiplier);
-        finalGold = Math.round(gold * clanBuffs.goldMultiplier);
+        finalXp = Math.round(grant.xp * clanBuffs.xpMultiplier);
+        finalGold = Math.round(grant.gold * clanBuffs.goldMultiplier);
 
-        const selectedClass = userData.selectedClass || "Archer";
         if (finalGold > 0) {
             updates.gold = admin.firestore.FieldValue.increment(finalGold);
         }
@@ -2058,18 +2147,17 @@ export const awardActivityRewards = fitRpgOnCall(async (data, context) => {
             Object.assign(updates, progUpdates);
             progressions = progUpdates.progressions || progressions;
         }
-        if (shouldAdvanceStory) {
+        if (grant.advanceStoryTo) {
             const classProg = { ...(progressions[selectedClass] || { level: 1, xp: 0, totalReps: 0, storyStage: 1 }) };
-            if (completedStoryStage >= (classProg.storyStage || 1)) {
-                classProg.storyStage = completedStoryStage + 1;
-                progressions[selectedClass] = classProg;
-                updates.progressions = progressions;
-                storyStageOut = classProg.storyStage;
-            }
+            classProg.storyStage = grant.advanceStoryTo;
+            progressions[selectedClass] = classProg;
+            updates.progressions = progressions;
+            storyStageOut = classProg.storyStage;
         }
         transaction.update(userRef, updates);
     });
 
+    if (softZero) return { success: true, xp: 0, gold: 0 };
     return { success: true, xp: finalXp, gold: finalGold, storyStage: storyStageOut, claimedDayKey };
 });
 

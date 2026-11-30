@@ -39,7 +39,7 @@ struct WorldBossBattleView: View {
                     boss: raidBoss,
                     characterClass: selectedClass,
                     onComplete: { result in
-                        FirebaseService.shared.attackWorldBoss(damage: result.damageDealt)
+                        FirebaseService.shared.attackWorldBoss(reps: result.repsCompleted)
                         withAnimation(.easeInOut(duration: 0.45)) {
                             raidResult = result
                             phase = .result
@@ -47,7 +47,7 @@ struct WorldBossBattleView: View {
                     },
                     onExit: { partialDamage in
                         if partialDamage > 0 {
-                            FirebaseService.shared.attackWorldBoss(damage: partialDamage)
+                            FirebaseService.shared.attackWorldBoss(reps: partialDamage)
                         }
                         dismiss()
                     }

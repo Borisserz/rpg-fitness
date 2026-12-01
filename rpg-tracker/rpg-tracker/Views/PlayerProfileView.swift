@@ -30,8 +30,8 @@ struct PlayerProfileView: View {
     @State private var showDeleteStep1 = false
     @State private var showDeleteStep2 = false
 
-    @AppStorage("rpg_ascii_bg_mode_v3") private var asciiModeRaw: String = ASCIIBackgroundMode.hybrid.rawValue
-    @AppStorage("rpg_ascii_bg_look_v3") private var asciiLookRaw: String = ASCIIBackgroundLook.ascii.rawValue
+    @AppStorage("rpg_ascii_bg_mode_v4") private var asciiModeRaw: String = ASCIIBackgroundMode.hybrid.rawValue
+    @AppStorage("rpg_ascii_bg_look_v4") private var asciiLookRaw: String = ASCIIBackgroundLook.ascii.rawValue
 
     init(character: Character) {
         // Direct observation of FirebaseService handles reactivity; signature kept for compatibility.

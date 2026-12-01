@@ -23,52 +23,51 @@ struct ClassSelectionView: View {
             AnimatedBackgroundView(backgroundType: .tavern)
 
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 16) {
+                VStack(spacing: 12) {
                     if viewModel.isSwitchingExistingCharacter {
                         HStack {
                             Spacer()
                             RPGCloseButton(action: { dismiss() }, biome: .tavernMoss)
                         }
                         .padding(.horizontal, 20)
-                        .padding(.top, 12)
+                        .padding(.top, 8)
                     }
 
                     // Header
-                    VStack(spacing: 8) {
+                    VStack(spacing: 5) {
                         HStack(spacing: 6) {
                             Image(systemName: "sparkles")
-                                .font(.caption)
+                                .font(.caption2)
                                 .foregroundColor(viewModel.selectedClass.themeColor)
                             Text("GUILD REGISTRY")
-                                .font(.system(size: 11, weight: .black, design: .monospaced))
+                                .font(.system(size: 10, weight: .black, design: .monospaced))
                                 .tracking(2.0)
                                 .foregroundColor(viewModel.selectedClass.themeColor)
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 5)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
                         .background(viewModel.selectedClass.themeColor.opacity(0.14))
                         .clipShape(Capsule())
 
                         Text(LocalizedStringKey(viewModel.isSwitchingExistingCharacter ? "SWITCH HERO CLASS" : "CHOOSE YOUR HERO"))
-                            .font(.system(size: 26, weight: .black, design: .rounded))
+                            .font(.system(size: 24, weight: .black, design: .rounded))
                             .foregroundColor(Theme.textPrimary)
-                            .tracking(1.0)
-                            .glow(color: viewModel.selectedClass.themeColor.opacity(0.35), radius: 10)
+                            .tracking(0.8)
 
                         Text("Your real workouts power every strike and spell")
-                            .font(.system(.subheadline, design: .rounded))
+                            .font(.system(.caption, design: .rounded).weight(.medium))
                             .foregroundColor(Theme.textSecondary)
                             .multilineTextAlignment(.center)
                     }
-                    .padding(.top, viewModel.isSwitchingExistingCharacter ? 4 : 22)
+                    .padding(.top, viewModel.isSwitchingExistingCharacter ? 2 : 10)
                     .padding(.horizontal)
 
                     // Name Input Forge Plaque (only for brand-new hero creation)
                     if !viewModel.isSwitchingExistingCharacter {
-                        VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 6) {
                             HStack {
                                 Text("HERO NAME")
-                                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                    .font(.system(size: 10, weight: .bold, design: .monospaced))
                                     .foregroundColor(Theme.textSecondary)
                                     .tracking(1.4)
 
@@ -82,27 +81,27 @@ struct ClassSelectionView: View {
                                 }) {
                                     HStack(spacing: 5) {
                                         Image(systemName: "dice.fill")
-                                            .font(.system(size: 12))
+                                            .font(.system(size: 11))
                                         Text("RANDOM")
-                                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                            .font(.system(size: 10, weight: .bold, design: .monospaced))
                                     }
                                     .foregroundColor(viewModel.selectedClass.themeColor)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 8)
-                                    .frame(minHeight: 44)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .frame(minHeight: 34)
                                     .background(viewModel.selectedClass.themeColor.opacity(0.14))
                                     .clipShape(Capsule())
                                 }
                                 .buttonStyle(TactileButtonStyle())
                             }
 
-                            HStack(spacing: 12) {
+                            HStack(spacing: 10) {
                                 Image(systemName: "person.text.rectangle.fill")
                                     .foregroundColor(viewModel.selectedClass.themeColor)
-                                    .font(.system(size: 16))
+                                    .font(.system(size: 15))
 
                                 TextField("Enter hero name...", text: $viewModel.username)
-                                    .font(.system(.body, design: .rounded).weight(.semibold))
+                                    .font(.system(.subheadline, design: .rounded).weight(.semibold))
                                     .foregroundColor(Theme.textPrimary)
                                     .tint(viewModel.selectedClass.themeColor)
                                     .submitLabel(.done)
@@ -110,14 +109,14 @@ struct ClassSelectionView: View {
                                 if !viewModel.username.isEmpty {
                                     Image(systemName: "checkmark.circle.fill")
                                         .foregroundColor(Theme.success)
-                                        .font(.system(size: 16))
+                                        .font(.system(size: 15))
                                         .transition(.scale.combined(with: .opacity))
                                 }
                             }
                             .padding(.horizontal, 14)
-                            .padding(.vertical, 14)
+                            .padding(.vertical, 11)
                             .background(
-                                ObsidianSurfaceBackground(cornerRadius: 16, accentColor: viewModel.selectedClass.themeColor, opacity: 0.90, biome: .tavernMoss)
+                                ObsidianSurfaceBackground(cornerRadius: 14, accentColor: viewModel.selectedClass.themeColor, opacity: 0.90, biome: .combatObsidian, showMoss: false)
                             )
                         }
                         .padding(.horizontal, 20)
@@ -134,33 +133,30 @@ struct ClassSelectionView: View {
                         }
                     }
 
-                    // Horizontal Portrait Class Carousel
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 14) {
-                            ForEach(CharacterClass.allCases) { charClass in
-                                ClassCard(
-                                    charClass: charClass,
-                                    isSelected: viewModel.selectedClass == charClass,
-                                    action: {
-                                        HapticManager.selection()
-                                        withAnimation(reduceMotion ? nil : Theme.Motion.card) {
-                                            viewModel.selectedClass = charClass
-                                        }
+                    // 4-Up Class Selector Grid (all 4 classes visible & reachable in 1 tap)
+                    HStack(spacing: 8) {
+                        ForEach(CharacterClass.allCases) { charClass in
+                            ClassCard(
+                                charClass: charClass,
+                                isSelected: viewModel.selectedClass == charClass,
+                                action: {
+                                    HapticManager.selection()
+                                    withAnimation(reduceMotion ? nil : Theme.Motion.card) {
+                                        viewModel.selectedClass = charClass
                                     }
-                                )
-                            }
+                                }
+                            )
                         }
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 10)
                     }
+                    .padding(.horizontal, 20)
 
                     // Class Details Plaque
-                    VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 12) {
                         HStack(spacing: 10) {
                             Image(systemName: viewModel.selectedClass.iconName)
-                                .font(.system(size: 18, weight: .bold))
+                                .font(.system(size: 16, weight: .bold))
                                 .foregroundColor(.white)
-                                .frame(width: 38, height: 38)
+                                .frame(width: 34, height: 34)
                                 .background(
                                     LinearGradient(
                                         colors: viewModel.selectedClass.gradientColors,
@@ -172,27 +168,27 @@ struct ClassSelectionView: View {
 
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(LocalizedStringKey(viewModel.selectedClass.rawValue))
-                                    .font(.system(.title3, design: .rounded).weight(.black))
+                                    .font(.system(.headline, design: .rounded).weight(.black))
                                     .foregroundColor(Theme.textPrimary)
                                     .textCase(.uppercase)
 
                                 Text(LocalizedStringKey(viewModel.selectedClass.shortTitle))
-                                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                    .font(.system(size: 10, weight: .bold, design: .monospaced))
                                     .foregroundColor(viewModel.selectedClass.themeColor)
                             }
 
                             Spacer()
 
-                            HStack(spacing: 6) {
+                            HStack(spacing: 5) {
                                 Image(systemName: "figure.strengthtraining.traditional")
-                                    .font(.system(size: 11, weight: .bold))
+                                    .font(.system(size: 10, weight: .bold))
                                 Text(LocalizedStringKey(viewModel.selectedClass.primaryExercise))
                                     .fontWeight(.black)
                                     .textCase(.uppercase)
                             }
-                            .font(.system(size: 11, design: .monospaced))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
+                            .font(.system(size: 10, design: .monospaced))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
                             .background(viewModel.selectedClass.themeColor.opacity(0.16))
                             .foregroundColor(viewModel.selectedClass.themeColor)
                             .clipShape(Capsule())
@@ -202,50 +198,50 @@ struct ClassSelectionView: View {
                         }
 
                         Text(LocalizedStringKey(viewModel.selectedClass.description))
-                            .font(.system(.subheadline, design: .rounded))
+                            .font(.system(.footnote, design: .rounded))
                             .foregroundColor(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
-                            .lineSpacing(4)
+                            .lineSpacing(2)
 
                         Divider().background(Theme.border)
 
                         // Unified base attribute profile matching Profile values
-                        VStack(alignment: .leading, spacing: 11) {
+                        VStack(alignment: .leading, spacing: 7) {
                             Text("STARTING STATS · \(viewModel.selectedClass.baseCombatPower) BASE PWR")
-                                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                .font(.system(size: 10, weight: .bold, design: .monospaced))
                                 .foregroundColor(Theme.textMuted)
                                 .tracking(1.1)
 
                             ForEach(getClassStats(for: viewModel.selectedClass), id: \.name) { stat in
-                                HStack(spacing: 12) {
+                                HStack(spacing: 10) {
                                     Text(LocalizedStringKey(stat.name))
-                                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                        .font(.system(size: 10, weight: .bold, design: .monospaced))
                                         .foregroundColor(Theme.textSecondary)
-                                        .frame(width: 102, alignment: .leading)
+                                        .frame(width: 96, alignment: .leading)
 
                                     RPGAnimatedProgressBar(
                                         progress: Double(stat.bonus) / 10.0,
                                         colors: [stat.color, stat.color.opacity(0.7)],
-                                        height: 7
+                                        height: 6
                                     )
 
                                     Text("\(stat.total)")
-                                        .font(.system(size: 12, weight: .black, design: .monospaced))
+                                        .font(.system(size: 11, weight: .black, design: .monospaced))
                                         .foregroundColor(Theme.textPrimary)
-                                        .frame(width: 34, alignment: .trailing)
+                                        .frame(width: 28, alignment: .trailing)
                                 }
                             }
                         }
 
                         Divider().background(Theme.border)
 
-                        VStack(alignment: .leading, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 8) {
                             Text("STARTER EQUIPMENT")
-                                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                .font(.system(size: 10, weight: .bold, design: .monospaced))
                                 .foregroundColor(Theme.textMuted)
                                 .tracking(1.2)
 
-                            HStack(spacing: 12) {
+                            HStack(spacing: 10) {
                                 if let weapon = viewModel.selectedWeapon {
                                     GearPreviewItem(title: "Weapon", item: weapon, fallbackIcon: viewModel.selectedClass.iconName)
                                 }
@@ -255,10 +251,13 @@ struct ClassSelectionView: View {
                             }
                         }
                     }
-                    .tavernCard(cornerRadius: 22, padding: 18, accentColor: viewModel.selectedClass.themeColor, showMoss: true)
-                    .dndBorder(color: viewModel.selectedClass.themeColor.opacity(0.55), length: 14, lineWidth: 1.5, cornerRadius: 22)
+                    .modifier(GlassmorphicCard(cornerRadius: 20, padding: 14, accentColor: viewModel.selectedClass.themeColor, biome: .combatObsidian, showMoss: false))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .stroke(viewModel.selectedClass.themeColor.opacity(0.32), lineWidth: 1)
+                    )
                     .padding(.horizontal, 20)
-                    .padding(.bottom, 16)
+                    .padding(.bottom, 12)
                 }
                 .readableContainer()
             }
@@ -308,10 +307,11 @@ struct ClassSelectionView: View {
                     .buttonStyle(
                         RPGPrimaryButtonStyle(
                             colors: viewModel.selectedClass.gradientColors,
-                            cornerRadius: 18,
+                            cornerRadius: 16,
                             textColor: .white,
-                            verticalPadding: 17,
-                            biome: .tavernMoss
+                            verticalPadding: 15,
+                            biome: .tavernMoss,
+                            withMoss: false
                         )
                     )
                     .background(
@@ -388,21 +388,21 @@ struct ClassCard: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 10) {
+            VStack(spacing: 6) {
                 ZStack {
                     Circle()
-                        .fill(charClass.themeColor.opacity(isSelected ? 0.25 : 0.12))
-                        .frame(width: 82, height: 82)
+                        .fill(charClass.themeColor.opacity(isSelected ? 0.24 : 0.10))
+                        .frame(width: 54, height: 54)
 
                     if let img = loadLocalAvatar(named: charClass.defaultAvatarName) {
                         Image(platformImage: img)
                             .resizable()
                             .scaledToFill()
-                            .frame(width: 76, height: 76)
+                            .frame(width: 50, height: 50)
                             .clipShape(Circle())
                     } else {
                         Image(systemName: charClass.iconName)
-                            .font(.title2)
+                            .font(.title3)
                             .foregroundColor(charClass.themeColor)
                     }
                 }
@@ -410,44 +410,56 @@ struct ClassCard: View {
                     Circle()
                         .stroke(
                             isSelected ? charClass.themeColor : Color.white.opacity(0.16),
-                            lineWidth: isSelected ? 2.5 : 1
+                            lineWidth: isSelected ? 2.0 : 1
                         )
                 )
                 .overlay(alignment: .bottomTrailing) {
                     Image(systemName: charClass.iconName)
-                        .font(.system(size: 11, weight: .bold))
+                        .font(.system(size: 9, weight: .bold))
                         .foregroundColor(.white)
-                        .frame(width: 24, height: 24)
+                        .frame(width: 18, height: 18)
                         .background(Circle().fill(charClass.themeColor))
-                        .overlay(Circle().stroke(Theme.cardBackground, lineWidth: 2))
+                        .overlay(Circle().stroke(Theme.cardBackground, lineWidth: 1.5))
                 }
 
-                VStack(spacing: 3) {
+                VStack(spacing: 2) {
                     Text(LocalizedStringKey(charClass.rawValue))
-                        .font(.system(size: 12, weight: .black, design: .rounded))
+                        .font(.system(size: 10, weight: .black, design: .rounded))
                         .foregroundColor(isSelected ? Theme.textPrimary : Theme.textSecondary)
                         .textCase(.uppercase)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
 
                     Text(LocalizedStringKey(charClass.primaryExercise))
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .font(.system(size: 8.5, weight: .bold, design: .monospaced))
                         .foregroundColor(charClass.themeColor)
                         .textCase(.uppercase)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                 }
             }
-            .frame(minWidth: 126, minHeight: 158)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
             .padding(.horizontal, 4)
             .background(
                 ObsidianSurfaceBackground(
-                    cornerRadius: 18,
+                    cornerRadius: 16,
                     accentColor: isSelected ? charClass.themeColor : nil,
-                    opacity: isSelected ? 0.94 : 0.76,
-                    biome: .tavernMoss,
-                    showMoss: isSelected
+                    opacity: isSelected ? 0.94 : 0.78,
+                    biome: .combatObsidian,
+                    showMoss: false
                 )
             )
-            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .scaleEffect(reduceMotion ? 1.0 : (isSelected ? 1.04 : 0.97))
-            .glow(color: isSelected ? charClass.themeColor.opacity(0.38) : .clear, radius: 10)
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(
+                        isSelected ? charClass.themeColor.opacity(0.75) : Color.white.opacity(0.10),
+                        lineWidth: isSelected ? 1.5 : 0.75
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .scaleEffect(reduceMotion ? 1.0 : (isSelected ? 1.03 : 0.98))
+            .glow(color: isSelected ? charClass.themeColor.opacity(0.32) : .clear, radius: 8)
         }
         .buttonStyle(TactileButtonStyle())
     }

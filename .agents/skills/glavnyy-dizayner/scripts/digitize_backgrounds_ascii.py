@@ -10,14 +10,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from pathlib import Path
 from typing import Dict, List, Tuple
 
 from PIL import Image, ImageDraw, ImageEnhance, ImageFont
 
-# Smooth typographic ASCII ramp (shadows stay open/clean; midtones and highlights show crisp ASCII glyphs).
-# Characters strictly exclude coarse sticks (| / \ - ;) and heavy blobs (@ %).
-LUMA_RAMP = "  .,:+*oO#"
+# Balanced typographic ASCII ramp (zero Sobel sticks | / \ - ; and zero @ %).
+# Continuous tone progression so looping frame animation smoothly morphs characters across cells.
+LUMA_RAMP = " .,:+*ox#"
 
 # Monospace cell proportions matching UIKit `monospacedSystemFont` aspect (~0.60).
 CELL_W = 8.0
@@ -71,20 +72,20 @@ def boost_color_for_oled(
         g = clamp_byte(avg + (g - avg) * sat_boost)
         b = clamp_byte(avg + (b - avg) * sat_boost)
 
-    scale = 0.72 + 0.42 * min(1.0, luma * 1.10)
+    scale = 0.78 + 0.44 * min(1.0, luma * 1.08)
     fr, fg, fb = floor_rgb
-    nr = clamp_byte(max(fr * 0.45, r * scale))
-    ng = clamp_byte(max(fg * 0.45, g * scale))
-    nb = clamp_byte(max(fb * 0.45, b * scale))
+    nr = clamp_byte(max(fr * 0.65, r * scale))
+    ng = clamp_byte(max(fg * 0.65, g * scale))
+    nb = clamp_byte(max(fb * 0.65, b * scale))
     return nr, ng, nb
 
 
 def target_grid_for_aspect(img_w: int, img_h: int, base_rows: int) -> Tuple[int, int]:
     """Match rendered ASCII grid aspect `(cols * CELL_W) / (rows * CELL_H)` to source image `w / h`."""
     aspect = max(0.5, float(img_w) / max(1.0, float(img_h)))
-    rows = base_rows if aspect <= 1.2 else max(42, int(round(base_rows * 0.80)))
+    rows = base_rows if aspect <= 1.2 else max(40, int(round(base_rows * 0.80)))
     cols = int(round(rows * CELL_ASPECT * aspect))
-    cols = max(72, min(144, cols))
+    cols = max(72, min(136, cols))
     return cols, rows
 
 
@@ -113,9 +114,9 @@ def digitize_image(
 
     raw_lumas = [(0.299 * r + 0.587 * g + 0.114 * b) / 255.0 for (r, g, b) in pixels]
     sorted_lumas = sorted(raw_lumas)
-    lo = percentile_sorted(sorted_lumas, 10.0)
-    hi = percentile_sorted(sorted_lumas, 98.5)
-    span = max(0.22, hi - lo)
+    lo = percentile_sorted(sorted_lumas, 3.0)
+    hi = percentile_sorted(sorted_lumas, 92.0)
+    span = max(0.18, hi - lo)
 
     glyph_rows: List[str] = []
     color_rows: List[str] = []
@@ -130,15 +131,14 @@ def digitize_image(
             idx_px = row_offset + x
             r, g, b = pixels[idx_px]
             raw_lu = raw_lumas[idx_px]
-            lu = min(1.0, max(0.0, (raw_lu - lo) / span)) ** 1.12
+            lu = min(1.0, max(0.0, (raw_lu - lo) / span)) ** 0.92
 
-            # Keep deep shadow regions cleanly dark/transparent so foreground UI stays crisp.
-            if lu < 0.08:
+            if lu < 0.03:
                 g_chars.append(" ")
                 c_hex.append("000")
                 continue
 
-            mapped = (lu - 0.08) / 0.92
+            mapped = (lu - 0.03) / 0.97
             ramp_idx = 1 + int(round(mapped * (ramp_len - 1)))
             ramp_idx = max(1, min(ramp_len, ramp_idx))
             g_chars.append(LUMA_RAMP[ramp_idx])
@@ -174,7 +174,12 @@ def digitize_image(
     return entry, src
 
 
-def render_ascii_layer(entry: Dict[str, object], font_size: int = 13, transparent: bool = False) -> Image.Image:
+def render_ascii_layer(
+    entry: Dict[str, object],
+    font_size: int = 13,
+    transparent: bool = False,
+    phase: float = 0.0,
+) -> Image.Image:
     cols = int(entry["cols"])
     rows = int(entry["rows"])
     glyphs: List[str] = entry["glyphs"]  # type: ignore[assignment]
@@ -201,28 +206,40 @@ def render_ascii_layer(entry: Dict[str, object], font_size: int = 13, transparen
     if font is None:
         font = ImageFont.load_default()
 
+    ramp_tail = LUMA_RAMP[1:]
+    ramp_index = {ch: i for i, ch in enumerate(ramp_tail)}
+
     for y, (row_glyphs, row_colors) in enumerate(zip(glyphs, colors)):
         py = y * cell_h
+        ny = y / max(1.0, float(rows))
+        scan = 0.90 if (y % 2 == 0) else 1.06
         for x, ch in enumerate(row_glyphs):
             if ch == " ":
                 continue
+            nx = x / max(1.0, float(cols))
+            wave = math.sin(phase - ny * 7.5 + math.sin(nx * 6.0) * 1.4) + 0.55 * math.cos(phase * 2.0 + nx * 11.0 - ny * 4.0)
+            base_idx = ramp_index.get(ch, 2)
+            anim_idx = max(0, min(len(ramp_tail) - 1, int(round(base_idx + wave * 1.35))))
+            out_ch = ramp_tail[anim_idx]
+
             token = row_colors[x * 3 : x * 3 + 3]
-            r = int(token[0], 16) * 17
-            g = int(token[1], 16) * 17
-            b = int(token[2], 16) * 17
-            draw.text((x * cell_w, py), ch, fill=(r, g, b, 240), font=font)
+            gain = scan * (0.88 + 0.24 * (0.5 + 0.5 * math.sin(phase + nx * 5.0 - ny * 4.0)))
+            r = clamp_byte((int(token[0], 16) * 17) * gain)
+            g = clamp_byte((int(token[1], 16) * 17) * gain)
+            b = clamp_byte((int(token[2], 16) * 17) * gain)
+            draw.text((x * cell_w, py), out_ch, fill=(r, g, b, 242), font=font)
 
     return img
 
 
-def render_hybrid_preview(entry: Dict[str, object], src_rgb: Image.Image) -> Image.Image:
-    ascii_rgba = render_ascii_layer(entry, font_size=13, transparent=True)
-    base_resized = ImageEnhance.Brightness(src_rgb.resize(ascii_rgba.size, Image.Resampling.LANCZOS)).enhance(0.42).convert("RGBA")
+def render_hybrid_preview(entry: Dict[str, object], src_rgb: Image.Image, phase: float = 0.0) -> Image.Image:
+    ascii_rgba = render_ascii_layer(entry, font_size=13, transparent=True, phase=phase)
+    base_resized = ImageEnhance.Brightness(src_rgb.resize(ascii_rgba.size, Image.Resampling.LANCZOS)).enhance(0.28).convert("RGBA")
     return Image.alpha_composite(base_resized, ascii_rgba).convert("RGB")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Digitize FitRPG backgrounds into aspect-aligned micro-halftone scenes.")
+    parser = argparse.ArgumentParser(description="Digitize FitRPG backgrounds into aspect-aligned ASCII video/GIF matrices.")
     parser.add_argument(
         "--assets-dir",
         type=Path,
@@ -233,7 +250,7 @@ def main() -> None:
         type=Path,
         default=Path("/Users/ilakazdan/Documents/rpg-fitness/rpg-tracker/rpg-tracker/Helpers/rpg_ascii_backgrounds.json"),
     )
-    parser.add_argument("--base-rows", type=int, default=54)
+    parser.add_argument("--base-rows", type=int, default=52)
     parser.add_argument("--preview-dir", type=Path, default=None)
     args = parser.parse_args()
 
@@ -250,12 +267,23 @@ def main() -> None:
             f"[{entry['cols']}x{entry['rows']} | hotspots={len(entry['hotspots'])}]"
         )
         if args.preview_dir is not None:
-            render_hybrid_preview(entry, src_rgb).save(args.preview_dir / f"{name}_hybrid.png")
+            gif_frames = [
+                render_hybrid_preview(entry, src_rgb, phase=(2.0 * math.pi * f) / 8.0)
+                for f in range(8)
+            ]
+            gif_frames[0].save(args.preview_dir / f"{name}_hybrid.png")
+            gif_frames[0].save(
+                args.preview_dir / f"{name}.gif",
+                save_all=True,
+                append_images=gif_frames[1:],
+                duration=100,
+                loop=0,
+            )
             render_ascii_layer(entry, transparent=False).convert("RGB").save(args.preview_dir / f"{name}_digital.png")
 
     payload = {
-        "version": 3,
-        "generator": "ascii-magic-fine-ascii-v3",
+        "version": 4,
+        "generator": "ascii-magic-video-loop-v4",
         "scenes": scenes,
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)

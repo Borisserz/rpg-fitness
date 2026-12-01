@@ -7,6 +7,10 @@ import {
   moderationAfterReport,
 } from "./accountSafety";
 import {
+  isBattleWiped,
+  isValidDocId,
+} from "./battleHelpers";
+import {
   appendCombatLog,
   applyBotTick,
   applyPlayerStrike,
@@ -320,7 +324,7 @@ export async function handleRecordBattleRep(
   battleId: string,
   correctForm: boolean
 ) {
-  if (!battleId) throw httpsError("invalid-argument", "battleId required.");
+  if (!isValidDocId(battleId)) throw httpsError("invalid-argument", "Invalid battleId.");
   const battleRef = db.collection("battles").doc(battleId);
   const userRef = db.collection("users").doc(uid);
   return db.runTransaction(async (tx) => {
@@ -357,24 +361,33 @@ export async function handleRecordBattleRep(
       damage,
       eventId: randomUUID(),
     });
-    if (!applied.ok) throw httpsError("failed-precondition", "No one left to hit.");
+    if (!applied.ok) {
+      throw httpsError(
+        "failed-precondition",
+        applied.reason === "dead" ? "Fallen hero cannot strike." : "No one left to hit."
+      );
+    }
     const event = {
       ...applied.event,
       timestamp: admin.firestore.Timestamp.now(),
     };
-    tx.update(battleRef, {
+    const updatePayload: admin.firestore.UpdateData<admin.firestore.DocumentData> = {
       localTeam: applied.localTeam,
       opponentTeam: applied.opponentTeam,
       combatLog: appendCombatLog(battle.combatLog, event),
       lastStrikeAt: { ...lastMap, [uid]: admin.firestore.Timestamp.now() },
       strikeCounts: { ...counts, [uid]: used + 1 },
-    });
+    };
+    if (isBattleWiped(applied.localTeam, applied.opponentTeam)) {
+      updatePayload.status = "Finished";
+    }
+    tx.update(battleRef, updatePayload);
     return { applied: true, damage };
   });
 }
 
 export async function handleTickBotCombat(db: DB, uid: string, battleId: string) {
-  if (!battleId) throw httpsError("invalid-argument", "battleId required.");
+  if (!isValidDocId(battleId)) throw httpsError("invalid-argument", "Invalid battleId.");
   const battleRef = db.collection("battles").doc(battleId);
   const userRef = db.collection("users").doc(uid);
   return db.runTransaction(async (tx) => {
@@ -411,12 +424,16 @@ export async function handleTickBotCombat(db: DB, uid: string, battleId: string)
     for (const event of ticked.events) {
       log = appendCombatLog(log, { ...event, timestamp: now });
     }
-    tx.update(battleRef, {
+    const updatePayload: admin.firestore.UpdateData<admin.firestore.DocumentData> = {
       localTeam: ticked.localTeam,
       opponentTeam: ticked.opponentTeam,
       combatLog: log,
       lastBotTickAt: now,
-    });
+    };
+    if (isBattleWiped(ticked.localTeam, ticked.opponentTeam)) {
+      updatePayload.status = "Finished";
+    }
+    tx.update(battleRef, updatePayload);
     return { applied: true };
   });
 }

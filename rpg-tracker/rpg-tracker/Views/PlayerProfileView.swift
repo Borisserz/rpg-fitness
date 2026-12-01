@@ -1,4 +1,5 @@
 import SwiftUI
+import AuthenticationServices
 import FirebaseAuth
 
 struct PlayerProfileView: View {
@@ -26,6 +27,8 @@ struct PlayerProfileView: View {
     // Account Linking & Deletion State
     @State private var isAuthBusy = false
     @State private var authErrorMessage: String? = nil
+    @State private var pendingExistingAccountProvider: String? = nil
+    @State private var showSwitchAccountConfirm = false
     @State private var showSignOutConfirm = false
     @State private var showDeleteStep1 = false
     @State private var showDeleteStep2 = false
@@ -592,7 +595,9 @@ struct PlayerProfileView: View {
                         linkedProviders: linkedProviderIDs,
                         isBusy: isAuthBusy,
                         errorMessage: authErrorMessage,
-                        onAppleSignIn: { performSocialLink { try await SocialAuthService.shared.signInWithApple() } },
+                        onAppleCompletion: { result in
+                            performSocialLink { try await SocialAuthService.shared.handleAppleButtonCompletion(result) }
+                        },
                         onGoogleSignIn: { performSocialLink { try await SocialAuthService.shared.signInWithGoogle() } },
                         onSignOut: { showSignOutConfirm = true },
                         onDeleteAccount: { showDeleteStep1 = true }
@@ -838,6 +843,22 @@ struct PlayerProfileView: View {
         } message: {
             Text("You may be asked to re-verify your Apple or Google account before deletion completes.")
         }
+        .alert("Existing Cloud Account Found", isPresented: $showSwitchAccountConfirm) {
+            Button("Switch Account", role: .destructive) {
+                let provider = pendingExistingAccountProvider
+                pendingExistingAccountProvider = nil
+                if provider == "Apple" {
+                    performSocialLink { try await SocialAuthService.shared.signInWithApple(forceExistingSignIn: true) }
+                } else if provider == "Google" {
+                    performSocialLink { try await SocialAuthService.shared.signInWithGoogle(forceExistingSignIn: true) }
+                }
+            }
+            Button("Keep Guest Hero", role: .cancel) {
+                pendingExistingAccountProvider = nil
+            }
+        } message: {
+            Text("This account already exists in the cloud. Switching will sign you into your existing cloud account and replace the current guest hero on this device.")
+        }
     }
 
     private func saveEditedUsername() {
@@ -863,6 +884,14 @@ struct PlayerProfileView: View {
                 try await action()
                 HapticManager.success()
                 showProfileToast("Account linked securely!")
+            } catch AuthError.accountAlreadyExists(let provider, let wasAnonymous) {
+                HapticManager.warning()
+                if wasAnonymous {
+                    pendingExistingAccountProvider = provider
+                    showSwitchAccountConfirm = true
+                } else {
+                    authErrorMessage = AuthError.accountAlreadyExists(provider: provider, wasAnonymous: false).localizedDescription
+                }
             } catch {
                 HapticManager.warning()
                 authErrorMessage = error.localizedDescription
@@ -908,7 +937,7 @@ private struct AccountSecuritySection: View {
     let linkedProviders: [String]
     let isBusy: Bool
     let errorMessage: String?
-    let onAppleSignIn: () -> Void
+    let onAppleCompletion: (Result<ASAuthorization, Error>) -> Void
     let onGoogleSignIn: () -> Void
     let onSignOut: () -> Void
     let onDeleteAccount: () -> Void
@@ -955,37 +984,67 @@ private struct AccountSecuritySection: View {
                 }
 
                 HStack(spacing: 10) {
-                    Button(action: onAppleSignIn) {
+                    if linkedProviders.contains("apple.com") {
                         HStack(spacing: 6) {
-                            Image(systemName: "apple.logo")
-                            Text(LocalizedStringKey(linkedProviders.contains("apple.com") ? "Apple Linked" : "Sign in with Apple"))
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(Theme.success)
+                            Text("Apple Linked")
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
                         }
                         .font(.system(size: 13, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.textPrimary)
                         .frame(maxWidth: .infinity)
                         .frame(minHeight: 44)
-                        .background(Color.black)
+                        .background(Theme.tavernWoodDark.opacity(0.8))
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .stroke(Theme.kingdomGold.opacity(0.45), lineWidth: 1)
+                                .stroke(Theme.success.opacity(0.45), lineWidth: 1)
                         )
+                    } else {
+                        SignInWithAppleButton(.signIn) { request in
+                            SocialAuthService.shared.configureAppleButtonRequest(request)
+                        } onCompletion: { result in
+                            onAppleCompletion(result)
+                        }
+                        .signInWithAppleButtonStyle(.black)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .disabled(isBusy)
                     }
-                    .buttonStyle(TactileButtonStyle())
-                    .disabled(isBusy)
 
-                    Button(action: onGoogleSignIn) {
+                    if linkedProviders.contains("google.com") {
                         HStack(spacing: 6) {
-                            Image(systemName: "g.circle.fill")
-                            Text(LocalizedStringKey(linkedProviders.contains("google.com") ? "Google Linked" : "Google Sign-In"))
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(Theme.success)
+                            Text("Google Linked")
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
                         }
+                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                        .foregroundStyle(Theme.textPrimary)
+                        .frame(maxWidth: .infinity)
+                        .frame(minHeight: 44)
+                        .background(Theme.tavernWoodDark.opacity(0.8))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(Theme.success.opacity(0.45), lineWidth: 1)
+                        )
+                    } else {
+                        Button(action: onGoogleSignIn) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "g.circle.fill")
+                                Text("Google Sign-In")
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                            }
+                        }
+                        .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.kingdomGoldBright, verticalPadding: 11, biome: .royalKingdom))
+                        .disabled(isBusy)
                     }
-                    .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.kingdomGoldBright, verticalPadding: 11, biome: .royalKingdom))
-                    .disabled(isBusy)
                 }
 
                 if isBusy {

@@ -152,11 +152,13 @@ export function applyXpToProgression(
   const updates: Record<string, any> = {};
   const next = { ...(progressions || {}) };
   let classProg = { ...(next[selectedClass] || { level: 1, xp: 0, totalReps: 0, storyStage: 1 }) };
-  classProg.xp = (classProg.xp || 0) + xpGain;
+  const safeXp = Math.max(0, Math.min(1_000_000, Math.floor(Number(xpGain) || 0)));
+  classProg.xp = (classProg.xp || 0) + safeXp;
 
   let earnedStatPoints = 0;
   let levelsGained = 0;
-  while (classProg.xp >= classProg.level * 150) {
+  const MAX_LEVELS_PER_CALL = 50;
+  while (levelsGained < MAX_LEVELS_PER_CALL && classProg.xp >= classProg.level * 150) {
     classProg.xp -= classProg.level * 150;
     classProg.level += 1;
     earnedStatPoints += 3;
@@ -167,7 +169,12 @@ export function applyXpToProgression(
   updates.progressions = next;
 
   if (levelsGained > 0) {
-    updates.currentLevel = classProg.level;
+    let maxLevel = classProg.level;
+    for (const val of Object.values(next)) {
+      const lv = Math.floor(Number((val as any)?.level) || 1);
+      if (lv > maxLevel) maxLevel = lv;
+    }
+    updates.currentLevel = maxLevel;
     updates.statPoints = (userData.statPoints || 0) + earnedStatPoints;
     const newMax = (userData.maxEnergy || 100) + levelsGained * 5;
     updates.maxEnergy = newMax;
@@ -285,7 +292,9 @@ export function allocateStatPointUpdate(
   | { ok: true; stat: string; field: string; newValue: number; updates: Record<string, number> }
   | { ok: false; reason: "invalid_stat" | "no_points" } {
   const code = String(stat || "").trim().toUpperCase();
-  const field = STAT_FIELD_BY_CODE[code];
+  const field = Object.prototype.hasOwnProperty.call(STAT_FIELD_BY_CODE, code)
+    ? STAT_FIELD_BY_CODE[code]
+    : undefined;
   if (!field) {
     return { ok: false, reason: "invalid_stat" };
   }
@@ -322,7 +331,9 @@ export function isItemCompatibleWithSlot(
   if (["a_arch_1", "a_mage_1", "a_swor_1", "a_heal_1"].includes(itemId)) {
     return slot === "armor";
   }
-  const expected = shopItemSlots[itemId];
+  const expected = Object.prototype.hasOwnProperty.call(shopItemSlots, itemId)
+    ? shopItemSlots[itemId]
+    : undefined;
   return typeof expected === "string" && expected.toLowerCase() === slot;
 }
 
@@ -407,11 +418,12 @@ export function computeClanBuffActivation(opts: {
   if (role !== "Leader" && role !== "Officer") {
     return { ok: false, reason: "forbidden" };
   }
-  const buffId = String(opts.buffId || "") as ClanBuffId;
-  const spec = CLAN_BUFF_CATALOG[buffId];
-  if (!spec) {
+  const rawBuffId = String(opts.buffId || "");
+  if (!Object.prototype.hasOwnProperty.call(CLAN_BUFF_CATALOG, rawBuffId)) {
     return { ok: false, reason: "invalid_buff" };
   }
+  const buffId = rawBuffId as ClanBuffId;
+  const spec = CLAN_BUFF_CATALOG[buffId];
   const treasury = Math.max(0, Math.floor(Number(opts.treasuryGold) || 0));
   if (treasury < spec.cost) {
     return { ok: false, reason: "insufficient_treasury" };

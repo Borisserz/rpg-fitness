@@ -72,6 +72,13 @@ assert(!applyPlayerStrike({
   damage: 10,
   eventId: "e2",
 }).ok, "stranger cannot strike");
+assert(!applyPlayerStrike({
+  localTeam: [{ ...hero, health: 0 }],
+  opponentTeam: [foe],
+  uid: "u1",
+  damage: 10,
+  eventId: "e3",
+}).ok, "dead player cannot strike");
 
 const ticked = applyBotTick({
   localTeam: [hero],

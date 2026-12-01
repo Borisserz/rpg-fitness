@@ -56,6 +56,8 @@ struct Battle: Codable, Identifiable, Equatable {
     var opponentTeam: [BattlePlayer]
     var winnerId: String? = nil
     var surrenderedBy: String? = nil
+    /// Stamped true by Cloud Functions for authoritative matches; nil on legacy/local battles.
+    var createdByServer: Bool? = nil
     /// Uids allowed to write combat state (rules). Set on create; immutable for clients.
     var participantUids: [String] = []
     var createdAt: Date = Date()

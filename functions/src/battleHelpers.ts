@@ -118,13 +118,36 @@ export function isAllowedActivityReason(reason: unknown): boolean {
 
 export const PVP_MIN_SETTLE_ELAPSED_MS = 55_000;
 
+const DOC_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+
+export function isValidDocId(raw: unknown): raw is string {
+  return typeof raw === "string" && DOC_ID_RE.test(raw);
+}
+
+export function isBattleWiped(
+  localTeam: BattleTeamPlayer[] | undefined | null,
+  opponentTeam: BattleTeamPlayer[] | undefined | null
+): boolean {
+  const local = localTeam || [];
+  const opp = opponentTeam || [];
+  return local.length > 0 && opp.length > 0 && (!teamAlive(local) || !teamAlive(opp));
+}
+
+export function computeServerBotHealth(hostLevel: unknown): number {
+  const raw = Number(hostLevel);
+  const lv = Number.isFinite(raw) && raw >= 1 ? Math.floor(raw) : 1;
+  return Math.min(500, Math.max(110, 100 + lv * 10));
+}
+
 /**
  * Anti-cheat gate for PvP battle settlement.
  * Prevents clients from patching status='Finished' 2 seconds into a match to farm wins.
  * Settlement is allowed when:
  * - a player surrendered, OR
  * - one side has been wiped (0 HP), OR
- * - status is Finished/completed AND at least 55s have elapsed since battle creation.
+ * - at least 55s have elapsed since battle creation (even while status is still Active Combat,
+ *   because server-stamped battles disallow client status writes), OR
+ * - legacy unstamped battle without createdAtMs has status Finished/completed.
  */
 export function canSettlePvPBattle(
   battle: {
@@ -146,11 +169,10 @@ export function canSettlePvPBattle(
   }
   const status = String(battle.status || "").toLowerCase();
   const statusDone = status === "finished" || status === "completed";
-  if (!statusDone) return false;
-  if (battle.createdAtMs == null || !Number.isFinite(battle.createdAtMs)) {
-    return true;
+  if (battle.createdAtMs != null && Number.isFinite(battle.createdAtMs)) {
+    return nowMs - battle.createdAtMs >= PVP_MIN_SETTLE_ELAPSED_MS;
   }
-  return nowMs - battle.createdAtMs >= PVP_MIN_SETTLE_ELAPSED_MS;
+  return statusDone;
 }
 
 /**
@@ -167,7 +189,9 @@ export function sanitizeBattlePlayerFromUser(
   const maxHealth = 100 + level * 10;
   const rawName = String(userData?.username || fallback?.name || "Hero").trim().slice(0, 32);
   const name = rawName.length > 0 ? rawName : "Hero";
-  const characterClass = String(userData?.selectedClass || fallback?.characterClass || "Warrior");
+  const rawClass = String(userData?.selectedClass || fallback?.characterClass || "Swordsman");
+  const validClasses = new Set(["Archer", "Mage", "Swordsman", "Healer"]);
+  const characterClass = validClasses.has(rawClass) ? rawClass : "Swordsman";
   const avatarName = String(userData?.avatarName || fallback?.avatarName || "");
 
   return {

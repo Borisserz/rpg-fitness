@@ -162,7 +162,9 @@ export function activityRewardFromFacts(input: ActivityFactInput): ActivityFactR
 
   if (reason === "quest" || reason === "daily_quest" || reason.startsWith("quest_")) {
     const questId = String(input.questId || "").trim().slice(0, 64);
-    const row = DAILY_QUEST_REWARDS[questId];
+    const row = Object.prototype.hasOwnProperty.call(DAILY_QUEST_REWARDS, questId)
+      ? DAILY_QUEST_REWARDS[questId]
+      : undefined;
     if (!row) return { ok: false, reason: "unknown_quest" };
     if (questId === "daily_bonus_chest") {
       return { ok: true, xp: row.xp, gold: row.gold, budget, questId };
@@ -206,7 +208,10 @@ export function pveBossReward(
 ):
   | { ok: true; xp: number; gold: number; lootChance: number }
   | { ok: false; reason: "unknown_boss" } {
-  const row = PVE_BOSSES[String(bossId || "")];
+  const key = String(bossId || "");
+  const row = Object.prototype.hasOwnProperty.call(PVE_BOSSES, key)
+    ? PVE_BOSSES[key]
+    : undefined;
   if (!row) return { ok: false, reason: "unknown_boss" };
   if (!won) return { ok: true, xp: 0, gold: 0, lootChance: 0 };
   const capped = clampPvERewards(row.xp, row.gold);

@@ -20,6 +20,43 @@ final class FitRPGBiomechanicsAndProgressionTests: XCTestCase {
             p3: CGPoint(x: 1, y: 0)
         )
         XCTAssertEqual(straight, 180.0, accuracy: 0.01)
+
+        // P0: 9:16 portrait normalized frame — a true 90-degree horizontal-torso push-up elbow
+        // has dx stretched by 1 / aspectRatio in normalized space; aspect correction must recover 90 deg.
+        let portraitAspect = 720.0 / 1280.0
+        let shoulder = CGPoint(x: 0.5 - 0.15 / portraitAspect, y: 0.5)
+        let elbow = CGPoint(x: 0.5, y: 0.5)
+        let wrist = CGPoint(x: 0.5, y: 0.65)
+        let corrected = BiomechanicsMath.angleBetween(
+            p1: shoulder,
+            p2: elbow,
+            p3: wrist,
+            aspectRatio: portraitAspect
+        )
+        XCTAssertEqual(corrected, 90.0, accuracy: 0.5)
+    }
+
+    func testPortraitPushupCountsRepWithAspectRatioCorrection() {
+        let aspect = 720.0 / 1280.0
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .mage))
+        // Upper arm horizontal (left of elbow), forearm swings from straight (170°) down to 90° (vertical) and back.
+        func portraitPushupJoints(deg: Double) -> [AgnosticJointName: CGPoint] {
+            let rad = deg * .pi / 180.0
+            let len = 0.15
+            // Upper arm along -X in physical space; forearm at angle `deg` from -X
+            let dxPhys = -len * cos(rad)
+            let dyPhys = len * sin(rad)
+            return [
+                .shoulder: CGPoint(x: 0.5 - len / aspect, y: 0.5),
+                .elbow: CGPoint(x: 0.5, y: 0.5),
+                .wrist: CGPoint(x: 0.5 + dxPhys / aspect, y: 0.5 + dyPhys),
+            ]
+        }
+        let seq: [Double] = [170, 170, 130, 90, 90, 130, 170, 170]
+        for deg in seq {
+            _ = tracker.process(joints: portraitPushupJoints(deg: deg), aspectRatio: aspect)
+        }
+        XCTAssertEqual(tracker.state.repsCount, 1, "True 90-degree push-up in 9:16 portrait must register 1 rep")
     }
 
     func testAmplitudePercentageClamping() {

@@ -152,7 +152,8 @@ struct NoClanView: View {
                 .tavernCard(cornerRadius: 12, padding: 0, showMoss: false)
                 .padding(.horizontal)
 
-                ForEach(filteredClans) { clan in
+                let _ = FirebaseService.shared.blockedUsersRevision
+                ForEach(filteredClans.filter { !BlockedUsersStore.isBlocked($0.leaderId) }) { clan in
                     let isFull = clan.members.count >= clan.maxMembers
 
                     VStack(alignment: .leading, spacing: 12) {
@@ -172,6 +173,12 @@ struct NoClanView: View {
                             }
 
                             Spacer()
+
+                            PlayerSafetyMenu(
+                                targetUid: clan.leaderId,
+                                displayName: clan.name,
+                                contextLabel: "Clan"
+                            )
 
                             Button(action: {
                                 guard !isFull else { return }
@@ -586,7 +593,9 @@ struct ActiveClanView: View {
                         .foregroundStyle(Theme.textSecondary)
                         .tracking(1)
 
+                    let _ = FirebaseService.shared.blockedUsersRevision
                     ForEach(clan.members) { member in
+                        let isBlocked = BlockedUsersStore.isBlocked(member.id)
                         HStack(spacing: 12) {
                             Circle()
                                 .fill(member.characterClass.themeColor.opacity(0.18))
@@ -598,9 +607,9 @@ struct ActiveClanView: View {
                                 )
 
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(member.username)
+                                Text(isBlocked ? "Blocked Player" : member.username)
                                     .font(.subheadline.weight(.bold))
-                                    .foregroundStyle(Theme.textPrimary)
+                                    .foregroundStyle(isBlocked ? Theme.textMuted : Theme.textPrimary)
                                 Text("Lvl \(member.level) • \(member.characterClass.rawValue)")
                                     .font(.caption)
                                     .foregroundStyle(Theme.textSecondary)
@@ -636,6 +645,12 @@ struct ActiveClanView: View {
                                                 .font(.subheadline)
                                         }
                                     }
+
+                                    PlayerSafetyMenu(
+                                        targetUid: member.id,
+                                        displayName: member.username,
+                                        contextLabel: "Clan Member"
+                                    )
                                 }
                             }
                         }
@@ -915,17 +930,14 @@ struct LeaderboardListView: View {
                         }
                         .padding(.top, 40)
                     } else if viewModel.leaderboardType == "clans" {
-                        ForEach(Array(viewModel.leaderboardClans.enumerated()), id: \.offset) { index, clan in
+                        let _ = FirebaseService.shared.blockedUsersRevision
+                        let visibleClans = viewModel.leaderboardClans.filter { !BlockedUsersStore.isBlocked($0.leaderId) }
+                        ForEach(Array(visibleClans.enumerated()), id: \.offset) { index, clan in
                             let isMyClan = clan.id == FirebaseService.shared.userClan?.id
                             HStack(spacing: 14) {
                                 RankIndicator(rank: index + 1)
                                 
-                                Image(systemName: clan.emblem)
-                                    .font(.system(size: 20))
-                                    .foregroundColor(Theme.primary)
-                                    .frame(width: 40, height: 40)
-                                    .background(Theme.cardBackground)
-                                    .clipShape(Circle())
+                                ClanEmblemView(emblem: clan.emblem, size: 40)
                                 
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(spacing: 6) {
@@ -960,6 +972,14 @@ struct LeaderboardListView: View {
                                         .font(.system(size: 9, design: .monospaced))
                                         .foregroundColor(Theme.warning)
                                 }
+
+                                if !isMyClan {
+                                    PlayerSafetyMenu(
+                                        targetUid: clan.leaderId,
+                                        displayName: clan.name,
+                                        contextLabel: "Clan"
+                                    )
+                                }
                             }
                             .padding()
                             .background(isMyClan ? Theme.primary.opacity(0.15) : Theme.cardBackground.opacity(0.8))
@@ -972,7 +992,9 @@ struct LeaderboardListView: View {
                             .uberScrollDepth()
                         }
                     } else {
-                        ForEach(Array(viewModel.leaderboardPlayers.enumerated()), id: \.offset) { index, player in
+                        let _ = FirebaseService.shared.blockedUsersRevision
+                        let visiblePlayers = viewModel.leaderboardPlayers.filter { !BlockedUsersStore.isBlocked($0.id) }
+                        ForEach(Array(visiblePlayers.enumerated()), id: \.offset) { index, player in
                             let isMe = player.id == FirebaseService.shared.currentCharacter?.id
                             let allowedClasses = ["Archer", "Mage", "Swordsman", "Healer"]
                             let isClassTab = allowedClasses.contains(viewModel.leaderboardType)
@@ -1030,6 +1052,14 @@ struct LeaderboardListView: View {
                                             .font(.system(size: 9, design: .monospaced))
                                             .foregroundColor(Theme.textSecondary)
                                     }
+                                }
+
+                                if !isMe {
+                                    PlayerSafetyMenu(
+                                        targetUid: player.id,
+                                        displayName: player.username,
+                                        contextLabel: "Player"
+                                    )
                                 }
                             }
                             .padding()
@@ -1921,6 +1951,52 @@ struct ClanTavernMemberDetailModal: View {
                     detailRow(title: "WAR SCORE CONTRIBUTION", value: "\(member.warScoreContributed)", color: Theme.warning)
                 }
                 .padding(.horizontal, 4)
+
+                if member.id != FirebaseService.shared.currentCharacter?.id {
+                    Divider()
+                        .background(Theme.border)
+                    HStack(spacing: 10) {
+                        Button {
+                            HapticManager.medium()
+                            FirebaseService.shared.submitUserReport(
+                                targetUid: member.id,
+                                reason: "Inappropriate clan member content (\(member.username))"
+                            ) { ok, err in
+                                DispatchQueue.main.async {
+                                    FirebaseService.shared.lastActionError = ok
+                                        ? "Report submitted. Thank you."
+                                        : (err ?? "Could not submit report.")
+                                }
+                            }
+                            onClose()
+                        } label: {
+                            Label("Report", systemImage: "flag.fill")
+                                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                .foregroundStyle(Theme.warning)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 9)
+                                .background(Theme.warning.opacity(0.12))
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            HapticManager.warning()
+                            FirebaseService.shared.blockUser(uid: member.id)
+                            FirebaseService.shared.lastActionError = "Blocked \(member.username)."
+                            onClose()
+                        } label: {
+                            Label("Block", systemImage: "nosign")
+                                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                .foregroundStyle(Theme.danger)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 9)
+                                .background(Theme.danger.opacity(0.12))
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
             }
             .obsidianCard(cornerRadius: 24, padding: 22, accentColor: member.characterClass.themeColor)
             .dndBorder(color: member.characterClass.themeColor.opacity(0.45), length: 14, lineWidth: 1.5)

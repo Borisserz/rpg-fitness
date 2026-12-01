@@ -52,6 +52,7 @@ exports = [
     "matchmakeClanWar",
     "cancelClanWarSearch",
     "processClanWarPhases",
+    "startClanWarBattle",
     "recordClanWarAttack",
     "attackWorldBoss",
     "processWorldBossCycle",

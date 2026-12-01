@@ -201,4 +201,40 @@ assert(multActive.xpMultiplier === 1.2 && multActive.goldMultiplier === 1.0, "xp
 const multExpired = computeClanBuffMultipliers(buffOk.ok ? buffOk.nextActiveBuffs : {}, nowMs + 25 * 3600 * 1000);
 assert(multExpired.xpMultiplier === 1.0, "expired buff returns 1.0");
 
+// P0: currentLevel preserves max level across all classes (never drops when alt class levels up)
+const altLvl = applyXpToProgression(
+  {
+    Swordsman: { level: 5, xp: 0, totalReps: 100, storyStage: 1 },
+    Archer: { level: 1, xp: 140, totalReps: 0, storyStage: 1 },
+  },
+  "Archer",
+  20,
+  { statPoints: 0, maxEnergy: 120, basePower: 160 }
+);
+assert(altLvl.updates.progressions.Archer.level === 2, "alt class leveled to 2");
+assert(altLvl.updates.currentLevel === 5, "currentLevel stays max level across classes (5)");
+
+// P0: huge XP cannot cause unbounded level-up loop
+const hugeXp = applyXpToProgression(
+  { Archer: { level: 1, xp: 0, totalReps: 0, storyStage: 1 } },
+  "Archer",
+  1e12,
+  { statPoints: 0, maxEnergy: 100, basePower: 100 }
+);
+assert(hugeXp.updates.progressions.Archer.level <= 51, "level gain capped per single call");
+
+// P0: prototype keys ("toString", "constructor") rejected safely
+assert(!allocateStatPointUpdate("toString", { statPoints: 5 }).ok, "reject prototype stat key");
+assert(!isItemCompatibleWithSlot("toString", "weapon", {}), "reject prototype item slot key");
+assert(
+  !computeClanBuffActivation({
+    buffId: "toString",
+    role: "Leader",
+    treasuryGold: 5000,
+    activeBuffs: {},
+    nowMs,
+  }).ok,
+  "reject prototype buff key"
+);
+
 console.log("economyHelpers.test.ts: OK");

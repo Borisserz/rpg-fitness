@@ -14,13 +14,43 @@ final class SocialAuthService {
     private var currentNonce: String?
 
     // MARK: - Apple Sign In
-    func signInWithApple() async throws {
+    func signInWithApple(forceExistingSignIn: Bool = false) async throws {
         let nonce = Self.randomNonce()
         currentNonce = nonce
         defer { currentNonce = nil }
 
         let credential = try await performAppleAuthorization(nonce: nonce)
-        
+        try await finishAppleCredential(credential, nonce: nonce, forceExistingSignIn: forceExistingSignIn)
+    }
+
+    /// Configures an official `SignInWithAppleButton` request with a fresh SHA-256 nonce.
+    func configureAppleButtonRequest(_ request: ASAuthorizationAppleIDRequest) {
+        let nonce = Self.randomNonce()
+        currentNonce = nonce
+        request.requestedScopes = [.fullName, .email]
+        request.nonce = Self.sha256(nonce)
+    }
+
+    /// Handles completion from an official `SignInWithAppleButton`.
+    func handleAppleButtonCompletion(_ result: Result<ASAuthorization, Error>, forceExistingSignIn: Bool = false) async throws {
+        defer { currentNonce = nil }
+        switch result {
+        case .failure(let error):
+            throw error
+        case .success(let auth):
+            guard let credential = auth.credential as? ASAuthorizationAppleIDCredential,
+                  let nonce = currentNonce else {
+                throw AuthError.invalidAppleCredential
+            }
+            try await finishAppleCredential(credential, nonce: nonce, forceExistingSignIn: forceExistingSignIn)
+        }
+    }
+
+    private func finishAppleCredential(
+        _ credential: ASAuthorizationAppleIDCredential,
+        nonce: String,
+        forceExistingSignIn: Bool
+    ) async throws {
         guard let tokenData = credential.identityToken,
               let idToken = String(data: tokenData, encoding: .utf8) else {
             throw AuthError.invalidAppleCredential
@@ -31,11 +61,11 @@ final class SocialAuthService {
             rawNonce: nonce,
             fullName: credential.fullName
         )
-        try await linkOrSignIn(with: firebaseCredential)
+        try await linkOrSignIn(with: firebaseCredential, providerName: "Apple", forceExistingSignIn: forceExistingSignIn)
     }
 
     // MARK: - Google Sign In
-    func signInWithGoogle() async throws {
+    func signInWithGoogle(forceExistingSignIn: Bool = false) async throws {
         guard let clientID = FirebaseApp.app()?.options.clientID else {
             throw AuthError.missingGoogleClientID
         }
@@ -54,22 +84,34 @@ final class SocialAuthService {
            withIDToken: idToken,
            accessToken: result.user.accessToken.tokenString
          )
-        try await linkOrSignIn(with: credential)
+        try await linkOrSignIn(with: credential, providerName: "Google", forceExistingSignIn: forceExistingSignIn)
     }
 
     // MARK: - Linking core
-    private func linkOrSignIn(with credential: AuthCredential) async throws {
-        if let user = Auth.auth().currentUser, user.isAnonymous {
+    private func linkOrSignIn(
+        with credential: AuthCredential,
+        providerName: String,
+        forceExistingSignIn: Bool
+    ) async throws {
+        if forceExistingSignIn {
+            _ = try await Auth.auth().signIn(with: credential)
+            AuthManager.shared.refreshCurrentUserState()
+            return
+        }
+
+        if let user = Auth.auth().currentUser {
+            // Link both anonymous guest upgrades AND non-anonymous users adding a second provider.
             do {
                 _ = try await user.link(with: credential)
                 try? await user.reload()
                 AuthManager.shared.refreshCurrentUserState()
             } catch let error as NSError {
                 let code = AuthErrorCode(rawValue: error.code)
-                if code == .credentialAlreadyInUse || code == .emailAlreadyInUse {
-                    let updated = error.userInfo[AuthErrorUserInfoUpdatedCredentialKey] as? AuthCredential
-                    _ = try await Auth.auth().signIn(with: updated ?? credential)
+                if code == .providerAlreadyLinked {
                     AuthManager.shared.refreshCurrentUserState()
+                } else if code == .credentialAlreadyInUse || code == .emailAlreadyInUse {
+                    // Never silently discard guest progress or sign out a linked user — ask explicit confirmation first.
+                    throw AuthError.accountAlreadyExists(provider: providerName, wasAnonymous: user.isAnonymous)
                 } else {
                     throw error
                 }
@@ -203,7 +245,7 @@ final class SocialAuthService {
     func signOut() async throws {
         GIDSignIn.sharedInstance.signOut()
         BlockedUsersStore.clearLocalCache()
-        UserDefaults.standard.removeObject(forKey: "saved_character")
+        FirebaseService.shared.resetSessionForSignOut()
         try Auth.auth().signOut()
     }
 }
@@ -214,6 +256,7 @@ enum AuthError: LocalizedError {
     case missingGoogleClientID
     case noPresentingController
     case notSignedIn
+    case accountAlreadyExists(provider: String, wasAnonymous: Bool)
 
     var errorDescription: String? {
         switch self {
@@ -222,6 +265,11 @@ enum AuthError: LocalizedError {
         case .missingGoogleClientID:   return "Google sign-in is not configured."
         case .noPresentingController:  return "Failed to open login window."
         case .notSignedIn:             return "You are not signed in."
+        case .accountAlreadyExists(let provider, let wasAnonymous):
+            if wasAnonymous {
+                return "This \(provider) account already exists. Confirm to switch to it (your current guest hero will be replaced)."
+            }
+            return "This \(provider) account is already linked to another profile."
         }
     }
 }

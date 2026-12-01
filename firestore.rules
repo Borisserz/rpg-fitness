@@ -344,7 +344,13 @@ service cloud.firestore {
         'claimedDailyQuests', 'currentLevel',
         'claimedClanBossCycles', 'fitrpgRewardBudget',
         'fitrpgReportCount', 'fitrpgModerationStatus',
-        'unlockedConstellationIds', 'currentStreak', 'bestStreak', 'lastWorkoutDate'
+        'unlockedConstellationIds', 'currentStreak', 'bestStreak', 'lastWorkoutDate',
+        'pveResolveCount', 'pveResolveWindowStart',
+        'pvpResolveCount', 'pvpResolveWindowStart',
+        'worldBossAttackCount', 'worldBossAttackWindowStart',
+        'activityRewardCount', 'activityRewardWindowStart',
+        'clanRepsCount', 'clanRepsWindowStart',
+        'pendingWorldBossXp', 'fitrpgDeletedAt', 'lastActivityRewardReason'
       ].toSet();
     }
 
@@ -507,17 +513,12 @@ service cloud.firestore {
             && request.resource.data.surrenderedBy == request.auth.uid
           )
         )
-        // Server-stamped battles: participants may ONLY update status (to Finished) or surrenderedBy.
+        // Server-stamped battles auto-finish on wipe/timeout in Cloud Functions;
+        // clients may ONLY set surrenderedBy.
         // Unstamped legacy battles keep participant-only combat updates with protected fields immutable.
         && (
           !isServerBattle(resource.data)
-          || (
-            affected.hasOnly(['status', 'surrenderedBy'])
-            && (
-              !('status' in affected)
-              || ('status' in request.resource.data && request.resource.data.status == 'Finished')
-            )
-          )
+          || affected.hasOnly(['surrenderedBy'])
         );
     }
 

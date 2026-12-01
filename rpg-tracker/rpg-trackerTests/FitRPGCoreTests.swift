@@ -130,4 +130,32 @@ final class FitRPGCoreTests: XCTestCase {
         let after = DailyQuestStore.shared.currentValue(for: squatQuest)
         XCTAssertEqual(after - before, 15, "DailyQuestProgressStore updates must immediately reflect in DailyQuestStore UI")
     }
+
+    func testCharacterDecodingPreservesAltClassLevelWhenCurrentLevelIsHigher() throws {
+        // P0: Switching from Lv 5 Swordsman to Lv 1 Archer must NOT inflate Archer to Lv 5
+        let json = """
+        {
+            "id": "u_alt",
+            "username": "AltHero",
+            "selectedClass": "Archer",
+            "currentLevel": 5,
+            "progressions": {
+                "Swordsman": { "level": 5, "xp": 40, "totalReps": 120, "storyStage": 3 },
+                "Archer": { "level": 1, "xp": 10, "totalReps": 2, "storyStage": 1 }
+            }
+        }
+        """.data(using: .utf8)!
+
+        let decoded = try JSONDecoder().decode(Character.self, from: json)
+        XCTAssertEqual(decoded.selectedClass, .archer)
+        XCTAssertEqual(decoded.level, 1, "Alt class level must remain 1 instead of being overwritten by max currentLevel")
+        XCTAssertEqual(decoded.progressions["Swordsman"]?.level, 5)
+    }
+
+    func testFitRPGHeroDocumentValidationRejectsSiblingOrDeletedDocs() {
+        XCTAssertTrue(FirebaseService.isFitRPGHeroDocument(["id": "u1", "selectedClass": "Mage"]))
+        XCTAssertFalse(FirebaseService.isFitRPGHeroDocument(["dailyStepGoal": 10000]))
+        XCTAssertFalse(FirebaseService.isFitRPGHeroDocument(["id": "u1", "fitrpgDeletedAt": 123456]))
+        XCTAssertFalse(FirebaseService.isFitRPGHeroDocument(["id": "u1", "selectedClass": "InvalidClass"]))
+    }
 }

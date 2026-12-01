@@ -119,7 +119,10 @@ class CameraTrackingVM: ObservableObject {
             .sink { [weak self] joints in
                 guard let self = self else { return }
                 self.rawJoints = joints
-                self.engine.processFrame(joints: joints)
+                self.engine.processFrame(
+                    joints: joints,
+                    aspectRatio: Double(self.cameraManager.videoAspectRatio)
+                )
             }
             .store(in: &cancellables)
             

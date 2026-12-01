@@ -43,18 +43,29 @@ class FirebaseService: ObservableObject {
     
     static let shared = FirebaseService()
     
-    init() {
-        listenToWorldBoss()
+    /// True only when a `users/{uid}` doc contains a live FitRPG hero (rejects sibling-app docs & deleted FitRPG profiles).
+    static func isFitRPGHeroDocument(_ rawData: [String: Any]) -> Bool {
+        guard let rawClass = rawData["selectedClass"] as? String else { return false }
+        return CharacterClass(rawValue: rawClass) != nil
+    }
 
+    init() {
         AuthManager.shared.$currentUser
-            .compactMap { $0 }
             .sink { [weak self] user in
-                self?.startListeningToCharacter(uid: user.uid)
-                self?.fetchLeaderboards()
-                Task { [weak self] in
-                    await BlockedUsersStore.syncWithServer(ownerUid: user.uid)
-                    await MainActor.run {
-                        self?.blockedUsersRevision += 1
+                guard let self else { return }
+                if let user {
+                    self.listenToWorldBoss()
+                    self.startListeningToCharacter(uid: user.uid)
+                    self.fetchLeaderboards()
+                    Task { [weak self] in
+                        await BlockedUsersStore.syncWithServer(ownerUid: user.uid)
+                        await MainActor.run {
+                            self?.blockedUsersRevision += 1
+                        }
+                    }
+                } else {
+                    Task { @MainActor [weak self] in
+                        self?.resetSessionForSignOut()
                     }
                 }
             }
@@ -111,6 +122,19 @@ class FirebaseService: ObservableObject {
                 guard let self = self, let snapshot = snapshot else { return }
 
                 if snapshot.exists {
+                    let rawData = snapshot.data() ?? [:]
+                    guard Self.isFitRPGHeroDocument(rawData) else {
+                        // Shared ecosystem account (FoodTracker/Workout/Stepper) or post-cleanup deleted FitRPG profile:
+                        // clear loading state so ClassSelectionView -> createFitRPGHero runs cleanly.
+                        DispatchQueue.main.async {
+                            self.isLoadingCharacter = false
+                            self.currentCharacter = nil
+                            self.clanListener?.remove()
+                            self.currentListenedClanId = nil
+                            self.userClan = nil
+                        }
+                        return
+                    }
                     do {
                         let char = try snapshot.data(as: Character.self)
                         DispatchQueue.main.async {
@@ -125,7 +149,6 @@ class FirebaseService: ObservableObject {
                             self.startEnergyRegenTimerIfNeeded()
                             
                             // Migration: only touch client-writable usernameLower if missing
-                            let rawData = snapshot.data() ?? [:]
                             if rawData["usernameLower"] == nil {
                                 self.syncCharacter(char)
                             }
@@ -143,6 +166,13 @@ class FirebaseService: ObservableObject {
                         }
                     } catch {
                         print("Error decoding character from Firestore: \(error)")
+                        DispatchQueue.main.async {
+                            self.isLoadingCharacter = false
+                            self.currentCharacter = nil
+                            self.clanListener?.remove()
+                            self.currentListenedClanId = nil
+                            self.userClan = nil
+                        }
                     }
                 } else {
                     // New user — no character in Firestore yet.
@@ -213,16 +243,15 @@ class FirebaseService: ObservableObject {
     }
     
     // MARK: - Character & Clan Sync
-    /// Client-safe profile sync. Economy / energy / stats / equip / clanId are CF-only.
+    /// Client-safe profile sync. Economy / energy / stats / equip / clanId / currentLevel are CF-only.
     private static let clientWritableUserKeys: Set<String> = [
         "id", "username", "usernameLower", "selectedClass",
-        "avatarName", "currentLevel", "lastActive", "lastHealthSyncDate", "fcmToken",
+        "avatarName", "lastActive", "lastHealthSyncDate", "fcmToken",
         "gold", "clanId", "stats" // gold decrease-only; clanId for join/leave; stats = rep counters
     ]
 
     func syncCharacter(_ character: Character) {
-        var updated = character
-        updated.currentLevel = updated.level
+        let updated = character
         self.currentCharacter = updated
         writeWidgetSnapshot(from: updated)
 
@@ -230,7 +259,11 @@ class FirebaseService: ObservableObject {
         data["usernameLower"] = updated.username.lowercased()
         data = data.filter { Self.clientWritableUserKeys.contains($0.key) }
         // Merge so we never wipe sibling-app or server-owned economy fields.
-        Firestore.firestore().collection("users").document(updated.id).setData(data, merge: true)
+        Firestore.firestore().collection("users").document(updated.id).setData(data, merge: true) { error in
+            if let error {
+                print("⚠️ syncCharacter failed: \(error.localizedDescription)")
+            }
+        }
     }
 
     /// Class switch from the tavern. Class is client-writable; the starter weapon goes through equip CF.
@@ -547,7 +580,7 @@ class FirebaseService: ObservableObject {
             char.friends = char.unwrappedFriends.filter { $0 != uid }
             currentCharacter = char
             Task {
-                _ = try? await Functions.functions().httpsCallable("removeFriend").call(["friendUid": uid])
+                _ = try? await Functions.functions().httpsCallable("removeFriend").call(["targetUid": uid])
             }
         }
     }
@@ -2095,9 +2128,39 @@ class FirebaseService: ObservableObject {
         if authDeleteSafe {
             try await SocialAuthService.shared.revokeAppleTokenIfNeeded(appleAuthCode)
             try await AuthManager.shared.deleteCurrentUser()
+            await resetSessionForSignOut()
         } else {
             try await SocialAuthService.shared.signOut()
         }
+    }
+
+    /// Cleans up all Firestore listeners, timers, in-memory state, notifications, and widget cache on sign-out / delete.
+    @MainActor
+    func resetSessionForSignOut() {
+        characterListener?.remove()
+        characterListener = nil
+        clanListener?.remove()
+        clanListener = nil
+        worldBossListener?.remove()
+        worldBossListener = nil
+        currentListenedClanId = nil
+
+        energyRegenTimer?.invalidate()
+        energyRegenTimer = nil
+
+        currentCharacter = nil
+        userClan = nil
+        activeWorldBoss = nil
+        worldBossAttackers = [:]
+        lastEnergyChargeId = nil
+        lastPvPSettlement = nil
+        recentLevelUpEvent = nil
+        isLoadingCharacter = false
+
+        NotificationManager.shared.stopListening()
+        MultiplayerService.shared.leaveMatch()
+        SharedWidgetStore.clear()
+        UserDefaults.standard.removeObject(forKey: "saved_character")
     }
 
     // MARK: - FCM Token
@@ -2120,21 +2183,11 @@ class FirebaseService: ObservableObject {
     ]
 
     /// Removes FitRPG game data via CF (scoped). Does not wipe sibling-app fields or Auth.
+    /// Does not clear `currentCharacter` until Auth delete/sign-out finishes so ProfileView can display any errors.
     /// Returns whether this uid has no sibling-app data, so Auth.user.delete() is safe.
     func deleteFitRPGAccountData(uid: String) async throws -> Bool {
         let result = try await Functions.functions().httpsCallable("cleanupFitRPGAccount").call([:])
         let authDeleteSafe = (result.data as? [String: Any])?["authDeleteSafe"] as? Bool ?? false
-
-        if currentCharacter?.clanId != nil {
-            // Best-effort local clan clear; server already removed membership.
-        }
-
-        characterListener?.remove()
-        clanListener?.remove()
-        currentListenedClanId = nil
-        currentCharacter = nil
-        userClan = nil
-        UserDefaults.standard.removeObject(forKey: "saved_character")
         _ = uid
         return authDeleteSafe
     }

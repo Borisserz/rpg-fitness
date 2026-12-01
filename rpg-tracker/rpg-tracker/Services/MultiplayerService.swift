@@ -101,9 +101,10 @@ class MultiplayerService: ObservableObject {
             .whereField("status", isEqualTo: MatchmakingStatus.waitingForFriend.rawValue)
             .addSnapshotListener { [weak self] snapshot, error in
                 guard let self = self else { return }
-                
-                if let doc = snapshot?.documents.first,
-                   let ticket = try? doc.data(as: MatchmakingTicket.self) {
+                let allowedTicket = snapshot?.documents
+                    .compactMap { try? $0.data(as: MatchmakingTicket.self) }
+                    .first { !BlockedUsersStore.isBlocked($0.uid) }
+                if let ticket = allowedTicket {
                     // Show only if not already fighting
                     if self.activeBattle == nil && !self.isSearching {
                         self.incomingDuel = ticket
@@ -120,8 +121,10 @@ class MultiplayerService: ObservableObject {
             .whereField("status", isEqualTo: MatchmakingStatus.searchingTeammates.rawValue)
             .addSnapshotListener { [weak self] snapshot, error in
                 guard let self = self else { return }
-                if let doc = snapshot?.documents.first,
-                   let ticket = try? doc.data(as: MatchmakingTicket.self) {
+                let allowedTicket = snapshot?.documents
+                    .compactMap { try? $0.data(as: MatchmakingTicket.self) }
+                    .first { !BlockedUsersStore.isBlocked($0.uid) }
+                if let ticket = allowedTicket {
                     if self.activeBattle == nil && !self.isSearching {
                         self.incomingTeamInvite = ticket
                     }
@@ -131,9 +134,10 @@ class MultiplayerService: ObservableObject {
             }
     }
     
-    // MARK: - Clan War skirmish (local bot, no PvP energy / matchmaking)
+    // MARK: - Clan War Battle (server-stamped, 0 Arena energy, single recordClanWarAttack settlement)
     
-    /// Starts a one-off clan-war attack fight vs a bot. Score is recorded via `recordClanWarAttack` on completion.
+    /// Starts a server-stamped Clan War battle (0 Arena energy, no 20s matchmaking queue).
+    /// Score and rewards settle exclusively via `recordClanWarAttack` on completion.
     func startClanWarSkirmish() {
         guard let char = FirebaseService.shared.currentCharacter else { return }
         guard let clan = FirebaseService.shared.userClan,
@@ -150,37 +154,34 @@ class MultiplayerService: ObservableObject {
             matchmakingError = "Finish your current battle first."
             return
         }
-        
+
         leaveMatch()
         matchmakingError = nil
         currentSearchType = .clanWar
-        
-        let myPlayer = BattlePlayer(
-            id: char.id, name: char.username,
-            characterClass: char.selectedClass,
-            health: 100 + char.level * 10, maxHealth: 100 + char.level * 10,
-            avatarName: char.avatarName
-        )
-        let oppName = war.opponentClanName ?? "War Rival"
-        let identity = BotRoster.makeOpponent(index: Int.random(in: 0...4), preferredClass: nil)
-        let bot = identity.asBattlePlayer(
-            id: "bot_cwar_\(UUID().uuidString.prefix(6))",
-            health: 100 + char.level * 10
-        )
-        var renamed = bot
-        renamed.name = oppName
-        
-        var battle = Battle(
-            id: "cwar_\(UUID().uuidString.prefix(8))",
-            type: .clanWar,
-            status: .active,
-            localTeam: [myPlayer],
-            opponentTeam: [renamed],
-            secondsRemaining: 60
-        )
-        battle.normalizeParticipantAvatars()
-        activeBattle = battle
-        isSearching = false
+        isSearching = true
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let result = try await Functions.functions().httpsCallable("startClanWarBattle").call([:])
+                if let data = result.data as? [String: Any],
+                   let success = data["success"] as? Bool, success,
+                   let battleId = data["battleId"] as? String {
+                    self.isBattleStarting = true
+                    self.isBattleHost = true
+                    self.listenToBattle(battleId: battleId)
+                } else {
+                    self.isSearching = false
+                    self.matchmakingError = "Could not start Clan War battle."
+                }
+            } catch {
+                self.isSearching = false
+                self.matchmakingError = FirebaseService.userFacingCallableError(
+                    error,
+                    fallback: "Could not start Clan War battle."
+                )
+            }
+        }
     }
     
     // MARK: - 3v3 Team Battle (Direct, no separate lobby step)
@@ -1248,7 +1249,7 @@ class MultiplayerService: ObservableObject {
                    clientBattle.status == .active {
                     // Peer/self surrendered before status flip landed — end locally.
                     clientBattle.applyLocalSurrender(by: surrenderedBy)
-                    if isHost {
+                    if isHost && clientBattle.createdByServer != true {
                         Task { try? await self.db.collection("battles").document(battleId).updateData([
                             "status": BattleStatus.completed.rawValue
                         ])}
@@ -1258,8 +1259,8 @@ class MultiplayerService: ObservableObject {
                     clientBattle.deriveClientWinnerId(preferringMyUid: myUid)
                     clientBattle.status = .completed
                     
-                    if isHost {
-                        // Do not write winnerId (rules + CF derive). Mark completed for peers.
+                    if isHost && clientBattle.createdByServer != true {
+                        // Legacy unstamped battle only — server-stamped battles settle via CF without client status write.
                         Task { try? await self.db.collection("battles").document(battleId).updateData([
                             "status": BattleStatus.completed.rawValue
                         ])}
@@ -1276,7 +1277,8 @@ class MultiplayerService: ObservableObject {
                 
                 if shouldSettleRewards {
                     self.stopBotCombat()
-                    if !self.rewardsAwardedBattleIds.contains(battleId) {
+                    // Clan War battles settle exclusively via BattleVM -> recordClanWarAttack (prevents double rewards).
+                    if clientBattle.type != .clanWar && !self.rewardsAwardedBattleIds.contains(battleId) {
                         self.rewardsAwardedBattleIds.insert(battleId)
                         FirebaseService.shared.resolvePvPBattle(battleId: battleId)
                     }
@@ -1315,13 +1317,13 @@ class MultiplayerService: ObservableObject {
         clientBattle.deriveClientWinnerId(preferringMyUid: myUid)
         clientBattle.status = .completed
         
-        if isHost {
+        if isHost && clientBattle.createdByServer != true {
             Task { try? await self.db.collection("battles").document(clientBattle.id).updateData([
                 "status": BattleStatus.completed.rawValue
             ])}
         }
         
-        if !rewardsAwardedBattleIds.contains(clientBattle.id) {
+        if clientBattle.type != .clanWar && !rewardsAwardedBattleIds.contains(clientBattle.id) {
             rewardsAwardedBattleIds.insert(clientBattle.id)
             FirebaseService.shared.resolvePvPBattle(battleId: clientBattle.id)
         }

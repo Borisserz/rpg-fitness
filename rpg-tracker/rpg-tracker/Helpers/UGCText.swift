@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 /// Client-side mirror of functions/src/ugcText.ts. The server trigger is the backstop.
 enum UGCText {
@@ -56,5 +57,61 @@ enum UGCText {
     private static func isBlocked(_ value: String) -> Bool {
         let lower = value.lowercased()
         return blockedTerms.contains { lower.contains($0) }
+    }
+}
+
+/// Reusable Guideline 1.2 UGC Safety menu (Report + Block) for Friends, Clans, Leaderboards, and World Boss.
+struct PlayerSafetyMenu: View {
+    let targetUid: String
+    let displayName: String
+    var contextLabel: String = "Player"
+
+    var body: some View {
+        let myUid = FirebaseService.shared.currentCharacter?.id
+        if !targetUid.isEmpty && targetUid != myUid {
+            Menu {
+                Button {
+                    submitReport(reason: "Inappropriate \(contextLabel.lowercased()) name or content (\(displayName))")
+                } label: {
+                    Label("Report \(contextLabel)", systemImage: "flag.fill")
+                }
+
+                Button {
+                    submitReport(reason: "Harassment or abusive behavior (\(displayName))")
+                } label: {
+                    Label("Report Harassment", systemImage: "exclamationmark.bubble.fill")
+                }
+
+                Divider()
+
+                Button(role: .destructive) {
+                    HapticManager.warning()
+                    FirebaseService.shared.blockUser(uid: targetUid)
+                    FirebaseService.shared.lastActionError = "Blocked \(displayName)."
+                } label: {
+                    Label("Block Player", systemImage: "nosign")
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Report or Block \(displayName)")
+        }
+    }
+
+    private func submitReport(reason: String) {
+        HapticManager.medium()
+        FirebaseService.shared.submitUserReport(targetUid: targetUid, reason: reason) { ok, err in
+            DispatchQueue.main.async {
+                if ok {
+                    FirebaseService.shared.lastActionError = "Report submitted. Thank you."
+                } else {
+                    FirebaseService.shared.lastActionError = err ?? "Could not submit report."
+                }
+            }
+        }
     }
 }

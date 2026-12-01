@@ -230,11 +230,13 @@ struct Character: Codable, Identifiable {
         claimedDailyQuests = try c.decodeIfPresent([String: [String]].self, forKey: .claimedDailyQuests)
         claimedClanBossCycles = try c.decodeIfPresent(Int.self, forKey: .claimedClanBossCycles) ?? 0
 
-        var decodedProg = try c.decodeIfPresent([String: ClassProgression].self, forKey: .progressions) ?? [:]
+        let rawDecodedProg = try c.decodeIfPresent([String: ClassProgression].self, forKey: .progressions) ?? [:]
+        var decodedProg = rawDecodedProg
         for cls in CharacterClass.allCases where decodedProg[cls.rawValue] == nil {
             decodedProg[cls.rawValue] = ClassProgression(level: 1, xp: 0, totalReps: 0, storyStage: 1)
         }
-        if let lvl = currentLevel, (decodedProg[selectedClass.rawValue]?.level ?? 1) < lvl {
+        // Only migrate legacy currentLevel when progressions map was completely absent.
+        if rawDecodedProg.isEmpty, let lvl = currentLevel, (decodedProg[selectedClass.rawValue]?.level ?? 1) < lvl {
             var p = decodedProg[selectedClass.rawValue] ?? ClassProgression()
             p.level = lvl
             decodedProg[selectedClass.rawValue] = p

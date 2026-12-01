@@ -977,10 +977,16 @@ struct RPGTacticalCameraSurface: View {
                 .tavernCard(cornerRadius: 18, padding: 0, accentColor: Theme.warning, showMoss: false)
                 .padding(.horizontal, 24)
             } else {
-                CameraPreview(session: cameraManager.session)
+                CameraPreview(session: cameraManager.session) { layer in
+                    cameraManager.attachPreviewLayer(layer)
+                }
             }
 
-            PoseOverlayView(joints: rawJoints, themeColor: characterClass.themeColor)
+            PoseOverlayView(
+                joints: rawJoints,
+                themeColor: characterClass.themeColor,
+                videoAspect: cameraManager.videoAspectRatio
+            )
 
             RPGTacticalReticleOverlay(
                 characterClass: characterClass,

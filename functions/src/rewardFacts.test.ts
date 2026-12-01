@@ -172,4 +172,14 @@ const outsider = claimClanBossChest({
 });
 assert(outsider.ok === false && outsider.reason === "not_member", "only members claim the chest");
 
+// P0: prototype keys ("toString", "constructor") rejected safely
+const protoQuest = activityRewardFromFacts({
+  reason: "quest",
+  questId: "toString",
+  todayKey: day,
+});
+assert(protoQuest.ok === false && protoQuest.reason === "unknown_quest", "prototype questId rejected");
+const protoBoss = pveBossReward("toString", true);
+assert(protoBoss.ok === false && protoBoss.reason === "unknown_boss", "prototype bossId rejected");
+
 console.log("rewardFacts.test.ts: OK");

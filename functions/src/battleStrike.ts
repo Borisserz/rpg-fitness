@@ -65,7 +65,7 @@ export function applyPlayerStrike(opts: {
     opponentTeam: StrikePlayer[];
     event: Record<string, unknown>;
   }
-  | { ok: false; reason: "not_in_battle" | "no_target" } {
+  | { ok: false; reason: "not_in_battle" | "no_target" | "dead" } {
   const local = cloneTeam(opts.localTeam);
   const opp = cloneTeam(opts.opponentTeam);
   const onLocal = local.findIndex((p) => p.id === opts.uid);
@@ -75,6 +75,7 @@ export function applyPlayerStrike(opts: {
   const mine = onLocal >= 0 ? local : opp;
   const theirs = onLocal >= 0 ? opp : local;
   const me = mine[onLocal >= 0 ? onLocal : onOpp];
+  if ((Number(me.health) || 0) <= 0) return { ok: false, reason: "dead" };
   me.reps = Math.max(0, Math.floor(Number(me.reps) || 0)) + 1;
 
   const alive = theirs

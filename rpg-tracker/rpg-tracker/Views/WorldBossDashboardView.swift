@@ -257,7 +257,13 @@ struct WorldBossDashboardView: View {
             }
             .padding(.horizontal, 20)
 
-            let sortedAttackers = Array(boss.topAttackers.sorted { $0.value > $1.value }.prefix(10))
+            let _ = firebaseService.blockedUsersRevision
+            let sortedAttackers = Array(
+                boss.topAttackers
+                    .filter { !BlockedUsersStore.isBlocked($0.key) }
+                    .sorted { $0.value > $1.value }
+                    .prefix(10)
+            )
 
             if sortedAttackers.isEmpty {
                 VStack(spacing: 8) {
@@ -331,6 +337,12 @@ struct WorldBossDashboardView: View {
                             .padding(.vertical, 5)
                             .background(Theme.danger.opacity(0.14))
                             .clipShape(Capsule())
+
+                            PlayerSafetyMenu(
+                                targetUid: attacker.key,
+                                displayName: displayName,
+                                contextLabel: "Player"
+                            )
                         }
                         .tavernCard(cornerRadius: 16, padding: 12, accentColor: index == 0 ? Theme.kingdomGold : nil, showMoss: false)
                         .padding(.horizontal, 20)

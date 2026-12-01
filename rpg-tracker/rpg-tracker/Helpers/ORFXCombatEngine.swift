@@ -177,29 +177,65 @@ struct ORFXAudioRouteSpec: Decodable, Sendable {
 
 // MARK: - @MainActor Sprite Sheet Cache & Audio Mixer
 
+private final class ORFXFrameCacheBox: NSObject {
+    let frames: [UIImage]
+    init(_ frames: [UIImage]) {
+        self.frames = frames
+    }
+}
+
 @MainActor
 final class ORFXAssetStore {
     static let shared = ORFXAssetStore()
 
     private let specsByCode: [String: ORFXEffectManifestSpec]
-    private var slicedFrames: [String: [UIImage]] = [:]
-    private var wavDataCache: [String: Data] = [:]
+    private let frameCache: NSCache<NSString, ORFXFrameCacheBox> = {
+        let cache = NSCache<NSString, ORFXFrameCacheBox>()
+        cache.countLimit = 8
+        cache.totalCostLimit = 48 * 1024 * 1024 // 48 MB ceiling
+        return cache
+    }()
+    private let wavDataCache: NSCache<NSString, NSData> = {
+        let cache = NSCache<NSString, NSData>()
+        cache.totalCostLimit = 4 * 1024 * 1024 // 4 MB ceiling
+        return cache
+    }()
+    private var inFlightWarmups: Set<String> = []
     private var activePlayers: [ObjectIdentifier: AVAudioPlayer] = [:]
     private var didConfigureAudioSession = false
+    private var memoryWarningObserver: NSObjectProtocol?
 
     private init() {
-        guard
-            let url = Bundle.main.url(forResource: "orfx_manifest", withExtension: "json"),
-            let data = try? Data(contentsOf: url),
-            let decoded = try? JSONDecoder().decode(ORFXManifestRoot.self, from: data)
-        else {
+        if let url = Bundle.main.url(forResource: "orfx_manifest", withExtension: "json"),
+           let data = try? Data(contentsOf: url),
+           let decoded = try? JSONDecoder().decode(ORFXManifestRoot.self, from: data) {
+            self.specsByCode = decoded.effects
+        } else {
             self.specsByCode = [:]
-            return
         }
-        self.specsByCode = decoded.effects
+
+        memoryWarningObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.clearTransientCaches()
+            }
+        }
     }
 
-    deinit {}
+    deinit {
+        if let obs = memoryWarningObserver {
+            NotificationCenter.default.removeObserver(obs)
+        }
+    }
+
+    func clearTransientCaches() {
+        frameCache.removeAllObjects()
+        wavDataCache.removeAllObjects()
+        inFlightWarmups.removeAll()
+    }
 
     func spec(for code: ORFXEffectCode) -> ORFXEffectManifestSpec? {
         specsByCode[code.rawValue]
@@ -211,31 +247,60 @@ final class ORFXAssetStore {
         return min(2.6, (spec.totalDurationMs / 1000.0) + flightLead + 0.18)
     }
 
-    func frames(for code: ORFXEffectCode) -> [UIImage] {
-        if let cached = slicedFrames[code.rawValue] {
-            return cached
-        }
+    private nonisolated static func decodeDownscaledFrames(
+        spec: ORFXEffectManifestSpec,
+        maxDim: CGFloat = 192
+    ) -> ([UIImage], Int) {
         guard
-            let spec = spec(for: code),
             let url = Bundle.main.url(forResource: spec.pngStem, withExtension: "png"),
             let sheetImage = UIImage(contentsOfFile: url.path),
             let cgSheet = sheetImage.cgImage
         else {
-            return []
+            return ([], 0)
         }
 
         var result: [UIImage] = []
         result.reserveCapacity(spec.frames.count)
-        let sheetScale = sheetImage.scale
+        var totalBytes = 0
+
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        format.opaque = false
 
         for frame in spec.frames {
             let cropRect = CGRect(x: frame.x, y: frame.y, width: frame.w, height: frame.h)
-            if let cropped = cgSheet.cropping(to: cropRect) {
-                result.append(UIImage(cgImage: cropped, scale: sheetScale, orientation: .up))
+            guard let cropped = cgSheet.cropping(to: cropRect) else { continue }
+            let srcW = CGFloat(cropped.width)
+            let srcH = CGFloat(cropped.height)
+            guard srcW > 0, srcH > 0 else { continue }
+            let ratio = min(1.0, maxDim / max(srcW, srcH))
+            let dstSize = CGSize(
+                width: max(1, (srcW * ratio).rounded()),
+                height: max(1, (srcH * ratio).rounded())
+            )
+            // Re-render into an independent small bitmap so the 36 MB backing sprite sheet is freed immediately.
+            let renderer = UIGraphicsImageRenderer(size: dstSize, format: format)
+            let owned = renderer.image { ctx in
+                ctx.cgContext.interpolationQuality = .none
+                UIImage(cgImage: cropped).draw(in: CGRect(origin: .zero, size: dstSize))
             }
+            result.append(owned)
+            totalBytes += Int(dstSize.width) * Int(dstSize.height) * 4
         }
-        slicedFrames[code.rawValue] = result
-        return result
+        return (result, max(1, totalBytes))
+    }
+
+    func frames(for code: ORFXEffectCode) -> [UIImage] {
+        let key = code.rawValue as NSString
+        if let cached = frameCache.object(forKey: key) {
+            return cached.frames
+        }
+        guard let spec = spec(for: code) else { return [] }
+        let (decoded, cost) = Self.decodeDownscaledFrames(spec: spec)
+        if !decoded.isEmpty {
+            frameCache.setObject(ORFXFrameCacheBox(decoded), forKey: key, cost: cost)
+        }
+        return decoded
     }
 
     func frameIndex(for code: ORFXEffectCode, elapsedMs: Double) -> Int? {
@@ -258,14 +323,34 @@ final class ORFXAssetStore {
         return matched
     }
 
+    /// Asynchronously warms up only the requested effects off the main thread so combat entry never hitches.
     func warmUp(codes: [ORFXEffectCode]) {
-        for code in codes {
-            _ = frames(for: code)
+        let uniqueCodes = Array(Set(codes))
+        for code in uniqueCodes {
+            let key = code.rawValue
+            if frameCache.object(forKey: key as NSString) != nil || inFlightWarmups.contains(key) {
+                continue
+            }
             guard let spec = spec(for: code) else { continue }
-            for route in spec.audioRoutes where wavDataCache[route.wavStem] == nil {
-                if let url = Bundle.main.url(forResource: route.wavStem, withExtension: "wav"),
-                   let data = try? Data(contentsOf: url) {
-                    wavDataCache[route.wavStem] = data
+            inFlightWarmups.insert(key)
+            Task.detached(priority: .userInitiated) {
+                let (decoded, cost) = Self.decodeDownscaledFrames(spec: spec)
+                var wavPairs: [(String, Data)] = []
+                for route in spec.audioRoutes {
+                    if let url = Bundle.main.url(forResource: route.wavStem, withExtension: "wav"),
+                       let data = try? Data(contentsOf: url) {
+                        wavPairs.append((route.wavStem, data))
+                    }
+                }
+                await MainActor.run { [decoded, cost, wavPairs] in
+                    let store = ORFXAssetStore.shared
+                    store.inFlightWarmups.remove(key)
+                    if !decoded.isEmpty {
+                        store.frameCache.setObject(ORFXFrameCacheBox(decoded), forKey: key as NSString, cost: cost)
+                    }
+                    for (stem, data) in wavPairs {
+                        store.wavDataCache.setObject(data as NSData, forKey: stem as NSString, cost: data.count)
+                    }
                 }
             }
         }
@@ -302,11 +387,11 @@ final class ORFXAssetStore {
 
     private func triggerSingleWav(stem: String, volume: Float) {
         let data: Data
-        if let cached = wavDataCache[stem] {
-            data = cached
+        if let cached = wavDataCache.object(forKey: stem as NSString) {
+            data = cached as Data
         } else if let url = Bundle.main.url(forResource: stem, withExtension: "wav"),
                   let loaded = try? Data(contentsOf: url) {
-            wavDataCache[stem] = loaded
+            wavDataCache.setObject(loaded as NSData, forKey: stem as NSString, cost: loaded.count)
             data = loaded
         } else {
             return
@@ -409,13 +494,16 @@ final class ORFXStrikeFeed: ObservableObject {
         ORFXAssetStore.shared.warmUp(codes: codes)
     }
 
-    func warmUpAllClassesAndElements() {
-        var codes: [ORFXEffectCode] = []
-        for cls in [CharacterClass.archer, .mage, .swordsman, .healer] {
+    func warmUp(forClasses classes: [CharacterClass], extra: [ORFXEffectCode] = []) {
+        var codes: [ORFXEffectCode] = extra
+        for cls in Set(classes) {
             codes.append(contentsOf: ORFXEffectCode.combatWarmupSet(for: cls))
         }
-        codes.append(contentsOf: [.elementFire, .elementIce, .elementShadow, .elementEarth, .elementVolcanic, .elementNature])
         ORFXAssetStore.shared.warmUp(codes: Array(Set(codes)))
+    }
+
+    func warmUpAllClassesAndElements() {
+        warmUp(forClasses: [.archer, .mage, .swordsman, .healer])
     }
 
     func fire(_ strike: ORFXCombatStrike) {

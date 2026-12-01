@@ -1,8 +1,11 @@
 import {
   canSettlePvPBattle,
+  computeServerBotHealth,
   derivePvpWinnerId,
   isAllowedActivityReason,
   isBattleParticipant,
+  isBattleWiped,
+  isValidDocId,
   participantUidsFromTeams,
   sanitizeBattlePlayerFromUser,
   stripUserForPublic,
@@ -134,5 +137,54 @@ assert(
     && sanitized.reps === 0,
   "battle player stats derived from server user doc with reps reset to 0"
 );
+
+// P0: fallback class must be a valid Swift CharacterClass ("Swordsman"), never "Warrior"
+const fallbackClassPlayer = sanitizeBattlePlayerFromUser("u2", {}, {});
+assert(
+  fallbackClassPlayer.characterClass === "Swordsman",
+  "missing class defaults to valid Swordsman"
+);
+
+// P0: server-stamped battles settle after >= 55s even while status is still Active Combat
+assert(
+  canSettlePvPBattle(
+    {
+      status: "Active Combat",
+      localTeam: [{ id: "u1", health: 100, reps: 4 }],
+      opponentTeam: [{ id: "u2", health: 90, reps: 2 }],
+      createdAtMs: t0,
+    },
+    t0 + 56_000
+  ),
+  "allows timeout settle on Active Combat once >= 55s elapsed"
+);
+assert(
+  !canSettlePvPBattle(
+    {
+      status: "Active Combat",
+      localTeam: [{ id: "u1", health: 100, reps: 4 }],
+      opponentTeam: [{ id: "u2", health: 90, reps: 2 }],
+      createdAtMs: t0,
+    },
+    t0 + 20_000
+  ),
+  "blocks Active Combat settle before 55s when both teams alive"
+);
+
+// P0: doc ID validation blocks path traversal / slashes
+assert(isValidDocId("abc_123-XYZ"), "valid doc id");
+assert(!isValidDocId("a/b"), "reject slash in doc id");
+assert(!isValidDocId("../secret"), "reject traversal in doc id");
+assert(!isValidDocId(""), "reject empty doc id");
+
+// P0: battle wipe detection for server-side auto-finish
+assert(isBattleWiped([{ id: "u1", health: 50 }], [{ id: "u2", health: 0 }]), "opp wiped");
+assert(isBattleWiped([{ id: "u1", health: 0 }], [{ id: "u2", health: 50 }]), "local wiped");
+assert(!isBattleWiped([{ id: "u1", health: 10 }], [{ id: "u2", health: 10 }]), "both alive");
+
+// P0: bot health strictly derived server-side from host level (never trusting 2000 HP)
+assert(computeServerBotHealth(1) === 110, "level 1 bot health");
+assert(computeServerBotHealth(5) === 150, "level 5 bot health");
+assert(computeServerBotHealth(999) === 500, "bot health capped at 500");
 
 console.log("battleHelpers.test.ts: OK");

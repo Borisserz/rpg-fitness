@@ -305,6 +305,8 @@ struct BattleArenaView: View {
                     showBossRaid = true
                 } else if type == .worldBoss {
                     viewModel.startQueue(type: .worldBoss)
+                } else if type == .clanWar {
+                    MultiplayerService.shared.startClanWarSkirmish()
                 } else {
                     viewModel.startQueue()
                 }
@@ -378,10 +380,10 @@ struct PvPModeSelectorView: View {
                     ArenaHeroCard(
                         title: "STORY\nCAMPAIGN",
                         subtitle: "40 Islands · Epic Bosses",
-                        detail: "CO-OP / SOLO",
+                        detail: "SOLO CAMPAIGN",
                         icon: "map.fill",
                         accentColor: Theme.mossBright,
-                        badge: "CO-OP",
+                        badge: "SOLO",
                         badgeColor: Theme.mossBright,
                         useRoyal: false,
                         action: { HapticManager.medium(); selectStory() }
@@ -823,6 +825,14 @@ struct InviteFriendsSheet: View {
                     if case .bot = $0.state { return false } else { return true } 
                 }.count
                 
+                if let err = multiplayerService.matchmakingError, !err.isEmpty {
+                    Text(err)
+                        .font(.system(.caption, design: .rounded).weight(.semibold))
+                        .foregroundStyle(Theme.danger)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal)
+                }
+
                 Button {
                     dismiss()
                     multiplayerService.startTeamBattleFromLobby()
@@ -843,6 +853,8 @@ struct InviteFriendsSheet: View {
                     .shadow(color: Theme.primary.opacity(0.35), radius: 10, y: 4)
                 }
                 .buttonStyle(TactileButtonStyle())
+                .disabled(multiplayerService.teamLobbyTicketId == nil)
+                .opacity(multiplayerService.teamLobbyTicketId == nil ? 0.5 : 1.0)
                 .padding()
             }
         }
@@ -1028,7 +1040,7 @@ struct CombatArenaView: View {
                                 .buttonStyle(TactileButtonStyle())
                                 .accessibilityLabel("Forfeit Match")
 
-                                Text(battle.type == .bossRaid ? "BOSS RAID" : (battle.type == .duel1v1 ? "1V1 DUEL" : "3V3 TEAM BATTLE"))
+                                Text(battle.type == .bossRaid ? "BOSS RAID" : (battle.type == .clanWar ? "CLAN WAR" : (battle.type == .duel1v1 ? "1V1 DUEL" : "3V3 TEAM BATTLE")))
                                     .font(.system(size: 11, weight: .black, design: .monospaced))
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 12)
@@ -1100,7 +1112,7 @@ struct CombatArenaView: View {
                                         .padding(.horizontal, 20)
                                     }
                                 }
-                            } else if battle.type == .duel1v1 {
+                            } else if battle.type == .duel1v1 || battle.type == .clanWar {
                                 if let opponent = battle.opponentTeam.first {
                                     VStack(spacing: 10) {
                                         Text(opponent.name.uppercased())
@@ -1408,7 +1420,8 @@ struct CombatArenaView: View {
         .onAppear {
             combatLogCount = battle.combatLog.count
             localSecondsRemaining = max(1, battle.secondsRemaining)
-            vfxFeed.warmUpAllClassesAndElements()
+            let participantClasses = (battle.localTeam + battle.opponentTeam).map(\.characterClass)
+            vfxFeed.warmUp(forClasses: participantClasses.isEmpty ? [cameraVM.selectedClass] : participantClasses)
             cameraVM.cameraManager.checkPermission()
             BattleEngine.shared.isCombatPaused = true
             startCountdownThenBattleClock()
@@ -1422,6 +1435,7 @@ struct CombatArenaView: View {
             countdownTask?.cancel()
             hitOverlayTask?.cancel()
             cameraVM.cameraManager.stopSession()
+            ORFXAssetStore.shared.clearTransientCaches()
             localTimerTask?.invalidate()
             localTimerTask = nil
             BattleEngine.shared.isCombatPaused = false
@@ -2150,7 +2164,9 @@ struct PvPLeaderboardView: View {
                 
                 ScrollView {
                     VStack(spacing: 8) {
-                        let players = firebaseService.leaderboards["pvp_1v1"] ?? []
+                        let _ = firebaseService.blockedUsersRevision
+                        let players = (firebaseService.leaderboards["pvp_1v1"] ?? [])
+                            .filter { !BlockedUsersStore.isBlocked($0.id) }
                         if isLoading {
                             VStack(spacing: 12) {
                                 ProgressView()
@@ -2227,6 +2243,14 @@ struct PvPLeaderboardView: View {
                                         Text("\(player.unwrappedPvPWins) Wins")
                                             .font(.system(size: 10, design: .default))
                                             .foregroundColor(Theme.textSecondary)
+                                    }
+
+                                    if !isMe {
+                                        PlayerSafetyMenu(
+                                            targetUid: player.id,
+                                            displayName: player.username,
+                                            contextLabel: "Player"
+                                        )
                                     }
                                 }
                                 .padding()

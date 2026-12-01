@@ -51,4 +51,9 @@ public enum SharedWidgetStore {
         guard let data = defaults.data(forKey: snapshotKey) else { return nil }
         return try? JSONDecoder().decode(WidgetHeroSnapshot.self, from: data)
     }
+
+    public static func clear() {
+        defaults.removeObject(forKey: snapshotKey)
+        WidgetCenter.shared.reloadAllTimelines()
+    }
 }

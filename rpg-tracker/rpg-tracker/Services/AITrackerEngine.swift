@@ -122,19 +122,21 @@ enum BiomechanicsMath {
         return agnostic
     }
 
-    static func torsoHeight(joints: [AgnosticJointName: CGPoint]) -> Double? {
+    static func torsoHeight(joints: [AgnosticJointName: CGPoint], aspectRatio: Double = 1.0) -> Double? {
         guard let sh = joints[.shoulder], let hip = joints[.hip] else { return nil }
-        let h = distance(p1: sh, p2: hip)
+        let h = distance(p1: sh, p2: hip, aspectRatio: aspectRatio)
         return h > 0.04 ? h : nil
     }
 
-    static func distance(p1: CGPoint, p2: CGPoint) -> Double {
-        return hypot(p1.x - p2.x, p1.y - p2.y)
+    static func distance(p1: CGPoint, p2: CGPoint, aspectRatio: Double = 1.0) -> Double {
+        let safeAspect = (aspectRatio.isFinite && aspectRatio > 0.1) ? aspectRatio : 1.0
+        return hypot((p1.x - p2.x) * safeAspect, p1.y - p2.y)
     }
 
-    static func angleBetween(p1: CGPoint, p2: CGPoint, p3: CGPoint) -> Double {
-        let v1 = CGVector(dx: p1.x - p2.x, dy: p1.y - p2.y)
-        let v2 = CGVector(dx: p3.x - p2.x, dy: p3.y - p2.y)
+    static func angleBetween(p1: CGPoint, p2: CGPoint, p3: CGPoint, aspectRatio: Double = 1.0) -> Double {
+        let safeAspect = (aspectRatio.isFinite && aspectRatio > 0.1) ? aspectRatio : 1.0
+        let v1 = CGVector(dx: (p1.x - p2.x) * safeAspect, dy: p1.y - p2.y)
+        let v2 = CGVector(dx: (p3.x - p2.x) * safeAspect, dy: p3.y - p2.y)
 
         let dotProduct = (v1.dx * v2.dx) + (v1.dy * v2.dy)
         let magnitude1 = hypot(v1.dx, v1.dy)
@@ -234,9 +236,10 @@ struct RepetitionTracker {
 
     mutating func process(
         joints: [AgnosticJointName: CGPoint],
-        timestamp: TimeInterval? = nil
+        timestamp: TimeInterval? = nil,
+        aspectRatio: Double = 1.0
     ) -> TrackingState {
-        guard let rawMetricValue = extractMetricValue(profile.metric, from: joints) else {
+        guard let rawMetricValue = extractMetricValue(profile.metric, from: joints, aspectRatio: aspectRatio) else {
             return handleOcclusion()
         }
 
@@ -335,16 +338,17 @@ struct RepetitionTracker {
 
     private func extractMetricValue(
         _ metric: MovementMetric,
-        from joints: [AgnosticJointName: CGPoint]
+        from joints: [AgnosticJointName: CGPoint],
+        aspectRatio: Double = 1.0
     ) -> Double? {
         switch metric {
         case .angle(let j1, let j2, let j3):
             guard let p1 = joints[j1], let p2 = joints[j2], let p3 = joints[j3] else { return nil }
-            return BiomechanicsMath.angleBetween(p1: p1, p2: p2, p3: p3)
+            return BiomechanicsMath.angleBetween(p1: p1, p2: p2, p3: p3, aspectRatio: aspectRatio)
 
         case .distance(let j1, let j2):
             guard let p1 = joints[j1], let p2 = joints[j2] else { return nil }
-            return BiomechanicsMath.distance(p1: p1, p2: p2)
+            return BiomechanicsMath.distance(p1: p1, p2: p2, aspectRatio: aspectRatio)
 
         case .projectionY(let j1, let j2):
             guard let p1 = joints[j1], let p2 = joints[j2] else { return nil }
@@ -352,23 +356,23 @@ struct RepetitionTracker {
 
         case .normalizedDistance(let j1, let j2):
             guard let p1 = joints[j1], let p2 = joints[j2] else { return nil }
-            guard let torso = BiomechanicsMath.torsoHeight(joints: joints) else {
+            guard let torso = BiomechanicsMath.torsoHeight(joints: joints, aspectRatio: aspectRatio) else {
                 return nil
             }
-            let raw = BiomechanicsMath.distance(p1: p1, p2: p2)
+            let raw = BiomechanicsMath.distance(p1: p1, p2: p2, aspectRatio: aspectRatio)
             return raw / torso
 
         case .normalizedProjectionY(let j1, let j2):
             guard let p1 = joints[j1], let p2 = joints[j2] else { return nil }
-            guard let torso = BiomechanicsMath.torsoHeight(joints: joints) else {
+            guard let torso = BiomechanicsMath.torsoHeight(joints: joints, aspectRatio: aspectRatio) else {
                 return nil
             }
             let raw = BiomechanicsMath.projectedDistanceY(p1: p1, p2: p2)
             return raw / torso
 
         case .fallback(let primary, let secondary):
-            return extractMetricValue(primary, from: joints)
-                ?? extractMetricValue(secondary, from: joints)
+            return extractMetricValue(primary, from: joints, aspectRatio: aspectRatio)
+                ?? extractMetricValue(secondary, from: joints, aspectRatio: aspectRatio)
         }
     }
 }
@@ -402,12 +406,13 @@ final class AITrackerEngine: ObservableObject {
 
     func processFrame(
         joints rawJoints: [VNHumanBodyPoseObservation.JointName: CGPoint]?,
-        timestamp: TimeInterval? = nil
+        timestamp: TimeInterval? = nil,
+        aspectRatio: Double = 1.0
     ) {
         guard var tracker = repetitionTracker, let profile = self.profile else { return }
         guard let rawJoints = rawJoints, !rawJoints.isEmpty else {
             self.isPersonDetected = false
-            let state = tracker.process(joints: [:], timestamp: timestamp)
+            let state = tracker.process(joints: [:], timestamp: timestamp, aspectRatio: aspectRatio)
             repetitionTracker = tracker
             syncStateToUI(state: state, profile: profile)
             return
@@ -424,7 +429,7 @@ final class AITrackerEngine: ObservableObject {
         )
 
         let effectiveTimestamp = timestamp ?? Date().timeIntervalSinceReferenceDate
-        let state = tracker.process(joints: agnosticJoints, timestamp: effectiveTimestamp)
+        let state = tracker.process(joints: agnosticJoints, timestamp: effectiveTimestamp, aspectRatio: aspectRatio)
         repetitionTracker = tracker
         syncStateToUI(state: state, profile: profile)
     }

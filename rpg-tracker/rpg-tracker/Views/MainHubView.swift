@@ -306,6 +306,23 @@ struct MainHubView: View {
                     }
                 }
             }
+            .onChange(of: multiplayerService.matchmakingError) { _, newError in
+                guard let newError, !newError.isEmpty else { return }
+                withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
+                    toastMessage = newError
+                }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(3.0))
+                    if toastMessage == newError {
+                        withAnimation(reduceMotion ? nil : Theme.Motion.easeOut) {
+                            toastMessage = nil
+                        }
+                    }
+                    if multiplayerService.matchmakingError == newError {
+                        multiplayerService.matchmakingError = nil
+                    }
+                }
+            }
             .onReceive(NotificationManager.shared.$pendingDeepLink) { link in
                 guard let link else { return }
                 switch link {

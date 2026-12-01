@@ -273,8 +273,10 @@ private struct DebugRoutePreviewHost: View {
 #endif
 
 private struct FitRPGConnectingView: View {
+    @ObservedObject private var authManager = AuthManager.shared
     @State private var pulse = false
     @State private var ringRotation: Double = 0
+    @State private var showSlowRetry = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -320,13 +322,29 @@ private struct FitRPGConnectingView: View {
                         .tracking(2.5)
                         .foregroundColor(Theme.textPrimary)
 
-                    HStack(spacing: 10) {
-                        ProgressView()
-                            .tint(Theme.kingdomGoldBright)
-                            .scaleEffect(0.85)
-                        Text("Connecting to tavern servers...")
+                    if let error = authManager.authError {
+                        Text(error)
                             .font(.system(.caption, design: .monospaced))
-                            .foregroundColor(Theme.textSecondary)
+                            .foregroundColor(Theme.danger)
+                            .multilineTextAlignment(.center)
+                    } else {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                                .tint(Theme.kingdomGoldBright)
+                                .scaleEffect(0.85)
+                            Text("Connecting to tavern servers...")
+                                .font(.system(.caption, design: .monospaced))
+                                .foregroundColor(Theme.textSecondary)
+                        }
+                    }
+
+                    if authManager.authError != nil || showSlowRetry {
+                        Button("Retry Connection") {
+                            showSlowRetry = false
+                            authManager.retryAnonymousSignIn()
+                        }
+                        .buttonStyle(TavernMossButtonStyle(colors: [Theme.mossBright, Theme.mossDark], accent: Theme.kingdomGold))
+                        .padding(.top, 8)
                     }
                 }
             }
@@ -334,6 +352,12 @@ private struct FitRPGConnectingView: View {
             .tavernCard(cornerRadius: 24, padding: 28, accentColor: Theme.kingdomGold)
             .padding(.horizontal, 36)
             .readableContainer()
+        }
+        .task {
+            try? await Task.sleep(for: .seconds(8))
+            if !Task.isCancelled && authManager.currentUser == nil {
+                showSlowRetry = true
+            }
         }
         .onAppear {
             guard !reduceMotion else { return }

@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 #if canImport(UIKit)
 import UIKit
@@ -7,7 +8,7 @@ import AppKit
 typealias PlatformImage = NSImage
 #endif
 
-enum BackgroundType: String, Codable {
+enum BackgroundType: String, Codable, Sendable {
     case general = "rpg_bg_wilderness"
     case village = "bg_village"
     case castle = "bg_castle"
@@ -24,7 +25,7 @@ enum BackgroundType: String, Codable {
 
 // MARK: - ASCII Magic Backdrop Modes & Looks (ascii-magic.com / ascii-magic-art)
 
-enum ASCIIBackgroundMode: String, CaseIterable, Identifiable {
+enum ASCIIBackgroundMode: String, CaseIterable, Identifiable, Sendable {
     case livingASCII = "living_ascii"
     case hybrid = "hybrid"
     case classic = "classic"
@@ -40,7 +41,7 @@ enum ASCIIBackgroundMode: String, CaseIterable, Identifiable {
     }
 }
 
-enum ASCIIBackgroundLook: String, CaseIterable, Identifiable {
+enum ASCIIBackgroundLook: String, CaseIterable, Identifiable, Sendable {
     case ascii = "ascii"
     case dots = "dots"
     case binary = "binary"
@@ -57,7 +58,7 @@ enum ASCIIBackgroundLook: String, CaseIterable, Identifiable {
         }
     }
 
-    func remap(character ch: Swift.Character) -> String {
+    nonisolated func remap(character ch: Swift.Character) -> String {
         guard ch != " " else { return " " }
         switch self {
         case .ascii:
@@ -107,12 +108,12 @@ enum ASCIIBackgroundLook: String, CaseIterable, Identifiable {
 
 // MARK: - Digitized ASCII Scene Models (Zero Per-Frame Allocation)
 
-private struct ASCIIPackPayload: Decodable {
+private nonisolated struct ASCIIPackPayload: Decodable, Sendable {
     let version: Int
     let scenes: [String: ASCIIRawScene]
 }
 
-private struct ASCIIRawScene: Decodable {
+private nonisolated struct ASCIIRawScene: Decodable, Sendable {
     let cols: Int
     let rows: Int
     let glyphs: [String]
@@ -120,13 +121,13 @@ private struct ASCIIRawScene: Decodable {
     let hotspots: [[Int]]
 }
 
-private struct ASCIIRGB {
+private struct ASCIIRGB: Sendable {
     let r: CGFloat
     let g: CGFloat
     let b: CGFloat
 }
 
-private struct ASCIIHotspot {
+private struct ASCIIHotspot: Sendable {
     let x: Int
     let y: Int
     let normX: CGFloat
@@ -137,7 +138,7 @@ private struct ASCIIHotspot {
     let phase: Double
 }
 
-private struct DecodedASCIIScene {
+private struct DecodedASCIIScene: Sendable {
     let cols: Int
     let rows: Int
     let glyphRows: [[Swift.Character]]
@@ -179,13 +180,15 @@ private struct StarSeed {
     let speed: Double
 }
 
-private struct ASCIITextureKey: Hashable {
+private struct ASCIITextureKey: Hashable, Sendable {
     let type: BackgroundType
     let look: ASCIIBackgroundLook
 }
 
 @MainActor
-private enum BackgroundAssetCache {
+private final class BackgroundAssetCache: ObservableObject {
+    static let shared = BackgroundAssetCache()
+
     static let stars: [StarSeed] = {
         (0..<36).map { i in
             let rx = ((i * 29) + 17) % 98 + 1
@@ -200,21 +203,26 @@ private enum BackgroundAssetCache {
         }
     }()
 
-    static var particleCache: [BackgroundType: [AmbientSeed]] = [:]
-    static var imageCache: [String: PlatformImage] = [:]
-    static var decodedScenes: [String: DecodedASCIIScene]? = nil
-    static var asciiTextureCache: [ASCIITextureKey: PlatformImage] = [:]
+    @Published private(set) var decodedScenes: [String: DecodedASCIIScene] = [:]
+    @Published private(set) var asciiTextureCache: [ASCIITextureKey: PlatformImage] = [:]
 
-    static func particles(for type: BackgroundType) -> [AmbientSeed] {
+    private var particleCache: [BackgroundType: [AmbientSeed]] = [:]
+    private var imageCache: [String: PlatformImage] = [:]
+    private var isLoadingScenes = false
+    private var pendingTextures = Set<ASCIITextureKey>()
+
+    private init() {}
+
+    func particles(for type: BackgroundType) -> [AmbientSeed] {
         if let cached = particleCache[type] {
             return cached
         }
-        let generated = makeParticles(for: type)
+        let generated = Self.makeParticles(for: type)
         particleCache[type] = generated
         return generated
     }
 
-    static func image(named name: String) -> PlatformImage? {
+    func image(named name: String) -> PlatformImage? {
         if let cached = imageCache[name] {
             return cached
         }
@@ -225,26 +233,64 @@ private enum BackgroundAssetCache {
         return nil
     }
 
-    static func asciiScene(for type: BackgroundType) -> DecodedASCIIScene? {
-        if decodedScenes == nil {
-            decodedScenes = loadAllDecodedScenes()
+    func asciiScene(for type: BackgroundType) -> DecodedASCIIScene? {
+        if let scene = decodedScenes[type.rawValue] {
+            return scene
         }
-        return decodedScenes?[type.rawValue]
+        ensureScenesLoaded()
+        return nil
     }
 
-    static func asciiTexture(for type: BackgroundType, look: ASCIIBackgroundLook) -> PlatformImage? {
+    func asciiTexture(for type: BackgroundType, look: ASCIIBackgroundLook) -> PlatformImage? {
         let key = ASCIITextureKey(type: type, look: look)
         if let cached = asciiTextureCache[key] {
             return cached
         }
-        guard let scene = asciiScene(for: type) else { return nil }
-        guard let rendered = renderASCIITexture(scene: scene, look: look) else { return nil }
-        asciiTextureCache[key] = rendered
-        return rendered
+        ensureTextureLoaded(for: key)
+        return nil
     }
 
-    private static func loadAllDecodedScenes() -> [String: DecodedASCIIScene] {
-        guard let url = Bundle.main.url(forResource: "rpg_ascii_backgrounds", withExtension: "json"),
+    private func ensureScenesLoaded() {
+        guard decodedScenes.isEmpty, !isLoadingScenes else { return }
+        isLoadingScenes = true
+        let jsonURL = Bundle.main.url(forResource: "rpg_ascii_backgrounds", withExtension: "json")
+        Task.detached(priority: .userInitiated) {
+            let loaded = Self.loadAllDecodedScenes(from: jsonURL)
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.decodedScenes = loaded
+                self.isLoadingScenes = false
+                let queued = self.pendingTextures
+                self.pendingTextures.removeAll()
+                for key in queued {
+                    self.ensureTextureLoaded(for: key)
+                }
+            }
+        }
+    }
+
+    private func ensureTextureLoaded(for key: ASCIITextureKey) {
+        if asciiTextureCache[key] != nil || pendingTextures.contains(key) { return }
+        guard let scene = decodedScenes[key.type.rawValue] else {
+            pendingTextures.insert(key)
+            ensureScenesLoaded()
+            return
+        }
+        pendingTextures.insert(key)
+        Task.detached(priority: .userInitiated) {
+            let rendered = Self.renderASCIITexture(scene: scene, look: key.look)
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.pendingTextures.remove(key)
+                if let rendered {
+                    self.asciiTextureCache[key] = rendered
+                }
+            }
+        }
+    }
+
+    nonisolated private static func loadAllDecodedScenes(from url: URL?) -> [String: DecodedASCIIScene] {
+        guard let url,
               let data = try? Data(contentsOf: url),
               let payload = try? JSONDecoder().decode(ASCIIPackPayload.self, from: data) else {
             return [:]
@@ -314,7 +360,7 @@ private enum BackgroundAssetCache {
         return result
     }
 
-    private static func hexNibble(_ ch: Swift.Character) -> Int {
+    nonisolated private static func hexNibble(_ ch: Swift.Character) -> Int {
         switch ch {
         case "0"..."9": return Int((ch.asciiValue ?? 48) - 48)
         case "a"..."f": return 10 + Int((ch.asciiValue ?? 97) - 97)
@@ -323,7 +369,7 @@ private enum BackgroundAssetCache {
         }
     }
 
-    private static func renderASCIITexture(scene: DecodedASCIIScene, look: ASCIIBackgroundLook) -> PlatformImage? {
+    nonisolated private static func renderASCIITexture(scene: DecodedASCIIScene, look: ASCIIBackgroundLook) -> PlatformImage? {
         #if canImport(UIKit)
         let cellW: CGFloat = 10.0
         let cellH: CGFloat = 17.0
@@ -339,6 +385,7 @@ private enum BackgroundAssetCache {
             UIColor(red: 0.031, green: 0.043, blue: 0.067, alpha: 1.0).setFill()
             ctx.fill(CGRect(origin: .zero, size: canvasSize))
 
+            var attrs: [NSAttributedString.Key: Any] = [.font: font]
             for y in 0..<min(scene.rows, scene.glyphRows.count) {
                 let gRow = scene.glyphRows[y]
                 let cRow = y < scene.rgbRows.count ? scene.rgbRows[y] : []
@@ -347,12 +394,9 @@ private enum BackgroundAssetCache {
                     if ch == " " { continue }
                     let rgb = x < cRow.count ? cRow[x] : ASCIIRGB(r: 0.2, g: 0.25, b: 0.35)
                     let text = look.remap(character: ch) as NSString
-                    let color = UIColor(red: rgb.r, green: rgb.g, blue: rgb.b, alpha: 0.96)
+                    attrs[.foregroundColor] = UIColor(red: rgb.r, green: rgb.g, blue: rgb.b, alpha: 0.96)
                     let point = CGPoint(x: CGFloat(x) * cellW + 0.5, y: CGFloat(y) * cellH)
-                    text.draw(at: point, withAttributes: [
-                        .font: font,
-                        .foregroundColor: color
-                    ])
+                    text.draw(at: point, withAttributes: attrs)
                 }
             }
         }
@@ -479,6 +523,7 @@ struct AnimatedBackgroundView: View {
     /// Set to `false` behind live camera feeds, dense shops, or leaderboards to save GPU/battery and maintain sharp readability.
     var isAnimated: Bool = true
 
+    @ObservedObject private var cache = BackgroundAssetCache.shared
     @AppStorage("rpg_ascii_bg_mode") private var storedModeRaw: String = ASCIIBackgroundMode.livingASCII.rawValue
     @AppStorage("rpg_ascii_bg_look") private var storedLookRaw: String = ASCIIBackgroundLook.ascii.rawValue
 
@@ -530,9 +575,9 @@ struct AnimatedBackgroundView: View {
                 if shouldRunTimeline {
                     CanvasAtmosphericLayer(
                         type: backgroundType,
-                        particles: BackgroundAssetCache.particles(for: backgroundType),
+                        particles: cache.particles(for: backgroundType),
                         stars: BackgroundAssetCache.stars,
-                        hotspots: activeMode == .classic ? [] : (BackgroundAssetCache.asciiScene(for: backgroundType)?.hotspots ?? []),
+                        hotspots: activeMode == .classic ? [] : (cache.asciiScene(for: backgroundType)?.hotspots ?? []),
                         look: activeLook,
                         enableASCIIAlive: activeMode != .classic,
                         time: time
@@ -553,7 +598,7 @@ struct AnimatedBackgroundView: View {
         let panY: CGFloat = animateParallax ? CGFloat(cos(time * 0.16) * 5.0) : 0
         let zoom: CGFloat = animateParallax ? CGFloat(1.06 + 0.012 * sin(time * 0.14)) : 1.03
 
-        if let uiImage = BackgroundAssetCache.image(named: backgroundType.rawValue) {
+        if let uiImage = cache.image(named: backgroundType.rawValue) {
             let artworkOpacity: Double = {
                 switch activeMode {
                 case .livingASCII: return 0.14
@@ -597,7 +642,7 @@ struct AnimatedBackgroundView: View {
         let panY: CGFloat = animateParallax ? CGFloat(cos(time * 0.16) * 5.0) : 0
         let zoom: CGFloat = animateParallax ? CGFloat(1.06 + 0.012 * sin(time * 0.14)) : 1.03
 
-        if let asciiImage = BackgroundAssetCache.asciiTexture(for: backgroundType, look: activeLook) {
+        if let asciiImage = cache.asciiTexture(for: backgroundType, look: activeLook) {
             Image(platformImage: asciiImage)
                 .resizable()
                 .aspectRatio(contentMode: .fill)

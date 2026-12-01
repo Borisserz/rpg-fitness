@@ -118,6 +118,9 @@
         }
       }
     },
+    "%@ portrait" : {
+
+    },
     "%@ SLAIN!" : {
       "localizations" : {
         "ru" : {
@@ -1246,6 +1249,9 @@
         }
       }
     },
+    "Add %@.html under Legal/ in the app bundle." : {
+
+    },
     "Add friends first from the Friends tab." : {
       "localizations" : {
         "ru" : {
@@ -1667,6 +1673,9 @@
           }
         }
       }
+    },
+    "ASCII BACKDROP (ASCII MAGIC)" : {
+
     },
     "Assassin's Shroud" : {
       "extractionState" : "stale",
@@ -3564,6 +3573,9 @@
           }
         }
       }
+    },
+    "Document unavailable" : {
+
     },
     "DONE" : {
       "localizations" : {

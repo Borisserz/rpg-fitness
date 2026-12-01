@@ -13,11 +13,11 @@ import json
 from pathlib import Path
 from typing import Dict, List, Tuple
 
-from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFont
+from PIL import Image, ImageDraw, ImageEnhance, ImageFont
 
-# Smooth micro-halftone ramp (shadows stay open/clean; highlights shimmer softly).
-# Characters intentionally exclude sticks (| / \ - ;) and heavy blobs (@ # %).
-LUMA_RAMP = "  .,:+*#"
+# Smooth typographic ASCII ramp (shadows stay open/clean; midtones and highlights show crisp ASCII glyphs).
+# Characters strictly exclude coarse sticks (| / \ - ;) and heavy blobs (@ %).
+LUMA_RAMP = "  .,:+*oO#"
 
 # Monospace cell proportions matching UIKit `monospacedSystemFont` aspect (~0.60).
 CELL_W = 8.0
@@ -66,12 +66,12 @@ def boost_color_for_oled(
     mx = max(r, g, b)
     if mx > 0:
         avg = (r + g + b) / 3.0
-        sat_boost = 1.18
+        sat_boost = 1.24
         r = clamp_byte(avg + (r - avg) * sat_boost)
         g = clamp_byte(avg + (g - avg) * sat_boost)
         b = clamp_byte(avg + (b - avg) * sat_boost)
 
-    scale = 0.62 + 0.50 * min(1.0, luma * 1.15)
+    scale = 0.72 + 0.42 * min(1.0, luma * 1.10)
     fr, fg, fb = floor_rgb
     nr = clamp_byte(max(fr * 0.45, r * scale))
     ng = clamp_byte(max(fg * 0.45, g * scale))
@@ -82,9 +82,9 @@ def boost_color_for_oled(
 def target_grid_for_aspect(img_w: int, img_h: int, base_rows: int) -> Tuple[int, int]:
     """Match rendered ASCII grid aspect `(cols * CELL_W) / (rows * CELL_H)` to source image `w / h`."""
     aspect = max(0.5, float(img_w) / max(1.0, float(img_h)))
-    rows = base_rows if aspect <= 1.2 else max(48, int(round(base_rows * 0.80)))
+    rows = base_rows if aspect <= 1.2 else max(42, int(round(base_rows * 0.80)))
     cols = int(round(rows * CELL_ASPECT * aspect))
-    cols = max(84, min(168, cols))
+    cols = max(72, min(144, cols))
     return cols, rows
 
 
@@ -133,12 +133,12 @@ def digitize_image(
             lu = min(1.0, max(0.0, (raw_lu - lo) / span)) ** 1.12
 
             # Keep deep shadow regions cleanly dark/transparent so foreground UI stays crisp.
-            if lu < 0.16:
+            if lu < 0.08:
                 g_chars.append(" ")
                 c_hex.append("000")
                 continue
 
-            mapped = (lu - 0.16) / 0.84
+            mapped = (lu - 0.08) / 0.92
             ramp_idx = 1 + int(round(mapped * (ramp_len - 1)))
             ramp_idx = max(1, min(ramp_len, ramp_idx))
             g_chars.append(LUMA_RAMP[ramp_idx])
@@ -174,15 +174,16 @@ def digitize_image(
     return entry, src
 
 
-def render_ascii_layer(entry: Dict[str, object], font_size: int = 12) -> Image.Image:
+def render_ascii_layer(entry: Dict[str, object], font_size: int = 13, transparent: bool = False) -> Image.Image:
     cols = int(entry["cols"])
     rows = int(entry["rows"])
     glyphs: List[str] = entry["glyphs"]  # type: ignore[assignment]
     colors: List[str] = entry["colors"]  # type: ignore[assignment]
 
-    cell_w = max(7, int(round(font_size * 0.64)))
-    cell_h = max(12, int(round(font_size * 1.08)))
-    img = Image.new("RGB", (cols * cell_w, rows * cell_h), (8, 10, 14))
+    cell_w = max(8, int(round(font_size * 0.64)))
+    cell_h = max(13, int(round(font_size * 1.15)))
+    bg = (0, 0, 0, 0) if transparent else (8, 10, 14, 255)
+    img = Image.new("RGBA", (cols * cell_w, rows * cell_h), bg)
     draw = ImageDraw.Draw(img)
 
     font = None
@@ -209,16 +210,15 @@ def render_ascii_layer(entry: Dict[str, object], font_size: int = 12) -> Image.I
             r = int(token[0], 16) * 17
             g = int(token[1], 16) * 17
             b = int(token[2], 16) * 17
-            draw.text((x * cell_w, py), ch, fill=(r, g, b), font=font)
+            draw.text((x * cell_w, py), ch, fill=(r, g, b, 240), font=font)
 
     return img
 
 
 def render_hybrid_preview(entry: Dict[str, object], src_rgb: Image.Image) -> Image.Image:
-    ascii_rgb = render_ascii_layer(entry, font_size=12)
-    base_resized = ImageEnhance.Brightness(src_rgb.resize(ascii_rgb.size, Image.Resampling.LANCZOS)).enhance(0.84)
-    ascii_scaled = ImageEnhance.Brightness(ascii_rgb).enhance(0.38)
-    return ImageChops.screen(base_resized, ascii_scaled)
+    ascii_rgba = render_ascii_layer(entry, font_size=13, transparent=True)
+    base_resized = ImageEnhance.Brightness(src_rgb.resize(ascii_rgba.size, Image.Resampling.LANCZOS)).enhance(0.42).convert("RGBA")
+    return Image.alpha_composite(base_resized, ascii_rgba).convert("RGB")
 
 
 def main() -> None:
@@ -233,7 +233,7 @@ def main() -> None:
         type=Path,
         default=Path("/Users/ilakazdan/Documents/rpg-fitness/rpg-tracker/rpg-tracker/Helpers/rpg_ascii_backgrounds.json"),
     )
-    parser.add_argument("--base-rows", type=int, default=68)
+    parser.add_argument("--base-rows", type=int, default=54)
     parser.add_argument("--preview-dir", type=Path, default=None)
     args = parser.parse_args()
 
@@ -251,11 +251,11 @@ def main() -> None:
         )
         if args.preview_dir is not None:
             render_hybrid_preview(entry, src_rgb).save(args.preview_dir / f"{name}_hybrid.png")
-            render_ascii_layer(entry).save(args.preview_dir / f"{name}_digital.png")
+            render_ascii_layer(entry, transparent=False).convert("RGB").save(args.preview_dir / f"{name}_digital.png")
 
     payload = {
-        "version": 2,
-        "generator": "ascii-magic-fine-halftone-v2",
+        "version": 3,
+        "generator": "ascii-magic-fine-ascii-v3",
         "scenes": scenes,
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)

@@ -30,8 +30,8 @@ struct PlayerProfileView: View {
     @State private var showDeleteStep1 = false
     @State private var showDeleteStep2 = false
 
-    @AppStorage("rpg_ascii_bg_mode_v2") private var asciiModeRaw: String = ASCIIBackgroundMode.hybrid.rawValue
-    @AppStorage("rpg_ascii_bg_look_v2") private var asciiLookRaw: String = ASCIIBackgroundLook.dots.rawValue
+    @AppStorage("rpg_ascii_bg_mode_v3") private var asciiModeRaw: String = ASCIIBackgroundMode.hybrid.rawValue
+    @AppStorage("rpg_ascii_bg_look_v3") private var asciiLookRaw: String = ASCIIBackgroundLook.ascii.rawValue
 
     init(character: Character) {
         // Direct observation of FirebaseService handles reactivity; signature kept for compatibility.
@@ -99,8 +99,8 @@ struct PlayerProfileView: View {
     private var asciiLookIndexBinding: Binding<Int> {
         Binding(
             get: {
-                let current = ASCIIBackgroundLook(rawValue: asciiLookRaw) ?? .dots
-                return ASCIIBackgroundLook.allCases.firstIndex(of: current) ?? 1
+                let current = ASCIIBackgroundLook(rawValue: asciiLookRaw) ?? .ascii
+                return ASCIIBackgroundLook.allCases.firstIndex(of: current) ?? 0
             },
             set: { idx in
                 guard ASCIIBackgroundLook.allCases.indices.contains(idx) else { return }

@@ -66,30 +66,29 @@ enum ASCIIBackgroundLook: String, CaseIterable, Identifiable, Sendable {
         case .dots:
             switch ch {
             case ".", ",": return "⠁"
-            case ":", ";": return "⠃"
-            case "-", "~": return "⠇"
-            case "=", "+": return "⠏"
-            case "*", "|", "/", "\\": return "⠟"
-            case "#", "%": return "⠿"
+            case ":": return "⠃"
+            case "+": return "⠇"
+            case "*": return "⠏"
+            case "o": return "⠟"
+            case "O", "#": return "⠿"
             case "@": return "⣿"
             default: return "⠏"
             }
         case .binary:
             switch ch {
-            case ".", ",", ":": return "·"
-            case ";", "-", "~", "=": return "0"
-            case "+", "*", "|", "/", "\\", "#", "%", "@": return "1"
+            case ".", ",": return "·"
+            case ":", "+": return "0"
+            case "*", "o", "O", "#": return "1"
             default: return "0"
             }
         case .runic:
             switch ch {
             case ".", ",": return "·"
-            case ":", ";": return ":"
-            case "-", "~": return "×"
-            case "=", "+": return "+"
-            case "|", "/", "\\": return "ᚱ"
+            case ":": return ":"
+            case "+": return "+"
             case "*": return "ᚦ"
-            case "#", "%": return "ᛟ"
+            case "o", "O": return "ᚱ"
+            case "#": return "ᛟ"
             case "@": return "✦"
             default: return "◈"
             }
@@ -378,17 +377,17 @@ private final class BackgroundAssetCache: ObservableObject {
     nonisolated private static func renderASCIITexture(scene: DecodedASCIIScene, look: ASCIIBackgroundLook) -> PlatformImage? {
         #if canImport(UIKit)
         let cellW: CGFloat = 10.0
-        let cellH: CGFloat = 17.0
+        let cellH: CGFloat = 16.0
         let canvasSize = CGSize(width: CGFloat(scene.cols) * cellW, height: CGFloat(scene.rows) * cellH)
         let format = UIGraphicsImageRendererFormat()
-        format.scale = 1.5
-        format.opaque = true
+        format.scale = 2.0
+        format.opaque = false
 
         let renderer = UIGraphicsImageRenderer(size: canvasSize, format: format)
-        let font = UIFont.monospacedSystemFont(ofSize: 13.5, weight: .semibold)
+        let font = UIFont.monospacedSystemFont(ofSize: 13.5, weight: .bold)
 
         return renderer.image { ctx in
-            UIColor(red: 0.031, green: 0.043, blue: 0.067, alpha: 1.0).setFill()
+            UIColor.clear.setFill()
             ctx.fill(CGRect(origin: .zero, size: canvasSize))
 
             var attrs: [NSAttributedString.Key: Any] = [.font: font]
@@ -530,8 +529,8 @@ struct AnimatedBackgroundView: View {
     var isAnimated: Bool = true
 
     @ObservedObject private var cache = BackgroundAssetCache.shared
-    @AppStorage("rpg_ascii_bg_mode_v2") private var storedModeRaw: String = ASCIIBackgroundMode.hybrid.rawValue
-    @AppStorage("rpg_ascii_bg_look_v2") private var storedLookRaw: String = ASCIIBackgroundLook.dots.rawValue
+    @AppStorage("rpg_ascii_bg_mode_v3") private var storedModeRaw: String = ASCIIBackgroundMode.hybrid.rawValue
+    @AppStorage("rpg_ascii_bg_look_v3") private var storedLookRaw: String = ASCIIBackgroundLook.ascii.rawValue
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -546,7 +545,7 @@ struct AnimatedBackgroundView: View {
     }
 
     private var activeLook: ASCIIBackgroundLook {
-        ASCIIBackgroundLook(rawValue: storedLookRaw) ?? .dots
+        ASCIIBackgroundLook(rawValue: storedLookRaw) ?? .ascii
     }
 
     private var shouldRunTimeline: Bool {
@@ -607,8 +606,8 @@ struct AnimatedBackgroundView: View {
         if let uiImage = cache.image(named: backgroundType.rawValue) {
             let artworkOpacity: Double = {
                 switch activeMode {
-                case .livingASCII: return 0.44
-                case .hybrid: return 0.86
+                case .livingASCII: return 0.20
+                case .hybrid: return 0.44
                 case .classic: return 1.0
                 }
             }()
@@ -655,8 +654,7 @@ struct AnimatedBackgroundView: View {
                 .frame(width: size.width, height: size.height)
                 .scaleEffect(zoom)
                 .offset(x: panX, y: panY)
-                .opacity(activeMode == .livingASCII ? 0.86 : 0.34)
-                .blendMode(activeMode == .hybrid ? .screen : .normal)
+                .opacity(activeMode == .livingASCII ? 0.95 : 0.90)
                 .clipped()
         }
     }

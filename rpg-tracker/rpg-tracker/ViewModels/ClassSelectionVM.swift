@@ -102,7 +102,10 @@ class ClassSelectionVM: ObservableObject {
                 } else if code == .invalidArgument {
                     self.errorMessage = "Use 2–18 letters or numbers. No links or slurs."
                 } else {
-                    self.errorMessage = "Failed to save your character. Please try again."
+                    self.errorMessage = FirebaseService.userFacingCallableError(
+                        error,
+                        fallback: "Failed to save your character. Please try again."
+                    )
                 }
                 self.showError = true
                 completion(false)

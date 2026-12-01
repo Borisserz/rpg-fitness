@@ -1,4 +1,5 @@
 import XCTest
+import FirebaseFunctions
 @testable import rpg_tracker
 
 @MainActor
@@ -186,5 +187,15 @@ final class FitRPGCoreTests: XCTestCase {
             XCTAssertEqual(vm.selectedWeapon?.classRestriction, cls)
             XCTAssertEqual(vm.selectedArmor?.classRestriction, cls)
         }
+    }
+
+    func testUserFacingCallableErrorSurfacesAppCheckInDebug() {
+        let err = NSError(
+            domain: FunctionsErrorDomain,
+            code: FunctionsErrorCode.unauthenticated.rawValue,
+            userInfo: [NSLocalizedDescriptionKey: "Unauthenticated"]
+        )
+        let msg = FirebaseService.userFacingCallableError(err, fallback: "Failed")
+        XCTAssertTrue(msg.contains("App Check"), "Expected explicit App Check message in DEBUG, got: \(msg)")
     }
 }

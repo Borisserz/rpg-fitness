@@ -10,7 +10,7 @@ struct CameraTrackingView: View {
     @State private var workoutCompletionRewards: (xp: Int, gold: Int)? = nil
     @State private var sharePayload: RPGShareCardPayload? = nil
 
-    @State private var combatEffects: [CombatSpellEffect] = []
+    @StateObject private var vfxFeed = ORFXStrikeFeed()
     @State private var hitShakeTrigger: Int = 0
     @State private var activeDebuff: CharacterClass? = nil
     @State private var debuffTask: Task<Void, Never>? = nil
@@ -66,11 +66,17 @@ struct CameraTrackingView: View {
             if !isWorkoutStarted {
                 preWorkoutCampView
             } else {
-                GeometryReader { geo in
+                ZStack {
+                    GeometryReader { geo in
+                        if isInCombatSession {
+                            combatLayout(geo: geo)
+                        } else {
+                            freeWorkoutLayout(geo: geo)
+                        }
+                    }
+
                     if isInCombatSession {
-                        combatLayout(geo: geo)
-                    } else {
-                        freeWorkoutLayout(geo: geo)
+                        ORFXCombatOverlay(strikes: vfxFeed.strikes)
                     }
                 }
             }
@@ -81,6 +87,7 @@ struct CameraTrackingView: View {
         }
         .hideNavigationBar()
         .onAppear {
+            vfxFeed.warmUp(for: viewModel.selectedClass)
             if FirebaseService.shared.activeBattle != nil || viewModel.bossMaxHP > 0 {
                 isWorkoutStarted = true
             }
@@ -129,19 +136,12 @@ struct CameraTrackingView: View {
                 activeDebuff = nil
             }
 
-            let offsetSeed = CGFloat(((newVal * 73) % 180) - 90)
-            let newEffect = CombatSpellEffect(
-                type: viewModel.selectedClass,
-                startPoint: CGPoint(x: 190 + offsetSeed, y: 600),
-                endPoint: CGPoint(x: 185, y: 140)
+            let isCrit = (newVal % 5) == 0 || viewModel.activeCombo >= 1.5
+            vfxFeed.firePlayerAttack(
+                characterClass: viewModel.selectedClass,
+                isCritical: isCrit,
+                seed: newVal
             )
-            withAnimation {
-                combatEffects.append(newEffect)
-            }
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(1))
-                combatEffects.removeAll(where: { $0.id == newEffect.id })
-            }
         }
         .sensoryFeedback(.increase, trigger: viewModel.repCount)
         .sheet(item: $sharePayload) { payload in
@@ -367,10 +367,6 @@ struct CameraTrackingView: View {
                         }
 
                         Spacer()
-                    }
-
-                    ForEach(combatEffects) { effect in
-                        SpellEffectView(effect: effect)
                     }
 
                     // Top Navigation Overlay
@@ -818,93 +814,7 @@ struct ButtonToggleStyle: ToggleStyle {
     }
 }
 
-// MARK: - Spell Combat Animation Models & Shapes
-
-struct CombatSpellEffect: Identifiable {
-    let id = UUID()
-    let type: CharacterClass
-    let startPoint: CGPoint
-    let endPoint: CGPoint
-}
-
-struct SpellEffectView: View {
-    let effect: CombatSpellEffect
-    @State private var progress: CGFloat = 0.0
-    @State private var opacity: Double = 1.0
-
-    var body: some View {
-        GeometryReader { _ in
-            let curX = effect.startPoint.x + (effect.endPoint.x - effect.startPoint.x) * progress
-            let curY = effect.startPoint.y + (effect.endPoint.y - effect.startPoint.y) * progress
-
-            let dx = effect.endPoint.x - effect.startPoint.x
-            let dy = effect.endPoint.y - effect.startPoint.y
-            let angle = atan2(dy, dx) * 180 / .pi + 90
-
-            ZStack {
-                switch effect.type {
-                case .mage:
-                    ZStack {
-                        Circle()
-                            .fill(RadialGradient(colors: [.white, .yellow, .orange, .red, .clear], center: .center, startRadius: 2, endRadius: 24))
-                            .frame(width: 48, height: 48)
-                        Image(systemName: "flame.fill")
-                            .font(.system(size: 24))
-                            .foregroundStyle(.white)
-                    }
-                    .rotationEffect(.degrees(Double(progress) * 360))
-                    .position(x: curX, y: curY)
-                    .opacity(opacity)
-
-                case .archer:
-                    ArrowProjectileShape()
-                        .fill(LinearGradient(colors: [.white, Theme.archerColor, .cyan], startPoint: .top, endPoint: .bottom))
-                        .frame(width: 14, height: 42)
-                        .rotationEffect(.degrees(angle))
-                        .position(x: curX, y: curY)
-                        .opacity(opacity)
-
-                case .swordsman:
-                    SlashEffectShape()
-                        .stroke(
-                            LinearGradient(colors: [.white, Theme.swordsmanColor, .red], startPoint: .leading, endPoint: .trailing),
-                            style: StrokeStyle(lineWidth: 6, lineCap: .round)
-                        )
-                        .frame(width: 90, height: 90)
-                        .scaleEffect(0.4 + progress * 1.2)
-                        .rotationEffect(.degrees(progress > 0.5 ? 25 : -45))
-                        .position(x: effect.endPoint.x, y: effect.endPoint.y)
-                        .opacity(opacity)
-
-                case .healer:
-                    ZStack {
-                        Circle()
-                            .stroke(Theme.healerColor, lineWidth: 3)
-                            .frame(width: 30 + progress * 40, height: 30 + progress * 40)
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 28))
-                            .foregroundStyle(.yellow)
-                    }
-                    .position(x: curX, y: curY)
-                    .opacity(opacity)
-                }
-            }
-            .onAppear {
-                withAnimation(.easeIn(duration: 0.45)) {
-                    progress = 1.0
-                }
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(450))
-                    withAnimation(.easeOut(duration: 0.25)) {
-                        opacity = 0.0
-                    }
-                }
-            }
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-    }
-}
+// MARK: - Spell Combat Animation Shapes
 
 struct ArrowProjectileShape: Shape {
     func path(in rect: CGRect) -> Path {

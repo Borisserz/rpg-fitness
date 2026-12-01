@@ -26,6 +26,9 @@ struct PlayerProfileView: View {
     @State private var showDeleteStep1 = false
     @State private var showDeleteStep2 = false
 
+    @AppStorage("rpg_ascii_bg_mode") private var asciiModeRaw: String = ASCIIBackgroundMode.livingASCII.rawValue
+    @AppStorage("rpg_ascii_bg_look") private var asciiLookRaw: String = ASCIIBackgroundLook.ascii.rawValue
+
     init(character: Character) {
         // Direct observation of FirebaseService handles reactivity; signature kept for compatibility.
     }
@@ -76,9 +79,38 @@ struct PlayerProfileView: View {
         )
     }
 
+    private var asciiModeIndexBinding: Binding<Int> {
+        Binding(
+            get: {
+                let current = ASCIIBackgroundMode(rawValue: asciiModeRaw) ?? .livingASCII
+                return ASCIIBackgroundMode.allCases.firstIndex(of: current) ?? 0
+            },
+            set: { idx in
+                guard ASCIIBackgroundMode.allCases.indices.contains(idx) else { return }
+                asciiModeRaw = ASCIIBackgroundMode.allCases[idx].rawValue
+            }
+        )
+    }
+
+    private var asciiLookIndexBinding: Binding<Int> {
+        Binding(
+            get: {
+                let current = ASCIIBackgroundLook(rawValue: asciiLookRaw) ?? .ascii
+                return ASCIIBackgroundLook.allCases.firstIndex(of: current) ?? 0
+            },
+            set: { idx in
+                guard ASCIIBackgroundLook.allCases.indices.contains(idx) else { return }
+                asciiLookRaw = ASCIIBackgroundLook.allCases[idx].rawValue
+            }
+        )
+    }
+
     var body: some View {
         ZStack {
-            AnimatedBackgroundView(backgroundType: .clanHall, isAnimated: false)
+            AnimatedBackgroundView(
+                backgroundType: .clanHall,
+                isAnimated: asciiModeRaw != ASCIIBackgroundMode.classic.rawValue
+            )
 
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 24) {
@@ -124,13 +156,12 @@ struct PlayerProfileView: View {
                     VStack(spacing: 16) {
                         Button(action: { showAvatarSelector = true }) {
                             ZStack {
-                                RadialGradient(
-                                    colors: [Theme.kingdomGold.opacity(0.26), Color.clear],
-                                    center: .center,
-                                    startRadius: 0,
-                                    endRadius: 68
+                                UbernaturalOrbitalAura(
+                                    primaryColor: character.selectedClass.themeColor,
+                                    secondaryColor: Theme.kingdomGoldBright,
+                                    diameter: 112,
+                                    lineWidth: 1.8
                                 )
-                                .frame(width: 136, height: 136)
 
                                 ZStack(alignment: .bottomTrailing) {
                                     ZStack {
@@ -278,7 +309,10 @@ struct PlayerProfileView: View {
                         }
                     }
                     .royalCard(cornerRadius: 22, padding: 20, accentColor: Theme.kingdomGold)
+                    .uberSheen(cornerRadius: 22, color: Theme.kingdomGoldBright, period: 6.0)
                     .padding(.horizontal)
+                    .uberEntrance(index: 0)
+                    .uberScrollDepth()
 
                     // Equipped Gear Card (Royal Guild Vault)
                     VStack(alignment: .leading, spacing: 12) {
@@ -498,6 +532,36 @@ struct PlayerProfileView: View {
                         )
                     }
                     .padding(.horizontal)
+                    .uberEntrance(index: 4)
+                    .uberScrollDepth()
+
+                    // ASCII Magic Backdrop Style
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 6) {
+                            UbernaturalPulseBeacon(color: Theme.cyan, size: 6)
+                            Text("ASCII BACKDROP (ASCII MAGIC)")
+                                .font(.system(.caption, design: .monospaced).weight(.bold))
+                                .foregroundStyle(Theme.textSecondary)
+                                .tracking(1)
+                        }
+
+                        PillSegmentPicker(
+                            selection: asciiModeIndexBinding,
+                            items: ASCIIBackgroundMode.allCases.map(\.title),
+                            accentColor: Theme.cyan
+                        )
+
+                        if asciiModeRaw != ASCIIBackgroundMode.classic.rawValue {
+                            PillSegmentPicker(
+                                selection: asciiLookIndexBinding,
+                                items: ASCIIBackgroundLook.allCases.map(\.title),
+                                accentColor: Theme.mossBright
+                            )
+                        }
+                    }
+                    .padding(.horizontal)
+                    .uberEntrance(index: 5)
+                    .uberScrollDepth()
 
                     // Achievements
                     VStack(alignment: .leading, spacing: 14) {

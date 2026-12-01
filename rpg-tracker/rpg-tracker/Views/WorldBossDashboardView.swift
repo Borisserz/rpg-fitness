@@ -18,9 +18,7 @@ struct WorldBossDashboardView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 6) {
-                                Circle()
-                                    .fill(Theme.danger)
-                                    .frame(width: 8, height: 8)
+                                UbernaturalPulseBeacon(color: Theme.danger, size: 7)
                                 Text("GLOBAL SERVER RAID")
                                     .font(.system(size: 11, weight: .black, design: .monospaced))
                                     .foregroundStyle(Theme.danger)
@@ -46,6 +44,7 @@ struct WorldBossDashboardView: View {
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, 18)
+                    .uberEntrance(index: 0, offsetY: 10)
 
                     if let boss = firebaseService.activeWorldBoss {
                         if boss.isActive {
@@ -128,16 +127,12 @@ struct WorldBossDashboardView: View {
         VStack(spacing: 18) {
             VStack(spacing: 18) {
                 ZStack {
-                    Circle()
-                        .fill(
-                            RadialGradient(
-                                colors: [Theme.danger.opacity(0.28), Color.clear],
-                                center: .center,
-                                startRadius: 20,
-                                endRadius: 96
-                            )
-                        )
-                        .frame(width: 192, height: 192)
+                    UbernaturalOrbitalAura(
+                        primaryColor: Theme.danger,
+                        secondaryColor: Theme.kingdomGoldBright,
+                        diameter: 168,
+                        lineWidth: 2.2
+                    )
 
                     Image(template.avatarName)
                         .resizable()
@@ -177,6 +172,7 @@ struct WorldBossDashboardView: View {
                             .font(.system(size: 11, weight: .bold, design: .monospaced))
                             .foregroundStyle(Theme.textPrimary)
                             .monospacedDigit()
+                            .contentTransition(.numericText())
                     }
 
                     CombatHealthBarView(
@@ -210,8 +206,11 @@ struct WorldBossDashboardView: View {
                 RoyalSheenOverlay(cornerRadius: 24, ambientPeriodSeconds: 3.6)
             }
             .padding(.horizontal, 20)
+            .uberEntrance(index: 1)
+            .uberScrollDepth()
 
             leaderboardView(boss: boss)
+                .uberEntrance(index: 2)
         }
     }
 
@@ -332,6 +331,8 @@ struct WorldBossDashboardView: View {
                         }
                         .tavernCard(cornerRadius: 16, padding: 12, accentColor: index == 0 ? Theme.kingdomGold : nil, showMoss: false)
                         .padding(.horizontal, 20)
+                        .uberEntrance(index: min(index + 2, 7))
+                        .uberScrollDepth()
                     }
                 }
             }

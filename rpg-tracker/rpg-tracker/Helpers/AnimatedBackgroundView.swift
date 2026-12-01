@@ -22,7 +22,130 @@ enum BackgroundType: String, Codable {
     case shop = "bg_shop"
 }
 
-// MARK: - Static Seed & Artwork Caches (Zero Per-Frame Allocation)
+// MARK: - ASCII Magic Backdrop Modes & Looks (ascii-magic.com / ascii-magic-art)
+
+enum ASCIIBackgroundMode: String, CaseIterable, Identifiable {
+    case livingASCII = "living_ascii"
+    case hybrid = "hybrid"
+    case classic = "classic"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .livingASCII: return "ASCII"
+        case .hybrid: return "Hybrid"
+        case .classic: return "Art"
+        }
+    }
+}
+
+enum ASCIIBackgroundLook: String, CaseIterable, Identifiable {
+    case ascii = "ascii"
+    case dots = "dots"
+    case binary = "binary"
+    case runic = "runic"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .ascii: return "ASCII"
+        case .dots: return "Dots"
+        case .binary: return "Binary"
+        case .runic: return "Runic"
+        }
+    }
+
+    func remap(character ch: Swift.Character) -> String {
+        guard ch != " " else { return " " }
+        switch self {
+        case .ascii:
+            return String(ch)
+        case .dots:
+            switch ch {
+            case ".", ",": return "⠁"
+            case ":", ";": return "⠃"
+            case "-", "~": return "⠇"
+            case "=", "+": return "⠏"
+            case "*", "|", "/", "\\": return "⠟"
+            case "#", "%": return "⠿"
+            case "@": return "⣿"
+            default: return "⠏"
+            }
+        case .binary:
+            switch ch {
+            case ".", ",", ":": return "·"
+            case ";", "-", "~", "=": return "0"
+            case "+", "*", "|", "/", "\\", "#", "%", "@": return "1"
+            default: return "0"
+            }
+        case .runic:
+            switch ch {
+            case ".", ",": return "·"
+            case ":", ";": return ":"
+            case "-", "~": return "×"
+            case "=", "+": return "+"
+            case "|", "/", "\\": return "ᚱ"
+            case "*": return "ᚦ"
+            case "#", "%": return "ᛟ"
+            case "@": return "✦"
+            default: return "◈"
+            }
+        }
+    }
+
+    var pulseGlyphs: [String] {
+        switch self {
+        case .ascii: return ["*", "+", ":", "·", "~", "#"]
+        case .dots: return ["⣿", "⠿", "⠟", "⠏", "⠇", "⠃"]
+        case .binary: return ["1", "0", "1", "·", "0", "1"]
+        case .runic: return ["✦", "◈", "ᛟ", "ᚱ", "+", "·"]
+        }
+    }
+}
+
+// MARK: - Digitized ASCII Scene Models (Zero Per-Frame Allocation)
+
+private struct ASCIIPackPayload: Decodable {
+    let version: Int
+    let scenes: [String: ASCIIRawScene]
+}
+
+private struct ASCIIRawScene: Decodable {
+    let cols: Int
+    let rows: Int
+    let glyphs: [String]
+    let colors: [String]
+    let hotspots: [[Int]]
+}
+
+private struct ASCIIRGB {
+    let r: CGFloat
+    let g: CGFloat
+    let b: CGFloat
+}
+
+private struct ASCIIHotspot {
+    let x: Int
+    let y: Int
+    let normX: CGFloat
+    let normY: CGFloat
+    let intensity: Double
+    let baseChar: Swift.Character
+    let color: Color
+    let phase: Double
+}
+
+private struct DecodedASCIIScene {
+    let cols: Int
+    let rows: Int
+    let glyphRows: [[Swift.Character]]
+    let rgbRows: [[ASCIIRGB]]
+    let hotspots: [ASCIIHotspot]
+}
+
+// MARK: - Static Seed, JSON & Texture Caches
 
 private struct AmbientSeed {
     let index: Int
@@ -56,6 +179,11 @@ private struct StarSeed {
     let speed: Double
 }
 
+private struct ASCIITextureKey: Hashable {
+    let type: BackgroundType
+    let look: ASCIIBackgroundLook
+}
+
 @MainActor
 private enum BackgroundAssetCache {
     static let stars: [StarSeed] = {
@@ -74,6 +202,8 @@ private enum BackgroundAssetCache {
 
     static var particleCache: [BackgroundType: [AmbientSeed]] = [:]
     static var imageCache: [String: PlatformImage] = [:]
+    static var decodedScenes: [String: DecodedASCIIScene]? = nil
+    static var asciiTextureCache: [ASCIITextureKey: PlatformImage] = [:]
 
     static func particles(for type: BackgroundType) -> [AmbientSeed] {
         if let cached = particleCache[type] {
@@ -93,6 +223,142 @@ private enum BackgroundAssetCache {
             return loaded
         }
         return nil
+    }
+
+    static func asciiScene(for type: BackgroundType) -> DecodedASCIIScene? {
+        if decodedScenes == nil {
+            decodedScenes = loadAllDecodedScenes()
+        }
+        return decodedScenes?[type.rawValue]
+    }
+
+    static func asciiTexture(for type: BackgroundType, look: ASCIIBackgroundLook) -> PlatformImage? {
+        let key = ASCIITextureKey(type: type, look: look)
+        if let cached = asciiTextureCache[key] {
+            return cached
+        }
+        guard let scene = asciiScene(for: type) else { return nil }
+        guard let rendered = renderASCIITexture(scene: scene, look: look) else { return nil }
+        asciiTextureCache[key] = rendered
+        return rendered
+    }
+
+    private static func loadAllDecodedScenes() -> [String: DecodedASCIIScene] {
+        guard let url = Bundle.main.url(forResource: "rpg_ascii_backgrounds", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let payload = try? JSONDecoder().decode(ASCIIPackPayload.self, from: data) else {
+            return [:]
+        }
+
+        var result: [String: DecodedASCIIScene] = [:]
+        result.reserveCapacity(payload.scenes.count)
+
+        for (key, raw) in payload.scenes {
+            let glyphRows: [[Swift.Character]] = raw.glyphs.map { Array($0) }
+            let rgbRows: [[ASCIIRGB]] = raw.colors.map { hexLine in
+                let chars: [Swift.Character] = Array(hexLine)
+                var rowColors: [ASCIIRGB] = []
+                rowColors.reserveCapacity(raw.cols)
+                var idx = 0
+                while idx + 2 < chars.count {
+                    let r = CGFloat(hexNibble(chars[idx])) / 15.0
+                    let g = CGFloat(hexNibble(chars[idx + 1])) / 15.0
+                    let b = CGFloat(hexNibble(chars[idx + 2])) / 15.0
+                    rowColors.append(ASCIIRGB(r: r, g: g, b: b))
+                    idx += 3
+                }
+                while rowColors.count < raw.cols {
+                    rowColors.append(ASCIIRGB(r: 0.1, g: 0.14, b: 0.2))
+                }
+                return rowColors
+            }
+
+            var hotspots: [ASCIIHotspot] = []
+            hotspots.reserveCapacity(raw.hotspots.count)
+            for (hIdx, item) in raw.hotspots.enumerated() where item.count >= 3 {
+                let x = max(0, min(raw.cols - 1, item[0]))
+                let y = max(0, min(raw.rows - 1, item[1]))
+                let intensity = Double(max(1, min(9, item[2]))) / 9.0
+                let baseChar: Swift.Character = (y < glyphRows.count && x < glyphRows[y].count) ? glyphRows[y][x] : "*"
+                let rgb = (y < rgbRows.count && x < rgbRows[y].count) ? rgbRows[y][x] : ASCIIRGB(r: 0.9, g: 0.8, b: 0.5)
+                let color = Color(
+                    .sRGB,
+                    red: Double(min(1.0, rgb.r * 1.15)),
+                    green: Double(min(1.0, rgb.g * 1.15)),
+                    blue: Double(min(1.0, rgb.b * 1.15)),
+                    opacity: 1.0
+                )
+                hotspots.append(
+                    ASCIIHotspot(
+                        x: x,
+                        y: y,
+                        normX: (CGFloat(x) + 0.5) / CGFloat(max(1, raw.cols)),
+                        normY: (CGFloat(y) + 0.5) / CGFloat(max(1, raw.rows)),
+                        intensity: intensity,
+                        baseChar: baseChar,
+                        color: color,
+                        phase: Double(hIdx) * 0.41
+                    )
+                )
+            }
+
+            result[key] = DecodedASCIIScene(
+                cols: raw.cols,
+                rows: raw.rows,
+                glyphRows: glyphRows,
+                rgbRows: rgbRows,
+                hotspots: hotspots
+            )
+        }
+
+        return result
+    }
+
+    private static func hexNibble(_ ch: Swift.Character) -> Int {
+        switch ch {
+        case "0"..."9": return Int((ch.asciiValue ?? 48) - 48)
+        case "a"..."f": return 10 + Int((ch.asciiValue ?? 97) - 97)
+        case "A"..."F": return 10 + Int((ch.asciiValue ?? 65) - 65)
+        default: return 1
+        }
+    }
+
+    private static func renderASCIITexture(scene: DecodedASCIIScene, look: ASCIIBackgroundLook) -> PlatformImage? {
+        #if canImport(UIKit)
+        let cellW: CGFloat = 10.0
+        let cellH: CGFloat = 17.0
+        let canvasSize = CGSize(width: CGFloat(scene.cols) * cellW, height: CGFloat(scene.rows) * cellH)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.5
+        format.opaque = true
+
+        let renderer = UIGraphicsImageRenderer(size: canvasSize, format: format)
+        let font = UIFont.monospacedSystemFont(ofSize: 13.5, weight: .semibold)
+
+        return renderer.image { ctx in
+            UIColor(red: 0.031, green: 0.043, blue: 0.067, alpha: 1.0).setFill()
+            ctx.fill(CGRect(origin: .zero, size: canvasSize))
+
+            for y in 0..<min(scene.rows, scene.glyphRows.count) {
+                let gRow = scene.glyphRows[y]
+                let cRow = y < scene.rgbRows.count ? scene.rgbRows[y] : []
+                for x in 0..<min(scene.cols, gRow.count) {
+                    let ch = gRow[x]
+                    if ch == " " { continue }
+                    let rgb = x < cRow.count ? cRow[x] : ASCIIRGB(r: 0.2, g: 0.25, b: 0.35)
+                    let text = look.remap(character: ch) as NSString
+                    let color = UIColor(red: rgb.r, green: rgb.g, blue: rgb.b, alpha: 0.96)
+                    let point = CGPoint(x: CGFloat(x) * cellW + 0.5, y: CGFloat(y) * cellH)
+                    text.draw(at: point, withAttributes: [
+                        .font: font,
+                        .foregroundColor: color
+                    ])
+                }
+            }
+        }
+        #else
+        return nil
+        #endif
     }
 
     private static func makeParticles(for type: BackgroundType) -> [AmbientSeed] {
@@ -213,12 +479,23 @@ struct AnimatedBackgroundView: View {
     /// Set to `false` behind live camera feeds, dense shops, or leaderboards to save GPU/battery and maintain sharp readability.
     var isAnimated: Bool = true
 
+    @AppStorage("rpg_ascii_bg_mode") private var storedModeRaw: String = ASCIIBackgroundMode.livingASCII.rawValue
+    @AppStorage("rpg_ascii_bg_look") private var storedLookRaw: String = ASCIIBackgroundLook.ascii.rawValue
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
     init(backgroundType: BackgroundType = .general, isAnimated: Bool = true) {
         self.backgroundType = backgroundType
         self.isAnimated = isAnimated
+    }
+
+    private var activeMode: ASCIIBackgroundMode {
+        ASCIIBackgroundMode(rawValue: storedModeRaw) ?? .livingASCII
+    }
+
+    private var activeLook: ASCIIBackgroundLook {
+        ASCIIBackgroundLook(rawValue: storedLookRaw) ?? .ascii
     }
 
     private var shouldRunTimeline: Bool {
@@ -246,11 +523,18 @@ struct AnimatedBackgroundView: View {
             ZStack {
                 baseArtworkLayer(size: geo.size, time: time)
 
+                if activeMode != .classic {
+                    digitizedASCIILayer(size: geo.size, time: time)
+                }
+
                 if shouldRunTimeline {
                     CanvasAtmosphericLayer(
                         type: backgroundType,
                         particles: BackgroundAssetCache.particles(for: backgroundType),
                         stars: BackgroundAssetCache.stars,
+                        hotspots: activeMode == .classic ? [] : (BackgroundAssetCache.asciiScene(for: backgroundType)?.hotspots ?? []),
+                        look: activeLook,
+                        enableASCIIAlive: activeMode != .classic,
                         time: time
                     )
                 }
@@ -270,13 +554,25 @@ struct AnimatedBackgroundView: View {
         let zoom: CGFloat = animateParallax ? CGFloat(1.06 + 0.012 * sin(time * 0.14)) : 1.03
 
         if let uiImage = BackgroundAssetCache.image(named: backgroundType.rawValue) {
-            Image(platformImage: uiImage)
-                .resizable()
-                .aspectRatio(contentMode: .fill)
-                .frame(width: size.width, height: size.height)
-                .scaleEffect(zoom)
-                .offset(x: panX, y: panY)
-                .clipped()
+            let artworkOpacity: Double = {
+                switch activeMode {
+                case .livingASCII: return 0.14
+                case .hybrid: return 0.56
+                case .classic: return 1.0
+                }
+            }()
+
+            ZStack {
+                Theme.background
+                Image(platformImage: uiImage)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: size.width, height: size.height)
+                    .scaleEffect(zoom)
+                    .offset(x: panX, y: panY)
+                    .opacity(artworkOpacity)
+                    .clipped()
+            }
         } else {
             ZStack {
                 Theme.background
@@ -294,14 +590,34 @@ struct AnimatedBackgroundView: View {
         }
     }
 
+    @ViewBuilder
+    private func digitizedASCIILayer(size: CGSize, time: TimeInterval) -> some View {
+        let animateParallax = shouldRunTimeline
+        let panX: CGFloat = animateParallax ? CGFloat(sin(time * 0.21) * 7.0) : 0
+        let panY: CGFloat = animateParallax ? CGFloat(cos(time * 0.16) * 5.0) : 0
+        let zoom: CGFloat = animateParallax ? CGFloat(1.06 + 0.012 * sin(time * 0.14)) : 1.03
+
+        if let asciiImage = BackgroundAssetCache.asciiTexture(for: backgroundType, look: activeLook) {
+            Image(platformImage: asciiImage)
+                .resizable()
+                .aspectRatio(contentMode: .fill)
+                .frame(width: size.width, height: size.height)
+                .scaleEffect(zoom)
+                .offset(x: panX, y: panY)
+                .opacity(activeMode == .livingASCII ? 0.94 : 0.72)
+                .blendMode(activeMode == .hybrid ? .screen : .normal)
+                .clipped()
+        }
+    }
+
     private var readabilityOverlay: some View {
         ZStack {
             LinearGradient(
                 colors: [
-                    Color.black.opacity(0.62),
-                    Color.black.opacity(0.24),
-                    Color.black.opacity(0.36),
-                    Color.black.opacity(0.74)
+                    Color.black.opacity(activeMode == .livingASCII ? 0.52 : 0.62),
+                    Color.black.opacity(activeMode == .livingASCII ? 0.18 : 0.24),
+                    Color.black.opacity(activeMode == .livingASCII ? 0.30 : 0.36),
+                    Color.black.opacity(activeMode == .livingASCII ? 0.70 : 0.74)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -362,20 +678,95 @@ extension View {
     }
 }
 
-// MARK: - Lightweight Atmospheric Canvas (No Heavy Filters / No Per-Frame Shadow Passes)
+// MARK: - Lightweight Living ASCII + Atmospheric Canvas (Zero Per-Frame Shadow Passes)
 
 private struct CanvasAtmosphericLayer: View {
     let type: BackgroundType
     let particles: [AmbientSeed]
     let stars: [StarSeed]
+    let hotspots: [ASCIIHotspot]
+    let look: ASCIIBackgroundLook
+    let enableASCIIAlive: Bool
     let time: TimeInterval
 
     var body: some View {
         Canvas { context, canvasSize in
             drawSceneAtmosphere(in: &context, size: canvasSize, time: time)
+            if enableASCIIAlive && !hotspots.isEmpty {
+                drawLivingASCIIHotspots(in: &context, size: canvasSize, time: time)
+                drawCRTScanSweep(in: &context, size: canvasSize, time: time)
+            }
             drawParticles(in: &context, size: canvasSize, time: time)
         }
         .ignoresSafeArea()
+    }
+
+    private func drawLivingASCIIHotspots(in context: inout GraphicsContext, size: CGSize, time: TimeInterval) {
+        let pulseGlyphs = look.pulseGlyphs
+        let panX = CGFloat(sin(time * 0.21) * 7.0)
+        let panY = CGFloat(cos(time * 0.16) * 5.0)
+        let waveFront = (time * 0.22).truncatingRemainder(dividingBy: 1.4) - 0.2
+
+        for (index, spot) in hotspots.enumerated() {
+            // Directional wave sweep synchronized with biome mood
+            let waveCoord: Double = {
+                switch type {
+                case .clanHall, .shop, .castle:
+                    return Double(spot.normX * 0.55 + spot.normY * 0.45)
+                case .arena, .tavern:
+                    return Double(1.0 - spot.normY)
+                default:
+                    return Double(spot.normX)
+                }
+            }()
+
+            let dist = abs(waveCoord - waveFront)
+            let waveBoost = max(0.0, 1.0 - dist * 5.5)
+            let shimmer = 0.5 + 0.5 * sin(time * (2.1 + spot.intensity * 1.4) + spot.phase)
+            let activation = shimmer * 0.55 + waveBoost * 0.65
+
+            // Only paint currently energized glyphs so CPU stays under ~70 draws per frame
+            guard activation > 0.62 else { continue }
+
+            let gx = spot.normX * size.width + panX
+            let gy = spot.normY * size.height + panY
+
+            let glyphStep = Int((time * 4.0 + spot.phase * 3.0).rounded(.down))
+            let symbol = waveBoost > 0.35
+                ? pulseGlyphs[abs(glyphStep + index) % pulseGlyphs.count]
+                : look.remap(character: spot.baseChar)
+
+            let alpha = min(0.95, 0.28 + activation * 0.58 * spot.intensity)
+            let text = Text(symbol)
+                .font(.system(size: waveBoost > 0.4 ? 13 : 11.5, weight: .bold, design: .monospaced))
+                .foregroundColor(spot.color.opacity(alpha))
+
+            context.draw(text, at: CGPoint(x: gx, y: gy), anchor: .center)
+        }
+    }
+
+    private func drawCRTScanSweep(in context: inout GraphicsContext, size: CGSize, time: TimeInterval) {
+        // Subtle CRT scan band sweeping smoothly across the digitized canvas
+        let sweepFrac = CGFloat((time * 0.11).truncatingRemainder(dividingBy: 1.25) - 0.125)
+        let sweepY = sweepFrac * size.height
+        let bandRect = CGRect(x: 0, y: sweepY - 34, width: size.width, height: 68)
+
+        let bandColor: Color = {
+            switch type.biome {
+            case .tavernMoss: return Theme.mossBright
+            case .royalKingdom: return Theme.kingdomGoldBright
+            case .combatObsidian: return Theme.danger
+            }
+        }()
+
+        context.fill(
+            Path(bandRect),
+            with: .linearGradient(
+                Gradient(colors: [Color.clear, bandColor.opacity(0.055), Color.clear]),
+                startPoint: CGPoint(x: 0, y: bandRect.minY),
+                endPoint: CGPoint(x: 0, y: bandRect.maxY)
+            )
+        )
     }
 
     private func drawSceneAtmosphere(in context: inout GraphicsContext, size: CGSize, time: TimeInterval) {
@@ -500,7 +891,6 @@ private struct CanvasAtmosphericLayer: View {
 
             let color = (seed.index.isMultiple(of: 2) ? seed.primaryColor : seed.secondaryColor).opacity(min(0.92, finalOpacity))
 
-            // Cheap radial halo instead of offscreen .shadow filter
             if seed.glowOpacity > 0.15 {
                 let haloR = max(seed.size.width, seed.size.height) * 1.9
                 let haloRect = CGRect(x: xBase - haloR, y: yBase - haloR, width: haloR * 2, height: haloR * 2)

@@ -1,0 +1,740 @@
+import AVFoundation
+import Combine
+import SwiftUI
+import UIKit
+
+// MARK: - Open-RPGFXS Curated Effect Catalog
+
+/// Curated CC0-1.0 attack, skill, heal, and boss elemental VFX codes from `open-RPGFXS`.
+enum ORFXEffectCode: String, CaseIterable, Sendable {
+    // Archer
+    case archerArrow = "ORFX-01-001-03"
+    case archerVolley = "ORFX-01-019-03"
+    case archerFireArrow = "ORFX-01-025-03"
+
+    // Mage
+    case mageFireball = "ORFX-04-001-03"
+    case mageLightningBurst = "ORFX-04-007-05"
+    case mageChainLightning = "ORFX-04-009-03"
+
+    // Swordsman
+    case swordsmanArcSlash = "ORFX-03-004-03"
+    case swordsmanFireSlash = "ORFX-03-002-03"
+    case swordsmanFireCross = "ORFX-03-010-03"
+    case swordsmanCluster = "ORFX-03-005-05"
+
+    // Healer
+    case healerPurifyWave = "ORFX-09-003-05"
+    case healerHolyCross = "ORFX-07-002-05"
+
+    // Boss Elements & Universal Impacts
+    case elementFire = "ORFX-04-008-05"
+    case elementIce = "ORFX-04-005-05"
+    case elementShadow = "ORFX-03-003-05"
+    case elementEarth = "ORFX-02-002-05"
+    case elementVolcanic = "ORFX-04-004-05"
+    case elementNature = "ORFX-06-002-03"
+    case shockwave = "ORFX-09-004-05"
+
+    /// Resolves a curated signature VFX for any hero class + crit variation.
+    static func forClass(
+        _ characterClass: CharacterClass,
+        isCritical: Bool,
+        variation: Int = 0
+    ) -> ORFXEffectCode {
+        let index = abs(variation)
+        switch characterClass {
+        case .archer:
+            if isCritical {
+                return index % 2 == 0 ? .archerVolley : .archerFireArrow
+            }
+            return index % 4 == 3 ? .archerFireArrow : .archerArrow
+
+        case .mage:
+            if isCritical {
+                return index % 2 == 0 ? .mageChainLightning : .mageLightningBurst
+            }
+            return .mageFireball
+
+        case .swordsman:
+            if isCritical {
+                return index % 2 == 0 ? .swordsmanFireCross : .swordsmanCluster
+            }
+            return index % 2 == 0 ? .swordsmanArcSlash : .swordsmanFireSlash
+
+        case .healer:
+            return isCritical ? .healerHolyCross : .healerPurifyWave
+        }
+    }
+
+    /// Maps boss elements to distinct elemental counter-attack effects.
+    static func forBossElement(_ element: RaidBoss.BossElement) -> ORFXEffectCode {
+        switch element {
+        case .fire: return .elementFire
+        case .ice: return .elementIce
+        case .shadow: return .elementShadow
+        case .dark: return .elementShadow
+        case .earth: return .elementEarth
+        case .volcanic: return .elementVolcanic
+        case .nature: return .elementNature
+        }
+    }
+
+    /// Maps Dungeon Run wave enemies to escalating elemental counter-attacks.
+    static func forDungeonWave(_ wave: Int) -> ORFXEffectCode {
+        switch wave {
+        case 1: return .elementEarth
+        case 2: return .elementIce
+        default: return .elementVolcanic
+        }
+    }
+
+    /// Essential effects to warm up at arena entry for zero-hitch first strikes.
+    static func combatWarmupSet(for characterClass: CharacterClass, extra: [ORFXEffectCode] = []) -> [ORFXEffectCode] {
+        var set: [ORFXEffectCode] = [
+            forClass(characterClass, isCritical: false, variation: 0),
+            forClass(characterClass, isCritical: false, variation: 1),
+            forClass(characterClass, isCritical: true, variation: 0),
+            forClass(characterClass, isCritical: true, variation: 1),
+            .shockwave
+        ]
+        set.append(contentsOf: extra)
+        return Array(Set(set))
+    }
+
+    var accentColor: Color {
+        switch self {
+        case .archerArrow, .archerVolley: return Theme.archerColor
+        case .archerFireArrow: return Color(red: 1.0, green: 0.56, blue: 0.18)
+        case .mageFireball: return Color(red: 1.0, green: 0.42, blue: 0.16)
+        case .mageLightningBurst, .mageChainLightning: return Theme.mageColor
+        case .swordsmanArcSlash, .swordsmanCluster: return Theme.swordsmanColor
+        case .swordsmanFireSlash, .swordsmanFireCross: return Theme.kingdomGoldBright
+        case .healerPurifyWave, .healerHolyCross: return Theme.healerColor
+        case .elementFire, .elementVolcanic: return Color(red: 1.0, green: 0.36, blue: 0.12)
+        case .elementIce: return Color(red: 0.35, green: 0.78, blue: 1.0)
+        case .elementShadow: return Color(red: 0.68, green: 0.44, blue: 0.96)
+        case .elementEarth: return Theme.kingdomGold
+        case .elementNature: return Theme.mossBright
+        case .shockwave: return Theme.kingdomGoldBright
+        }
+    }
+
+    var baseRenderSize: CGFloat {
+        switch self {
+        case .archerVolley, .mageChainLightning, .healerHolyCross, .elementNature:
+            return 240
+        case .elementVolcanic, .elementIce, .elementFire, .mageFireball, .mageLightningBurst:
+            return 225
+        default:
+            return 205
+        }
+    }
+
+    var hasProjectileFlight: Bool {
+        switch self {
+        case .swordsmanArcSlash, .swordsmanFireSlash, .swordsmanFireCross, .swordsmanCluster, .shockwave:
+            return false
+        default:
+            return true
+        }
+    }
+}
+
+// MARK: - Manifest & Frame Sidecar Models
+
+private struct ORFXManifestRoot: Decodable, Sendable {
+    let source: String
+    let license: String
+    let effects: [String: ORFXEffectManifestSpec]
+}
+
+struct ORFXEffectManifestSpec: Decodable, Sendable {
+    let code: String
+    let pngStem: String
+    let frameW: Int
+    let frameH: Int
+    let totalDurationMs: Double
+    let frames: [ORFXFrameSpec]
+    let audioRoutes: [ORFXAudioRouteSpec]
+}
+
+struct ORFXFrameSpec: Decodable, Sendable {
+    let x: Int
+    let y: Int
+    let w: Int
+    let h: Int
+    let startMs: Double
+    let durationMs: Double
+}
+
+struct ORFXAudioRouteSpec: Decodable, Sendable {
+    let audioCode: String
+    let wavStem: String
+    let startMs: Double
+    let gain: Double
+}
+
+// MARK: - @MainActor Sprite Sheet Cache & Audio Mixer
+
+@MainActor
+final class ORFXAssetStore {
+    static let shared = ORFXAssetStore()
+
+    private let specsByCode: [String: ORFXEffectManifestSpec]
+    private var slicedFrames: [String: [UIImage]] = [:]
+    private var wavDataCache: [String: Data] = [:]
+    private var activePlayers: [ObjectIdentifier: AVAudioPlayer] = [:]
+    private var didConfigureAudioSession = false
+
+    private init() {
+        guard
+            let url = Bundle.main.url(forResource: "orfx_manifest", withExtension: "json"),
+            let data = try? Data(contentsOf: url),
+            let decoded = try? JSONDecoder().decode(ORFXManifestRoot.self, from: data)
+        else {
+            self.specsByCode = [:]
+            return
+        }
+        self.specsByCode = decoded.effects
+    }
+
+    deinit {}
+
+    func spec(for code: ORFXEffectCode) -> ORFXEffectManifestSpec? {
+        specsByCode[code.rawValue]
+    }
+
+    func playbackDurationSeconds(for code: ORFXEffectCode) -> TimeInterval {
+        guard let spec = spec(for: code), spec.totalDurationMs > 0 else { return 0.9 }
+        let flightLead: Double = code.hasProjectileFlight ? 0.14 : 0.04
+        return min(2.6, (spec.totalDurationMs / 1000.0) + flightLead + 0.18)
+    }
+
+    func frames(for code: ORFXEffectCode) -> [UIImage] {
+        if let cached = slicedFrames[code.rawValue] {
+            return cached
+        }
+        guard
+            let spec = spec(for: code),
+            let url = Bundle.main.url(forResource: spec.pngStem, withExtension: "png"),
+            let sheetImage = UIImage(contentsOfFile: url.path),
+            let cgSheet = sheetImage.cgImage
+        else {
+            return []
+        }
+
+        var result: [UIImage] = []
+        result.reserveCapacity(spec.frames.count)
+        let sheetScale = sheetImage.scale
+
+        for frame in spec.frames {
+            let cropRect = CGRect(x: frame.x, y: frame.y, width: frame.w, height: frame.h)
+            if let cropped = cgSheet.cropping(to: cropRect) {
+                result.append(UIImage(cgImage: cropped, scale: sheetScale, orientation: .up))
+            }
+        }
+        slicedFrames[code.rawValue] = result
+        return result
+    }
+
+    func frameIndex(for code: ORFXEffectCode, elapsedMs: Double) -> Int? {
+        guard let spec = spec(for: code), !spec.frames.isEmpty else { return nil }
+        guard elapsedMs >= 0, elapsedMs < spec.totalDurationMs else { return nil }
+
+        // Binary search on monotonically increasing startMs for O(log N) frame lookup
+        var low = 0
+        var high = spec.frames.count - 1
+        var matched = 0
+        while low <= high {
+            let mid = (low + high) / 2
+            if spec.frames[mid].startMs <= elapsedMs {
+                matched = mid
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
+        }
+        return matched
+    }
+
+    func warmUp(codes: [ORFXEffectCode]) {
+        for code in codes {
+            _ = frames(for: code)
+            guard let spec = spec(for: code) else { continue }
+            for route in spec.audioRoutes where wavDataCache[route.wavStem] == nil {
+                if let url = Bundle.main.url(forResource: route.wavStem, withExtension: "wav"),
+                   let data = try? Data(contentsOf: url) {
+                    wavDataCache[route.wavStem] = data
+                }
+            }
+        }
+    }
+
+    func playAudio(for code: ORFXEffectCode, volumeMultiplier: Float = 1.0) {
+        let isEnabled = UserDefaults.standard.object(forKey: "orfxAudioEnabled") as? Bool ?? true
+        guard isEnabled, let spec = spec(for: code), !spec.audioRoutes.isEmpty else { return }
+
+        if !didConfigureAudioSession {
+            didConfigureAudioSession = true
+            try? AVAudioSession.sharedInstance().setCategory(
+                .ambient,
+                mode: .default,
+                options: [.mixWithOthers]
+            )
+            try? AVAudioSession.sharedInstance().setActive(true)
+        }
+
+        for route in spec.audioRoutes {
+            let delayMs = max(0, route.startMs)
+            let stem = route.wavStem
+            let volume = min(1.0, max(0.08, Float(route.gain) * volumeMultiplier))
+
+            Task { @MainActor [weak self] in
+                if delayMs >= 8 {
+                    try? await Task.sleep(for: .milliseconds(Int(delayMs)))
+                }
+                guard let self, !Task.isCancelled else { return }
+                self.triggerSingleWav(stem: stem, volume: volume)
+            }
+        }
+    }
+
+    private func triggerSingleWav(stem: String, volume: Float) {
+        let data: Data
+        if let cached = wavDataCache[stem] {
+            data = cached
+        } else if let url = Bundle.main.url(forResource: stem, withExtension: "wav"),
+                  let loaded = try? Data(contentsOf: url) {
+            wavDataCache[stem] = loaded
+            data = loaded
+        } else {
+            return
+        }
+
+        guard let player = try? AVAudioPlayer(data: data) else { return }
+        player.volume = volume
+        player.prepareToPlay()
+        guard player.play() else { return }
+
+        let key = ObjectIdentifier(player)
+        activePlayers[key] = player
+
+        let releaseMs = Int((player.duration * 1000.0) + 180.0)
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(max(250, releaseMs)))
+            self?.activePlayers.removeValue(forKey: key)
+        }
+    }
+}
+
+// MARK: - Normalized Combat Strike Event Model
+
+struct ORFXCombatStrike: Identifiable, Sendable {
+    let id = UUID()
+    let effectCode: ORFXEffectCode
+    let actorClass: CharacterClass?
+    let startUnit: UnitPoint
+    let endUnit: UnitPoint
+    let isCritical: Bool
+    let isIncomingToPlayer: Bool
+    let createdAt: Date
+
+    init(
+        effectCode: ORFXEffectCode,
+        actorClass: CharacterClass? = nil,
+        startUnit: UnitPoint = UnitPoint(x: 0.5, y: 0.72),
+        endUnit: UnitPoint = UnitPoint(x: 0.5, y: 0.22),
+        isCritical: Bool = false,
+        isIncomingToPlayer: Bool = false,
+        createdAt: Date = Date()
+    ) {
+        self.effectCode = effectCode
+        self.actorClass = actorClass
+        self.startUnit = startUnit
+        self.endUnit = endUnit
+        self.isCritical = isCritical
+        self.isIncomingToPlayer = isIncomingToPlayer
+        self.createdAt = createdAt
+    }
+
+    static func playerStrike(
+        characterClass: CharacterClass,
+        isCritical: Bool,
+        seed: Int,
+        startUnit: UnitPoint = UnitPoint(x: 0.5, y: 0.74),
+        endUnit: UnitPoint = UnitPoint(x: 0.5, y: 0.21)
+    ) -> ORFXCombatStrike {
+        let xJitter = Double(((seed * 53) % 16) - 8) / 100.0
+        let hitJitter = Double(((seed * 37) % 10) - 5) / 100.0
+        let resolvedStart = UnitPoint(x: min(0.85, max(0.15, startUnit.x + xJitter)), y: startUnit.y)
+        let resolvedEnd = UnitPoint(x: min(0.85, max(0.15, endUnit.x + hitJitter)), y: endUnit.y)
+        return ORFXCombatStrike(
+            effectCode: ORFXEffectCode.forClass(characterClass, isCritical: isCritical, variation: seed),
+            actorClass: characterClass,
+            startUnit: resolvedStart,
+            endUnit: resolvedEnd,
+            isCritical: isCritical,
+            isIncomingToPlayer: false
+        )
+    }
+
+    static func bossStrike(
+        element: RaidBoss.BossElement,
+        startUnit: UnitPoint = UnitPoint(x: 0.5, y: 0.20),
+        endUnit: UnitPoint = UnitPoint(x: 0.5, y: 0.76)
+    ) -> ORFXCombatStrike {
+        ORFXCombatStrike(
+            effectCode: ORFXEffectCode.forBossElement(element),
+            actorClass: nil,
+            startUnit: startUnit,
+            endUnit: endUnit,
+            isCritical: false,
+            isIncomingToPlayer: true
+        )
+    }
+}
+
+// MARK: - Shared Combat VFX Feed Controller
+
+/// Owns active strike lifetimes and asset warmup so battle views need zero duplicated timer boilerplate.
+@MainActor
+final class ORFXStrikeFeed: ObservableObject {
+    @Published private(set) var strikes: [ORFXCombatStrike] = []
+
+    deinit {}
+
+    func warmUp(for characterClass: CharacterClass, extra: [ORFXEffectCode] = []) {
+        let codes = ORFXEffectCode.combatWarmupSet(for: characterClass, extra: extra)
+        ORFXAssetStore.shared.warmUp(codes: codes)
+    }
+
+    func warmUpAllClassesAndElements() {
+        var codes: [ORFXEffectCode] = []
+        for cls in [CharacterClass.archer, .mage, .swordsman, .healer] {
+            codes.append(contentsOf: ORFXEffectCode.combatWarmupSet(for: cls))
+        }
+        codes.append(contentsOf: [.elementFire, .elementIce, .elementShadow, .elementEarth, .elementVolcanic, .elementNature])
+        ORFXAssetStore.shared.warmUp(codes: Array(Set(codes)))
+    }
+
+    func fire(_ strike: ORFXCombatStrike) {
+        strikes.append(strike)
+        // Cap concurrent sprite instances to preserve frame budget on rapid combos
+        if strikes.count > 8 {
+            strikes.removeFirst(strikes.count - 8)
+        }
+        let strikeID = strike.id
+        let lifetime = ORFXAssetStore.shared.playbackDurationSeconds(for: strike.effectCode)
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(lifetime))
+            guard !Task.isCancelled else { return }
+            self?.strikes.removeAll { $0.id == strikeID }
+        }
+    }
+
+    func firePlayerAttack(
+        characterClass: CharacterClass,
+        isCritical: Bool,
+        seed: Int,
+        startUnit: UnitPoint = UnitPoint(x: 0.5, y: 0.74),
+        endUnit: UnitPoint = UnitPoint(x: 0.5, y: 0.21)
+    ) {
+        fire(ORFXCombatStrike.playerStrike(
+            characterClass: characterClass,
+            isCritical: isCritical,
+            seed: seed,
+            startUnit: startUnit,
+            endUnit: endUnit
+        ))
+    }
+
+    func fireBossAttack(
+        element: RaidBoss.BossElement,
+        startUnit: UnitPoint = UnitPoint(x: 0.5, y: 0.20),
+        endUnit: UnitPoint = UnitPoint(x: 0.5, y: 0.76)
+    ) {
+        fire(ORFXCombatStrike.bossStrike(
+            element: element,
+            startUnit: startUnit,
+            endUnit: endUnit
+        ))
+    }
+
+    func clear() {
+        strikes.removeAll()
+    }
+}
+
+// MARK: - Multi-Stage Projectile + Sprite Sheet VFX Overlay
+
+struct ORFXCombatOverlay: View {
+    let strikes: [ORFXCombatStrike]
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                ForEach(strikes) { strike in
+                    ORFXStrikeView(
+                        effectCode: strike.effectCode,
+                        actorClass: strike.actorClass,
+                        startPoint: CGPoint(
+                            x: strike.startUnit.x * geo.size.width,
+                            y: strike.startUnit.y * geo.size.height
+                        ),
+                        endPoint: CGPoint(
+                            x: strike.endUnit.x * geo.size.width,
+                            y: strike.endUnit.y * geo.size.height
+                        ),
+                        isCritical: strike.isCritical,
+                        isIncomingToPlayer: strike.isIncomingToPlayer,
+                        createdAt: strike.createdAt
+                    )
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+}
+
+struct ORFXStrikeView: View {
+    let effectCode: ORFXEffectCode
+    let actorClass: CharacterClass?
+    let startPoint: CGPoint
+    let endPoint: CGPoint
+    let isCritical: Bool
+    let isIncomingToPlayer: Bool
+    let createdAt: Date
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var flightProgress: CGFloat = 0.0
+    @State private var impactHaloScale: CGFloat = 0.45
+    @State private var impactHaloOpacity: Double = 0.0
+    @State private var didPlayAudio = false
+
+    private var accentColor: Color {
+        actorClass?.themeColor ?? effectCode.accentColor
+    }
+
+    private var flightLeadMs: Double {
+        if reduceMotion || !effectCode.hasProjectileFlight { return 0.0 }
+        return 135.0
+    }
+
+    var body: some View {
+        let frames = ORFXAssetStore.shared.frames(for: effectCode)
+        let dx = endPoint.x - startPoint.x
+        let dy = endPoint.y - startPoint.y
+        let angleDegrees = atan2(dy, dx) * 180 / .pi + 90
+        let renderSize = effectCode.baseRenderSize * (isCritical ? 1.24 : 1.0)
+
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
+            let elapsedMs = max(0.0, timeline.date.timeIntervalSince(createdAt) * 1000.0)
+            let spriteElapsedMs = elapsedMs - flightLeadMs
+            let frameIdx = ORFXAssetStore.shared.frameIndex(for: effectCode, elapsedMs: spriteElapsedMs)
+
+            ZStack {
+                // Phase 1: Crisp directional projectile streak before detonation
+                if !reduceMotion && effectCode.hasProjectileFlight && flightProgress < 0.98 {
+                    let curX = startPoint.x + dx * flightProgress
+                    let curY = startPoint.y + dy * flightProgress
+                    ORFXProjectileTrail(
+                        actorClass: actorClass,
+                        accentColor: isIncomingToPlayer ? effectCode.accentColor : accentColor,
+                        isCritical: isCritical,
+                        isIncomingToPlayer: isIncomingToPlayer
+                    )
+                    .rotationEffect(.degrees(angleDegrees))
+                    .position(x: curX, y: curY)
+                    .opacity(Double(max(0, 1.0 - max(0, (flightProgress - 0.72) / 0.26))))
+                }
+
+                // Luminous impact shockwave halo at target (visible especially on Crits & Boss Strikes)
+                if impactHaloOpacity > 0.01 {
+                    ZStack {
+                        Circle()
+                            .stroke(
+                                (isCritical ? Theme.kingdomGoldBright : effectCode.accentColor).opacity(0.85),
+                                lineWidth: isCritical ? 3.5 : 2.2
+                            )
+                            .frame(width: renderSize * 0.56, height: renderSize * 0.56)
+
+                        Circle()
+                            .fill(
+                                RadialGradient(
+                                    colors: [
+                                        effectCode.accentColor.opacity(isCritical ? 0.36 : 0.22),
+                                        .clear
+                                    ],
+                                    center: .center,
+                                    startRadius: 4,
+                                    endRadius: renderSize * 0.42
+                                )
+                            )
+                            .frame(width: renderSize * 0.84, height: renderSize * 0.84)
+                    }
+                    .scaleEffect(impactHaloScale)
+                    .opacity(impactHaloOpacity)
+                    .position(endPoint)
+                }
+
+                // Phase 2: Authoritative Open-RPGFXS transparent sprite frame playback
+                if let frameIdx, frames.indices.contains(frameIdx) {
+                    Image(uiImage: frames[frameIdx])
+                        .resizable()
+                        .interpolation(.none)
+                        .scaledToFit()
+                        .frame(width: renderSize, height: renderSize)
+                        .shadow(color: effectCode.accentColor.opacity(isCritical ? 0.65 : 0.38), radius: isCritical ? 14 : 8)
+                        .position(endPoint)
+                }
+            }
+        }
+        .onAppear {
+            if !didPlayAudio {
+                didPlayAudio = true
+                ORFXAssetStore.shared.playAudio(for: effectCode, volumeMultiplier: isCritical ? 1.0 : 0.86)
+            }
+
+            if reduceMotion || !effectCode.hasProjectileFlight {
+                flightProgress = 1.0
+                triggerImpactHalo(delayMs: 0)
+            } else {
+                withAnimation(.easeOut(duration: flightLeadMs / 1000.0)) {
+                    flightProgress = 1.0
+                }
+                triggerImpactHalo(delayMs: Int(flightLeadMs))
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func triggerImpactHalo(delayMs: Int) {
+        Task { @MainActor in
+            if delayMs > 0 {
+                try? await Task.sleep(for: .milliseconds(delayMs))
+            }
+            guard !Task.isCancelled else { return }
+            impactHaloOpacity = isCritical ? 0.95 : 0.7
+            withAnimation(.easeOut(duration: 0.36)) {
+                impactHaloScale = isCritical ? 1.38 : 1.12
+                impactHaloOpacity = 0.0
+            }
+        }
+    }
+}
+
+private struct ORFXProjectileTrail: View {
+    let actorClass: CharacterClass?
+    let accentColor: Color
+    let isCritical: Bool
+    let isIncomingToPlayer: Bool
+
+    var body: some View {
+        switch actorClass {
+        case .archer:
+            ArrowProjectileShape()
+                .fill(
+                    LinearGradient(
+                        colors: [.white, accentColor, Theme.kingdomGoldBright],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .frame(width: isCritical ? 18 : 13, height: isCritical ? 50 : 40)
+                .shadow(color: accentColor.opacity(0.75), radius: 8)
+
+        case .mage:
+            Capsule()
+                .fill(
+                    LinearGradient(
+                        colors: [.white, accentColor, .clear],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .frame(width: isCritical ? 16 : 12, height: isCritical ? 54 : 42)
+                .shadow(color: accentColor.opacity(0.85), radius: 10)
+
+        case .healer:
+            ZStack {
+                Capsule()
+                    .fill(
+                        LinearGradient(
+                            colors: [.white, Theme.healerColor, .clear],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .frame(width: 10, height: 42)
+                Image(systemName: "sparkle")
+                    .font(.system(size: isCritical ? 22 : 16, weight: .bold))
+                    .foregroundStyle(.white)
+                    .offset(y: -14)
+            }
+            .shadow(color: Theme.healerColor.opacity(0.8), radius: 8)
+
+        case .swordsman:
+            EmptyView()
+
+        case nil:
+            // Boss or elemental incoming projectile spear
+            Capsule()
+                .fill(
+                    LinearGradient(
+                        colors: [.white, accentColor, .clear],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .frame(width: isIncomingToPlayer ? 15 : 12, height: isIncomingToPlayer ? 52 : 40)
+                .shadow(color: accentColor.opacity(0.9), radius: 10)
+        }
+    }
+}
+
+// MARK: - Backwards-Compatible Spell Effect Wrapper (Used by CameraTracking & DungeonRun)
+
+struct CombatSpellEffect: Identifiable, Sendable {
+    let id = UUID()
+    let type: CharacterClass
+    let startPoint: CGPoint
+    let endPoint: CGPoint
+    let isCritical: Bool
+    let variation: Int
+    let createdAt: Date
+
+    init(
+        type: CharacterClass,
+        startPoint: CGPoint,
+        endPoint: CGPoint,
+        isCritical: Bool = false,
+        variation: Int = 0,
+        createdAt: Date = Date()
+    ) {
+        self.type = type
+        self.startPoint = startPoint
+        self.endPoint = endPoint
+        self.isCritical = isCritical
+        self.variation = variation
+        self.createdAt = createdAt
+    }
+}
+
+struct SpellEffectView: View {
+    let effect: CombatSpellEffect
+
+    var body: some View {
+        ORFXStrikeView(
+            effectCode: ORFXEffectCode.forClass(effect.type, isCritical: effect.isCritical, variation: effect.variation),
+            actorClass: effect.type,
+            startPoint: effect.startPoint,
+            endPoint: effect.endPoint,
+            isCritical: effect.isCritical,
+            isIncomingToPlayer: false,
+            createdAt: effect.createdAt
+        )
+    }
+}

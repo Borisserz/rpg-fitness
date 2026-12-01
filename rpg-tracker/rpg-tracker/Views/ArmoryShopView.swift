@@ -31,13 +31,17 @@ struct ArmoryShopView: View {
                     filterByClass: $filterByClass,
                     dismiss: { dismiss() }
                 )
+                .uberEntrance(index: 0, offsetY: 10)
 
                 EquippedPreviewStrip(character: character, selectedSlot: selectedSlot)
                     .padding(.horizontal)
                     .padding(.top, 8)
+                    .uberEntrance(index: 1)
+                    .uberSheen(cornerRadius: 16, color: Theme.kingdomGoldBright, period: 5.5)
 
                 SlotTabRow(selectedSlot: $selectedSlot, accentColor: Theme.kingdomGoldBright)
                     .padding(.top, 12)
+                    .uberEntrance(index: 2)
 
                 ShopItemList(
                     character: character,
@@ -401,7 +405,7 @@ private struct ShopItemList: View {
 
                 let currentEquipped = equippedItem(for: slot)
 
-                ForEach(displayItems) { item in
+                ForEach(Array(displayItems.enumerated()), id: \.element.id) { idx, item in
                     let isOwned    = character.ownedEquipmentIds.contains(item.id)
                     let isEquipped = currentEquipped?.id == item.id
                     let canAfford  = character.gold >= item.cost
@@ -424,6 +428,8 @@ private struct ShopItemList: View {
                         },
                         onAction: { action in onAction(action, item) }
                     )
+                    .uberEntrance(index: min(idx, 6), trigger: slot)
+                    .uberScrollDepth()
                 }
 
                 Color.clear.frame(height: 30)

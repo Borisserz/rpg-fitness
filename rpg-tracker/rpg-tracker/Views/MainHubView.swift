@@ -547,6 +547,7 @@ struct HomeDashboardView: View {
                         onSwitchClass: { showClassSelection = true },
                         onFriends: { showFriends = true }
                     )
+                    .uberEntrance(index: 0, offsetY: -8, scale: 0.99)
 
                     HeroCard(
                         char: char,
@@ -577,9 +578,13 @@ struct HomeDashboardView: View {
                     )
                     .padding(.horizontal)
                     .padding(.top, 14)
+                    .uberEntrance(index: 1)
+                    .uberScrollDepth()
 
                     ClassSwitcherPanel(toastMessage: $toastMessage)
                         .padding(.top, 16)
+                        .uberEntrance(index: 2)
+                        .uberScrollDepth()
 
                     HomeHealthSyncStrip(
                         char: char,
@@ -588,16 +593,21 @@ struct HomeDashboardView: View {
                     )
                     .padding(.horizontal)
                     .padding(.top, 16)
+                    .uberEntrance(index: 3)
+                    .uberScrollDepth()
 
                     DailyQuestsSection(
                         quests: dailyQuests,
                         character: char
                     )
                     .padding(.top, 18)
+                    .uberEntrance(index: 4)
 
                     DungeonEntryCard(char: char)
                         .padding(.horizontal)
                         .padding(.top, 18)
+                        .uberEntrance(index: 6)
+                        .uberScrollDepth()
 
                     Color.clear.frame(height: 112)
                 }
@@ -816,8 +826,14 @@ struct HeroCard: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: 14) {
-                // Avatar with energy ring
+                // Avatar with energy ring + ubernatural orbital aura
                 ZStack {
+                    UbernaturalOrbitalAura(
+                        primaryColor: char.selectedClass.themeColor,
+                        secondaryColor: Theme.kingdomGoldBright,
+                        diameter: 96,
+                        lineWidth: 1.5
+                    )
                     Circle()
                         .stroke(Color.white.opacity(0.08), lineWidth: 4.5)
                         .frame(width: 86, height: 86)
@@ -1009,6 +1025,7 @@ struct HeroCard: View {
             .padding(.vertical, 11)
         }
         .tavernCard(cornerRadius: 22, padding: 0, accentColor: char.selectedClass.themeColor, showMoss: true)
+        .uberSheen(cornerRadius: 22, color: char.selectedClass.themeColor, period: 6.2)
     }
 }
 
@@ -1102,10 +1119,13 @@ private struct HomeHealthSyncStrip: View {
             }
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("APPLE HEALTH")
-                    .font(.system(size: 11, weight: .black, design: .monospaced))
-                    .foregroundStyle(Theme.textPrimary)
-                    .tracking(0.8)
+                HStack(spacing: 5) {
+                    UbernaturalPulseBeacon(color: Theme.mossBright, size: 5.5)
+                    Text("APPLE HEALTH")
+                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                        .foregroundStyle(Theme.textPrimary)
+                        .tracking(0.8)
+                }
                 Text(syncStatusText)
                     .font(.system(size: 11, design: .rounded))
                     .foregroundStyle(Theme.textSecondary)
@@ -1198,7 +1218,7 @@ struct DailyQuestsSection: View {
             .padding(.horizontal)
 
             VStack(spacing: 10) {
-                ForEach(quests) { quest in
+                ForEach(Array(quests.enumerated()), id: \.element.id) { idx, quest in
                     let progress = questStore.progress(for: quest)
                     let value = questStore.currentValue(for: quest)
                     let claimed = questStore.isClaimed(quest.id)
@@ -1213,6 +1233,8 @@ struct DailyQuestsSection: View {
                             _ = questStore.claimReward(for: quest)
                         }
                     }
+                    .uberEntrance(index: 4 + idx)
+                    .uberScrollDepth()
                 }
 
                 // All-Quests Bonus Chest Card
@@ -1228,6 +1250,8 @@ struct DailyQuestsSection: View {
                         _ = questStore.claimAllQuestsBonusChest(quests: quests)
                     }
                 }
+                .uberEntrance(index: 7)
+                .uberScrollDepth()
             }
             .padding(.horizontal)
         }
@@ -1452,6 +1476,7 @@ struct DungeonEntryCard: View {
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .stroke(Theme.kingdomGold.opacity(0.55), lineWidth: 1.5)
             )
+            .uberSheen(cornerRadius: 20, color: Theme.danger, period: 5.0)
             .shadow(color: Theme.danger.opacity(0.32), radius: 12, y: 5)
         }
         .buttonStyle(TactileButtonStyle(shedMossOnPress: true))

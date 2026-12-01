@@ -100,5 +100,5 @@ PY
 )
 
 echo "Deploying merged rules + indexes + targeted FitRPG functions to $PROJECT..." >&2
-firebase deploy --project "$PROJECT" --only "firestore:rules,firestore:indexes,$ONLY"
+firebase deploy --non-interactive --project "$PROJECT" --only "firestore:rules,firestore:indexes,$ONLY"
 echo "Done." >&2

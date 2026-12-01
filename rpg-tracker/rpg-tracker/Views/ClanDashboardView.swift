@@ -21,6 +21,7 @@ struct ClanDashboardView: View {
                 .padding(.top, 16)
                 .padding(.bottom, 8)
                 .readableContainer()
+                .uberEntrance(index: 0, offsetY: 8)
 
                 if selectedTab == 0 {
                     ScrollView(showsIndicators: false) {
@@ -87,8 +88,16 @@ struct NoClanView: View {
     var body: some View {
         VStack(spacing: 22) {
             VStack(spacing: 16) {
-                ClanEmblemView(emblem: "shield.fill", size: 78)
-                    .padding(.top, 6)
+                ZStack {
+                    UbernaturalOrbitalAura(
+                        primaryColor: Theme.kingdomGold,
+                        secondaryColor: Theme.kingdomGoldBright,
+                        diameter: 96,
+                        lineWidth: 1.6
+                    )
+                    ClanEmblemView(emblem: "shield.fill", size: 78)
+                }
+                .padding(.top, 6)
 
                 Text("YOU ARE NOT IN A CLAN")
                     .font(.system(.headline, design: .monospaced).weight(.black))
@@ -115,8 +124,11 @@ struct NoClanView: View {
                 .buttonStyle(KingdomGoldButtonStyle())
             }
             .royalCard(cornerRadius: 22, padding: 18, accentColor: Theme.kingdomGold)
+            .uberSheen(cornerRadius: 22, color: Theme.kingdomGoldBright, period: 5.5)
             .padding(.horizontal)
             .padding(.top, 12)
+            .uberEntrance(index: 1)
+            .uberScrollDepth()
             .sheet(isPresented: $showCreateClanSheet) {
                 CreateClanSheetView(viewModel: viewModel)
             }
@@ -381,7 +393,15 @@ struct ActiveClanView: View {
         VStack(spacing: 20) {
             VStack(spacing: 16) {
                 HStack(spacing: 14) {
-                    ClanEmblemView(emblem: clan.emblem, size: 56)
+                    ZStack {
+                        UbernaturalOrbitalAura(
+                            primaryColor: Theme.kingdomGold,
+                            secondaryColor: Theme.kingdomGoldBright,
+                            diameter: 70,
+                            lineWidth: 1.5
+                        )
+                        ClanEmblemView(emblem: clan.emblem, size: 56)
+                    }
 
                     VStack(alignment: .leading, spacing: 4) {
                         Text(clan.name.uppercased())
@@ -546,9 +566,17 @@ struct ActiveClanView: View {
                 }
 
                 ClanTreasuryCard(clan: clan, viewModel: viewModel)
+                    .uberEntrance(index: 2)
+                    .uberScrollDepth()
                 ClanBuffsCard(clan: clan, viewModel: viewModel)
+                    .uberEntrance(index: 3)
+                    .uberScrollDepth()
                 ClanRaidBossCard(clan: clan)
+                    .uberEntrance(index: 4)
+                    .uberScrollDepth()
                 ClanTavernSceneCard(clan: clan, selectedMember: $selectedMemberForDetail)
+                    .uberEntrance(index: 5)
+                    .uberScrollDepth()
 
                 Divider().background(Theme.border)
 
@@ -616,8 +644,10 @@ struct ActiveClanView: View {
                 }
             }
             .royalCard(cornerRadius: 20, padding: 16, accentColor: Theme.kingdomGold)
+            .uberSheen(cornerRadius: 20, color: Theme.kingdomGoldBright, period: 6.0)
             .padding(.horizontal)
             .padding(.top, 12)
+            .uberEntrance(index: 1)
 
             // Clan War panel
             VStack(alignment: .leading, spacing: 14) {
@@ -938,6 +968,8 @@ struct LeaderboardListView: View {
                                 RoundedRectangle(cornerRadius: 16)
                                     .stroke(isMyClan ? Theme.primary.opacity(0.6) : (index < 3 ? Theme.warning.opacity(0.3) : Theme.border), lineWidth: isMyClan ? 1.5 : 1)
                             )
+                            .uberEntrance(index: min(index, 7), trigger: viewModel.leaderboardType)
+                            .uberScrollDepth()
                         }
                     } else {
                         ForEach(Array(viewModel.leaderboardPlayers.enumerated()), id: \.offset) { index, player in
@@ -1007,6 +1039,8 @@ struct LeaderboardListView: View {
                                 RoundedRectangle(cornerRadius: 16)
                                     .stroke(isMe ? Theme.primary.opacity(0.6) : (index < 3 ? Theme.warning.opacity(0.3) : Theme.border), lineWidth: isMe ? 1.5 : 1)
                             )
+                            .uberEntrance(index: min(index, 7), trigger: viewModel.leaderboardType)
+                            .uberScrollDepth()
                         }
                     }
                     

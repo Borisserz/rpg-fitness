@@ -485,6 +485,7 @@ struct BossRaidCameraView: View {
     @State private var hasLockedPlayerOnce: Bool = false
     @State private var showFleeConfirm: Bool = false
     @State private var bossAttackTelegraph: Bool = false
+    @StateObject private var vfxFeed = ORFXStrikeFeed()
 
     private let playerMaxHP: Int
 
@@ -805,6 +806,8 @@ struct BossRaidCameraView: View {
                     .clipped()
                 }
 
+                ORFXCombatOverlay(strikes: vfxFeed.strikes)
+
                 if playerDefeated {
                     LinearGradient(colors: [Theme.danger.opacity(0.75), Color.black], startPoint: .top, endPoint: .bottom)
                         .ignoresSafeArea()
@@ -834,6 +837,7 @@ struct BossRaidCameraView: View {
         }
         .ignoresSafeArea()
         .onAppear {
+            vfxFeed.warmUp(for: characterClass, extra: [ORFXEffectCode.forBossElement(boss.element)])
             vm.cameraManager.checkPermission()
         }
         .task(id: hasLockedPlayerOnce) {
@@ -882,6 +886,8 @@ struct BossRaidCameraView: View {
                 hasLockedPlayerOnce = true
                 bossHitTrigger += 1
                 spawnHitNumber()
+                let isCrit = (newCount % 5) == 0 || vm.activeCombo >= 1.5
+                vfxFeed.firePlayerAttack(characterClass: characterClass, isCritical: isCrit, seed: newCount)
             }
         }
         .sensoryFeedback(.increase, trigger: vm.repCount)
@@ -935,6 +941,7 @@ struct BossRaidCameraView: View {
         let dmg = max(3, raw - defenseReduction)
         playerHP = max(0, playerHP - dmg)
         HapticManager.heavy()
+        vfxFeed.fireBossAttack(element: boss.element)
 
         withAnimation(.easeOut(duration: 0.15)) {
             playerDamageFlash = true

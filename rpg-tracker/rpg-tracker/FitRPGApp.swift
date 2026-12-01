@@ -284,6 +284,7 @@ private struct FitRPGConnectingView: View {
     @ObservedObject private var authManager = AuthManager.shared
     @State private var pulse = false
     @State private var ringRotation: Double = 0
+    @State private var showSlowRetry = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -332,22 +333,9 @@ private struct FitRPGConnectingView: View {
                     if let error = authManager.authError {
                         Text(error)
                             .font(.system(.caption, design: .rounded))
-                            .foregroundColor(Theme.textSecondary)
+                            .foregroundColor(Theme.danger)
                             .multilineTextAlignment(.center)
                             .lineLimit(3)
-
-                        Button(action: {
-                            HapticManager.medium()
-                            authManager.retryAnonymousSignIn()
-                        }) {
-                            HStack(spacing: 8) {
-                                Image(systemName: "arrow.clockwise")
-                                Text("RETRY CONNECTION")
-                                    .tracking(1)
-                            }
-                        }
-                        .buttonStyle(KingdomGoldButtonStyle(verticalPadding: 12))
-                        .padding(.top, 4)
                     } else {
                         HStack(spacing: 10) {
                             ProgressView()
@@ -358,12 +346,34 @@ private struct FitRPGConnectingView: View {
                                 .foregroundColor(Theme.textSecondary)
                         }
                     }
+
+                    if authManager.authError != nil || showSlowRetry {
+                        Button(action: {
+                            HapticManager.medium()
+                            showSlowRetry = false
+                            authManager.retryAnonymousSignIn()
+                        }) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "arrow.clockwise")
+                                Text("RETRY CONNECTION")
+                                    .tracking(1)
+                            }
+                        }
+                        .buttonStyle(KingdomGoldButtonStyle(verticalPadding: 12))
+                        .padding(.top, 6)
+                    }
                 }
             }
             .padding(32)
             .tavernCard(cornerRadius: 24, padding: 28, accentColor: Theme.kingdomGold)
             .padding(.horizontal, 36)
             .readableContainer()
+        }
+        .task {
+            try? await Task.sleep(for: .seconds(8))
+            if !Task.isCancelled && authManager.currentUser == nil {
+                showSlowRetry = true
+            }
         }
         .onAppear {
             guard !reduceMotion else { return }

@@ -971,6 +971,7 @@ struct CombatArenaView: View {
     @State private var hitOverlayTask: Task<Void, Never>? = nil
     @State private var showHitOverlay: Bool = false
     @State private var showForfeitConfirm: Bool = false
+    @StateObject private var vfxFeed = ORFXStrikeFeed()
 
     init(battle: Battle, viewModel: BattleVM) {
         self.battle = battle
@@ -1327,6 +1328,7 @@ struct CombatArenaView: View {
                 ForEach(damageNumbers) { dmg in
                     DamageNumberView(damage: dmg)
                 }
+                ORFXCombatOverlay(strikes: vfxFeed.strikes)
             }
         }
         .onChange(of: battle.combatLog.count) { _, newCount in
@@ -1336,8 +1338,50 @@ struct CombatArenaView: View {
                     if lastEvent.actionType == .skill {
                         shakeTrigger += 1
                     }
-                    let isPlayerTarget = lastEvent.targetName == FirebaseService.shared.currentCharacter?.username
-                    spawnDamageNumber(amount: lastEvent.value, isCritical: lastEvent.isCritical ?? false, isPlayerTarget: isPlayerTarget)
+                    let localName = FirebaseService.shared.currentCharacter?.username
+                    let isPlayerTarget = lastEvent.targetName == localName
+                    let isCrit = (lastEvent.isCritical ?? false) || lastEvent.actionType == .skill
+                    spawnDamageNumber(amount: lastEvent.value, isCritical: isCrit, isPlayerTarget: isPlayerTarget)
+
+                    let actorPlayer = (battle.localTeam + battle.opponentTeam).first { $0.name == lastEvent.actorName }
+                    let isActorLocalTeam = battle.localTeam.contains { $0.name == lastEvent.actorName } || lastEvent.actorName == localName
+
+                    if battle.type == .bossRaid && actorPlayer == nil {
+                        let bossPool: [RaidBoss.BossElement] = [.fire, .ice, .shadow, .volcanic, .earth]
+                        vfxFeed.fireBossAttack(
+                            element: bossPool[newCount % bossPool.count],
+                            startUnit: UnitPoint(x: 0.5, y: 0.21),
+                            endUnit: UnitPoint(x: 0.5, y: 0.74)
+                        )
+                    } else {
+                        let cls = actorPlayer?.characterClass ?? viewModel.currentClass
+                        let startPoint: UnitPoint
+                        let endPoint: UnitPoint
+                        if battle.type == .team3v3 {
+                            if isActorLocalTeam {
+                                startPoint = lastEvent.actorName == localName
+                                    ? UnitPoint(x: 0.5, y: 0.75)
+                                    : UnitPoint(x: 0.26, y: 0.27)
+                                endPoint = UnitPoint(x: 0.74, y: 0.27)
+                            } else {
+                                startPoint = UnitPoint(x: 0.74, y: 0.27)
+                                endPoint = isPlayerTarget
+                                    ? UnitPoint(x: 0.5, y: 0.74)
+                                    : UnitPoint(x: 0.26, y: 0.27)
+                            }
+                        } else {
+                            startPoint = isPlayerTarget ? UnitPoint(x: 0.5, y: 0.21) : UnitPoint(x: 0.5, y: 0.75)
+                            endPoint = isPlayerTarget ? UnitPoint(x: 0.5, y: 0.74) : UnitPoint(x: 0.5, y: 0.21)
+                        }
+                        vfxFeed.fire(ORFXCombatStrike(
+                            effectCode: ORFXEffectCode.forClass(cls, isCritical: isCrit, variation: newCount),
+                            actorClass: cls,
+                            startUnit: startPoint,
+                            endUnit: endPoint,
+                            isCritical: isCrit,
+                            isIncomingToPlayer: isPlayerTarget
+                        ))
+                    }
 
                     if !isPlayerTarget {
                         withAnimation(.easeInOut(duration: 0.1)) {
@@ -1364,6 +1408,7 @@ struct CombatArenaView: View {
         .onAppear {
             combatLogCount = battle.combatLog.count
             localSecondsRemaining = max(1, battle.secondsRemaining)
+            vfxFeed.warmUpAllClassesAndElements()
             cameraVM.cameraManager.checkPermission()
             BattleEngine.shared.isCombatPaused = true
             startCountdownThenBattleClock()

@@ -18,9 +18,7 @@ struct TrainingSelectionView: View {
                 HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 6) {
-                            Image(systemName: "scope")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(Theme.mossBright)
+                            UbernaturalPulseBeacon(color: Theme.mossBright, size: 6)
                             Text("AI MOTION TRACKING")
                                 .font(.system(size: 11, weight: .black, design: .monospaced))
                                 .foregroundStyle(Theme.mossBright)
@@ -56,10 +54,11 @@ struct TrainingSelectionView: View {
                 .padding(.top, 18)
                 .padding(.bottom, 16)
                 .readableContainer()
+                .uberEntrance(index: 0, offsetY: 10)
 
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 14) {
-                        ForEach(CharacterClass.allCases) { charClass in
+                        ForEach(Array(CharacterClass.allCases.enumerated()), id: \.element.id) { idx, charClass in
                             let isPrimary = firebaseService.currentCharacter?.selectedClass == charClass
                             ExerciseCard(
                                 charClass: charClass,
@@ -68,6 +67,8 @@ struct TrainingSelectionView: View {
                                 HapticManager.medium()
                                 selectedClassForTraining = charClass
                             }
+                            .uberEntrance(index: idx + 1)
+                            .uberScrollDepth()
                         }
 
                         Color.clear.frame(height: 115)
@@ -167,6 +168,11 @@ struct ExerciseCard: View {
                 padding: 14,
                 accentColor: isPrimary ? Theme.kingdomGold : charClass.themeColor,
                 showMoss: true
+            )
+            .uberSheen(
+                cornerRadius: 20,
+                color: isPrimary ? Theme.kingdomGoldBright : charClass.themeColor,
+                period: isPrimary ? 4.8 : 0
             )
         }
         .buttonStyle(TactileButtonStyle(shedMossOnPress: true))

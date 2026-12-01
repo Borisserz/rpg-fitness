@@ -11,7 +11,7 @@ struct DungeonRunView: View {
 
     private let selectedClass: CharacterClass
 
-    @State private var combatEffects: [CombatSpellEffect] = []
+    @StateObject private var vfxFeed = ORFXStrikeFeed()
     @State private var screenShakeTrigger: Int = 0
     @State private var activeDebuff: CharacterClass? = nil
     @State private var debuffTask: Task<Void, Never>? = nil
@@ -67,12 +67,13 @@ struct DungeonRunView: View {
                 .transition(.opacity)
             }
 
-            ForEach(combatEffects) { effect in
-                SpellEffectView(effect: effect)
-            }
+            ORFXCombatOverlay(strikes: vfxFeed.strikes)
         }
         .hideNavigationBar()
         .rpgImpactShake(trigger: screenShakeTrigger)
+        .onAppear {
+            vfxFeed.warmUp(for: selectedClass, extra: [.elementEarth, .elementIce, .elementVolcanic])
+        }
         .onChange(of: cameraVM.isPersonDetected) { _, detected in
             vm.notifyPersonDetected(detected)
         }
@@ -89,21 +90,21 @@ struct DungeonRunView: View {
                 activeDebuff = nil
             }
 
-            let offsetSeed = CGFloat(((newVal * 67) % 180) - 90)
-            let newEffect = CombatSpellEffect(
-                type: selectedClass,
-                startPoint: CGPoint(x: 190 + offsetSeed, y: 600),
-                endPoint: CGPoint(x: 185, y: 200)
-            )
-            withAnimation {
-                combatEffects.append(newEffect)
-            }
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(1))
-                combatEffects.removeAll(where: { $0.id == newEffect.id })
-            }
+            let isCrit = (newVal % 5) == 0 || cameraVM.activeCombo >= 1.5
+            vfxFeed.firePlayerAttack(characterClass: selectedClass, isCritical: isCrit, seed: newVal)
 
             vm.onRepPerformed(combo: cameraVM.activeCombo)
+        }
+        .onChange(of: vm.playerFlash) { _, isFlashing in
+            guard isFlashing, case .combat(let wave) = vm.phase else { return }
+            vfxFeed.fire(ORFXCombatStrike(
+                effectCode: ORFXEffectCode.forDungeonWave(wave),
+                actorClass: nil,
+                startUnit: UnitPoint(x: 0.5, y: 0.21),
+                endUnit: UnitPoint(x: 0.5, y: 0.75),
+                isCritical: wave >= 3,
+                isIncomingToPlayer: true
+            ))
         }
         .sensoryFeedback(.increase, trigger: cameraVM.repCount)
         .onDisappear {

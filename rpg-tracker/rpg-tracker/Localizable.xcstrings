@@ -11,6 +11,16 @@
         }
       }
     },
+    "%@ %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ %2$@"
+          }
+        }
+      }
+    },
     "%@ = ATTACK": {
       "localizations": {
         "ru": {
@@ -32,6 +42,7 @@
       }
     },
     "%@ HAS FALLEN": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -81,12 +92,23 @@
         }
       }
     },
+    "%@ portrait": {},
     "%@ wants you on their team!": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "%@ зовёт тебя в команду!"
+          }
+        }
+      }
+    },
+    "%@ · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ · %2$@"
           }
         }
       }
@@ -101,12 +123,73 @@
         }
       }
     },
+    "%@ • Lvl %lld %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ • Lvl %2$lld %3$@"
+          }
+        }
+      }
+    },
+    "%@%lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@%2$lld"
+          }
+        }
+      }
+    },
+    "%@, %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@, %2$@"
+          }
+        }
+      }
+    },
+    "%lld": {},
+    "%lld / %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$lld / %2$lld"
+          }
+        }
+      }
+    },
+    "%lld / %lld (%lld%%)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$lld / %2$lld (%3$lld%%)"
+          }
+        }
+      }
+    },
     "%lld / %lld HP (+25%% heal next wave)": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "%lld / %lld ОЗ (+25%% лечения в след. волне)"
+          }
+        }
+      }
+    },
+    "%lld / %lld Reps": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$lld / %2$lld Reps"
           }
         }
       }
@@ -131,6 +214,17 @@
         }
       }
     },
+    "%lld FRIEND REQUEST%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$lld FRIEND REQUEST%2$@"
+          }
+        }
+      }
+    },
+    "%lld GOLD": {},
     "%lld HP": {
       "localizations": {
         "ru": {
@@ -221,6 +315,26 @@
         }
       }
     },
+    "%lld request%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$lld request%2$@"
+          }
+        }
+      }
+    },
+    "%lld/%lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$lld/%2$lld"
+          }
+        }
+      }
+    },
     "%lld/%lld members": {
       "localizations": {
         "ru": {
@@ -231,6 +345,7 @@
         }
       }
     },
+    "%lld/150": {},
     "%lldd": {
       "localizations": {
         "ru": {
@@ -251,6 +366,8 @@
         }
       }
     },
+    "%llds": {},
+    "+%lld": {},
     "+%lld DEF": {
       "localizations": {
         "ru": {
@@ -272,6 +389,7 @@
       }
     },
     "+%lld ENERGY": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -282,6 +400,7 @@
       }
     },
     "+%lld G": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -302,6 +421,7 @@
       }
     },
     "+%lld Gold": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -362,6 +482,7 @@
       }
     },
     "+15 XP · +5 GOLD / REP": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -392,6 +513,7 @@
       }
     },
     "+500 XP · +150 Gold Claimed!": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -401,7 +523,10 @@
         }
       }
     },
+    "-%lld": {},
+    "0d": {},
     "1 kcal = 5 XP + 1 EN": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -412,6 +537,7 @@
       }
     },
     "1 min = 10 XP + 5 EN + 1g": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -422,6 +548,7 @@
       }
     },
     "10 steps = 1 XP": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -432,6 +559,7 @@
       }
     },
     "1V1\nSPEED DUEL": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -452,6 +580,7 @@
       }
     },
     "1V1 LEADERBOARD": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -467,6 +596,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "ТАБЛИЦА ЛИДЕРОВ PVP 1 НА 1"
+          }
+        }
+      }
+    },
+    "1v1": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 на 1"
           }
         }
       }
@@ -492,6 +631,7 @@
       }
     },
     "3V3\nCO-OP": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -531,7 +671,18 @@
         }
       }
     },
+    "3v3": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3 на 3"
+          }
+        }
+      }
+    },
     "4 hero classes matched to real bodyweight exercises": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -552,6 +703,7 @@
       }
     },
     "40 Islands · Epic Bosses": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -562,6 +714,7 @@
       }
     },
     "50 Squat Challenge": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -572,6 +725,7 @@
       }
     },
     "60s Exercise Race": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -581,7 +735,9 @@
         }
       }
     },
+    ">": {},
     "A basic iron blade used by city guards and low-level adventurers.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -592,6 +748,7 @@
       }
     },
     "A blessed metal vestment optimized to shield frontline support healers.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -602,6 +759,7 @@
       }
     },
     "A carved bone charm worn by tribal warriors for courage in battle.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -612,6 +770,7 @@
       }
     },
     "A charged crystal that crackles with electrical energy in combat.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -622,6 +781,7 @@
       }
     },
     "A colossal behemoth born from glacial depths. Its touch freezes all.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -632,6 +792,7 @@
       }
     },
     "A cosmic demon dragon that consumes worlds.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -652,6 +813,7 @@
       }
     },
     "A fearsome tactician with relentless strikes.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -662,6 +824,7 @@
       }
     },
     "A fire opal amulet that keeps the wearer warm and energized.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -672,6 +835,7 @@
       }
     },
     "A glowing blue sapphire pendant that sharpens mental focus.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -682,6 +846,7 @@
       }
     },
     "A heavy two-handed axe designed to cleave through armor.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -692,6 +857,7 @@
       }
     },
     "A legend brought to life. Its fire consumes all who dare challenge it.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -702,6 +868,7 @@
       }
     },
     "A legend brought to life. Its fire consumes all.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -712,6 +879,7 @@
       }
     },
     "A lightweight bow ideal for hunting small game and scout missions.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -722,6 +890,7 @@
       }
     },
     "A mindless brute with heavy attacks.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -732,6 +901,7 @@
       }
     },
     "A mysterious artifact that defies gravity. Every punch feels weightless.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -742,6 +912,7 @@
       }
     },
     "A near-perfect recreation of the legendary holy blade.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -762,6 +933,7 @@
       }
     },
     "A nimble thrusting sword forged from polished silver alloy.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -772,6 +944,7 @@
       }
     },
     "A phantom that feeds on mortal fear. Darkness is its domain.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -782,6 +955,7 @@
       }
     },
     "A pine staff inlaid with a small mana crystal to harness push-up kinetic energy.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -792,6 +966,7 @@
       }
     },
     "A plain iron ring worn by city guards for basic protection.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -802,6 +977,7 @@
       }
     },
     "A primordial colossus of stone and fury. Its gaze turns heroes to statues.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -812,6 +988,7 @@
       }
     },
     "A red ruby that pulses faintly with each heartbeat, boosting vitality.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -822,6 +999,7 @@
       }
     },
     "A ring crackling with trapped lightning, boosting strike speed.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -832,6 +1010,7 @@
       }
     },
     "A ring with a fiery red gemstone that burns with dragonflame energy.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -842,6 +1021,7 @@
       }
     },
     "A sacred vestment radiating a golden aura that renders the wearer nearly immune.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -852,6 +1032,7 @@
       }
     },
     "A silver ring bearing an unknown crest, resonating with arcane energy.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -862,6 +1043,7 @@
       }
     },
     "A simple copper ring that channels minor combat energy.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -872,6 +1054,7 @@
       }
     },
     "A simple staff carved from oak, channeling basic spell energy.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -882,6 +1065,7 @@
       }
     },
     "A simple string with a carved wooden bead. Surprisingly durable.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -892,6 +1076,7 @@
       }
     },
     "A solid, standard-issue wooden bow crafted from high-density mountain oak.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -922,6 +1107,7 @@
       }
     },
     "ACTIVATED": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -982,6 +1168,7 @@
       }
     },
     "AMULET": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -992,6 +1179,7 @@
       }
     },
     "AMULETS": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1002,6 +1190,7 @@
       }
     },
     "ANCIENT DRAGON": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1032,6 +1221,7 @@
       }
     },
     "ARCANE": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1042,6 +1232,7 @@
       }
     },
     "ARCHER": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1052,6 +1243,7 @@
       }
     },
     "ARENA": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1062,6 +1254,7 @@
       }
     },
     "ARMOR": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1071,6 +1264,7 @@
         }
       }
     },
+    "ASCII BACKDROP (ASCII MAGIC)": {},
     "ATK PWR": {
       "localizations": {
         "ru": {
@@ -1092,6 +1286,7 @@
       }
     },
     "Abyssal World-Eater": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1132,6 +1327,7 @@
       }
     },
     "Acolyte Robes": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1142,6 +1338,7 @@
       }
     },
     "Acolyte's Guard": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1161,6 +1358,7 @@
         }
       }
     },
+    "Add %@.html under Legal/ in the app bundle.": {},
     "Add friends first from the Friends tab.": {
       "localizations": {
         "ru": {
@@ -1172,6 +1370,7 @@
       }
     },
     "Adds weight to broadsword blows, bypassing armor. +1 STR.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1182,6 +1381,7 @@
       }
     },
     "Aether Lute": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1192,6 +1392,7 @@
       }
     },
     "Alaric": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1222,6 +1423,7 @@
       }
     },
     "Amplifies magical focus and spell power. +1 INT.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1232,6 +1434,7 @@
       }
     },
     "Amulet": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1242,6 +1445,7 @@
       }
     },
     "Amulet of Antigravity": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1252,6 +1456,7 @@
       }
     },
     "An absolute fortress of interlocking steel plates. Weighty but unbreakable.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1262,6 +1467,7 @@
       }
     },
     "An ancient golden talisman with a forgotten language etched inside.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1272,6 +1478,7 @@
       }
     },
     "An ancient ring rumored to grant the strength of fallen warriors.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1282,6 +1489,7 @@
       }
     },
     "Ancient Dragon": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1292,6 +1500,7 @@
       }
     },
     "Ancient spellbook binding reality-rending incantations.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1302,6 +1511,7 @@
       }
     },
     "Ankh Core": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1312,6 +1522,7 @@
       }
     },
     "Antigravity Nano-Suit": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1322,6 +1533,7 @@
       }
     },
     "Apple Health is unavailable on this device.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1332,6 +1544,7 @@
       }
     },
     "Apple Health sync turns daily steps into hero XP": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1342,6 +1555,7 @@
       }
     },
     "Apple Linked": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1352,6 +1566,7 @@
       }
     },
     "Apprentice Focus Staff": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1362,6 +1577,7 @@
       }
     },
     "Arcane Tome of Ruin": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1372,6 +1588,7 @@
       }
     },
     "Archer": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1382,6 +1599,7 @@
       }
     },
     "Archmage Shroud": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1392,6 +1610,7 @@
       }
     },
     "Arena Conqueror": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1402,6 +1621,7 @@
       }
     },
     "Armor": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1412,6 +1632,7 @@
       }
     },
     "Armory gear upgrades, Constellations & daily streaks": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1422,6 +1643,7 @@
       }
     },
     "Arrows crackle with static electricity, paralysing on hit.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1432,6 +1654,7 @@
       }
     },
     "Arrows materialise from starlight, striking before they are loosed.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1442,6 +1665,7 @@
       }
     },
     "Assassin's Shroud": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1452,6 +1676,7 @@
       }
     },
     "Astral Star-Cloak": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1472,6 +1697,7 @@
       }
     },
     "Aura Wing L": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1482,6 +1708,7 @@
       }
     },
     "Aura Wing R": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1561,6 +1788,7 @@
         }
       }
     },
+    "BATTLE! (%lld/3)": {},
     "BEGIN DUNGEON RUN": {
       "localizations": {
         "ru": {
@@ -1572,6 +1800,7 @@
       }
     },
     "BOSS\nRAID": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1602,6 +1831,7 @@
       }
     },
     "BOSS DEFEATED!": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1612,6 +1842,7 @@
       }
     },
     "BOSS HEALTH": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1632,6 +1863,7 @@
       }
     },
     "BOSS HP LEFT": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1662,6 +1894,7 @@
       }
     },
     "BOSS VANQUISHED": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1682,6 +1915,7 @@
       }
     },
     "Band of the Void": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1692,6 +1926,7 @@
       }
     },
     "Bar Climber": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1702,6 +1937,7 @@
       }
     },
     "Battle Axe": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1732,6 +1968,7 @@
       }
     },
     "Beautiful gold-trimmed plating over reinforced high-grade steel.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1742,6 +1979,7 @@
       }
     },
     "Bells tuned to resonate healing frequencies during intense bar workouts.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1752,6 +1990,7 @@
       }
     },
     "Blade Hilt": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1762,6 +2001,7 @@
       }
     },
     "Blessed Mace": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1772,6 +2012,7 @@
       }
     },
     "Blessed Vestments": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1781,7 +2022,41 @@
         }
       }
     },
+    "Block Player": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заблокировать игрока"
+          }
+        }
+      }
+    },
+    "Blocked Players": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заблокированные игроки"
+          }
+        }
+      }
+    },
+    "Blocked players are hidden from search, requests, and duels. You can unblock them anytime in Profile.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заблокированные игроки скрыты из поиска, заявок и дуэлей. Разблокировать их можно в Профиле."
+          }
+        }
+      }
+    },
     "Boiled Leather Chest": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1792,6 +2067,7 @@
       }
     },
     "Bone Charm": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1812,6 +2088,7 @@
       }
     },
     "Born in the heart of the volcano. Lava is its lifeblood.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1822,6 +2099,7 @@
       }
     },
     "Bring on the monsters!": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1832,6 +2110,7 @@
       }
     },
     "Burn 200 active calories": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1842,6 +2121,7 @@
       }
     },
     "Burn 500 active calories": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1851,7 +2131,19 @@
         }
       }
     },
+    "By continuing you agree to our": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Продолжая, вы принимаете"
+          }
+        }
+      }
+    },
     "CALORIES": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -1992,6 +2284,7 @@
       }
     },
     "CHOOSE YOUR HERO": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2002,6 +2295,7 @@
       }
     },
     "CITADEL FORTITUDE": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2052,6 +2346,7 @@
       }
     },
     "CLAN": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2112,6 +2407,7 @@
       }
     },
     "CLAN SOCIAL": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2132,6 +2428,7 @@
       }
     },
     "CLANS": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2152,6 +2449,7 @@
       }
     },
     "CO-OP": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2162,6 +2460,7 @@
       }
     },
     "CO-OP / SOLO": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2212,6 +2511,7 @@
       }
     },
     "COMMON": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2232,6 +2532,7 @@
       }
     },
     "CONFIRM CLASS": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2252,6 +2553,7 @@
       }
     },
     "CONNECTED": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2312,6 +2614,7 @@
       }
     },
     "CREATE HERO & ENTER": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2332,6 +2635,7 @@
       }
     },
     "Calorie Burner": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2352,6 +2656,7 @@
       }
     },
     "Camouflaged canvas that resists light scratches and jungle thorns.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2392,6 +2697,7 @@
       }
     },
     "Carved from dark volcanic glass, it channels raw elemental power.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2402,6 +2708,7 @@
       }
     },
     "Carved from dark volcanic obsidian glass, absorbing physical shockwaves.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2412,6 +2719,7 @@
       }
     },
     "Carved from moonstone, it amplifies reflexes under the night sky.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2422,6 +2730,7 @@
       }
     },
     "Celestial Sceptre": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2432,6 +2741,7 @@
       }
     },
     "Celestial core of the Archer's Path. Unlocks initial attributes.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2462,6 +2772,7 @@
       }
     },
     "Channels divine light into powerful healing waves.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2472,6 +2783,7 @@
       }
     },
     "Channels stellar space magic to double basic spells. +1 INT.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2482,6 +2794,7 @@
       }
     },
     "Channels the force of creation itself, restoring life on a cosmic scale.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2492,6 +2805,7 @@
       }
     },
     "Character Progress": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2512,6 +2826,7 @@
       }
     },
     "Checking connection...": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2542,6 +2857,7 @@
       }
     },
     "Chronos Mage Robe": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2562,6 +2878,7 @@
       }
     },
     "Class Mentor": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2602,6 +2919,7 @@
       }
     },
     "Cloak pulsating with purple ley-line energy that absorbs incoming impact.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2622,6 +2940,7 @@
       }
     },
     "Cloud Account Linked": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2632,6 +2951,7 @@
       }
     },
     "Coarse Vestments": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2642,6 +2962,7 @@
       }
     },
     "Colossus Iron Aegis": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2652,6 +2973,7 @@
       }
     },
     "Combat Power not boosted": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2662,6 +2984,7 @@
       }
     },
     "Combo Warrior": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2672,6 +2995,7 @@
       }
     },
     "Common": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2682,6 +3006,7 @@
       }
     },
     "Complete 10 push-ups": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2692,6 +3017,7 @@
       }
     },
     "Complete 12 pull-ups": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2702,6 +3028,7 @@
       }
     },
     "Complete 25 push-ups": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2712,6 +3039,7 @@
       }
     },
     "Complete 3 dungeon runs": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2722,6 +3050,7 @@
       }
     },
     "Complete 5 pull-ups": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2732,6 +3061,7 @@
       }
     },
     "Complete 50 push-ups": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2742,6 +3072,7 @@
       }
     },
     "Complete a dungeon run": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2762,6 +3093,7 @@
       }
     },
     "Connect Apple Health": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2792,6 +3124,7 @@
       }
     },
     "Connection restored!": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2802,6 +3135,7 @@
       }
     },
     "Contains a compressed black hole at its tip, collapsing enemy defences.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2812,6 +3146,7 @@
       }
     },
     "Contains a single phoenix feather that grants resilience in defeat.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2832,6 +3167,7 @@
       }
     },
     "Copper Band": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2842,6 +3178,7 @@
       }
     },
     "Cosmic Sigil": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2852,6 +3189,7 @@
       }
     },
     "Crafted from red dragon whelp scales, naturally resistant to hot fires.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2862,6 +3200,7 @@
       }
     },
     "Crafted from silvermoon wood, it fires arrows with uncanny precision.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2892,6 +3231,7 @@
       }
     },
     "DAMAGE %": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2902,6 +3242,7 @@
       }
     },
     "DAMAGE DEALT": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2922,6 +3263,7 @@
       }
     },
     "DARK": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2932,6 +3274,7 @@
       }
     },
     "DARK LORD": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2942,6 +3285,7 @@
       }
     },
     "DEFEAT": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2962,6 +3306,7 @@
       }
     },
     "DEFEATED!": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2972,6 +3317,7 @@
       }
     },
     "DEFENSE": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2982,6 +3328,7 @@
       }
     },
     "DEX": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -2992,6 +3339,7 @@
       }
     },
     "DEXTERITY": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3002,6 +3350,7 @@
       }
     },
     "DIPS": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3052,6 +3401,7 @@
       }
     },
     "DUNGEON CONQUEROR": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3072,6 +3422,7 @@
       }
     },
     "Dagger": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3082,6 +3433,7 @@
       }
     },
     "Dark Lord": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3122,6 +3474,7 @@
       }
     },
     "Deep reserve of celestial energy for quick castings. +1 INT.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3132,6 +3485,7 @@
       }
     },
     "Defense stats minimized": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3191,7 +3545,19 @@
         }
       }
     },
+    "Description must be under 200 characters with no links or offensive words.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Описание должно быть короче 200 символов, без ссылок и оскорблений."
+          }
+        }
+      }
+    },
     "Devastating kinetic impact. Explodes on target shield. +1 STR.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3202,6 +3568,7 @@
       }
     },
     "Dips": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3231,6 +3598,7 @@
         }
       }
     },
+    "Discard Session": {},
     "Disconnected": {
       "localizations": {
         "ru": {
@@ -3242,6 +3610,7 @@
       }
     },
     "Divine Aegis Regalia": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3252,6 +3621,7 @@
       }
     },
     "Divine Arch": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3262,6 +3632,7 @@
       }
     },
     "Divine light heals companions continuously. +1 INT.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3272,6 +3643,7 @@
       }
     },
     "Do 10 pushups + 10 squats": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3281,7 +3653,9 @@
         }
       }
     },
+    "Document unavailable": {},
     "Dragon's Eye Ring": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3292,6 +3666,7 @@
       }
     },
     "Dragonscale Chestplate": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3302,6 +3677,7 @@
       }
     },
     "Drake scales forged in volcanic magma, radiating orange lava cracks.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3312,6 +3688,7 @@
       }
     },
     "Dreadnought Plate": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3322,6 +3699,7 @@
       }
     },
     "Dual curved blades that strike twice per attack cycle.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3342,6 +3720,7 @@
       }
     },
     "Duke Branbran": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3352,6 +3731,7 @@
       }
     },
     "Dungeon Diver": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3362,6 +3742,7 @@
       }
     },
     "Dungeon Master": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3372,6 +3753,7 @@
       }
     },
     "EARN SP BY LEVELING UP": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3382,6 +3764,7 @@
       }
     },
     "EARTH": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3392,6 +3775,7 @@
       }
     },
     "EASY": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3422,6 +3806,7 @@
       }
     },
     "END SESSION": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3471,6 +3856,17 @@
         }
       }
     },
+    "ENTER THE TAVERN": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ВОЙТИ В ТАВЕРНУ"
+          }
+        }
+      }
+    },
     "ENTERING THE REALM": {
       "localizations": {
         "ru": {
@@ -3482,6 +3878,7 @@
       }
     },
     "EPIC": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3501,6 +3898,7 @@
         }
       }
     },
+    "EQUIP.": {},
     "EQUIPPED": {
       "localizations": {
         "ru": {
@@ -3532,6 +3930,7 @@
       }
     },
     "EXPEDITION PROGRESS": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3552,6 +3951,7 @@
       }
     },
     "Eagle-Eye Carapace": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3562,11 +3962,23 @@
       }
     },
     "Earn 100 gold today": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Заработайте 100 золота сегодня"
+          }
+        }
+      }
+    },
+    "Earn XP & Gold from your daily steps, calories & workouts": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Получай XP и золото за шаги, калории и тренировки"
           }
         }
       }
@@ -3582,6 +3994,7 @@
       }
     },
     "Easy": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3612,6 +4025,7 @@
       }
     },
     "Eldritch Drake Scale": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3622,6 +4036,7 @@
       }
     },
     "Elven Longbow": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3632,6 +4047,7 @@
       }
     },
     "Embellished with animal bone charms to bolster the wearer's resilience.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3642,6 +4058,7 @@
       }
     },
     "Ember Amulet": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3652,6 +4069,7 @@
       }
     },
     "Emperor of the abyss. His power warps reality itself.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3701,7 +4119,19 @@
         }
       }
     },
+    "Enable Workout & Duel Notifications": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включить уведомления о тренировках и дуэлях"
+          }
+        }
+      }
+    },
     "Enchant arrows with holy fire. Grants bonus magic intelligence. +1 INT.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3712,6 +4142,7 @@
       }
     },
     "Enchanted by temple priests to boost both strike and recovery power.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3722,6 +4153,7 @@
       }
     },
     "Enchanted defensive ward that absorbs incoming physical hits. +1 VIT.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3762,6 +4194,7 @@
       }
     },
     "Engraved Runes": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3822,6 +4255,7 @@
       }
     },
     "Epic": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3832,6 +4266,7 @@
       }
     },
     "Equip a new item": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3872,6 +4307,7 @@
       }
     },
     "Excalibur Replica": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3881,6 +4317,8 @@
         }
       }
     },
+    "Exiting now ends this session immediately.": {},
+    "FIGHT SOLO 🤖": {},
     "FIGHT!": {
       "localizations": {
         "ru": {
@@ -3912,6 +4350,7 @@
       }
     },
     "FINISH WORKOUT": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3922,6 +4361,7 @@
       }
     },
     "FIRE": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -3932,11 +4372,22 @@
       }
     },
     "FIT": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "ФИТ"
+          }
+        }
+      }
+    },
+    "FITRPG": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FITRPG"
           }
         }
       }
@@ -3982,6 +4433,7 @@
       }
     },
     "FREE MODE": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4012,6 +4464,7 @@
       }
     },
     "FULL": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4022,6 +4475,7 @@
       }
     },
     "Fabric jacket reinforced with small steel plates, albeit slightly rusty.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4032,6 +4486,7 @@
       }
     },
     "Fast and precise, favored by rogues and backup fighters.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4041,7 +4496,9 @@
         }
       }
     },
+    "Filter by class": {},
     "First Blood": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4052,11 +4509,45 @@
       }
     },
     "First Rep": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Первый повтор"
+          }
+        }
+      }
+    },
+    "FitRPG is for entertainment and fitness motivation only. It is not medical advice. Consult a physician before starting any exercise program and stop if you experience pain or dizziness.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FitRPG предназначен только для мотивации и развлечения и не является медицинской консультацией. Проконсультируйтесь с врачом перед началом тренировок и остановитесь при боли или головокружении."
+          }
+        }
+      }
+    },
+    "FitRPG requires an internet connection to sync your battles, progress, and clan data.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FitRPG требуется подключение к интернету для синхронизации боёв, прогресса и данных клана."
+          }
+        }
+      }
+    },
+    "FitRPG — Add me!": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FitRPG — Добавь меня!"
           }
         }
       }
@@ -4082,6 +4573,7 @@
       }
     },
     "Flex String": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4092,6 +4584,7 @@
       }
     },
     "Flexible green tunic lined with light bird feathers for rapid movement.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4102,6 +4595,7 @@
       }
     },
     "Focus Gem": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4112,6 +4606,7 @@
       }
     },
     "For every drop of sweat, my Armory holds blades, armor, and relics. Step through the doors — your legend begins!": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4162,6 +4657,7 @@
       }
     },
     "Forged from volcanic glass, it shatters armor on contact.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4172,6 +4668,7 @@
       }
     },
     "Forged inside a dwarf forge using star cores, deflecting massive impacts.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4212,6 +4709,7 @@
       }
     },
     "Frost Shard Staff": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4222,6 +4720,7 @@
       }
     },
     "Futuristic nano-armor that neutralizes mass and gravity, dampening all force.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4262,6 +4761,7 @@
       }
     },
     "GLOBAL THREAT": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4272,6 +4772,7 @@
       }
     },
     "GOBLIN WARCHIEF": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4282,6 +4783,7 @@
       }
     },
     "GOLD EARNED": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4292,6 +4794,7 @@
       }
     },
     "GORGON BEHEMOTH": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4332,6 +4835,7 @@
       }
     },
     "Gear Up": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4342,6 +4846,7 @@
       }
     },
     "Genesis Rod": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4352,6 +4857,7 @@
       }
     },
     "Ghost-Weave Robes": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4362,6 +4868,7 @@
       }
     },
     "Gilded Plate Armor": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4372,6 +4879,7 @@
       }
     },
     "Gladiator": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4382,6 +4890,7 @@
       }
     },
     "Gladiator's Leather": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4392,6 +4901,7 @@
       }
     },
     "Glows with celestial nebula dust, bending gravity around incoming arrows.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4412,6 +4922,7 @@
       }
     },
     "Goblin Brute": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4422,6 +4933,7 @@
       }
     },
     "Goblin Warchief": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4432,6 +4944,7 @@
       }
     },
     "Gold Digger": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4442,6 +4955,7 @@
       }
     },
     "Gold, glory, and mythic gear forged for real effort.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4462,6 +4976,7 @@
       }
     },
     "Google Linked": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4472,6 +4987,7 @@
       }
     },
     "Google Sign-In": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4482,6 +4998,7 @@
       }
     },
     "Gorgon Behemoth": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4492,6 +5009,7 @@
       }
     },
     "Grant Health permissions in Settings to sync workouts.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4502,6 +5020,7 @@
       }
     },
     "Grimly": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4512,6 +5031,7 @@
       }
     },
     "Guest Hero (Device Only)": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4522,6 +5042,7 @@
       }
     },
     "Guild Master": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4532,6 +5053,7 @@
       }
     },
     "HARD": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4542,6 +5064,7 @@
       }
     },
     "HEALER": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4562,6 +5085,7 @@
       }
     },
     "HERO LEDGER": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4582,6 +5106,7 @@
       }
     },
     "HOME": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4652,6 +5177,7 @@
       }
     },
     "Hard": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4662,6 +5188,7 @@
       }
     },
     "Hardened Iron Plate": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4672,6 +5199,7 @@
       }
     },
     "Harnesses the energy of push-ups for area destruction. Deals high magic damage and debuffs enemy resistances.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4682,6 +5210,7 @@
       }
     },
     "Healer": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4692,6 +5221,7 @@
       }
     },
     "Healing Wand": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4722,6 +5252,7 @@
       }
     },
     "Health Connected": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4732,6 +5263,7 @@
       }
     },
     "Hear the Kingdom Arena roar! Challenge friends 1v1, enter 3v3 co-op battles, and rise with your Clan in Castle Wars.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4742,6 +5274,7 @@
       }
     },
     "Heavy Arrow": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4752,6 +5285,7 @@
       }
     },
     "Heavy Scale Mail": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4762,6 +5296,7 @@
       }
     },
     "Heavy Strike": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4772,6 +5307,7 @@
       }
     },
     "Heavy iron blade forged for slamming down on targets.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4782,6 +5318,7 @@
       }
     },
     "Heavy solid iron breastplate constructed to absorb heavy physical impacts.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4792,6 +5329,7 @@
       }
     },
     "Hero": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4802,6 +5340,7 @@
       }
     },
     "Hits World Boss": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4812,6 +5351,7 @@
       }
     },
     "Hold your tempo to build combos up to x2.0!": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4822,6 +5362,7 @@
       }
     },
     "Holy alignment for self recovery. Foundation of life.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4832,6 +5373,7 @@
       }
     },
     "How do I aim the camera?": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4842,6 +5384,7 @@
       }
     },
     "Hunting Bow": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4852,6 +5395,7 @@
       }
     },
     "I am ready to train, Master!": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4862,6 +5406,7 @@
       }
     },
     "I choose the Ranger's Bow (Squats)": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4872,6 +5417,7 @@
       }
     },
     "I will claim the Arena throne!": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4882,6 +5428,7 @@
       }
     },
     "I'll wield the Vanguard's Sword (Pull-ups)": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4892,6 +5439,7 @@
       }
     },
     "ICE": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4902,6 +5450,7 @@
       }
     },
     "ICE COLOSSUS": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4921,6 +5470,7 @@
         }
       }
     },
+    "ID: %@": {},
     "INCOMING STRIKE": {
       "localizations": {
         "ru": {
@@ -4942,6 +5492,7 @@
       }
     },
     "INT": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4952,6 +5503,7 @@
       }
     },
     "INTELLIGENCE": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -4982,6 +5534,7 @@
       }
     },
     "INVITE FRIENDS": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5011,7 +5564,9 @@
         }
       }
     },
+    "INVITED ✓": {},
     "ISLAND CONQUERED": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5022,6 +5577,7 @@
       }
     },
     "Ice Colossus": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5041,7 +5597,19 @@
         }
       }
     },
+    "If no opponent is found within 45 seconds, a bot rival will be assigned automatically.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Если соперник не найдётся за 45 секунд, автоматически назначится бот-соперник."
+          }
+        }
+      }
+    },
     "Increases Dexterity for higher accuracy and speed. +1 DEX.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5052,6 +5620,7 @@
       }
     },
     "Indeed! Shared Clan buffs empower every workout.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5062,6 +5631,7 @@
       }
     },
     "Inferno Mode": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5072,6 +5642,7 @@
       }
     },
     "Infused with minor restorative runes to aid battlefield triage.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5082,6 +5653,7 @@
       }
     },
     "Infused with minor solar prayers to accelerate natural cellular recovery.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5092,6 +5664,7 @@
       }
     },
     "Interlocking steel rings built to deflect heavy physical impacts.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5132,6 +5705,7 @@
       }
     },
     "Iron Broadsword": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5142,6 +5716,7 @@
       }
     },
     "Iron Grip": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5152,6 +5727,7 @@
       }
     },
     "Iron Legs": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5162,6 +5738,7 @@
       }
     },
     "Iron Loop": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5172,6 +5749,7 @@
       }
     },
     "It feels completely weightless. Reality bends around the wearer's fists.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5182,6 +5760,7 @@
       }
     },
     "JOIN": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5191,6 +5770,7 @@
         }
       }
     },
+    "JOINED ✓": {},
     "Join Team!": {
       "localizations": {
         "ru": {
@@ -5212,6 +5792,7 @@
       }
     },
     "Kaelin": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5262,6 +5843,7 @@
       }
     },
     "Keep full body inside your camera frame to empower strikes": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5272,6 +5854,7 @@
       }
     },
     "Keep your full body inside the reticle frame — AI counts automatically.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5312,6 +5895,7 @@
       }
     },
     "LEADERBOARDS": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5331,7 +5915,19 @@
         }
       }
     },
+    "LEGAL, SAFETY & SUPPORT": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ПРАВО, БЕЗОПАСНОСТЬ И ПОДДЕРЖКА"
+          }
+        }
+      }
+    },
     "LEGENDARY": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5362,6 +5958,7 @@
       }
     },
     "LOCKED": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5392,6 +5989,7 @@
       }
     },
     "LV %lld %@": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5472,6 +6070,7 @@
       }
     },
     "Leather Jerkin": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5522,6 +6121,7 @@
       }
     },
     "Leg Day Warrior": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5532,6 +6132,7 @@
       }
     },
     "Legendary": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5542,6 +6143,7 @@
       }
     },
     "Light breastplate imbued with the aerial grace and speed of a mountain eagle.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5552,6 +6154,7 @@
       }
     },
     "Light warmth increases health and aura pool. +1 VIT.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5562,6 +6165,7 @@
       }
     },
     "Lightweight leather protection that does not restrict movement.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5572,6 +6176,7 @@
       }
     },
     "Lightweight vest woven from elastic silk harvested from deep forest spiders.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5652,6 +6257,7 @@
       }
     },
     "MAGE": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5672,6 +6278,7 @@
       }
     },
     "MINUTES": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5732,6 +6339,7 @@
       }
     },
     "MYTHICAL": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5742,6 +6350,7 @@
       }
     },
     "Mage": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5752,6 +6361,7 @@
       }
     },
     "Magister Varius": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5762,6 +6372,7 @@
       }
     },
     "Mana Ring": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5772,6 +6383,7 @@
       }
     },
     "Manipulates time fabrics to slow down the speed of incoming projectiles.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5792,6 +6404,7 @@
       }
     },
     "Mass-produced iron breastplate issued to newly enlisted guards.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5812,6 +6425,7 @@
       }
     },
     "Moonstone Ring": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5822,6 +6436,7 @@
       }
     },
     "Musical healing resonates through allies boosting their recovery.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5832,6 +6447,7 @@
       }
     },
     "Mythical": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5842,6 +6458,7 @@
       }
     },
     "Mythril Chain-Coat": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5852,6 +6469,7 @@
       }
     },
     "NATURE": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5892,6 +6510,7 @@
       }
     },
     "NORMAL": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5902,6 +6521,7 @@
       }
     },
     "NOT CONNECTED": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -5922,6 +6542,7 @@
       }
     },
     "Nebula Strand Bow": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6082,6 +6703,7 @@
       }
     },
     "Normal": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6102,6 +6724,7 @@
       }
     },
     "Novice Robe": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6121,7 +6744,19 @@
         }
       }
     },
+    "OFFICERS+": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ОФИЦЕРЫ+"
+          }
+        }
+      }
+    },
     "OFFLINE": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6142,6 +6777,7 @@
       }
     },
     "ONLINE": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6171,7 +6807,9 @@
         }
       }
     },
+    "OWNED": {},
     "Oak Recurve Bow": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6182,6 +6820,7 @@
       }
     },
     "Obsidian Chest": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6192,6 +6831,7 @@
       }
     },
     "Obsidian Claymore": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6202,6 +6842,7 @@
       }
     },
     "Obsidian Loop": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6252,6 +6893,7 @@
       }
     },
     "Orc Warlord": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6262,6 +6904,7 @@
       }
     },
     "Overlapping brass scales that deflect slicing swings and claw marks.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6272,6 +6915,7 @@
       }
     },
     "PALADIN": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6282,6 +6926,7 @@
       }
     },
     "POSITION IN FRAME": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6292,6 +6937,7 @@
       }
     },
     "POSITION IN RETICLE": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6302,6 +6948,7 @@
       }
     },
     "POWER": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6312,6 +6959,7 @@
       }
     },
     "PRACTICE": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6327,6 +6975,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "РЕЖИМ ТРЕНИРОВКИ · +15 ОП и +5з / ПОВТ."
+          }
+        }
+      }
+    },
+    "PRACTICE MODE · +6 XP & +1.5g / REP · DAILY CAP 50": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ТРЕНИРОВКА · +6 XP И +1.5g / ПОВТ · ЛИМИТ 50/ДЕНЬ"
           }
         }
       }
@@ -6352,6 +7011,7 @@
       }
     },
     "PROFILE": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6362,6 +7022,7 @@
       }
     },
     "PULL-UPS": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6372,6 +7033,7 @@
       }
     },
     "PUSH-UPS": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6382,6 +7044,7 @@
       }
     },
     "PVP": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6392,6 +7055,7 @@
       }
     },
     "PVP 1V1": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6412,6 +7076,7 @@
       }
     },
     "PVP · RANKED": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6422,6 +7087,7 @@
       }
     },
     "Partially phased out of the physical realm, letting blades graze past.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6442,6 +7108,7 @@
       }
     },
     "Perfect form! Rep counted +1": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6452,6 +7119,7 @@
       }
     },
     "Perform 15 squats": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6462,6 +7130,7 @@
       }
     },
     "Perform 20 dips": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6472,6 +7141,7 @@
       }
     },
     "Perform 30 dips": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6482,6 +7152,7 @@
       }
     },
     "Perform 30 squats": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6492,6 +7163,7 @@
       }
     },
     "Perform 50 squats": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6502,6 +7174,7 @@
       }
     },
     "Perform 8 dips": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6512,6 +7185,7 @@
       }
     },
     "Performs chest/tricep dips to restore vitality. Heals wounds, grants shields, and revives fallen allies.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6522,6 +7196,7 @@
       }
     },
     "Performs pull-ups to slam blades. Extreme single-target melee damage, massive health pool, acts as team tank.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6532,6 +7207,7 @@
       }
     },
     "Phoenix Arrow": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6542,6 +7218,7 @@
       }
     },
     "Phoenix Feather Locket": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6552,6 +7229,7 @@
       }
     },
     "Pick your path: pull-ups fuel the Vanguard blade, squats launch Ranger arrows, push-ups cast Arcane fire, and dips heal allies.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6582,6 +7260,7 @@
       }
     },
     "Polished steel plate protecting vital organs, favored by squad leaders.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6601,6 +7280,17 @@
         }
       }
     },
+    "Privacy Policy": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Политика конфиденциальности"
+          }
+        }
+      }
+    },
     "Processing account request...": {
       "localizations": {
         "ru": {
@@ -6612,6 +7302,7 @@
       }
     },
     "Pull-ups": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6622,6 +7313,7 @@
       }
     },
     "Push Master": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6632,6 +7324,7 @@
       }
     },
     "Push-Up Initiate": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6642,6 +7335,7 @@
       }
     },
     "Push-Up Legend": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6652,6 +7346,7 @@
       }
     },
     "Push-ups": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6662,6 +7357,7 @@
       }
     },
     "RAID": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6682,6 +7378,7 @@
       }
     },
     "RAIDS": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6702,6 +7399,7 @@
       }
     },
     "RANGER": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6722,6 +7420,7 @@
       }
     },
     "RARE": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6762,6 +7461,7 @@
       }
     },
     "REPS DONE": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6777,6 +7477,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "ПОВТ.:"
+          }
+        }
+      }
+    },
+    "REQUIRES LVL 5": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "НУЖЕН 5 УР."
           }
         }
       }
@@ -6862,6 +7573,7 @@
       }
     },
     "RING": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6872,6 +7584,7 @@
       }
     },
     "RINGS": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6942,6 +7655,7 @@
       }
     },
     "Ranger's Swift-Coat": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6952,6 +7666,7 @@
       }
     },
     "Rare": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6962,6 +7677,7 @@
       }
     },
     "Real-time AI pose reticle, combo multiplier & boss raids": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6972,6 +7688,7 @@
       }
     },
     "Recruit's Cuirass": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -6992,6 +7709,7 @@
       }
     },
     "Reinforced linen robes woven with magic warding runes.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7002,6 +7720,7 @@
       }
     },
     "Relic increases agility and movement speeds. +1 DEX.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7021,6 +7740,7 @@
         }
       }
     },
+    "Remove %@?": {},
     "Remove Friend": {
       "localizations": {
         "ru": {
@@ -7031,7 +7751,19 @@
         }
       }
     },
+    "Report Player": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пожаловаться на игрока"
+          }
+        }
+      }
+    },
     "Reps = Direct Damage": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7061,6 +7793,7 @@
         }
       }
     },
+    "Retreat from Battle": {},
     "Retreat from battle": {
       "localizations": {
         "ru": {
@@ -7082,6 +7815,7 @@
       }
     },
     "Ring": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7092,6 +7826,7 @@
       }
     },
     "Ring of the Ancients": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7102,6 +7837,7 @@
       }
     },
     "Ripping cosmic void tears, this armor absorbs 35% of all physical shock.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7112,6 +7848,7 @@
       }
     },
     "Root Core": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7122,6 +7859,7 @@
       }
     },
     "Royal Herald": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7132,6 +7870,7 @@
       }
     },
     "Ruby Heart": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7142,6 +7881,7 @@
       }
     },
     "Ruin Warden": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7152,6 +7892,7 @@
       }
     },
     "Runes carved on the blade, adding elemental magic damage. +1 INT.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7162,6 +7903,7 @@
       }
     },
     "Runic Hand Bells": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7172,6 +7914,7 @@
       }
     },
     "Runic Shield": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7182,6 +7925,7 @@
       }
     },
     "Rusty Plate Mail": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7262,6 +8006,7 @@
       }
     },
     "SHADOW": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7272,6 +8017,7 @@
       }
     },
     "SHADOW REAPER": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7392,6 +8138,7 @@
       }
     },
     "SOLO BOSS RAID": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7412,6 +8159,7 @@
       }
     },
     "SQUATS": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7542,6 +8290,7 @@
       }
     },
     "STEPS": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7552,6 +8301,7 @@
       }
     },
     "STORY\nCAMPAIGN": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7572,6 +8322,7 @@
       }
     },
     "STR": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7582,6 +8333,7 @@
       }
     },
     "STRENGTH": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7592,6 +8344,7 @@
       }
     },
     "SWITCH HERO CLASS": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7602,6 +8355,7 @@
       }
     },
     "SWORDSMAN": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7612,6 +8366,7 @@
       }
     },
     "Sacred Relic": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7622,6 +8377,7 @@
       }
     },
     "Sage's Rune-Cloak": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7632,6 +8388,7 @@
       }
     },
     "Sapphire Pendant": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7662,6 +8419,7 @@
       }
     },
     "Scratched and dusty, but offers basic chest protection.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7732,6 +8490,7 @@
       }
     },
     "Send Test Notification": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7742,6 +8501,7 @@
       }
     },
     "Seraphim Regalia": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7772,6 +8532,7 @@
       }
     },
     "Set your phone 2 meters away. Our AI reticle tracks your form in real time—clean reps land critical strikes!": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7792,6 +8553,7 @@
       }
     },
     "Shadow Reaper": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7802,6 +8564,7 @@
       }
     },
     "Shamanic Hide Jerkin": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7832,6 +8595,7 @@
       }
     },
     "Sharpened focus and health. Grants permanent vitality. +1 VIT.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7842,6 +8606,7 @@
       }
     },
     "Shield wall from falling stardust, raising health. +1 VIT.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7852,6 +8617,7 @@
       }
     },
     "Short Sword": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7862,6 +8628,7 @@
       }
     },
     "Show me your finest gear, Grimly!": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7902,6 +8669,7 @@
       }
     },
     "Sign in with Apple": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7912,6 +8680,7 @@
       }
     },
     "Silver Rapier": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7922,6 +8691,7 @@
       }
     },
     "Silver Signet": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7932,6 +8702,7 @@
       }
     },
     "Simple rough cloth vestments blessed by a local village priest.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7942,6 +8713,7 @@
       }
     },
     "Simple wool weave to keep a young apprentice warm during magical study.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7952,6 +8724,7 @@
       }
     },
     "Solar Flare": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7962,6 +8735,7 @@
       }
     },
     "Speeds up elemental execution and staff swings. +1 DEX.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7982,6 +8756,7 @@
       }
     },
     "Squat Adept": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -7992,6 +8767,7 @@
       }
     },
     "Squats": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8002,6 +8778,7 @@
       }
     },
     "Squeaks with every step, but beats wearing a cotton shirt in battle.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8012,6 +8789,7 @@
       }
     },
     "Staff Base": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8022,6 +8800,7 @@
       }
     },
     "Stardust Shortbow": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8032,6 +8811,7 @@
       }
     },
     "Starlight Guard": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8042,6 +8822,7 @@
       }
     },
     "Starlight Sight": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8052,6 +8833,7 @@
       }
     },
     "Stellar pulse targets raid boss vulnerabilities. +1 INT.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8062,6 +8844,7 @@
       }
     },
     "Step Seeker": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8072,6 +8855,7 @@
       }
     },
     "Stiffened hide offering improved protection against piercing cuts.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8082,6 +8866,7 @@
       }
     },
     "Still offline — check Wi-Fi or cellular data.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8092,6 +8877,7 @@
       }
     },
     "Stormcaller Pendant": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8102,6 +8888,7 @@
       }
     },
     "Stormcaller Staff": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8112,6 +8899,7 @@
       }
     },
     "Stormseal Ring": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8122,6 +8910,7 @@
       }
     },
     "Story Stage %lld · %@": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8132,6 +8921,7 @@
       }
     },
     "Strengthens draw weight for armor penetration. +1 STR.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8142,6 +8932,7 @@
       }
     },
     "Strike down with double heavy swings, creating a whirlwind. +1 STR.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8152,6 +8943,7 @@
       }
     },
     "String Necklace": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8162,6 +8954,7 @@
       }
     },
     "Studded Chainmail": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8192,6 +8985,7 @@
       }
     },
     "Summons miniature lightning storms at will.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8202,6 +8996,7 @@
       }
     },
     "Sun Crest": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8212,6 +9007,7 @@
       }
     },
     "Sunlight warmth heals your soul. Permanently raises vitality. +1 VIT.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8221,7 +9017,19 @@
         }
       }
     },
+    "Support & Contact": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поддержка и контакты"
+          }
+        }
+      }
+    },
     "Swift Cast": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8232,6 +9040,7 @@
       }
     },
     "Swordsman": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8262,6 +9071,7 @@
       }
     },
     "Syncing...": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8302,6 +9112,7 @@
       }
     },
     "TAVERN'S BLESSING": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8312,6 +9123,7 @@
       }
     },
     "TEAM": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8322,6 +9134,7 @@
       }
     },
     "THE BRUTE KING": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8332,6 +9145,7 @@
       }
     },
     "THE ETERNAL FLAME": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8342,6 +9156,7 @@
       }
     },
     "THE FROZEN TITAN": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8352,6 +9167,7 @@
       }
     },
     "THE MAGMA LORD": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8362,6 +9178,7 @@
       }
     },
     "THE SOUL HARVESTER": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8372,6 +9189,7 @@
       }
     },
     "THE STONE BREAKER": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8392,6 +9210,7 @@
       }
     },
     "THE VOID EMPEROR": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8412,6 +9231,7 @@
       }
     },
     "TOTAL REPS CONTRIBUTED": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8422,6 +9242,7 @@
       }
     },
     "TRACKING": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8432,6 +9253,7 @@
       }
     },
     "TRAIN": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8442,6 +9264,7 @@
       }
     },
     "TRAINING": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8452,6 +9275,7 @@
       }
     },
     "TRAINING ACTIVE": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8492,11 +9316,23 @@
       }
     },
     "TRAINING RECEIPT": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "ЧЕК ТРЕНИРОВКИ"
+          }
+        }
+      }
+    },
+    "TREASURY BLESSINGS (24H)": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "БЛАГОСЛОВЕНИЯ КАЗНЫ (24Ч)"
           }
         }
       }
@@ -8512,6 +9348,7 @@
       }
     },
     "Talisman of the Ancients": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8531,6 +9368,17 @@
         }
       }
     },
+    "Tap to add me as a friend in FitRPG!": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажми, чтобы добавить меня в друзья в FitRPG!"
+          }
+        }
+      }
+    },
     "Tap to add me as a friend in RPG Fitness!": {
       "localizations": {
         "ru": {
@@ -8542,6 +9390,7 @@
       }
     },
     "Tattered Brigandine": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8552,6 +9401,7 @@
       }
     },
     "Tavern Hero": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8562,6 +9412,7 @@
       }
     },
     "Tavern Keeper": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8572,6 +9423,7 @@
       }
     },
     "Team Attacks & Heals": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8582,6 +9434,7 @@
       }
     },
     "Tears rifts in space with every swing, hitting enemies across dimensions.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8592,6 +9445,7 @@
       }
     },
     "Templar Breastplate": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8601,7 +9455,19 @@
         }
       }
     },
+    "Terms of Use (EULA)": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Условия использования (EULA)"
+          }
+        }
+      }
+    },
     "Test Reward!": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8622,6 +9488,7 @@
       }
     },
     "The Dipper King": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8632,6 +9499,7 @@
       }
     },
     "The Singularity Staff": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8642,6 +9510,7 @@
       }
     },
     "The base of magical alignment. Anchor for celestial power.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8652,6 +9521,7 @@
       }
     },
     "The core anchor of physical power. Base sword node.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8682,6 +9552,7 @@
       }
     },
     "The largest goblin ever seen. A mindless engine of destruction.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8722,6 +9593,7 @@
       }
     },
     "Throne of Dips": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8732,6 +9604,7 @@
       }
     },
     "Thunderstrike Bow": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8742,6 +9615,7 @@
       }
     },
     "Time remaining:": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8752,6 +9626,7 @@
       }
     },
     "To your strength, hero! Choose your class ahead!": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8772,6 +9647,7 @@
       }
     },
     "Topped with an ice crystal that slows enemy movement.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8781,7 +9657,19 @@
         }
       }
     },
+    "Track your FitRPG hero's level, XP, streak, and gold.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отслеживай уровень, XP, серию и золото героя FitRPG."
+          }
+        }
+      }
+    },
     "Track your RPG Fitness hero's level, XP, streak, and gold.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8802,6 +9690,7 @@
       }
     },
     "Trapper's Cloak": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8812,6 +9701,7 @@
       }
     },
     "Treated with pitch-black shadow dyes that blend seamlessly into dark arenas.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8822,6 +9712,7 @@
       }
     },
     "Tricep Crusher": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8832,6 +9723,7 @@
       }
     },
     "True grit! Every daily effort pays off in steel and honor.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8842,6 +9734,7 @@
       }
     },
     "Twin Fangs": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8862,6 +9755,7 @@
       }
     },
     "UNAVAILABLE": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8882,6 +9776,7 @@
       }
     },
     "UNLOCK NODE (1 SP)": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8902,6 +9797,7 @@
       }
     },
     "Ultimate celestial armor, shielding entire party. +1 VIT.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8912,6 +9808,7 @@
       }
     },
     "Ultimate velocity. Arrows cut through wind resistance. +1 DEX.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8942,6 +9839,7 @@
       }
     },
     "Upper Body Dominator": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8961,7 +9859,19 @@
         }
       }
     },
+    "Use 2–24 letters or numbers. No links or offensive words.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Используйте 2–24 буквы или цифры. Без ссылок и оскорблений."
+          }
+        }
+      }
+    },
     "Uses squats to power arrows. Excels in ranged physical damage, buffs agility and increases team defense.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8972,6 +9882,7 @@
       }
     },
     "VANGUARD": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -8992,6 +9903,7 @@
       }
     },
     "VIT": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9002,6 +9914,7 @@
       }
     },
     "VITALITY": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9012,6 +9925,7 @@
       }
     },
     "VOLCANIC": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9022,6 +9936,7 @@
       }
     },
     "VOLCANIC TITAN": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9042,6 +9957,7 @@
       }
     },
     "Vanguard Half-Plate": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9052,6 +9968,7 @@
       }
     },
     "Vertical Force": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9072,6 +9989,7 @@
       }
     },
     "Visit shop to boost power": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9082,6 +10000,7 @@
       }
     },
     "Visit the Armory Shop": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9092,6 +10011,7 @@
       }
     },
     "Voidcleaver": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9102,6 +10022,7 @@
       }
     },
     "Voidwalker Robes": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9112,6 +10033,7 @@
       }
     },
     "Volcanic Titan": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9122,6 +10044,7 @@
       }
     },
     "Vortex Slash": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9152,6 +10075,7 @@
       }
     },
     "WAR CRY (BOSS & DUNGEON)": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9172,6 +10096,7 @@
       }
     },
     "WAR SCORE CONTRIBUTION": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9202,6 +10127,7 @@
       }
     },
     "WAVE 1 · DUNGEON GUARDIAN": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9212,6 +10138,7 @@
       }
     },
     "WAVE 2 · UNDEAD SENTINEL": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9222,6 +10149,7 @@
       }
     },
     "WAVE 3 · FINAL BOSS": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9232,6 +10160,7 @@
       }
     },
     "WEAPON": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9242,6 +10171,7 @@
       }
     },
     "WEAPONS": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9282,6 +10212,7 @@
       }
     },
     "Waiting for connection...": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9292,6 +10223,7 @@
       }
     },
     "Walk 10,000 steps": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9302,6 +10234,7 @@
       }
     },
     "Walk 5,000 steps": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9312,6 +10245,7 @@
       }
     },
     "Walker of Worlds": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9322,6 +10256,7 @@
       }
     },
     "Weapon": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9332,6 +10267,7 @@
       }
     },
     "Welcome, traveler! Inside our mossy Tavern, real workouts forge real power. Ready for your first quest?": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9342,6 +10278,7 @@
       }
     },
     "What rewards await?": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9352,6 +10289,7 @@
       }
     },
     "White and gold vestments that inspire resilience in team combat.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9362,6 +10300,7 @@
       }
     },
     "Win 1 PvP arena match": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9382,6 +10321,7 @@
       }
     },
     "Win 3 PvP arena matches": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9392,6 +10332,7 @@
       }
     },
     "Wind Shear": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9402,6 +10343,7 @@
       }
     },
     "Window Shopping": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9412,6 +10354,7 @@
       }
     },
     "Windrunner Vest": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9422,6 +10365,7 @@
       }
     },
     "Wooden Staff": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9452,6 +10396,7 @@
       }
     },
     "Worn Leather Vest": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9462,6 +10407,7 @@
       }
     },
     "Worn in regional arenas, prioritizing flexibility and fast dodge maneuvers.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9472,6 +10418,7 @@
       }
     },
     "Woven from celestial threads, arrows travel faster than light.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9482,6 +10429,7 @@
       }
     },
     "Woven from golden threads of pure light to repel shadow corruption.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9492,6 +10440,7 @@
       }
     },
     "Woven mythril rings: light as a feather, yet stronger than tempered steel.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9502,6 +10451,7 @@
       }
     },
     "Woven wizard cloth that dampens minor kinetic spell vibrations.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9512,6 +10462,7 @@
       }
     },
     "XP EARNED": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9601,6 +10552,7 @@
         }
       }
     },
+    "You completed %lld reps. Save XP and Gold before leaving?": {},
     "You defeated the defender of Stage %lld and advanced on the adventure map.": {
       "localizations": {
         "ru": {
@@ -9652,6 +10604,7 @@
       }
     },
     "You received 100 gold from an anonymous admirer.": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9692,6 +10645,7 @@
       }
     },
     "x%.1f": {
+      "extractionState": "stale",
       "localizations": {
         "ru": {
           "stringUnit": {
@@ -9701,6 +10655,7 @@
         }
       }
     },
+    "·": {},
     "Русский": {
       "localizations": {
         "ru": {
@@ -9711,303 +10666,10 @@
         }
       }
     },
-    "PRACTICE MODE · +6 XP & +1.5g / REP · DAILY CAP 50": {
-      "extractionState": "manual",
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ТРЕНИРОВКА · +6 XP И +1.5g / ПОВТ · ЛИМИТ 50/ДЕНЬ"
-          }
-        }
-      }
-    },
-    "If no opponent is found within 45 seconds, a bot rival will be assigned automatically.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Если соперник не найдётся за 45 секунд, автоматически назначится бот-соперник."
-          }
-        }
-      }
-    },
-    "TREASURY BLESSINGS (24H)": {
-      "extractionState": "manual",
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "БЛАГОСЛОВЕНИЯ КАЗНЫ (24Ч)"
-          }
-        }
-      }
-    },
-    "OFFICERS+": {
-      "extractionState": "manual",
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ОФИЦЕРЫ+"
-          }
-        }
-      }
-    },
-    "REQUIRES LVL 5": {
-      "extractionState": "manual",
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "НУЖЕН 5 УР."
-          }
-        }
-      }
-    },
-    "Blocked players are hidden from search, requests, and duels. You can unblock them anytime in Profile.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Заблокированные игроки скрыты из поиска, заявок и дуэлей. Разблокировать их можно в Профиле."
-          }
-        }
-      }
-    },
-    "FitRPG — Add me!": {
-      "extractionState": "manual",
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FitRPG — Добавь меня!"
-          }
-        }
-      }
-    },
-    "Tap to add me as a friend in FitRPG!": {
-      "extractionState": "manual",
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Нажми, чтобы добавить меня в друзья в FitRPG!"
-          }
-        }
-      }
-    },
-    "1v1": {
-      "extractionState": "manual",
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "1 на 1"
-          }
-        }
-      }
-    },
-    "3v3": {
-      "extractionState": "manual",
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "3 на 3"
-          }
-        }
-      }
-    },
-    "Earn XP & Gold from your daily steps, calories & workouts": {
-      "extractionState": "manual",
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Получай XP и золото за шаги, калории и тренировки"
-          }
-        }
-      }
-    },
-    "LEGAL, SAFETY & SUPPORT": {
-      "extractionState": "manual",
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ПРАВО, БЕЗОПАСНОСТЬ И ПОДДЕРЖКА"
-          }
-        }
-      }
-    },
-    "Enable Workout & Duel Notifications": {
-      "extractionState": "manual",
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Включить уведомления о тренировках и дуэлях"
-          }
-        }
-      }
-    },
-    "Privacy Policy": {
-      "extractionState": "manual",
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Политика конфиденциальности"
-          }
-        }
-      }
-    },
-    "Terms of Use (EULA)": {
-      "extractionState": "manual",
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Условия использования (EULA)"
-          }
-        }
-      }
-    },
-    "Support & Contact": {
-      "extractionState": "manual",
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Поддержка и контакты"
-          }
-        }
-      }
-    },
-    "FitRPG is for entertainment and fitness motivation only. It is not medical advice. Consult a physician before starting any exercise program and stop if you experience pain or dizziness.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FitRPG предназначен только для мотивации и развлечения и не является медицинской консультацией. Проконсультируйтесь с врачом перед началом тренировок и остановитесь при боли или головокружении."
-          }
-        }
-      }
-    },
-    "FITRPG": {
-      "extractionState": "manual",
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FITRPG"
-          }
-        }
-      }
-    },
-    "By continuing you agree to our": {
-      "extractionState": "manual",
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Продолжая, вы принимаете"
-          }
-        }
-      }
-    },
-    "ENTER THE TAVERN": {
-      "extractionState": "manual",
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ВОЙТИ В ТАВЕРНУ"
-          }
-        }
-      }
-    },
-    "FitRPG requires an internet connection to sync your battles, progress, and clan data.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FitRPG требуется подключение к интернету для синхронизации боёв, прогресса и данных клана."
-          }
-        }
-      }
-    },
-    "Track your FitRPG hero's level, XP, streak, and gold.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Отслеживай уровень, XP, серию и золото героя FitRPG."
-          }
-        }
-      }
-    },
-    "Use 2–24 letters or numbers. No links or offensive words.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Используйте 2–24 буквы или цифры. Без ссылок и оскорблений."
-          }
-        }
-      }
-    },
-    "Description must be under 200 characters with no links or offensive words.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Описание должно быть короче 200 символов, без ссылок и оскорблений."
-          }
-        }
-      }
-    },
-    "Report Player": {
-      "extractionState": "manual",
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Пожаловаться на игрока"
-          }
-        }
-      }
-    },
-    "Block Player": {
-      "extractionState": "manual",
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Заблокировать игрока"
-          }
-        }
-      }
-    },
-    "Blocked Players": {
-      "extractionState": "manual",
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Заблокированные игроки"
-          }
-        }
-      }
-    }
+    "•": {},
+    "🍻": {},
+    "💤": {},
+    "🔥": {}
   },
   "version": "1.0"
 }

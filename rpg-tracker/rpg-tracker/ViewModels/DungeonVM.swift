@@ -108,7 +108,7 @@ class DungeonVM: ObservableObject {
     private var lastRepTime: Date = .distantPast
     private var cancellables = Set<AnyCancellable>()
 
-    deinit {
+    nonisolated deinit {
         bossAttackTimer?.cancel()
         idleWarningTimer?.cancel()
     }

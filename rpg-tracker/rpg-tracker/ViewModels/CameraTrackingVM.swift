@@ -270,7 +270,7 @@ class CameraTrackingVM: ObservableObject {
         )
     }
     
-    deinit {
+    nonisolated deinit {
         Task { @MainActor in
             await LiveActivityManager.shared.endLiveActivity()
         }

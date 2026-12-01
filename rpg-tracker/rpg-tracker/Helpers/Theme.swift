@@ -443,15 +443,11 @@ private struct TactileButtonBody: View {
                     MossShedBurstLayer(trigger: mossTapTrigger, cornerRadius: 16, density: 0.95)
                 }
             }
+            .contentShape(Rectangle())
             .scaleEffect(!reduceMotion && pressed ? scale : 1.0)
             .brightness(pressed ? 0.04 : 0.0)
             .opacity(isEnabled ? (configuration.isPressed ? 0.92 : 1.0) : 0.55)
             .animation(reduceMotion ? nil : Theme.Motion.press, value: pressed)
-            .simultaneousGesture(
-                TapGesture().onEnded {
-                    fireMossBurst()
-                }
-            )
             .onChange(of: configuration.isPressed) { _, nowPressed in
                 if nowPressed && isEnabled {
                     fireMossBurst()
@@ -603,6 +599,7 @@ private struct RPGPrimaryButtonBody: View {
                     )
                 }
             }
+            .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .shadow(
                 color: isEnabled ? (resolvedColors.first ?? Theme.primary).opacity(pressed ? 0.20 : 0.38) : .clear,
                 radius: pressed ? 5 : 12,
@@ -612,11 +609,6 @@ private struct RPGPrimaryButtonBody: View {
             .scaleEffect(!reduceMotion && pressed ? 0.965 : 1.0)
             .offset(y: !reduceMotion && pressed ? 1.5 : 0)
             .animation(reduceMotion ? nil : Theme.Motion.press, value: pressed)
-            .simultaneousGesture(
-                TapGesture().onEnded {
-                    fireTapEffect()
-                }
-            )
             .onChange(of: configuration.isPressed) { _, isNowPressed in
                 if isNowPressed && isEnabled {
                     fireTapEffect()
@@ -731,6 +723,7 @@ private struct RPGSecondaryButtonBody: View {
                     ArenaSparkOverlay(cornerRadius: cornerRadius, accentColor: accentColor, trigger: tapTrigger)
                 }
             }
+            .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .opacity(isEnabled ? 1.0 : 0.6)
             .scaleEffect(!reduceMotion && pressed ? 0.97 : 1.0)
             .animation(reduceMotion ? nil : Theme.Motion.press, value: pressed)

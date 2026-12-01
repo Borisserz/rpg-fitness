@@ -199,7 +199,7 @@ final class ORFXAssetStore {
         self.specsByCode = decoded.effects
     }
 
-    deinit {}
+    nonisolated deinit {}
 
     func spec(for code: ORFXEffectCode) -> ORFXEffectManifestSpec? {
         specsByCode[code.rawValue]
@@ -402,7 +402,7 @@ struct ORFXCombatStrike: Identifiable, Sendable {
 final class ORFXStrikeFeed: ObservableObject {
     @Published private(set) var strikes: [ORFXCombatStrike] = []
 
-    deinit {}
+    nonisolated deinit {}
 
     func warmUp(for characterClass: CharacterClass, extra: [ORFXEffectCode] = []) {
         let codes = ORFXEffectCode.combatWarmupSet(for: characterClass, extra: extra)

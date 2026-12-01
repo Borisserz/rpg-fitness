@@ -15,7 +15,7 @@ class FriendsVM: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
     nonisolated(unsafe) private var searchTask: Task<Void, Never>?
 
-    deinit {
+    nonisolated deinit {
         searchTask?.cancel()
     }
     

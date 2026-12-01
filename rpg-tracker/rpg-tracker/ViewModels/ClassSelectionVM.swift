@@ -12,7 +12,7 @@ class ClassSelectionVM: ObservableObject {
 
     private let firebaseService = FirebaseService.shared
 
-    deinit {}
+    nonisolated deinit {}
 
     init() {
         if let existing = FirebaseService.shared.currentCharacter {
@@ -51,9 +51,10 @@ class ClassSelectionVM: ObservableObject {
             return
         }
 
-        guard Auth.auth().currentUser?.uid != nil else {
+        guard let uid = Auth.auth().currentUser?.uid else {
             errorMessage = "Not connected to server. Please check your internet connection."
             showError = true
+            completion(false)
             return
         }
 
@@ -68,6 +69,29 @@ class ClassSelectionVM: ObservableObject {
                     "username": cleanName,
                     "selectedClass": self.selectedClass.rawValue,
                 ])
+                if FirebaseService.shared.currentCharacter == nil {
+                    let defaultWeapon = EquipmentItem.starterWeapons[self.selectedClass]
+                    let defaultArmor = EquipmentItem.starterArmors[self.selectedClass]
+                    FirebaseService.shared.currentCharacter = Character(
+                        id: uid,
+                        username: cleanName,
+                        selectedClass: self.selectedClass,
+                        level: 1,
+                        xp: 0,
+                        gold: 100,
+                        energy: 100,
+                        maxEnergy: 100,
+                        basePower: 100,
+                        stats: CharacterStats(),
+                        equippedWeaponId: defaultWeapon?.id,
+                        equippedArmorId: defaultArmor?.id,
+                        clanId: nil,
+                        avatarName: self.selectedClass.defaultAvatarName
+                    )
+                    FirebaseService.shared.saveCharacterToDisk()
+                }
+                FirebaseService.shared.isLoadingCharacter = false
+                FirebaseService.shared.startListeningToCharacter(uid: uid)
                 self.isSubmitting = false
                 completion(true)
             } catch let error as NSError {
@@ -81,6 +105,7 @@ class ClassSelectionVM: ObservableObject {
                     self.errorMessage = "Failed to save your character. Please try again."
                 }
                 self.showError = true
+                completion(false)
                 print("Error creating character via createFitRPGHero: \(error)")
             }
         }

@@ -130,4 +130,61 @@ final class FitRPGCoreTests: XCTestCase {
         let after = DailyQuestStore.shared.currentValue(for: squatQuest)
         XCTAssertEqual(after - before, 15, "DailyQuestProgressStore updates must immediately reflect in DailyQuestStore UI")
     }
+
+    func testClientWritableUserKeysExcludeServerProtectedFields() {
+        let keys = FirebaseService.clientWritableUserKeys
+        XCTAssertTrue(keys.contains("id"))
+        XCTAssertTrue(keys.contains("username"))
+        XCTAssertTrue(keys.contains("usernameLower"))
+        XCTAssertTrue(keys.contains("selectedClass"))
+        XCTAssertTrue(keys.contains("avatarName"))
+        XCTAssertFalse(keys.contains("gold"))
+        XCTAssertFalse(keys.contains("currentLevel"))
+        XCTAssertFalse(keys.contains("energy"))
+        XCTAssertFalse(keys.contains("ownedEquipmentIds"))
+        XCTAssertFalse(keys.contains("progressions"))
+    }
+
+    func testDigitizedBackgroundsContainAll10CleanScenes() throws {
+        let url = try XCTUnwrap(
+            Bundle(for: FirebaseService.self).url(forResource: "rpg_ascii_backgrounds", withExtension: "json")
+                ?? Bundle.main.url(forResource: "rpg_ascii_backgrounds", withExtension: "json")
+        )
+        let data = try Data(contentsOf: url)
+        let obj = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let scenes = try XCTUnwrap(obj["scenes"] as? [String: [String: Any]])
+        XCTAssertEqual(scenes.count, 10)
+        let forbidden = CharacterSet(charactersIn: "|/\\-;@%")
+        let expectedNames: [String] = [
+            BackgroundType.general.rawValue,
+            BackgroundType.village.rawValue,
+            BackgroundType.castle.rawValue,
+            BackgroundType.forest.rawValue,
+            BackgroundType.mountain.rawValue,
+            BackgroundType.tavern.rawValue,
+            BackgroundType.arena.rawValue,
+            BackgroundType.trainingRuins.rawValue,
+            BackgroundType.clanHall.rawValue,
+            BackgroundType.shop.rawValue
+        ]
+        for name in expectedNames {
+            let scene = try XCTUnwrap(scenes[name], "Missing scene \(name)")
+            let glyphs = try XCTUnwrap(scene["glyphs"] as? [String])
+            XCTAssertFalse(glyphs.isEmpty)
+            for row in glyphs {
+                XCTAssertNil(row.rangeOfCharacter(from: forbidden), "Scene \(name) contained stick/@ glyph")
+            }
+        }
+    }
+
+    func testClassSelectionVMSwitchesClassesAndWeapons() {
+        FirebaseService.shared.currentCharacter = nil
+        let vm = ClassSelectionVM()
+        for cls in CharacterClass.allCases {
+            vm.selectedClass = cls
+            XCTAssertEqual(vm.selectedClass, cls)
+            XCTAssertEqual(vm.selectedWeapon?.classRestriction, cls)
+            XCTAssertEqual(vm.selectedArmor?.classRestriction, cls)
+        }
+    }
 }

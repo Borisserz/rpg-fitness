@@ -23,7 +23,7 @@ struct ClassSelectionView: View {
             AnimatedBackgroundView(backgroundType: .tavern)
 
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 22) {
+                VStack(spacing: 16) {
                     if viewModel.isSwitchingExistingCharacter {
                         HStack {
                             Spacer()
@@ -258,9 +258,25 @@ struct ClassSelectionView: View {
                     .tavernCard(cornerRadius: 22, padding: 18, accentColor: viewModel.selectedClass.themeColor, showMoss: true)
                     .dndBorder(color: viewModel.selectedClass.themeColor.opacity(0.55), length: 14, lineWidth: 1.5, cornerRadius: 22)
                     .padding(.horizontal, 20)
+                    .padding(.bottom, 16)
+                }
+                .readableContainer()
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .bottom) {
+                let isReady = viewModel.isSwitchingExistingCharacter || (!viewModel.username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !viewModel.isSubmitting)
+                VStack(spacing: 8) {
+                    if viewModel.showError, !viewModel.errorMessage.isEmpty {
+                        Text(viewModel.errorMessage)
+                            .font(.system(.caption, design: .rounded).weight(.semibold))
+                            .foregroundColor(Theme.danger)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(Theme.danger.opacity(0.14))
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
 
-                    // Confirm selection CTA
-                    let isReady = viewModel.isSwitchingExistingCharacter || (!viewModel.username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !viewModel.isSubmitting)
                     Button(action: {
                         if !isReady {
                             HapticManager.error()
@@ -298,11 +314,28 @@ struct ClassSelectionView: View {
                             biome: .tavernMoss
                         )
                     )
+                    .background(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .fill(Theme.background)
+                    )
                     .disabled(!viewModel.isSwitchingExistingCharacter && viewModel.isSubmitting)
-                    .opacity(isReady ? 1.0 : 0.72)
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 34)
+                    .opacity(isReady ? 1.0 : 0.78)
                 }
+                .padding(.horizontal, 20)
+                .padding(.top, 14)
+                .padding(.bottom, 12)
+                .background(
+                    LinearGradient(
+                        colors: [
+                            Theme.background.opacity(0.0),
+                            Theme.background.opacity(0.95),
+                            Theme.background
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .ignoresSafeArea(edges: .bottom)
+                )
                 .readableContainer()
             }
         }
@@ -412,6 +445,7 @@ struct ClassCard: View {
                     showMoss: isSelected
                 )
             )
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .scaleEffect(reduceMotion ? 1.0 : (isSelected ? 1.04 : 0.97))
             .glow(color: isSelected ? charClass.themeColor.opacity(0.38) : .clear, radius: 10)
         }

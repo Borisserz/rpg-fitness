@@ -494,6 +494,7 @@ private struct NPCSpeechView: View {
                             .stroke(dialogue.themeColor.opacity(0.38), lineWidth: 1)
                     )
             )
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(TactileButtonStyle())
     }

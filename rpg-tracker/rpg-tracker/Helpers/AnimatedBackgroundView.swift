@@ -216,7 +216,7 @@ private final class BackgroundAssetCache: ObservableObject {
     private var pendingTextures = Set<ASCIITextureKey>()
 
     private init() {}
-    deinit {}
+    nonisolated deinit {}
 
     func particles(for type: BackgroundType) -> [AmbientSeed] {
         if let cached = particleCache[type] {
@@ -530,8 +530,8 @@ struct AnimatedBackgroundView: View {
     var isAnimated: Bool = true
 
     @ObservedObject private var cache = BackgroundAssetCache.shared
-    @AppStorage("rpg_ascii_bg_mode") private var storedModeRaw: String = ASCIIBackgroundMode.livingASCII.rawValue
-    @AppStorage("rpg_ascii_bg_look") private var storedLookRaw: String = ASCIIBackgroundLook.ascii.rawValue
+    @AppStorage("rpg_ascii_bg_mode_v2") private var storedModeRaw: String = ASCIIBackgroundMode.hybrid.rawValue
+    @AppStorage("rpg_ascii_bg_look_v2") private var storedLookRaw: String = ASCIIBackgroundLook.dots.rawValue
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -542,11 +542,11 @@ struct AnimatedBackgroundView: View {
     }
 
     private var activeMode: ASCIIBackgroundMode {
-        ASCIIBackgroundMode(rawValue: storedModeRaw) ?? .livingASCII
+        ASCIIBackgroundMode(rawValue: storedModeRaw) ?? .hybrid
     }
 
     private var activeLook: ASCIIBackgroundLook {
-        ASCIIBackgroundLook(rawValue: storedLookRaw) ?? .ascii
+        ASCIIBackgroundLook(rawValue: storedLookRaw) ?? .dots
     }
 
     private var shouldRunTimeline: Bool {
@@ -607,8 +607,8 @@ struct AnimatedBackgroundView: View {
         if let uiImage = cache.image(named: backgroundType.rawValue) {
             let artworkOpacity: Double = {
                 switch activeMode {
-                case .livingASCII: return 0.14
-                case .hybrid: return 0.56
+                case .livingASCII: return 0.44
+                case .hybrid: return 0.86
                 case .classic: return 1.0
                 }
             }()
@@ -655,7 +655,7 @@ struct AnimatedBackgroundView: View {
                 .frame(width: size.width, height: size.height)
                 .scaleEffect(zoom)
                 .offset(x: panX, y: panY)
-                .opacity(activeMode == .livingASCII ? 0.94 : 0.72)
+                .opacity(activeMode == .livingASCII ? 0.86 : 0.34)
                 .blendMode(activeMode == .hybrid ? .screen : .normal)
                 .clipped()
         }
@@ -665,17 +665,17 @@ struct AnimatedBackgroundView: View {
         ZStack {
             LinearGradient(
                 colors: [
-                    Color.black.opacity(activeMode == .livingASCII ? 0.52 : 0.62),
-                    Color.black.opacity(activeMode == .livingASCII ? 0.18 : 0.24),
-                    Color.black.opacity(activeMode == .livingASCII ? 0.30 : 0.36),
-                    Color.black.opacity(activeMode == .livingASCII ? 0.70 : 0.74)
+                    Color.black.opacity(activeMode == .livingASCII ? 0.48 : 0.44),
+                    Color.black.opacity(activeMode == .livingASCII ? 0.14 : 0.12),
+                    Color.black.opacity(activeMode == .livingASCII ? 0.24 : 0.22),
+                    Color.black.opacity(activeMode == .livingASCII ? 0.64 : 0.62)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
             )
 
             RadialGradient(
-                colors: [Color.clear, Color.black.opacity(0.45)],
+                colors: [Color.clear, Color.black.opacity(0.42)],
                 center: .center,
                 startRadius: 150,
                 endRadius: 520

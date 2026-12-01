@@ -44,11 +44,10 @@ class FirebaseService: ObservableObject {
     static let shared = FirebaseService()
     
     init() {
-        listenToWorldBoss()
-
         AuthManager.shared.$currentUser
             .compactMap { $0 }
             .sink { [weak self] user in
+                self?.listenToWorldBoss()
                 self?.startListeningToCharacter(uid: user.uid)
                 self?.fetchLeaderboards()
                 Task { [weak self] in
@@ -108,7 +107,15 @@ class FirebaseService: ObservableObject {
         characterListener?.remove()
         characterListener = Firestore.firestore().collection("users").document(uid)
             .addSnapshotListener { [weak self] snapshot, error in
-                guard let self = self, let snapshot = snapshot else { return }
+                guard let self = self else { return }
+                if let error {
+                    print("Error listening to character \(uid): \(error.localizedDescription)")
+                    DispatchQueue.main.async {
+                        self.isLoadingCharacter = false
+                    }
+                    return
+                }
+                guard let snapshot = snapshot else { return }
 
                 if snapshot.exists {
                     do {
@@ -213,17 +220,18 @@ class FirebaseService: ObservableObject {
     }
     
     // MARK: - Character & Clan Sync
-    /// Client-safe profile sync. Economy / energy / stats / equip / clanId are CF-only.
-    private static let clientWritableUserKeys: Set<String> = [
+    /// Client-safe profile sync. Protected economy/level/progression fields are server-only on deployed rules.
+    static let clientWritableUserKeys: Set<String> = [
         "id", "username", "usernameLower", "selectedClass",
-        "avatarName", "currentLevel", "lastActive", "lastHealthSyncDate", "fcmToken",
-        "gold", "clanId", "stats" // gold decrease-only; clanId for join/leave; stats = rep counters
+        "avatarName", "lastActive", "lastHealthSyncDate", "fcmToken",
+        "clanId", "stats"
     ]
 
     func syncCharacter(_ character: Character) {
         var updated = character
         updated.currentLevel = updated.level
         self.currentCharacter = updated
+        saveCharacterToDisk()
         writeWidgetSnapshot(from: updated)
 
         guard var data = try? Firestore.Encoder().encode(updated) as? [String: Any] else { return }

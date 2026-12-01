@@ -5,8 +5,10 @@ struct CameraTrackingView: View {
     @StateObject private var viewModel: CameraTrackingVM
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var isWorkoutStarted: Bool
+    @State private var isSubmittingWorkout: Bool = false
     @State private var workoutCompletionRewards: (xp: Int, gold: Int)? = nil
     @State private var sharePayload: RPGShareCardPayload? = nil
 
@@ -85,10 +87,12 @@ struct CameraTrackingView: View {
                 isWorkoutStarted = true
             }
             if isWorkoutStarted {
+                UIApplication.shared.isIdleTimerDisabled = true
                 viewModel.cameraManager.checkPermission()
             }
         }
         .onChange(of: isWorkoutStarted) { _, started in
+            UIApplication.shared.isIdleTimerDisabled = started
             if started {
                 viewModel.cameraManager.checkPermission()
             } else {
@@ -96,10 +100,22 @@ struct CameraTrackingView: View {
                 BattleEngine.shared.isCombatPaused = false
             }
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                if isWorkoutStarted && workoutCompletionRewards == nil {
+                    UIApplication.shared.isIdleTimerDisabled = true
+                    viewModel.cameraManager.checkPermission()
+                }
+            } else {
+                UIApplication.shared.isIdleTimerDisabled = false
+                viewModel.cameraManager.stopSession()
+            }
+        }
         .onChange(of: viewModel.isPersonDetected) { _, detected in
             BattleEngine.shared.isCombatPaused = !detected
         }
         .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
             debuffTask?.cancel()
             hitOverlayTask?.cancel()
             viewModel.cameraManager.stopSession()
@@ -216,7 +232,7 @@ struct CameraTrackingView: View {
                         .background(Theme.kingdomGold.opacity(0.14))
                         .clipShape(Capsule())
                     } else {
-                        Text("PRACTICE MODE · +15 XP & +5g / REP")
+                        Text("PRACTICE MODE · +6 XP & +1.5g / REP · DAILY CAP 50")
                             .font(.system(size: 11, weight: .bold, design: .monospaced))
                             .foregroundStyle(Theme.mossBright)
                     }
@@ -489,13 +505,31 @@ struct CameraTrackingView: View {
 
                         Spacer()
 
+                        Button(action: {
+                            HapticManager.selection()
+                            viewModel.cameraManager.switchCamera()
+                        }) {
+                            Image(systemName: "arrow.triangle.2.circlepath.camera.fill")
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 44, height: 44)
+                                .background(Color.black.opacity(0.55))
+                                .clipShape(Circle())
+                                .overlay(Circle().stroke(Theme.kingdomGold.opacity(0.45), lineWidth: 1))
+                        }
+                        .buttonStyle(TactileButtonStyle())
+                        .accessibilityLabel("Switch camera")
+
                         if viewModel.repCount > 0 {
+                            let cappedPreview = min(CameraTrackingVM.freeTrainingDailyCapPublic, viewModel.repCount)
+                            let previewXP = min(FitRPGEconomyCaps.activityXP, 10 + cappedPreview * 6)
+                            let previewGold = min(FitRPGEconomyCaps.activityGold, 3 + Int(Double(cappedPreview) * 1.5))
                             HStack(spacing: 14) {
                                 HStack(spacing: 4) {
                                     Image(systemName: "star.fill")
                                         .foregroundStyle(Theme.success)
                                         .font(.system(size: 12))
-                                    Text("+\(viewModel.repCount * 15)")
+                                    Text("+\(previewXP)")
                                         .foregroundStyle(.white)
                                         .fontWeight(.black)
                                 }
@@ -504,7 +538,7 @@ struct CameraTrackingView: View {
                                     Image(systemName: Theme.goldCoinIcon)
                                         .foregroundStyle(Theme.kingdomGoldBright)
                                         .font(.system(size: 12))
-                                    Text("+\(viewModel.repCount * 5)")
+                                    Text("+\(previewGold)")
                                         .foregroundStyle(.white)
                                         .fontWeight(.black)
                                 }
@@ -734,14 +768,23 @@ struct CameraTrackingView: View {
                     verticalPadding: 14
                 )
             )
+            .disabled(isSubmittingWorkout)
             .padding(.horizontal, 32)
             .readableContainer(maxWidth: 420)
         }
     }
 
     private func finishFreeWorkout() {
+        guard !isSubmittingWorkout else { return }
+        isSubmittingWorkout = true
+        UIApplication.shared.isIdleTimerDisabled = false
+        viewModel.cameraManager.stopSession()
         HapticManager.success()
-        FirebaseService.shared.awardWorkoutRewards(reps: viewModel.repCount) { xp, gold, _ in
+        FirebaseService.shared.awardWorkoutRewards(
+            reps: viewModel.repCount,
+            exerciseClass: viewModel.selectedClass
+        ) { xp, gold, _ in
+            isSubmittingWorkout = false
             withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
                 workoutCompletionRewards = (xp: xp, gold: gold)
             }

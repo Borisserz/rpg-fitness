@@ -318,14 +318,7 @@ struct InventoryItemSheet: View {
 
             if isEquipped {
                 Button("UNEQUIP ITEM") {
-                    guard var char = firebaseService.currentCharacter else { return }
-                    switch item.slot {
-                    case .weapon: char.equippedWeaponId = nil
-                    case .armor:  char.equippedArmorId  = nil
-                    case .ring:   char.equippedRingId   = nil
-                    case .amulet: char.equippedAmuletId = nil
-                    }
-                    firebaseService.syncCharacter(char)
+                    firebaseService.unequipItem(slot: item.slot)
                     HapticManager.selection()
                     onClose()
                 }

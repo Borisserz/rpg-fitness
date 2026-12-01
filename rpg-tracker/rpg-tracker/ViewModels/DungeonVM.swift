@@ -103,10 +103,15 @@ class DungeonVM: ObservableObject {
     @Published var xpEarned: Int = 0
     @Published var goldEarned: Int = 0
 
-    private var bossAttackTimer: AnyCancellable?
-    private var idleWarningTimer: AnyCancellable?
+    nonisolated(unsafe) private var bossAttackTimer: AnyCancellable?
+    nonisolated(unsafe) private var idleWarningTimer: AnyCancellable?
     private var lastRepTime: Date = .distantPast
     private var cancellables = Set<AnyCancellable>()
+
+    deinit {
+        bossAttackTimer?.cancel()
+        idleWarningTimer?.cancel()
+    }
 
     var currentWave: Int {
         switch phase {
@@ -135,12 +140,24 @@ class DungeonVM: ObservableObject {
 
     func startDungeon() {
         totalSessionReps = 0
+        if let char = FirebaseService.shared.currentCharacter {
+            playerMaxHP = 100 + char.level * 15
+        }
+        playerHP = playerMaxHP
+        playerHPPercent = 1.0
+        droppedLoot = nil
+        xpEarned = 0
+        goldEarned = 0
         phase = .combat(wave: 1)
         startWave(wave: 1)
     }
 
     func advanceWave() {
         guard case .waveClear(let w) = phase else { return }
+        // Apply promised +25% heal between waves
+        let healAmount = max(1, playerMaxHP / 4)
+        playerHP = min(playerMaxHP, playerHP + healAmount)
+        playerHPPercent = Double(playerHP) / Double(max(1, playerMaxHP))
         let next = w + 1
         phase = .combat(wave: next)
         startWave(wave: next)
@@ -160,8 +177,9 @@ class DungeonVM: ObservableObject {
         lastCombo = combo
         idleWarning = false
 
-        // Player damages boss
-        let dmg = Int(Double(b.repDamage) * max(1.0, combo))
+        // Player damages boss (scaled by hero combat power & combo)
+        let powerMult = max(1.0, Double(FirebaseService.shared.currentCharacter?.combatPower ?? 100) / 100.0)
+        let dmg = Int(Double(b.repDamage) * powerMult * max(1.0, combo))
         b.currentHP = max(0, b.currentHP - dmg)
         repCount += 1
         totalSessionReps += 1
@@ -189,7 +207,7 @@ class DungeonVM: ObservableObject {
         guard let char = FirebaseService.shared.currentCharacter else { return }
         repCount = 0
         hasDetectedPlayerInWave = false
-        var b = DungeonBoss.wave(wave, charLevel: char.level)
+        let b = DungeonBoss.wave(wave, charLevel: char.level)
         boss = b
         bossHPPercent = 1.0
         lastRepTime = .distantPast
@@ -210,7 +228,7 @@ class DungeonVM: ObservableObject {
         bossAttackTimer = Timer.publish(every: interval, on: .main, in: .common)
             .autoconnect()
             .sink { [weak self] _ in
-                guard let self = self, case .combat = self.phase else { return }
+                guard let self = self, case .combat = self.phase, self.hasDetectedPlayerInWave else { return }
                 let timeSinceLastRep = Date().timeIntervalSince(self.lastRepTime)
                 // Attack if player hasn't done a rep in the last `interval` seconds
                 if timeSinceLastRep >= interval * 0.9 {
@@ -222,7 +240,7 @@ class DungeonVM: ObservableObject {
         idleWarningTimer = Timer.publish(every: warningInterval, on: .main, in: .common)
             .autoconnect()
             .sink { [weak self] _ in
-                guard let self = self, case .combat = self.phase else { return }
+                guard let self = self, case .combat = self.phase, self.hasDetectedPlayerInWave else { return }
                 let timeSinceLastRep = Date().timeIntervalSince(self.lastRepTime)
                 if timeSinceLastRep >= warningInterval * 0.9 {
                     self.idleWarning = true
@@ -231,8 +249,10 @@ class DungeonVM: ObservableObject {
     }
 
     private func bossAttacksPlayer(damage: Int) {
-        playerHP = max(0, playerHP - damage)
-        playerHPPercent = Double(playerHP) / Double(playerMaxHP)
+        let defenseMitigation = (FirebaseService.shared.currentCharacter?.totalDefense ?? 0) / 10
+        let mitigatedDamage = max(3, damage - defenseMitigation)
+        playerHP = max(0, playerHP - mitigatedDamage)
+        playerHPPercent = Double(playerHP) / Double(max(1, playerMaxHP))
 
         // Visual flash
         playerFlash = true
@@ -240,7 +260,7 @@ class DungeonVM: ObservableObject {
             self?.playerFlash = false
         }
 
-        spawnDamageNumber(-damage, isBossDmg: false)
+        spawnDamageNumber(-mitigatedDamage, isBossDmg: false)
 
         if playerHP <= 0 {
             stopTimers()

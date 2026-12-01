@@ -38,6 +38,7 @@ struct WorldBossBattleView: View {
                 BossRaidCameraView(
                     boss: raidBoss,
                     characterClass: selectedClass,
+                    isWorldBoss: true,
                     onComplete: { result in
                         FirebaseService.shared.attackWorldBoss(reps: result.repsCompleted)
                         withAnimation(.easeInOut(duration: 0.45)) {

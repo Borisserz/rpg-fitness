@@ -67,6 +67,7 @@ struct WorldBossDashboardView: View {
                                 .multilineTextAlignment(.center)
                             Button("RETRY") {
                                 timedOutLoadingBoss = false
+                                firebaseService.retryWorldBossListener()
                                 scheduleBossLoadTimeout()
                             }
                             .buttonStyle(KingdomGoldButtonStyle(verticalPadding: 11))
@@ -106,7 +107,7 @@ struct WorldBossDashboardView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("World Boss Raids cost \(raidEnergyCost) Energy. Complete reps in Training or sync Apple Health on Home to recharge.")
+            Text("World Boss Raids cost \(raidEnergyCost) Energy. Complete reps in Training or wait for passive regen to recharge.")
         }
     }
 
@@ -121,7 +122,8 @@ struct WorldBossDashboardView: View {
 
     @ViewBuilder
     private func activeBossView(boss: WorldBoss) -> some View {
-        let template = Boss.templates.first { $0.id == boss.bossTemplateId } ?? Boss.templates.last!
+        let fallbackTemplate = Boss(id: boss.bossTemplateId, name: "World Titan", description: "Global raid boss.", difficulty: .epic, maxHealth: boss.maxHealth, currentHealth: boss.currentHealth, attackPower: 35, avatarName: "boss_dark_lord", isGlobalWorldBoss: true, attackInterval: 4.0, xpReward: 500, goldReward: 250, lootDropChance: 0.5, possibleLootRarity: [.epic, .legendary])
+        let template = Boss.templates.first { $0.id == boss.bossTemplateId } ?? Boss.templates.last ?? fallbackTemplate
         let hpProgress = max(0.0, min(1.0, Double(boss.currentHealth) / Double(max(1, boss.maxHealth))))
         let currentEnergy = firebaseService.currentCharacter?.energy ?? 0
 
@@ -189,7 +191,7 @@ struct WorldBossDashboardView: View {
                 }
 
                 Button(action: {
-                    if currentEnergy >= raidEnergyCost && firebaseService.consumeEnergy(amount: raidEnergyCost) {
+                    if currentEnergy >= raidEnergyCost {
                         HapticManager.heavy()
                         showingBattleArena = true
                     } else {
@@ -217,7 +219,8 @@ struct WorldBossDashboardView: View {
 
     @ViewBuilder
     private func defeatedBossView(boss: WorldBoss) -> some View {
-        let template = Boss.templates.first { $0.id == boss.bossTemplateId } ?? Boss.templates.last!
+        let fallbackTemplate = Boss(id: boss.bossTemplateId, name: "World Titan", description: "Global raid boss.", difficulty: .epic, maxHealth: boss.maxHealth, currentHealth: boss.currentHealth, attackPower: 35, avatarName: "boss_dark_lord", isGlobalWorldBoss: true, attackInterval: 4.0, xpReward: 500, goldReward: 250, lootDropChance: 0.5, possibleLootRarity: [.epic, .legendary])
+        let template = Boss.templates.first { $0.id == boss.bossTemplateId } ?? Boss.templates.last ?? fallbackTemplate
 
         VStack(spacing: 18) {
             VStack(spacing: 14) {

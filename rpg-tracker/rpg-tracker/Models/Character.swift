@@ -188,6 +188,7 @@ struct Character: Codable, Identifiable {
         case stats, equippedWeaponId, equippedArmorId, equippedRingId, equippedAmuletId
         case ownedEquipmentIds, clanId, pvpWins, pvpTrophies, friends, friendRequests
         case currentLevel, classTrophies, fcmToken, lastActive, lastHealthSyncDate
+        case unlockedConstellationIds, currentStreak, bestStreak, lastWorkoutDate
         case progressions, claimedDailyQuests, claimedClanBossCycles
     }
 
@@ -222,6 +223,10 @@ struct Character: Codable, Identifiable {
         fcmToken = try c.decodeIfPresent(String.self, forKey: .fcmToken)
         lastActive = try c.decodeIfPresent(Date.self, forKey: .lastActive)
         lastHealthSyncDate = try c.decodeIfPresent(Date.self, forKey: .lastHealthSyncDate)
+        unlockedConstellationIds = try c.decodeIfPresent([String].self, forKey: .unlockedConstellationIds) ?? []
+        currentStreak = try c.decodeIfPresent(Int.self, forKey: .currentStreak) ?? 0
+        bestStreak = try c.decodeIfPresent(Int.self, forKey: .bestStreak) ?? 0
+        lastWorkoutDate = try c.decodeIfPresent(Date.self, forKey: .lastWorkoutDate)
         claimedDailyQuests = try c.decodeIfPresent([String: [String]].self, forKey: .claimedDailyQuests)
         claimedClanBossCycles = try c.decodeIfPresent(Int.self, forKey: .claimedClanBossCycles) ?? 0
 

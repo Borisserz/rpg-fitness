@@ -182,7 +182,7 @@ struct CharacterProgressWidget: Widget {
             CharacterProgressWidgetEntryView(entry: entry)
         }
         .configurationDisplayName("Character Progress")
-        .description("Track your RPG Fitness hero's level, XP, streak, and gold.")
+        .description("Track your FitRPG hero's level, XP, streak, and gold.")
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }

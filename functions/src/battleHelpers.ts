@@ -115,3 +115,70 @@ export function isAllowedActivityReason(reason: unknown): boolean {
   const r = String(reason || "activity").toLowerCase().slice(0, 40);
   return ACTIVITY_REASON_ALLOWLIST.has(r) || r.startsWith("quest_");
 }
+
+export const PVP_MIN_SETTLE_ELAPSED_MS = 55_000;
+
+/**
+ * Anti-cheat gate for PvP battle settlement.
+ * Prevents clients from patching status='Finished' 2 seconds into a match to farm wins.
+ * Settlement is allowed when:
+ * - a player surrendered, OR
+ * - one side has been wiped (0 HP), OR
+ * - status is Finished/completed AND at least 55s have elapsed since battle creation.
+ */
+export function canSettlePvPBattle(
+  battle: {
+    status?: string | null;
+    localTeam?: BattleTeamPlayer[];
+    opponentTeam?: BattleTeamPlayer[];
+    surrenderedBy?: string | null;
+    createdAtMs?: number | null;
+  },
+  nowMs: number = Date.now()
+): boolean {
+  if (typeof battle.surrenderedBy === "string" && battle.surrenderedBy.length > 0) {
+    return true;
+  }
+  const local = battle.localTeam || [];
+  const opp = battle.opponentTeam || [];
+  if (local.length > 0 && opp.length > 0 && (!teamAlive(local) || !teamAlive(opp))) {
+    return true;
+  }
+  const status = String(battle.status || "").toLowerCase();
+  const statusDone = status === "finished" || status === "completed";
+  if (!statusDone) return false;
+  if (battle.createdAtMs == null || !Number.isFinite(battle.createdAtMs)) {
+    return true;
+  }
+  return nowMs - battle.createdAtMs >= PVP_MIN_SETTLE_ELAPSED_MS;
+}
+
+/**
+ * Build a server-authoritative battle participant entry from the user's Firestore doc.
+ * Ignores client-supplied HP/maxHealth/reps to block 999999-HP and pre-filled-reps exploits.
+ */
+export function sanitizeBattlePlayerFromUser(
+  uid: string,
+  userData: Record<string, any> | undefined | null,
+  fallback?: Record<string, any> | null
+): { id: string; name: string; characterClass: string; avatarName: string; health: number; maxHealth: number; reps: number; isBot: boolean; [key: string]: any } {
+  const rawLevel = Number(userData?.currentLevel);
+  const level = Number.isFinite(rawLevel) && rawLevel >= 1 ? Math.min(999, Math.floor(rawLevel)) : 1;
+  const maxHealth = 100 + level * 10;
+  const rawName = String(userData?.username || fallback?.name || "Hero").trim().slice(0, 32);
+  const name = rawName.length > 0 ? rawName : "Hero";
+  const characterClass = String(userData?.selectedClass || fallback?.characterClass || "Warrior");
+  const avatarName = String(userData?.avatarName || fallback?.avatarName || "");
+
+  return {
+    ...(fallback || {}),
+    id: uid,
+    name,
+    characterClass,
+    avatarName,
+    health: maxHealth,
+    maxHealth,
+    reps: 0,
+    isBot: false,
+  };
+}

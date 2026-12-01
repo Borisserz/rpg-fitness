@@ -5,10 +5,20 @@ import FirebaseFirestore
 /// UGC block list (Guideline 1.2). Local cache + Firestore `users/{uid}/blocked/{targetUid}`.
 /// UIDs hidden from friends search/list; duel/message entry points refuse blocked peers.
 enum BlockedUsersStore {
-    private static let key = "fitrpg_blocked_uids"
+    private static let keyPrefix = "fitrpg_blocked_uids"
+
+    private static func storageKey(for uid: String? = Auth.auth().currentUser?.uid) -> String {
+        guard let uid, !uid.isEmpty else { return keyPrefix }
+        return "\(keyPrefix)_\(uid)"
+    }
 
     static var blockedUIDs: Set<String> {
-        Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+        Set(UserDefaults.standard.stringArray(forKey: storageKey()) ?? [])
+    }
+
+    static func clearLocalCache(for uid: String? = Auth.auth().currentUser?.uid) {
+        UserDefaults.standard.removeObject(forKey: storageKey(for: uid))
+        UserDefaults.standard.removeObject(forKey: keyPrefix)
     }
 
     static func isBlocked(_ uid: String) -> Bool {
@@ -40,9 +50,10 @@ enum BlockedUsersStore {
         do {
             let snap = try await ref.getDocuments()
             let remote = Set(snap.documents.map(\.documentID).filter { !$0.isEmpty && $0 != ownerUid })
-            let local = blockedUIDs.filter { $0 != ownerUid }
+            let local = Set(UserDefaults.standard.stringArray(forKey: storageKey(for: ownerUid)) ?? [])
+                .filter { $0 != ownerUid }
             let merged = remote.union(local)
-            persistLocal(merged)
+            persistLocal(merged, for: ownerUid)
 
             let missingOnServer = merged.subtracting(remote)
             for target in missingOnServer {
@@ -55,8 +66,8 @@ enum BlockedUsersStore {
         }
     }
 
-    private static func persistLocal(_ uids: Set<String>) {
-        UserDefaults.standard.set(Array(uids), forKey: key)
+    private static func persistLocal(_ uids: Set<String>, for uid: String? = Auth.auth().currentUser?.uid) {
+        UserDefaults.standard.set(Array(uids), forKey: storageKey(for: uid))
     }
 
     private static func writeRemoteBlock(_ uid: String) {

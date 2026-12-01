@@ -307,13 +307,32 @@ export function allocateStatPointUpdate(
   };
 }
 
+export const DAILY_QUEST_BONUS_CHEST_ID = "daily_bonus_chest";
+export const MAX_REGULAR_DAILY_QUESTS_PER_DAY = 4;
+
+export function isItemCompatibleWithSlot(
+  itemId: string,
+  normalizedSlot: string,
+  shopItemSlots: Record<string, string>
+): boolean {
+  const slot = normalizedSlot.toLowerCase();
+  if (["w_arch_1", "w_mage_1", "w_swor_1", "w_heal_1"].includes(itemId)) {
+    return slot === "weapon";
+  }
+  if (["a_arch_1", "a_mage_1", "a_swor_1", "a_heal_1"].includes(itemId)) {
+    return slot === "armor";
+  }
+  const expected = shopItemSlots[itemId];
+  return typeof expected === "string" && expected.toLowerCase() === slot;
+}
+
 export function computeDailyQuestClaim(opts: {
   claimedDailyQuests: Record<string, unknown> | undefined | null;
   dayKey: string;
   questId: unknown;
 }):
   | { ok: true; nextClaimed: Record<string, string[]> }
-  | { ok: false; reason: "invalid_quest" | "already_claimed" } {
+  | { ok: false; reason: "invalid_quest" | "already_claimed" | "daily_limit" | "quests_incomplete" } {
   const questId = String(opts.questId || "").trim().slice(0, 64);
   if (!questId) {
     return { ok: false, reason: "invalid_quest" };
@@ -324,6 +343,14 @@ export function computeDailyQuestClaim(opts: {
     : [];
   if (existing.includes(questId)) {
     return { ok: false, reason: "already_claimed" };
+  }
+  const regularClaimed = existing.filter((id) => id !== DAILY_QUEST_BONUS_CHEST_ID);
+  if (questId === DAILY_QUEST_BONUS_CHEST_ID) {
+    if (regularClaimed.length < MAX_REGULAR_DAILY_QUESTS_PER_DAY) {
+      return { ok: false, reason: "quests_incomplete" };
+    }
+  } else if (regularClaimed.length >= MAX_REGULAR_DAILY_QUESTS_PER_DAY) {
+    return { ok: false, reason: "daily_limit" };
   }
   return {
     ok: true,

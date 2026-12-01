@@ -203,6 +203,7 @@ struct NoClanView: View {
 struct CreateClanSheetView: View {
     @ObservedObject var viewModel: ClanVM
     @Environment(\.dismiss) private var dismiss
+    @State private var validationError: String? = nil
     
     let emblems = [
         "shield.fill", "flame.fill", "bolt.fill", "crown.fill",
@@ -303,7 +304,29 @@ struct CreateClanSheetView: View {
             Spacer()
             
             VStack(spacing: 12) {
+                if let validationError {
+                    Text(validationError)
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(Theme.danger)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal)
+                }
+
                 Button(action: {
+                    guard let cleanedName = UGCText.clanName(viewModel.clanNameInput) else {
+                        validationError = "Use 2–24 letters or numbers. No links or offensive words."
+                        return
+                    }
+                    viewModel.clanNameInput = cleanedName
+                    let rawDesc = viewModel.clanDescriptionInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !rawDesc.isEmpty {
+                        guard let cleanedDesc = UGCText.clanDescription(rawDesc) else {
+                            validationError = "Description must be under 200 characters with no links or offensive words."
+                            return
+                        }
+                        viewModel.clanDescriptionInput = cleanedDesc
+                    }
+                    validationError = nil
                     viewModel.createClan()
                     dismiss()
                 }) {
@@ -349,6 +372,7 @@ struct ActiveClanView: View {
 
     @State private var isEditingDescription: Bool = false
     @State private var editedDescription: String = ""
+    @State private var descriptionError: String? = nil
     @State private var showWarBattle: Bool = false
     @State private var showSettings: Bool = false
     @State private var showLeaveConfirm: Bool = false
@@ -431,17 +455,29 @@ struct ActiveClanView: View {
                                 .stroke(Theme.kingdomGold.opacity(0.45), lineWidth: 1)
                         )
 
+                        if let descriptionError {
+                            Text(descriptionError)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Theme.danger)
+                        }
+
                         HStack(spacing: 8) {
                             Button("SAVE") {
                                 let clean = editedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
                                 if !clean.isEmpty {
-                                    viewModel.updateClanDescription(description: clean)
+                                    guard let safe = UGCText.clanDescription(clean) else {
+                                        descriptionError = "Description must be under 200 characters with no links or offensive words."
+                                        return
+                                    }
+                                    descriptionError = nil
+                                    viewModel.updateClanDescription(description: safe)
                                 }
                                 isEditingDescription = false
                             }
                             .buttonStyle(TavernMossButtonStyle(colors: [Theme.mossBright, Theme.mossDark], verticalPadding: 9))
 
                             Button("CANCEL") {
+                                descriptionError = nil
                                 isEditingDescription = false
                             }
                             .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger, verticalPadding: 9, biome: .tavernMoss))
@@ -510,7 +546,7 @@ struct ActiveClanView: View {
                 }
 
                 ClanTreasuryCard(clan: clan, viewModel: viewModel)
-                ClanBuffsCard(clan: clan)
+                ClanBuffsCard(clan: clan, viewModel: viewModel)
                 ClanRaidBossCard(clan: clan)
                 ClanTavernSceneCard(clan: clan, selectedMember: $selectedMemberForDetail)
 
@@ -607,7 +643,7 @@ struct ActiveClanView: View {
                                 Spacer()
                             }
 
-                            Text("If no opponent is found within 1 hour, search will timeout.")
+                            Text("If no opponent is found within 45 seconds, a bot rival will be assigned automatically.")
                                 .font(.caption)
                                 .foregroundStyle(Theme.textSecondary)
 
@@ -728,7 +764,7 @@ struct ActiveClanView: View {
             Spacer().frame(height: 110)
         }
         .fullScreenCover(isPresented: $showWarBattle) {
-            NavigationView {
+            NavigationStack {
                 BattleArenaView(initialPvPType: .clanWar)
             }
         }
@@ -1261,10 +1297,19 @@ struct ClanTreasuryCard: View {
 
 struct ClanBuffsCard: View {
     let clan: Clan
+    @ObservedObject var viewModel: ClanVM
+    @State private var activatingBuff: ClanBuffType? = nil
+    @State private var buffFeedback: String? = nil
 
     private var xpPct: Int { Int(((clan.xpMultiplier - 1.0) * 100).rounded()) }
     private var dmgPct: Int { Int(((clan.damageMultiplier - 1.0) * 100).rounded()) }
     private var raidHP: Int { clan.bonusRaidHP }
+
+    private var canActivateBuffs: Bool {
+        guard let myId = FirebaseService.shared.currentCharacter?.id else { return false }
+        if clan.leaderId == myId { return true }
+        return clan.members.first(where: { $0.id == myId })?.role == .officer
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1298,9 +1343,104 @@ struct ClanBuffsCard: View {
                     icon: raidHP > 0 ? "shield.fill" : "lock.fill",
                     color: raidHP > 0 ? Theme.mossBright : Theme.textMuted,
                     title: "CITADEL FORTITUDE",
-                    value: raidHP > 0 ? "+\(raidHP) RAID HP" : "REQUIRES LVL 3",
+                    value: raidHP > 0 ? "+\(raidHP) RAID HP" : "REQUIRES LVL 5",
                     unlocked: raidHP > 0
                 )
+            }
+
+            Divider().background(Theme.border)
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("TREASURY BLESSINGS (24H)")
+                        .font(.system(size: 10, weight: .black, design: .monospaced))
+                        .foregroundStyle(Theme.kingdomGoldBright)
+                        .tracking(1)
+                    Spacer()
+                    if !canActivateBuffs {
+                        Text("OFFICERS+")
+                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            .foregroundStyle(Theme.textMuted)
+                    }
+                }
+
+                if let buffFeedback {
+                    Text(buffFeedback)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Theme.kingdomGoldBright)
+                }
+
+                ForEach(ClanBuffType.allCases) { buff in
+                    let isActive = clan.isBuffActive(buff)
+                    let remaining = clan.buffRemainingText(buff)
+                    let treasury = clan.treasuryGold ?? 0
+                    let canAfford = treasury >= buff.cost
+
+                    HStack(spacing: 10) {
+                        Image(systemName: buff.icon)
+                            .foregroundStyle(isActive ? Theme.mossBright : Theme.kingdomGoldBright)
+                            .font(.caption.weight(.bold))
+                            .frame(width: 22)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(buff.title)
+                                    .font(.system(size: 10, weight: .black, design: .monospaced))
+                                    .foregroundStyle(.white)
+                                Text(buff.bonusLabel)
+                                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(Theme.kingdomGoldBright)
+                            }
+                            Text(buff.description)
+                                .font(.system(size: 10))
+                                .foregroundStyle(Theme.textSecondary)
+                                .lineLimit(2)
+                        }
+
+                        Spacer()
+
+                        if isActive, let remaining {
+                            Text(remaining)
+                                .font(.system(size: 10, weight: .black, design: .monospaced))
+                                .foregroundStyle(Theme.mossBright)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 6)
+                                .background(Theme.mossBright.opacity(0.14))
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                        } else if canActivateBuffs {
+                            Button(action: {
+                                HapticManager.medium()
+                                activatingBuff = buff
+                                buffFeedback = nil
+                                viewModel.activateBuff(buff) { ok, err in
+                                    activatingBuff = nil
+                                    if ok {
+                                        buffFeedback = "\(buff.title) activated for 24h!"
+                                    } else {
+                                        buffFeedback = err ?? "Could not activate blessing."
+                                    }
+                                }
+                            }) {
+                                Text(activatingBuff == buff ? "..." : "\(buff.cost)g")
+                                    .font(.system(size: 10, weight: .black, design: .monospaced))
+                                    .foregroundStyle(canAfford ? Theme.royalObsidian : Theme.textMuted)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(canAfford ? Theme.kingdomGoldBright : Color.white.opacity(0.08))
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                            }
+                            .disabled(!canAfford || activatingBuff != nil)
+                            .buttonStyle(TactileButtonStyle())
+                        } else {
+                            Text("\(buff.cost)g")
+                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                .foregroundStyle(Theme.textMuted)
+                        }
+                    }
+                    .padding(10)
+                    .background(Color.white.opacity(0.04))
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
             }
         }
         .tavernCard(cornerRadius: 16, padding: 14, accentColor: Theme.kingdomGold, showMoss: true)

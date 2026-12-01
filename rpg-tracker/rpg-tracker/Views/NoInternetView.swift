@@ -35,7 +35,7 @@ struct NoInternetView: View {
                             .foregroundStyle(Theme.textPrimary)
                             .tracking(2.2)
 
-                        Text("RPG Fitness requires an internet connection to sync your battles, progress, and clan data.")
+                        Text("FitRPG requires an internet connection to sync your battles, progress, and clan data.")
                             .font(.system(.subheadline, design: .rounded))
                             .foregroundStyle(Theme.textSecondary)
                             .multilineTextAlignment(.center)

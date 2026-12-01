@@ -75,7 +75,7 @@ struct HealthSyncTabView: View {
                                 .font(.system(.caption, design: .rounded))
                                 .foregroundStyle(Theme.textSecondary)
                         } else {
-                            Text("Earn XP, Energy, Gold & World Boss DMG")
+                            Text("Earn XP & Gold from your daily steps, calories & workouts")
                                 .font(.system(.caption, design: .rounded))
                                 .foregroundStyle(Theme.textSecondary)
                         }
@@ -109,12 +109,12 @@ struct HealthSyncTabView: View {
                     .background(Theme.border)
                     .padding(.horizontal, 16)
 
-                // Complete reward rules: Steps, Calories, Minutes, Boss DMG
+                // Server-backed reward rules: Steps, Calories, Minutes (daily activity caps apply)
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                     RewardFormulaChip(icon: "figure.walk", label: "10 steps = 1 XP", color: Theme.cyan)
-                    RewardFormulaChip(icon: "flame.fill", label: "1 kcal = 5 XP + 1 EN", color: Theme.danger)
-                    RewardFormulaChip(icon: "timer", label: "1 min = 10 XP + 5 EN + 1g", color: Theme.success)
-                    RewardFormulaChip(icon: "bolt.shield.fill", label: "Hits World Boss", color: Theme.kingdomGold)
+                    RewardFormulaChip(icon: "flame.fill", label: "1 kcal = 5 XP", color: Theme.danger)
+                    RewardFormulaChip(icon: "timer", label: "1 min = 10 XP + 1g", color: Theme.success)
+                    RewardFormulaChip(icon: "checkmark.seal.fill", label: "Up to 200 XP · 80g/day", color: Theme.kingdomGold)
                 }
                 .padding(14)
 

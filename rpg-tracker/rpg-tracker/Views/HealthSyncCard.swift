@@ -50,7 +50,9 @@ struct HealthRewardsView: View {
 
                             HStack(spacing: 12) {
                                 RewardBadge(icon: "star.fill", value: "+\(result.xpGained) XP", color: Theme.warning)
-                                RewardBadge(icon: "bolt.fill", value: "+\(result.energyGained) ENERGY", color: Theme.primary)
+                                if result.energyGained > 0 {
+                                    RewardBadge(icon: "bolt.fill", value: "+\(result.energyGained) ENERGY", color: Theme.primary)
+                                }
                                 RewardBadge(icon: Theme.goldCoinIcon, value: "+\(result.goldGained) G", color: Theme.kingdomGoldBright)
                             }
 

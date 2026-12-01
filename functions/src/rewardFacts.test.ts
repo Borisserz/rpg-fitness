@@ -119,6 +119,26 @@ assert(lost.ok === true && lost.xp === 0 && lost.gold === 0 && lost.lootChance =
 const forged = pveBossReward("boss_free", true);
 assert(forged.ok === false, "unknown boss is rejected");
 
+for (const raidBossId of [
+  "ancient_dragon",
+  "ice_colossus",
+  "shadow_reaper",
+  "gorgon_behemoth",
+  "dark_lord",
+  "volcanic_peak",
+  "goblin_brute",
+]) {
+  const rb = pveBossReward(raidBossId, true);
+  assert(rb.ok === true && rb.xp > 0 && rb.gold > 0, `raid boss ${raidBossId} resolves`);
+}
+
+const bonusChest = activityRewardFromFacts({
+  reason: "daily_quest",
+  questId: "daily_bonus_chest",
+  todayKey: day,
+});
+assert(bonusChest.ok === true && bonusChest.xp === 250 && bonusChest.gold === 100, "daily bonus chest pays 250 XP / 100 Gold");
+
 const strike = worldBossDamageFromReps(100, 10000, true);
 assert(strike === 1200, "world boss damage is reps times stored power, capped at 80 reps");
 assert(worldBossDamageFromReps(10000, 1, true) === 250, "one strike cannot exceed the strike cap");

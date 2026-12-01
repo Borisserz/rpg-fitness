@@ -13,6 +13,9 @@ class BattleVM: ObservableObject {
     
     private let firebaseService = FirebaseService.shared
     private var cancellables = Set<AnyCancellable>()
+    private var recordedClanWarBattleIds = Set<String>()
+
+    deinit {}
     
     init() {
         // Bind to BattleEngine activeBattle state for Boss Raids
@@ -20,6 +23,14 @@ class BattleVM: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] battle in
                 guard let self = self else { return }
+                if battle == nil {
+                    if self.activeBattle?.type == .bossRaid {
+                        self.activeBattle = nil
+                        self.duelFinished = false
+                        self.showCameraTracker = false
+                    }
+                    return
+                }
                 // Only process if it's a bossRaid
                 if battle?.type == .bossRaid {
                     let oldBattle = self.activeBattle
@@ -104,24 +115,24 @@ class BattleVM: ObservableObject {
                                 }()
                                 if winnerId == "draw" {
                                     self.winnerName = "DRAW!"
-                                    if self.selectedPvPType == .clanWar || battle.type == .clanWar {
-                                        self.firebaseService.recordClanWarBattle(won: false)
+                                    if battle.type == .clanWar && self.recordedClanWarBattleIds.insert(battle.id).inserted {
+                                        self.firebaseService.recordClanWarBattle(won: false, battleId: battle.id)
                                     }
                                 } else if won {
                                     self.winnerName = "VICTORY!"
-                                    if self.selectedPvPType == .clanWar || battle.type == .clanWar {
-                                        self.firebaseService.recordClanWarBattle(won: true)
+                                    if battle.type == .clanWar && self.recordedClanWarBattleIds.insert(battle.id).inserted {
+                                        self.firebaseService.recordClanWarBattle(won: true, battleId: battle.id)
                                     }
                                 } else {
                                     self.winnerName = "DEFEAT!"
-                                    if self.selectedPvPType == .clanWar || battle.type == .clanWar {
-                                        self.firebaseService.recordClanWarBattle(won: false)
+                                    if battle.type == .clanWar && self.recordedClanWarBattleIds.insert(battle.id).inserted {
+                                        self.firebaseService.recordClanWarBattle(won: false, battleId: battle.id)
                                     }
                                 }
                             } else {
                                 self.winnerName = "DRAW!"
-                                if self.selectedPvPType == .clanWar || battle.type == .clanWar {
-                                    self.firebaseService.recordClanWarBattle(won: false)
+                                if battle.type == .clanWar && self.recordedClanWarBattleIds.insert(battle.id).inserted {
+                                    self.firebaseService.recordClanWarBattle(won: false, battleId: battle.id)
                                 }
                             }
                         }

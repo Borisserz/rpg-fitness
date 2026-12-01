@@ -31,7 +31,7 @@ Store-facing paste blocks below are humanizer-cleaned (no em dashes in Descripti
 | **Marketing URL** | `https://borisserz.github.io/fitrpg-legal/index.html` |
 | **Copyright** | `2026 Boris Serzhanovich` |
 
-**Also flip before Submit:** Version Release → **Manually release this version** · Remote Config `fitrpg_screenshot_fill` = **false** · Home-screen display name in next binary: change `CFBundleDisplayName` from `RPG Tracker` → `FitRPG`.
+**Also flip before Submit:** Version Release → **Manually release this version** · Replace `REVIEW_USER_PLACEHOLDER` / `REVIEW_PASS_PLACEHOLDER` with real demo credentials · Re-shoot App Store screenshots to match the updated Tavern/Kingdom UI (10 iPhone 6.9" + 13" iPad if `TARGETED_DEVICE_FAMILY = 1,2`) · Rotate previously committed FatSecret/Pexels keys in provider consoles. *(Already completed in binary: `CFBundleDisplayName = FitRPG`, `MinimumOSVersion = 17.0`, `FirebaseMessaging` linked, `fillScreenshotWallet` backdoor removed.)*
 
 ---
 
@@ -227,13 +227,15 @@ APP CHECK / FIREBASE
 Release builds use App Attest (DeviceCheck fallback). Callables enforce App Check. If a callable fails in review, retry on a real device with network. Contact: borisserzh5@gmail.com.
 
 CRITICAL FLAGS FOR REVIEW
-• Remote Config fitrpg_screenshot_fill MUST be false (default). Do not enable screenshot wallet fill for Review.
-• fitrpg_update_required = false; fitrpg_min_version empty or 1.0 (app version, NOT iOS 18.6).
+• fitrpg_update_required = false; fitrpg_min_version empty or 1.0 (app version, NOT iOS version).
 • No StoreKit / IAP / subscriptions in this binary. Economy uses in-game gold only.
-• UGC: usernames + clan text. Report + block available. Please exercise those if testing social.
+• UGC: usernames + clan text. Report + block available in Friends and Clan views. Please exercise those if testing social.
 
 MINIMUM OS
-iOS 18.6+.
+iOS 17.0+.
+
+LANGUAGES
+English (EN) and Russian (RU) localized in-app.
 
 CONTACT
 borisserzh5@gmail.com
@@ -357,8 +359,8 @@ Captions are indexed (Apple AI extraction since 2025) — keep the existing punc
 
 ### Localization
 
-- **v1:** EN-US only (UI is English-only). Correct choice.
-- **Add RU** when you have RU screenshots + RU support capacity and RU traffic in ASC Analytics.
+- **v1:** EN-US + RU supported in-app (`Localizable.xcstrings` covers English and Russian; users can switch language in Profile).
+- **ASC Listings:** Add EN-US primary + RU localization once RU screenshots are ready.
 - **Add ES** after RU or when US Hispanic / LATAM installs show demand.
 - Never machine-translate Keywords without a native pass (byte limits + tone).
 

@@ -20,7 +20,9 @@ import {
   setClanRole,
 } from "./clanGuards";
 import {
+  buildFitRPGHeroInitPayload,
   fitrpgAuthDeleteSafe,
+  fitrpgCleanupFieldNames,
   isFitRpgPlayerReport,
   moderationAfterReport,
 } from "./accountSafety";
@@ -107,11 +109,38 @@ assert(reps.ok && reps.totalReps === 14, "reps increment capped path");
 assert(!addMemberReps(clan, "mem", 51).ok, "rep jump rejected");
 assert(!addMemberReps(clan, "ghost", 1).ok, "outsider reps rejected");
 
-assert(fitrpgAuthDeleteSafe(["username", "selectedClass", "gold"], [], "Archer"), "solo hero can drop auth");
-assert(fitrpgAuthDeleteSafe(["username", "selectedClass", "bestStreak"], ["notifications"], "Mage"), "fitrpg extras ok");
-assert(!fitrpgAuthDeleteSafe(["username", "selectedClass", "mealLogs"], [], "Archer"), "food field keeps auth");
-assert(!fitrpgAuthDeleteSafe(["username", "selectedClass"], ["workouts"], "Archer"), "foreign subcollection keeps auth");
-assert(!fitrpgAuthDeleteSafe(["calories"], [], undefined), "non hero keeps auth");
+assert(fitrpgAuthDeleteSafe(["username", "selectedClass", "gold"], [], "Archer", false), "solo hero can drop auth");
+assert(fitrpgAuthDeleteSafe(["username", "selectedClass", "bestStreak", "unlockedConstellationIds"], ["notifications"], "Mage", false), "fitrpg extras ok");
+assert(!fitrpgAuthDeleteSafe(["username", "selectedClass", "mealLogs"], [], "Archer", false), "food field keeps auth");
+assert(!fitrpgAuthDeleteSafe(["username", "selectedClass", "steps"], [], "Archer", false), "unknown sibling field (steps) keeps auth via strict allowlist");
+assert(!fitrpgAuthDeleteSafe(["username", "selectedClass", "isPro"], [], "Archer", false), "unknown sibling field (isPro) keeps auth via strict allowlist");
+assert(!fitrpgAuthDeleteSafe(["username", "selectedClass"], [], "Archer", true), "external sibling collection (yoga/autora/wardrobe/workout) keeps auth");
+assert(!fitrpgAuthDeleteSafe(["username", "selectedClass"], ["workouts"], "Archer", false), "foreign subcollection keeps auth");
+assert(!fitrpgAuthDeleteSafe(["calories"], [], undefined, false), "non hero keeps auth");
+
+const sharedCleanupKeys = fitrpgCleanupFieldNames(false);
+assert(!sharedCleanupKeys.includes("fcmToken"), "shared user cleanup preserves fcmToken");
+assert(sharedCleanupKeys.includes("lastEnergyRegenAt"), "cleanup strips lastEnergyRegenAt");
+assert(sharedCleanupKeys.includes("fitrpgReportCount"), "cleanup strips fitrpgReportCount");
+assert(sharedCleanupKeys.includes("unlockedConstellationIds"), "cleanup strips unlockedConstellationIds");
+const soloCleanupKeys = fitrpgCleanupFieldNames(true);
+assert(soloCleanupKeys.includes("fcmToken"), "solo FitRPG user cleanup removes fcmToken");
+
+const heroInit = buildFitRPGHeroInitPayload("u1", "NovaKnight", "Swordsman", { dailyStepGoal: 10000 });
+assert(heroInit.ok, "sibling user can bootstrap FitRPG hero");
+if (heroInit.ok) {
+  assert(heroInit.payload.gold === 100, "starter gold 100");
+  assert(heroInit.payload.energy === 100 && heroInit.payload.maxEnergy === 100, "starter energy 100");
+  assert(heroInit.payload.currentLevel === 1 && heroInit.payload.basePower === 100, "starter level/power");
+  assert(heroInit.payload.equippedWeaponId === "w_swor_1" && heroInit.payload.equippedArmorId === "a_swor_1", "starter swordsman gear");
+  assert(heroInit.payload.avatarName === "avatar_knight", "starter swordsman avatar");
+  assert(heroInit.payload.usernameLower === "novaknight", "lowercased username");
+  assert(heroInit.payload.progressions.Swordsman.level === 1, "starter class progression");
+}
+assert(!buildFitRPGHeroInitPayload("u1", "NovaKnight", "Paladin", {}).ok, "invalid class rejected");
+assert(!buildFitRPGHeroInitPayload("u1", "bad fuck", "Archer", {}).ok, "slur hero name rejected");
+assert(!buildFitRPGHeroInitPayload("u1", "NovaKnight", "Archer", { selectedClass: "Mage" }).ok, "existing hero cannot overwrite");
+
 assert(isFitRpgPlayerReport({ app: "fitrpg", targetUid: "b", reporterUid: "a" }), "fitrpg report");
 assert(!isFitRpgPlayerReport({ workoutId: "w", reporterUid: "a" }), "workout report is not fitrpg");
 assert(moderationAfterReport(2).hideProfile, "third report hides profile");

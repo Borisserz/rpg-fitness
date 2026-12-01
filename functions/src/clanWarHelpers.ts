@@ -80,3 +80,35 @@ export function clanWarToFirestoreFields(
     opponentClanScore: war.opponentClanScore,
   };
 }
+
+/**
+ * Compute bot clan score increment on a 5-minute cron tick.
+ * Scales realistically with player clan size and caps so a bot war is always beatable.
+ */
+export function computeBotWarScoreIncrement(
+  memberCount: number,
+  currentBotScore: number,
+  rng: () => number = Math.random
+): number {
+  const safeMembers = Math.max(1, Math.floor(Number(memberCount) || 1));
+  const cap = Math.max(150, safeMembers * 220);
+  const current = Math.max(0, Math.floor(Number(currentBotScore) || 0));
+  if (current >= cap) return 0;
+  if (rng() >= 0.15) return 0;
+  const raw = 10 + Math.floor(rng() * 26); // 10..35
+  return Math.min(raw, cap - current);
+}
+
+/**
+ * Update clan trophies after a war ends, clamping at 0 so trophies never go negative.
+ */
+export function clampClanTrophiesAfterWar(
+  currentTrophies: number,
+  won: boolean,
+  tied: boolean
+): number {
+  const base = Math.max(0, Math.floor(Number(currentTrophies) || 0));
+  if (tied) return base;
+  if (won) return base + 50;
+  return Math.max(0, base - 25);
+}

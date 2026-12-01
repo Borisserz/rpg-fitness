@@ -1,7 +1,11 @@
 import * as admin from "firebase-admin";
 import { randomUUID } from "crypto";
 import * as functions from "firebase-functions";
-import { fitrpgAuthDeleteSafe, moderationAfterReport } from "./accountSafety";
+import {
+  buildFitRPGHeroInitPayload,
+  fitrpgAuthDeleteSafe,
+  moderationAfterReport,
+} from "./accountSafety";
 import {
   appendCombatLog,
   applyBotTick,
@@ -231,7 +235,51 @@ export async function handleUpdateClanDescription(db: DB, uid: string, clanId: s
   return { description: description.value };
 }
 
+const MAX_CLAN_REPS_PER_HOUR = 200;
+const CLAN_REPS_WINDOW_MS = 60 * 60 * 1000;
+
 export async function handleAddClanReps(db: DB, uid: string, reps: unknown) {
+  const userRef = db.collection("users").doc(uid);
+  const nowMs = Date.now();
+  await db.runTransaction(async (tx) => {
+    const userSnap = await tx.get(userRef);
+    const userData = userSnap.data() || {};
+    const clanId = userData.clanId;
+    if (!clanId || typeof clanId !== "string") return;
+
+    const repsNum = Math.floor(Number(reps) || 0);
+    if (repsNum <= 0) return;
+
+    const windowStartMs = Number(userData.clanRepsWindowStart || 0);
+    const prevCount = nowMs - windowStartMs < CLAN_REPS_WINDOW_MS ? Math.floor(Number(userData.clanRepsCount) || 0) : 0;
+    const allowed = Math.max(0, Math.min(repsNum, MAX_CLAN_REPS_PER_HOUR - prevCount));
+    if (allowed <= 0) {
+      throw httpsError("resource-exhausted", "Hourly clan rep contribution limit reached.");
+    }
+
+    const clanRef = db.collection("clans").doc(clanId);
+    const clanSnap = await tx.get(clanRef);
+    if (!clanSnap.exists) return;
+    const clanData = clanSnap.data() || {};
+    const added = addMemberReps(asMembership(clanData), uid, allowed);
+    if (!added.ok) throw httpsError("invalid-argument", "Couldn't add clan reps.");
+    const nextXp = Math.max(0, Math.floor(Number(clanData.xp) || 0)) + allowed * 5;
+    const nextLevel = Math.max(1, 1 + Math.floor(added.totalReps / 500));
+    tx.update(clanRef, {
+      totalReps: added.totalReps,
+      members: added.members,
+      xp: nextXp,
+      level: nextLevel,
+    });
+    tx.update(userRef, {
+      clanRepsWindowStart: nowMs - windowStartMs < CLAN_REPS_WINDOW_MS ? windowStartMs : nowMs,
+      clanRepsCount: prevCount + allowed,
+    });
+  });
+  return { success: true };
+}
+
+export async function handleDisbandClan(db: DB, uid: string) {
   const userRef = db.collection("users").doc(uid);
   await db.runTransaction(async (tx) => {
     const userSnap = await tx.get(userRef);
@@ -239,37 +287,26 @@ export async function handleAddClanReps(db: DB, uid: string, reps: unknown) {
     if (!clanId || typeof clanId !== "string") return;
     const clanRef = db.collection("clans").doc(clanId);
     const clanSnap = await tx.get(clanRef);
-    if (!clanSnap.exists) return;
-    const added = addMemberReps(asMembership(clanSnap.data() || {}), uid, reps);
-    if (!added.ok) throw httpsError("invalid-argument", "Couldn't add clan reps.");
-    tx.update(clanRef, { totalReps: added.totalReps, members: added.members });
+    if (!clanSnap.exists) {
+      tx.update(userRef, { clanId: admin.firestore.FieldValue.delete() });
+      return;
+    }
+    const data = clanSnap.data() || {};
+    if (data.leaderId !== uid) throw httpsError("permission-denied", "Only the leader can disband the clan.");
+    const members = Array.isArray(data.members) ? data.members as ClanMemberRecord[] : [];
+    const seen = new Set<string>();
+    for (const member of members) {
+      if (!member?.id || seen.has(member.id)) continue;
+      seen.add(member.id);
+      tx.set(db.collection("users").doc(member.id), {
+        clanId: admin.firestore.FieldValue.delete(),
+      }, { merge: true });
+    }
+    if (!seen.has(uid)) {
+      tx.update(userRef, { clanId: admin.firestore.FieldValue.delete() });
+    }
+    tx.delete(clanRef);
   });
-  return { success: true };
-}
-
-export async function handleDisbandClan(db: DB, uid: string) {
-  const userRef = db.collection("users").doc(uid);
-  const userSnap = await userRef.get();
-  const clanId = userSnap.data()?.clanId;
-  if (!clanId || typeof clanId !== "string") return { success: true };
-  const clanRef = db.collection("clans").doc(clanId);
-  const clanSnap = await clanRef.get();
-  if (!clanSnap.exists) {
-    await userRef.update({ clanId: admin.firestore.FieldValue.delete() });
-    return { success: true };
-  }
-  const data = clanSnap.data() || {};
-  if (data.leaderId !== uid) throw httpsError("permission-denied", "Only the leader can disband the clan.");
-  const members = Array.isArray(data.members) ? data.members as ClanMemberRecord[] : [];
-  const batch = db.batch();
-  members.forEach((member) => {
-    if (!member?.id) return;
-    batch.set(db.collection("users").doc(member.id), {
-      clanId: admin.firestore.FieldValue.delete(),
-    }, { merge: true });
-  });
-  batch.delete(clanRef);
-  await batch.commit();
   return { success: true };
 }
 
@@ -347,6 +384,9 @@ export async function handleTickBotCombat(db: DB, uid: string, battleId: string)
     const battle = battleSnap.data() || {};
     if (battle.createdByServer !== true) return { applied: false, reason: "unstamped" };
     if (!battleActive(battle.status)) return { applied: false, reason: "inactive" };
+    if (typeof battle.surrenderedBy === "string" && battle.surrenderedBy.length > 0) {
+      return { applied: false, reason: "surrendered" };
+    }
     const local = Array.isArray(battle.localTeam) ? battle.localTeam : [];
     if (!local.some((player) => player?.id === uid)) {
       throw httpsError("permission-denied", "Only the host ticks bots.");
@@ -402,10 +442,100 @@ export async function handleFitRpgReport(db: DB, targetUid: string) {
   });
 }
 
+export async function handleCreateFitRPGHero(
+  db: DB,
+  uid: string,
+  data: Record<string, unknown>
+) {
+  const nameVerdict = validateHeroName(data.username);
+  if (!nameVerdict.ok) {
+    throw httpsError("invalid-argument", "Use 2–18 letters or numbers. No links or slurs.");
+  }
+  const lower = nameVerdict.value.toLowerCase();
+
+  const [byLower, byExact] = await Promise.all([
+    db.collection("users").where("usernameLower", "==", lower).limit(2).get(),
+    db.collection("users").where("username", "==", nameVerdict.value).limit(2).get(),
+  ]);
+  const taken = [...byLower.docs, ...byExact.docs].some((doc) => doc.id !== uid);
+  if (taken) {
+    throw httpsError("already-exists", "This name is already taken. Please choose another.");
+  }
+
+  const userRef = db.collection("users").doc(uid);
+  const created = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(userRef);
+    const existing = snap.exists ? (snap.data() as Record<string, unknown>) : {};
+    const built = buildFitRPGHeroInitPayload(uid, nameVerdict.value, data.selectedClass, existing);
+    if (!built.ok) {
+      if (built.reason === "already_exists") {
+        return { alreadyExists: true, payload: existing };
+      }
+      if (built.reason === "invalid_class") {
+        throw httpsError("invalid-argument", "Invalid character class.");
+      }
+      throw httpsError("invalid-argument", "Use 2–18 letters or numbers. No links or slurs.");
+    }
+    const now = admin.firestore.FieldValue.serverTimestamp();
+    tx.set(
+      userRef,
+      {
+        ...built.payload,
+        lastActive: now,
+        lastEnergyRegenAt: admin.firestore.Timestamp.now(),
+        fitrpgDeletedAt: admin.firestore.FieldValue.delete(),
+      },
+      { merge: true }
+    );
+    return { alreadyExists: false, payload: built.payload };
+  });
+
+  return {
+    success: true,
+    alreadyExists: created.alreadyExists,
+    username: created.payload.username || nameVerdict.value,
+    selectedClass: created.payload.selectedClass,
+  };
+}
+
+async function hasExternalSiblingCollectionData(db: DB, uid: string): Promise<boolean> {
+  try {
+    const docChecks = await Promise.all([
+      db.collection("yoga_users").doc(uid).get(),
+      db.collection("yoga_leaderboard").doc(uid).get(),
+      db.collection("autora_users").doc(uid).get(),
+      db.collection("ai_usage").doc(uid).get(),
+      db.collection("food_ai_usage").doc(uid).get(),
+      db.collection("food_search_usage").doc(uid).get(),
+    ]);
+    if (docChecks.some((snap) => snap.exists)) return true;
+
+    const queryChecks = await Promise.all([
+      db.collection("shared_workouts").where("creatorUid", "==", uid).limit(1).get(),
+      db.collection("autora_listings").where("sellerId", "==", uid).limit(1).get(),
+      db.collection("garments").where("userId", "==", uid).limit(1).get(),
+      db.collection("garments").where("ownerUid", "==", uid).limit(1).get(),
+      db.collection("tryon_jobs").where("userId", "==", uid).limit(1).get(),
+      db.collection("tryon_jobs").where("uid", "==", uid).limit(1).get(),
+    ]);
+    if (queryChecks.some((snap) => !snap.empty)) return true;
+
+    return false;
+  } catch (err) {
+    // Fail-closed: if we cannot prove no sibling data exists, preserve Firebase Auth.
+    console.warn("hasExternalSiblingCollectionData check failed; preserving Auth:", err);
+    return true;
+  }
+}
+
 export async function readAuthDeleteSafe(db: DB, uid: string): Promise<boolean> {
   const userRef = db.collection("users").doc(uid);
-  const snap = await userRef.get();
+  const [snap, hasExternalSiblingData] = await Promise.all([
+    userRef.get(),
+    hasExternalSiblingCollectionData(db, uid),
+  ]);
+  if (hasExternalSiblingData) return false;
   const data = snap.data() || {};
   const subs = snap.exists ? (await userRef.listCollections()).map((col) => col.id) : [];
-  return fitrpgAuthDeleteSafe(Object.keys(data), subs, data.selectedClass);
+  return fitrpgAuthDeleteSafe(Object.keys(data), subs, data.selectedClass, false);
 }

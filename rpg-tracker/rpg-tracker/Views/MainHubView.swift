@@ -289,13 +289,30 @@ struct MainHubView: View {
                     }
                 }
             }
+            .onChange(of: firebaseService.lastActionError) { _, newError in
+                guard let newError, !newError.isEmpty else { return }
+                withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
+                    toastMessage = newError
+                }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(3.0))
+                    if toastMessage == newError {
+                        withAnimation(reduceMotion ? nil : Theme.Motion.easeOut) {
+                            toastMessage = nil
+                        }
+                    }
+                    if firebaseService.lastActionError == newError {
+                        firebaseService.lastActionError = nil
+                    }
+                }
+            }
             .onReceive(NotificationManager.shared.$pendingDeepLink) { link in
                 guard let link else { return }
                 switch link {
                 case "duel", "arena":
                     currentTab = 2
-                case "friends":
-                    currentTab = 0
+                case "friends", "clanwar":
+                    currentTab = 3
                 default:
                     break
                 }
@@ -1066,7 +1083,7 @@ private struct HomeHealthSyncStrip: View {
 
     private var syncStatusText: String {
         guard let date = char.lastHealthSyncDate else {
-            return "Sync steps & calories for Energy + Boss DMG"
+            return "Sync steps & calories for XP & Gold"
         }
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .short

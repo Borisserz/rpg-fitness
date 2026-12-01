@@ -2,22 +2,36 @@ import SwiftUI
 
 struct UpdateRequiredView: View {
     @ObservedObject var versionManager = VersionManager.shared
+    @ObservedObject private var remoteConfig = RemoteConfigManager.shared
     @Environment(\.openURL) var openURL
     @State private var urlUnavailableNotice = false
 
     private var appStoreURL: URL? {
-        let configured = RemoteConfigManager.shared.getString(forKey: "rpg_app_store_url")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !configured.isEmpty,
-              let url = URL(string: configured),
-              configured.contains("apps.apple.com") else {
-            return nil
+        let remoteURL = remoteConfig.updateURLString
+        if !remoteURL.isEmpty, let url = URL(string: remoteURL), remoteURL.contains("apps.apple.com") {
+            return url
         }
-        return url
+        return AppStoreConfig.appStoreURL(remoteConfig: remoteConfig)
     }
 
     var isHardUpdate: Bool {
         versionManager.updateRequirement == .hardUpdate
+    }
+
+    private var titleText: String {
+        let t = remoteConfig.updateTitle
+        if isHardUpdate && t == "Update Available" {
+            return "Update Required"
+        }
+        return t
+    }
+
+    private var messageText: String {
+        let m = remoteConfig.updateMessage
+        if isHardUpdate && m.contains("improvements and fixes") {
+            return "A critical update is required to continue your adventure and keep battles synced."
+        }
+        return m
     }
 
     var body: some View {
@@ -48,16 +62,12 @@ struct UpdateRequiredView: View {
                             .foregroundStyle(Theme.kingdomGold)
                             .tracking(1.6)
 
-                        Text("New Realm Available")
+                        Text(LocalizedStringKey(titleText))
                             .font(.system(.largeTitle, design: .rounded).weight(.black))
                             .foregroundStyle(Theme.textPrimary)
                             .multilineTextAlignment(.center)
 
-                        Text(
-                            isHardUpdate
-                                ? "A critical update is required to continue your adventure and keep battles synced."
-                                : "A newer version is ready in the App Store with fixes and new quests."
-                        )
+                        Text(LocalizedStringKey(messageText))
                         .font(.system(.body, design: .rounded))
                         .foregroundStyle(Theme.textSecondary)
                         .multilineTextAlignment(.center)

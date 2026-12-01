@@ -1,7 +1,7 @@
 import Foundation
 import Combine
 import FirebaseAuth
-import FirebaseFirestore
+import FirebaseFunctions
 
 class ClassSelectionVM: ObservableObject {
     @Published var username: String = ""
@@ -11,6 +11,8 @@ class ClassSelectionVM: ObservableObject {
     @Published var errorMessage: String = ""
 
     private let firebaseService = FirebaseService.shared
+
+    deinit {}
 
     init() {
         if let existing = FirebaseService.shared.currentCharacter {
@@ -49,7 +51,7 @@ class ClassSelectionVM: ObservableObject {
             return
         }
 
-        guard let uid = Auth.auth().currentUser?.uid else {
+        guard Auth.auth().currentUser?.uid != nil else {
             errorMessage = "Not connected to server. Please check your internet connection."
             showError = true
             return
@@ -61,65 +63,25 @@ class ClassSelectionVM: ObservableObject {
         Task { @MainActor [weak self] in
             guard let self = self else { return }
 
-            // Check if username is already taken
-            let db = Firestore.firestore()
             do {
-                let existing = try await db.collection("users")
-                    .whereField("username", isEqualTo: cleanName)
-                    .limit(to: 1)
-                    .getDocuments()
-
-                if !existing.documents.isEmpty {
-                    self.isSubmitting = false
-                    self.errorMessage = "This name is already taken. Please choose another."
-                    self.showError = true
-                    return
-                }
-            } catch {
-                // If the check fails, proceed anyway (offline tolerance)
-                print("Username uniqueness check failed: \(error)")
-            }
-
-            let defaultWeapon = EquipmentItem.starterWeapons[self.selectedClass]
-            let defaultArmor = EquipmentItem.starterArmors[self.selectedClass]
-
-            // Use real Firebase UID as character ID — this links the character to the Firebase account
-            let newChar = Character(
-                id: uid,
-                username: cleanName,
-                selectedClass: self.selectedClass,
-                level: 1,
-                xp: 0,
-                gold: 100,
-                energy: 100,
-                maxEnergy: 100,
-                basePower: 100,
-                stats: CharacterStats(),
-                equippedWeaponId: defaultWeapon?.id,
-                equippedArmorId: defaultArmor?.id,
-                clanId: nil,
-                avatarName: self.selectedClass.defaultAvatarName
-            )
-
-            // Save to Firestore — this will trigger the snapshot listener in FirebaseService
-            // and automatically update currentCharacter. Also write usernameLower for search.
-            do {
-                guard var data = try Firestore.Encoder().encode(newChar) as? [String: Any] else {
-                    throw NSError(domain: "FitRPG", code: 1, userInfo: [
-                        NSLocalizedDescriptionKey: "Failed to encode character."
-                    ])
-                }
-                data["username"] = cleanName
-                data["usernameLower"] = cleanName.lowercased()
-                data["currentLevel"] = 1
-                try await db.collection("users").document(uid).setData(data)
+                _ = try await Functions.functions().httpsCallable("createFitRPGHero").call([
+                    "username": cleanName,
+                    "selectedClass": self.selectedClass.rawValue,
+                ])
                 self.isSubmitting = false
                 completion(true)
-            } catch {
+            } catch let error as NSError {
                 self.isSubmitting = false
-                self.errorMessage = "Failed to save your character. Please try again."
+                let code = FunctionsErrorCode(rawValue: error.code)
+                if code == .alreadyExists {
+                    self.errorMessage = "This name is already taken. Please choose another."
+                } else if code == .invalidArgument {
+                    self.errorMessage = "Use 2–18 letters or numbers. No links or slurs."
+                } else {
+                    self.errorMessage = "Failed to save your character. Please try again."
+                }
                 self.showError = true
-                print("Error saving character to Firestore: \(error)")
+                print("Error creating character via createFitRPGHero: \(error)")
             }
         }
     }

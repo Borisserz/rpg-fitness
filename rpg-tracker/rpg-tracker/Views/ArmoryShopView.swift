@@ -75,7 +75,7 @@ struct ArmoryShopView: View {
     }
 
     private func handleItemAction(_ action: ItemAction, _ item: EquipmentItem) {
-        guard var char = firebaseService.currentCharacter else { return }
+        guard let char = firebaseService.currentCharacter else { return }
 
         switch action {
         case .buy:
@@ -84,32 +84,31 @@ struct ArmoryShopView: View {
                 showToast("Not enough gold!", success: false)
                 return
             }
-            char.gold -= item.cost
-            if !char.ownedEquipmentIds.contains(item.id) {
-                char.ownedEquipmentIds.append(item.id)
-            }
             let canAutoEquip = item.classRestriction == nil || item.classRestriction == char.selectedClass
-            var didAutoEquip = false
-            if canAutoEquip {
+            let slotIsEmpty: Bool = {
                 switch item.slot {
-                case .weapon where char.equippedWeaponId == nil:
-                    char.equippedWeaponId = item.id; didAutoEquip = true
-                case .armor where char.equippedArmorId == nil:
-                    char.equippedArmorId = item.id; didAutoEquip = true
-                case .ring where char.equippedRingId == nil:
-                    char.equippedRingId = item.id; didAutoEquip = true
-                case .amulet where char.equippedAmuletId == nil:
-                    char.equippedAmuletId = item.id; didAutoEquip = true
-                default:
-                    break
+                case .weapon: return char.equippedWeaponId == nil
+                case .armor:  return char.equippedArmorId == nil
+                case .ring:   return char.equippedRingId == nil
+                case .amulet: return char.equippedAmuletId == nil
+                }
+            }()
+            firebaseService.purchaseItem(itemId: item.id) { ok, message in
+                if ok {
+                    HapticManager.success()
+                    showToast("Purchased \(item.name)!", success: true)
+                    if canAutoEquip && slotIsEmpty {
+                        firebaseService.equipItem(itemId: item.id, slot: item.slot) { equipOk, _ in
+                            if equipOk {
+                                DailyQuestStore.shared.recordEquip()
+                            }
+                        }
+                    }
+                } else {
+                    HapticManager.warning()
+                    showToast(message ?? "Purchase failed. Try again.", success: false)
                 }
             }
-            firebaseService.syncCharacter(char)
-            if didAutoEquip {
-                DailyQuestStore.shared.recordEquip()
-            }
-            HapticManager.success()
-            showToast("Purchased \(item.name)!", success: true)
 
         case .equip:
             if let restricted = item.classRestriction, restricted != char.selectedClass {
@@ -117,27 +116,27 @@ struct ArmoryShopView: View {
                 showToast("Requires \(restricted.rawValue) class", success: false)
                 return
             }
-            switch item.slot {
-            case .weapon: char.equippedWeaponId = item.id
-            case .armor:  char.equippedArmorId  = item.id
-            case .ring:   char.equippedRingId   = item.id
-            case .amulet: char.equippedAmuletId = item.id
+            firebaseService.equipItem(itemId: item.id, slot: item.slot) { ok, message in
+                if ok {
+                    DailyQuestStore.shared.recordEquip()
+                    HapticManager.medium()
+                    showToast("Equipped \(item.name)!", success: true)
+                } else {
+                    HapticManager.warning()
+                    showToast(message ?? "Couldn't equip. Try again.", success: false)
+                }
             }
-            firebaseService.syncCharacter(char)
-            DailyQuestStore.shared.recordEquip()
-            HapticManager.medium()
-            showToast("Equipped \(item.name)!", success: true)
 
         case .unequip:
-            switch item.slot {
-            case .weapon: char.equippedWeaponId = nil
-            case .armor:  char.equippedArmorId  = nil
-            case .ring:   char.equippedRingId   = nil
-            case .amulet: char.equippedAmuletId = nil
+            firebaseService.unequipItem(slot: item.slot) { ok, message in
+                if ok {
+                    HapticManager.selection()
+                    showToast("\(item.name) unequipped", success: true)
+                } else {
+                    HapticManager.warning()
+                    showToast(message ?? "Couldn't unequip. Try again.", success: false)
+                }
             }
-            firebaseService.syncCharacter(char)
-            HapticManager.selection()
-            showToast("\(item.name) unequipped", success: true)
         }
     }
 

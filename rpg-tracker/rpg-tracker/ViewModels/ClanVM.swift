@@ -29,11 +29,16 @@ class ClanVM: ObservableObject {
     @Published var showWarResults: ClanWarResult? = nil
     @Published var isWarActionInFlight: Bool = false
     /// Last war snapshot while phase was active — used when cron clears activeWar.
-    private var lastActiveWarSnapshot: ClanWar? = nil
-    private var searchClaimTask: Task<Void, Never>? = nil
+    private var lastActiveWarSnapshot: (clanId: String, war: ClanWar)? = nil
+    nonisolated(unsafe) private var searchClaimTask: Task<Void, Never>? = nil
     
     private let firebaseService = FirebaseService.shared
     private var cancellables = Set<AnyCancellable>()
+
+    deinit {
+        clansListener?.remove()
+        searchClaimTask?.cancel()
+    }
     
     init() {
         // Bind to FirebaseService clan states
@@ -183,7 +188,7 @@ class ClanVM: ObservableObject {
         firebaseService.contributeWarScore(points: 5)
     }
     
-    private var clansListener: ListenerRegistration?
+    nonisolated(unsafe) private var clansListener: ListenerRegistration?
     
     func fetchClans(completion: (() -> Void)? = nil) {
         clansListener?.remove()
@@ -205,16 +210,27 @@ class ClanVM: ObservableObject {
     }
     
     private func checkWarEnd() {
-        if let war = userClan?.activeWar, war.phase == .active {
-            lastActiveWarSnapshot = war
-            return
-        }
-        // Keep tracking score updates during preparation→active transition
-        if let war = userClan?.activeWar, war.phase == .preparation {
+        guard let clan = userClan else {
+            // Left or disbanded clan — clear cached war without showing a stale war result popup.
             lastActiveWarSnapshot = nil
             return
         }
-        guard userClan?.activeWar == nil, let last = lastActiveWarSnapshot else { return }
+        if let war = clan.activeWar, war.phase == .active {
+            lastActiveWarSnapshot = (clanId: clan.id, war: war)
+            return
+        }
+        // Keep tracking score updates during preparation→active transition
+        if let war = clan.activeWar, war.phase == .preparation {
+            lastActiveWarSnapshot = nil
+            return
+        }
+        guard clan.activeWar == nil,
+              let snapshot = lastActiveWarSnapshot,
+              snapshot.clanId == clan.id else {
+            lastActiveWarSnapshot = nil
+            return
+        }
+        let last = snapshot.war
         lastActiveWarSnapshot = nil
 
         let my = last.myClanScore

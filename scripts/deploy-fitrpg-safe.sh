@@ -1,32 +1,104 @@
 #!/bin/bash
-# Safe FitRPG deploy: never wipe Food/Workout orphan functions (tryonWorker, tagGarment).
+# Safe FitRPG deploy for shared project serzhanovich-ecosystem-ce700.
+# Never wipes sibling functions (Wardrobe, WorkoutTracker, FoodTracker, Yoga, Autora)
+# and refuses to deploy rules/indexes if sibling blocks are missing.
 set -euo pipefail
 
 PROJECT="${FIREBASE_PROJECT:-serzhanovich-ecosystem-ce700}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-echo "Building functions..." >&2
-npm --prefix functions run build
+echo "Running ecosystem safety preflight checks..." >&2
+python3 - <<'PY'
+import json, pathlib, sys
+
+rules = pathlib.Path("firestore.rules").read_text()
+required_rule_markers = [
+    "match /shared_workouts/",
+    "match /premium_recipes/",
+    "match /yoga_users/",
+    "match /tryon_jobs/",
+    "match /garments/",
+    "match /autora_listings/",
+    "match /autora_messages/",
+    "match /clans/",
+    "match /battles/",
+]
+missing_rules = [m for m in required_rule_markers if m not in rules]
+if missing_rules:
+    print(f"ABORT: firestore.rules is missing sibling ecosystem blocks: {missing_rules}", file=sys.stderr)
+    sys.exit(1)
+
+indexes_data = json.loads(pathlib.Path("firestore.indexes.json").read_text())
+groups = {idx.get("collectionGroup") for idx in indexes_data.get("indexes", [])}
+required_groups = {"autora_listings", "autora_messages", "clans", "matchmaking"}
+missing_groups = sorted(required_groups - groups)
+if missing_groups:
+    print(f"ABORT: firestore.indexes.json is missing sibling ecosystem indexes: {missing_groups}", file=sys.stderr)
+    sys.exit(1)
+
+print("Preflight checks passed: all sibling ecosystem blocks present.", file=sys.stderr)
+PY
+
+echo "Building and testing functions..." >&2
+npm --prefix functions test
 
 ONLY=$(python3 - <<'PY'
-# FitRPG never calls deleteAccount (recursive wipe) and never overwrites Workout/Food shared AI functions.
-# Keep shared function names in functions/src/index.ts only as deletion guards, do NOT deploy them from here.
+# FitRPG-only exports. NEVER include shared Food/Workout functions (vertexProxy, imageProxy,
+# deleteAccount, moderateSharedWorkout) or Wardrobe/Autora/Yoga functions here.
+# Note: onReportCreated is shared with WorkoutTracker; deploy it separately only after verifying
+# WorkoutTracker compatibility.
 exports = [
-"matchmakeClanWar","cancelClanWarSearch","processClanWarPhases","recordClanWarAttack",
-"attackWorldBoss","processWorldBossCycle",
-"sendFriendRequest","searchPlayers","inviteToTeam3v3",
-"acceptFriendRequest","declineFriendRequest","acceptFriendDuel","declineFriendDuel",
-"joinTeam","matchWithOpponent",
-"equipItem","purchaseItem","resolvePvEBattle","resolvePvPBattle","awardActivityRewards","adjustEnergy","fillScreenshotWallet",
-"allocateStatPoint","removeFriend","depositClanGold","activateClanBuff",
-"cleanupFitRPGAccount","onMatchmakingTicketCreated",
-"fillTeammatesWithBots","triggerOpponentBotFallback","getLeaderboards"
+    "matchmakeClanWar",
+    "cancelClanWarSearch",
+    "processClanWarPhases",
+    "recordClanWarAttack",
+    "attackWorldBoss",
+    "processWorldBossCycle",
+    "sendFriendRequest",
+    "searchPlayers",
+    "inviteToTeam3v3",
+    "acceptFriendRequest",
+    "declineFriendRequest",
+    "removeFriend",
+    "acceptFriendDuel",
+    "declineFriendDuel",
+    "declineTeamInvite",
+    "joinTeam",
+    "matchWithOpponent",
+    "fillTeammatesWithBots",
+    "triggerOpponentBotFallback",
+    "onMatchmakingTicketCreated",
+    "equipItem",
+    "purchaseItem",
+    "allocateStatPoint",
+    "resolvePvEBattle",
+    "resolvePvPBattle",
+    "awardActivityRewards",
+    "adjustEnergy",
+    "claimClanBossCycleReward",
+    "depositClanGold",
+    "activateClanBuff",
+    "createClan",
+    "joinClan",
+    "leaveClan",
+    "kickClanMember",
+    "setClanMemberRole",
+    "updateClanDescription",
+    "addClanReps",
+    "disbandClan",
+    "recordBattleRep",
+    "tickBotCombat",
+    "moderateFitRPGProfile",
+    "moderateFitRPGClan",
+    "createFitRPGHero",
+    "cleanupFitRPGAccount",
+    "getLeaderboards",
 ]
 print(",".join(f"functions:{n}" for n in exports))
 PY
 )
 
-echo "Deploying rules + indexes + targeted functions to $PROJECT..." >&2
+echo "Deploying merged rules + indexes + targeted FitRPG functions to $PROJECT..." >&2
 firebase deploy --project "$PROJECT" --only "firestore:rules,firestore:indexes,$ONLY"
 echo "Done." >&2

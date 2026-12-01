@@ -419,15 +419,19 @@ class MultiplayerService: ObservableObject {
         }
     }
     
-    /// Decline a 3v3 team invite.
+    /// Decline a 3v3 team invite via server callable (matchmaking rules restrict invited updates).
     func declineTeamInvite(_ ticket: MatchmakingTicket) {
         self.incomingTeamInvite = nil
-        guard let myUid = FirebaseService.shared.currentCharacter?.id, let ticketId = ticket.id else { return }
+        guard let ticketId = ticket.id else { return }
         
         Task {
-            try? await db.collection("matchmaking").document(ticketId).updateData([
-                "pendingInvites": FieldValue.arrayRemove([myUid])
-            ])
+            do {
+                _ = try await Functions.functions().httpsCallable("declineTeamInvite").call([
+                    "ticketId": ticketId
+                ])
+            } catch {
+                print("declineTeamInvite failed: \(error.localizedDescription)")
+            }
         }
     }
     
@@ -1276,11 +1280,11 @@ class MultiplayerService: ObservableObject {
                         self.rewardsAwardedBattleIds.insert(battleId)
                         FirebaseService.shared.resolvePvPBattle(battleId: battleId)
                     }
-                    self.isBattleStarting = false
                 } else if clientBattle.status == .active {
                     self.startBotCombatIfNeeded(for: clientBattle)
                 }
                 
+                self.isBattleStarting = false
                 self.activeBattle = clientBattle
                 
                 // Always clear searching state once we have a live battle object —
@@ -1536,7 +1540,11 @@ class MultiplayerService: ObservableObject {
         self.opponentFallbackTimer = nil
         self.stopBotCombat()
         self.matchmakingListener?.remove()
+        self.matchmakingListener = nil
         self.battleListener?.remove()
+        self.battleListener = nil
+        self.teamLobbyListener?.remove()
+        self.teamLobbyListener = nil
         
         // Cancel any pending friend-duel countdown
         self.countdownTimer?.invalidate()

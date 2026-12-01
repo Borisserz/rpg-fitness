@@ -10,6 +10,9 @@ struct FriendsView: View {
     @State private var showTeamLobby = false
     @State private var pendingTeamInviteUids: [String] = []
     @State private var friendToRemove: Character? = nil
+    @State private var playerToReport: Character? = nil
+    @State private var playerToBlock: Character? = nil
+    @State private var ugcToast: String? = nil
     @FocusState private var searchFocused: Bool
 
     var isEmbedded: Bool = false
@@ -147,6 +150,93 @@ struct FriendsView: View {
         } message: {
             Text("You can always send them a new friend request later.")
         }
+        .alert(
+            "Block \(playerToBlock?.username ?? "Player")?",
+            isPresented: Binding(
+                get: { playerToBlock != nil },
+                set: { if !$0 { playerToBlock = nil } }
+            )
+        ) {
+            Button("Block Player", role: .destructive) {
+                if let target = playerToBlock {
+                    firebaseService.blockUser(uid: target.id)
+                    HapticManager.warning()
+                    showUgcToast("Blocked \(target.username)")
+                }
+                playerToBlock = nil
+            }
+            Button("Cancel", role: .cancel) { playerToBlock = nil }
+        } message: {
+            Text("Blocked players are hidden from search, requests, and duels. You can unblock them anytime in Profile.")
+        }
+        .sheet(item: $playerToReport) { target in
+            ReportUserSheet(targetUsername: target.username) { reason in
+                firebaseService.submitUserReport(targetUid: target.id, reason: reason) { ok, err in
+                    if ok {
+                        HapticManager.success()
+                        showUgcToast("Report submitted. Thank you.")
+                    } else {
+                        HapticManager.warning()
+                        showUgcToast(err ?? "Couldn't submit report.")
+                    }
+                }
+            }
+        }
+        .overlay(alignment: .top) {
+            if let msg = ugcToast {
+                FloatingToastView(message: msg)
+                    .padding(.top, 16)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+    }
+
+    private func showUgcToast(_ message: String) {
+        withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
+            ugcToast = message
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2.6))
+            if ugcToast == message {
+                withAnimation(reduceMotion ? nil : Theme.Motion.easeOut) {
+                    ugcToast = nil
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func ugcMoreMenu(for player: Character, includeRemoveFriend: Bool = false) -> some View {
+        Menu {
+            if includeRemoveFriend {
+                Button(role: .destructive) {
+                    HapticManager.warning()
+                    friendToRemove = player
+                } label: {
+                    Label("Remove Friend", systemImage: "person.crop.circle.badge.minus")
+                }
+            }
+            Button(role: .destructive) {
+                HapticManager.warning()
+                playerToBlock = player
+            } label: {
+                Label("Block Player", systemImage: "nosign")
+            }
+            Button {
+                playerToReport = player
+            } label: {
+                Label("Report Player", systemImage: "exclamationmark.bubble")
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(Theme.textSecondary)
+                .frame(width: 34, height: 40)
+                .background(Theme.tavernWoodDark)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.border, lineWidth: 1))
+        }
+        .accessibilityLabel("More actions for \(player.username)")
     }
 
     @ViewBuilder
@@ -155,8 +245,8 @@ struct FriendsView: View {
            let inviteUrl = URL(string: "rpgfitness://friend?uid=\(char.id)") {
             ShareLink(
                 item: inviteUrl,
-                subject: Text("RPG Fitness — Add me!"),
-                message: Text("Tap to add me as a friend in RPG Fitness!")
+                subject: Text("FitRPG — Add me!"),
+                message: Text("Tap to add me as a friend in FitRPG!")
             ) {
                 HStack(spacing: 6) {
                     Image(systemName: "person.badge.plus")
@@ -339,6 +429,7 @@ struct FriendsView: View {
                 }
                 .buttonStyle(TactileButtonStyle())
             }
+            ugcMoreMenu(for: player)
         }
         .tavernCard(cornerRadius: 16, padding: 14, accentColor: player.selectedClass.themeColor, showMoss: false)
     }
@@ -388,6 +479,8 @@ struct FriendsView: View {
                 }
                 .buttonStyle(TactileButtonStyle())
                 .accessibilityLabel("Decline friend request")
+
+                ugcMoreMenu(for: char)
             }
         }
         .tavernCard(cornerRadius: 16, padding: 14, accentColor: Theme.warning, showMoss: false)
@@ -465,6 +558,11 @@ struct FriendsView: View {
                 .accessibilityLabel("Challenge \(char.username) to 1v1")
 
                 Button {
+                    guard (firebaseService.currentCharacter?.energy ?? 0) >= 10 else {
+                        HapticManager.warning()
+                        showUgcToast("Not enough energy! 3v3 requires 10 Energy.")
+                        return
+                    }
                     HapticManager.medium()
                     pendingTeamInviteUids = [char.id]
                     MultiplayerService.shared.initTeamLobby()
@@ -485,21 +583,69 @@ struct FriendsView: View {
                 .buttonStyle(TactileButtonStyle())
                 .accessibilityLabel("Invite \(char.username) to 3v3")
 
-                Button {
-                    HapticManager.warning()
-                    friendToRemove = char
-                } label: {
-                    Image(systemName: "person.crop.circle.badge.minus")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(Theme.danger)
-                        .frame(width: 40, height: 44)
-                        .background(Theme.danger.opacity(0.14))
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                }
-                .buttonStyle(TactileButtonStyle())
-                .accessibilityLabel("Remove \(char.username)")
+                ugcMoreMenu(for: char, includeRemoveFriend: true)
             }
         }
         .tavernCard(cornerRadius: 16, padding: 14, accentColor: char.isOnline ? char.selectedClass.themeColor : nil, showMoss: false)
+    }
+}
+
+struct ReportUserSheet: View {
+    let targetUsername: String
+    let onSubmit: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var selectedReason = "harassment"
+    @State private var details = ""
+
+    private let reasons: [(id: String, label: String)] = [
+        ("harassment", "Harassment"),
+        ("spam", "Spam"),
+        ("hate", "Hate speech"),
+        ("sexual", "Sexual content"),
+        ("violence", "Violence"),
+        ("other", "Other")
+    ]
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text("Report \(targetUsername)")
+                        .font(.headline)
+                }
+                Section("Reason") {
+                    Picker("Reason", selection: $selectedReason) {
+                        ForEach(reasons, id: \.id) { reason in
+                            Text(reason.label).tag(reason.id)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                }
+                Section("Details (optional)") {
+                    TextField("What happened?", text: $details, axis: .vertical)
+                        .lineLimit(3...6)
+                }
+            }
+            .navigationTitle("Report Player")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Submit") {
+                        var reason = selectedReason
+                        let trimmed = details.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !trimmed.isEmpty {
+                            reason += ": \(trimmed)"
+                        }
+                        onSubmit(reason)
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }

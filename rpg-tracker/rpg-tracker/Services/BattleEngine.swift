@@ -101,8 +101,8 @@ class BattleEngine: ObservableObject {
         droppedLoot = nil
         isCombatPaused = false
         battleTimer?.invalidate()
-        battleTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in
+        battleTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { _ in
+            Task { @MainActor [weak self] in
                 self?.tick()
             }
         }

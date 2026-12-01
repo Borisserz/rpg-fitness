@@ -22,6 +22,18 @@ class NotificationManager: NSObject, ObservableObject, UNUserNotificationCenterD
         UNUserNotificationCenter.current().delegate = self
     }
     
+    func refreshAuthorizationAndScheduleIfGranted() {
+        UNUserNotificationCenter.current().getNotificationSettings { [weak self] settings in
+            let granted = settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional
+            DispatchQueue.main.async {
+                self?.isAuthorized = granted
+                if granted {
+                    self?.scheduleDailyReminder()
+                }
+            }
+        }
+    }
+
     func requestAuthorization() {
         let options: UNAuthorizationOptions = [.alert, .sound, .badge]
         UNUserNotificationCenter.current().requestAuthorization(options: options) { [weak self] granted, error in
@@ -29,6 +41,7 @@ class NotificationManager: NSObject, ObservableObject, UNUserNotificationCenterD
                 self?.isAuthorized = granted
                 if granted {
                     print("Notifications authorized.")
+                    self?.scheduleDailyReminder()
                 } else if let error = error {
                     print("Notifications auth error: \(error.localizedDescription)")
                 }

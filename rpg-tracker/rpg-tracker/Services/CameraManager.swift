@@ -8,21 +8,51 @@ import Combine
 @MainActor
 final class CameraManager: ObservableObject {
     @Published var joints: [VNHumanBodyPoseObservation.JointName: CGPoint] = [:]
-    @Published var bodyPose: VNHumanBodyPoseObservation? = nil
     @Published var isAuthorized = false
     @Published var authorizationStatus: AVAuthorizationStatus = .notDetermined
     @Published var isSimulator = false
+    @Published var isFrontCamera = true
+    @Published var isInterrupted = false
 
     let session = AVCaptureSession()
     private let videoOutput = AVCaptureVideoDataOutput()
+    private let sessionQueue = DispatchQueue(label: "com.rpgfitness.cameraSession", qos: .userInitiated)
+    private let cameraQueue = DispatchQueue(label: "com.rpgfitness.cameraQueue", qos: .userInitiated)
     private var cameraDelegate: CameraDelegate?
+    private nonisolated(unsafe) var isSessionConfigured = false
+    private var interruptionObservers: [NSObjectProtocol] = []
 
-    init() { }
+    init() {
+        let center = NotificationCenter.default
+        let interrupted = center.addObserver(
+            forName: AVCaptureSession.wasInterruptedNotification,
+            object: session,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.isInterrupted = true }
+        }
+        let resumed = center.addObserver(
+            forName: AVCaptureSession.interruptionEndedNotification,
+            object: session,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.isInterrupted = false }
+        }
+        interruptionObservers = [interrupted, resumed]
+    }
 
     deinit {
-        videoOutput.setSampleBufferDelegate(nil, queue: nil)
-        if session.isRunning {
-            session.stopRunning()
+        for token in interruptionObservers {
+            NotificationCenter.default.removeObserver(token)
+        }
+        let sessionRef = session
+        let outputRef = videoOutput
+        let queue = sessionQueue
+        queue.async {
+            outputRef.setSampleBufferDelegate(nil, queue: nil)
+            if sessionRef.isRunning {
+                sessionRef.stopRunning()
+            }
         }
     }
 
@@ -33,13 +63,14 @@ final class CameraManager: ObservableObject {
         switch status {
         case .authorized:
             isAuthorized = true
-            setupSession()
+            startOrConfigureSession()
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
-                Task { @MainActor in
-                    self?.authorizationStatus = granted ? .authorized : .denied
-                    self?.isAuthorized = granted
-                    if granted { self?.setupSession() }
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.authorizationStatus = granted ? .authorized : .denied
+                    self.isAuthorized = granted
+                    if granted { self.startOrConfigureSession() }
                 }
             }
         default:
@@ -47,71 +78,126 @@ final class CameraManager: ObservableObject {
         }
     }
 
-    private func setupSession() {
-        guard !session.isRunning else { return }
-        session.beginConfiguration()
-
-        session.sessionPreset = .hd1280x720 // High res for Vision accuracy
-
-        guard let videoDevice = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front),
-              let videoInput = try? AVCaptureDeviceInput(device: videoDevice),
-              session.canAddInput(videoInput) else {
-            session.commitConfiguration()
-            #if targetEnvironment(simulator)
-            Task { @MainActor in self.isSimulator = true }
-            #endif
-            return
-        }
-
-        try? videoDevice.lockForConfiguration()
-        if videoDevice.isFocusModeSupported(.continuousAutoFocus) {
-            videoDevice.focusMode = .continuousAutoFocus
-        }
-        if videoDevice.isExposureModeSupported(.continuousAutoExposure) {
-            videoDevice.exposureMode = .continuousAutoExposure
-        }
-        videoDevice.unlockForConfiguration()
-
-        session.addInput(videoInput)
-
-        let delegate = CameraDelegate(
-            onUpdate: { [weak self] newJoints in
-                Task { @MainActor in self?.joints = newJoints }
-            },
-            onBodyPoseUpdate: { [weak self] newBodyPose in
-                Task { @MainActor in self?.bodyPose = newBodyPose }
+    func switchCamera() {
+        isFrontCamera.toggle()
+        let desiredPosition: AVCaptureDevice.Position = isFrontCamera ? .front : .back
+        let sessionRef = session
+        let outputRef = videoOutput
+        sessionQueue.async { [weak self] in
+            guard let self, self.isSessionConfigured else { return }
+            guard let newDevice = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: desiredPosition),
+                  let newInput = try? AVCaptureDeviceInput(device: newDevice) else {
+                return
             }
-        )
-        self.cameraDelegate = delegate
-
-        videoOutput.alwaysDiscardsLateVideoFrames = true
-
-        let cameraQueue = DispatchQueue(label: "com.rpgfitness.cameraQueue", qos: .userInitiated)
-        videoOutput.setSampleBufferDelegate(delegate, queue: cameraQueue)
-
-        if session.canAddOutput(videoOutput) {
-            session.addOutput(videoOutput)
-            if let connection = videoOutput.connection(with: .video),
-               connection.isVideoOrientationSupported {
-                connection.videoOrientation = .portrait
-                connection.isVideoMirrored = true
+            sessionRef.beginConfiguration()
+            for existing in sessionRef.inputs {
+                sessionRef.removeInput(existing)
             }
+            if sessionRef.canAddInput(newInput) {
+                Self.configureHardwareFocus(for: newDevice)
+                sessionRef.addInput(newInput)
+            }
+            Self.configureVideoConnection(output: outputRef, isFront: desiredPosition == .front)
+            sessionRef.commitConfiguration()
+        }
+    }
+
+    private func startOrConfigureSession() {
+        let desiredPosition: AVCaptureDevice.Position = isFrontCamera ? .front : .back
+        let delegate: CameraDelegate
+        if let existing = cameraDelegate {
+            delegate = existing
+        } else {
+            let created = CameraDelegate { [weak self] newJoints in
+                Task { @MainActor [weak self] in
+                    self?.joints = newJoints
+                }
+            }
+            self.cameraDelegate = created
+            delegate = created
         }
 
-        session.commitConfiguration()
-        Task.detached { [weak self] in self?.session.startRunning() }
+        let sessionRef = session
+        let outputRef = videoOutput
+        let frameQueue = cameraQueue
+
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            if self.isSessionConfigured {
+                outputRef.setSampleBufferDelegate(delegate, queue: frameQueue)
+                if !sessionRef.isRunning {
+                    sessionRef.startRunning()
+                }
+                return
+            }
+
+            sessionRef.beginConfiguration()
+            sessionRef.sessionPreset = .hd1280x720
+
+            guard let videoDevice = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: desiredPosition)
+                    ?? AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
+                  let videoInput = try? AVCaptureDeviceInput(device: videoDevice),
+                  sessionRef.canAddInput(videoInput) else {
+                sessionRef.commitConfiguration()
+                #if targetEnvironment(simulator)
+                Task { @MainActor [weak self] in self?.isSimulator = true }
+                #endif
+                return
+            }
+
+            Self.configureHardwareFocus(for: videoDevice)
+            sessionRef.addInput(videoInput)
+
+            outputRef.alwaysDiscardsLateVideoFrames = true
+            outputRef.setSampleBufferDelegate(delegate, queue: frameQueue)
+
+            if sessionRef.canAddOutput(outputRef) {
+                sessionRef.addOutput(outputRef)
+                Self.configureVideoConnection(output: outputRef, isFront: videoDevice.position == .front)
+            }
+
+            sessionRef.commitConfiguration()
+            self.isSessionConfigured = true
+            sessionRef.startRunning()
+        }
     }
 
     func stopSession() {
-        if session.isRunning {
-            Task.detached { [weak self] in self?.session.stopRunning() }
+        let sessionRef = session
+        let outputRef = videoOutput
+        sessionQueue.async {
+            outputRef.setSampleBufferDelegate(nil, queue: nil)
+            if sessionRef.isRunning {
+                sessionRef.stopRunning()
+            }
+        }
+    }
+
+    private nonisolated static func configureHardwareFocus(for device: AVCaptureDevice) {
+        try? device.lockForConfiguration()
+        if device.isFocusModeSupported(.continuousAutoFocus) {
+            device.focusMode = .continuousAutoFocus
+        }
+        if device.isExposureModeSupported(.continuousAutoExposure) {
+            device.exposureMode = .continuousAutoExposure
+        }
+        device.unlockForConfiguration()
+    }
+
+    private nonisolated static func configureVideoConnection(output: AVCaptureVideoDataOutput, isFront: Bool) {
+        guard let connection = output.connection(with: .video) else { return }
+        if connection.isVideoRotationAngleSupported(90) {
+            connection.videoRotationAngle = 90
+        }
+        if connection.isVideoMirroringSupported {
+            connection.isVideoMirrored = isFront
         }
     }
 }
 
 // MARK: - FrameCounter
 
-final class FrameCounter: @unchecked Sendable {
+nonisolated final class FrameCounter: @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0
 
@@ -131,16 +217,10 @@ final class FrameCounter: @unchecked Sendable {
 
 // MARK: - VisionProcessor
 
-final class VisionProcessor: @unchecked Sendable {
-    private let bodyRequest: VNDetectHumanBodyPoseRequest = {
-        let req = VNDetectHumanBodyPoseRequest()
-        return req
-    }()
+nonisolated final class VisionProcessor: @unchecked Sendable {
+    private let bodyRequest = VNDetectHumanBodyPoseRequest()
 
-    func process(sampleBuffer: CMSampleBuffer) throws -> (
-        joints: [VNHumanBodyPoseObservation.JointName: CGPoint],
-        bodyPose: VNHumanBodyPoseObservation?
-    ) {
+    func process(sampleBuffer: CMSampleBuffer) throws -> [VNHumanBodyPoseObservation.JointName: CGPoint] {
         let handler = VNImageRequestHandler(cmSampleBuffer: sampleBuffer, orientation: .up, options: [:])
         try handler.perform([bodyRequest])
 
@@ -155,25 +235,19 @@ final class VisionProcessor: @unchecked Sendable {
             }
         }
 
-        return (normalizedJoints, bodyObservation)
+        return normalizedJoints
     }
 }
 
 // MARK: - CameraDelegate
 
-final class CameraDelegate: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, Sendable {
+nonisolated final class CameraDelegate: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, Sendable {
     private let onUpdate: @Sendable ([VNHumanBodyPoseObservation.JointName: CGPoint]) -> Void
-    private let onBodyPoseUpdate: @Sendable (VNHumanBodyPoseObservation?) -> Void
-
     private let bodyFrameCounter = FrameCounter()
     private let visionProcessor = VisionProcessor()
 
-    init(
-        onUpdate: @escaping @Sendable ([VNHumanBodyPoseObservation.JointName: CGPoint]) -> Void,
-        onBodyPoseUpdate: @escaping @Sendable (VNHumanBodyPoseObservation?) -> Void
-    ) {
+    init(onUpdate: @escaping @Sendable ([VNHumanBodyPoseObservation.JointName: CGPoint]) -> Void) {
         self.onUpdate = onUpdate
-        self.onBodyPoseUpdate = onBodyPoseUpdate
         super.init()
     }
 
@@ -183,14 +257,11 @@ final class CameraDelegate: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         from connection: AVCaptureConnection
     ) {
         // Process body pose every 2 frames for performance
-        let shouldProcessBody = bodyFrameCounter.incrementAndCheck(stride: 2)
-
-        guard shouldProcessBody else { return }
+        guard bodyFrameCounter.incrementAndCheck(stride: 2) else { return }
 
         do {
-            let result = try visionProcessor.process(sampleBuffer: sampleBuffer)
-            onBodyPoseUpdate(result.bodyPose)
-            onUpdate(result.joints)
+            let joints = try visionProcessor.process(sampleBuffer: sampleBuffer)
+            onUpdate(joints)
         } catch {
             if (error as NSError).code != -10810 {
                 print("⚠️ Vision request failed: \(error.localizedDescription)")
@@ -225,6 +296,9 @@ struct PoseOverlayView: View {
     let joints: [VNHumanBodyPoseObservation.JointName: CGPoint]
     let themeColor: Color
 
+    /// Portrait HD1280x720 stream aspect ratio (width / height) used to align overlay with resizeAspectFill.
+    private static let videoAspect: CGFloat = 720.0 / 1280.0
+
     private static let lines: [(VNHumanBodyPoseObservation.JointName, VNHumanBodyPoseObservation.JointName)] = [
         (.neck, .leftShoulder), (.neck, .rightShoulder), (.leftShoulder, .rightShoulder),
         (.leftShoulder, .leftHip), (.rightShoulder, .rightHip), (.leftHip, .rightHip),
@@ -236,16 +310,36 @@ struct PoseOverlayView: View {
         (.leftEye, .leftEar), (.rightEye, .rightEar)
     ]
 
+    private func project(_ point: CGPoint, into size: CGSize) -> CGPoint {
+        guard size.width > 0, size.height > 0 else { return .zero }
+        let viewAspect = size.width / size.height
+        let renderedWidth: CGFloat
+        let renderedHeight: CGFloat
+        if viewAspect > Self.videoAspect {
+            // View is wider than 9:16 (e.g., 52% split combat screen) — height is cropped vertically
+            renderedWidth = size.width
+            renderedHeight = size.width / Self.videoAspect
+        } else {
+            // View is narrower than 9:16 — width is cropped horizontally
+            renderedHeight = size.height
+            renderedWidth = size.height * Self.videoAspect
+        }
+        let offsetX = (size.width - renderedWidth) * 0.5
+        let offsetY = (size.height - renderedHeight) * 0.5
+        return CGPoint(
+            x: offsetX + point.x * renderedWidth,
+            y: offsetY + point.y * renderedHeight
+        )
+    }
+
     var body: some View {
         GeometryReader { geometry in
             ZStack {
                 Path { path in
                     for line in Self.lines {
                         if let p1 = joints[line.0], let p2 = joints[line.1] {
-                            path.move(to: CGPoint(x: p1.x * geometry.size.width,
-                                                  y: p1.y * geometry.size.height))
-                            path.addLine(to: CGPoint(x: p2.x * geometry.size.width,
-                                                     y: p2.y * geometry.size.height))
+                            path.move(to: project(p1, into: geometry.size))
+                            path.addLine(to: project(p2, into: geometry.size))
                         }
                     }
                 }
@@ -254,15 +348,16 @@ struct PoseOverlayView: View {
 
                 ForEach(Array(joints.keys), id: \.self) { key in
                     if let point = joints[key] {
+                        let projected = project(point, into: geometry.size)
                         Circle()
                             .fill(Color.white)
                             .frame(width: 8, height: 8)
-                            .position(x: point.x * geometry.size.width,
-                                      y: point.y * geometry.size.height)
+                            .position(x: projected.x, y: projected.y)
                             .shadow(color: themeColor, radius: 4)
                     }
                 }
             }
+            .clipped()
         }
         .allowsHitTesting(false)
     }

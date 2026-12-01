@@ -13,7 +13,11 @@ class FriendsVM: ObservableObject {
     @Published var searchText: String = ""
     
     private var cancellables = Set<AnyCancellable>()
-    private var searchTask: Task<Void, Never>?
+    nonisolated(unsafe) private var searchTask: Task<Void, Never>?
+
+    deinit {
+        searchTask?.cancel()
+    }
     
     init() {
         FirebaseService.shared.$currentCharacter

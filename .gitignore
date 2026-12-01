@@ -21,6 +21,7 @@ Pods/
 
 # Firebase
 GoogleService-Info.plist
+remote_config.json
 node_modules/
 functions/lib/
 .firebase/

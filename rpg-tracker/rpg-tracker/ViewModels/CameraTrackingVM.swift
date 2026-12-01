@@ -81,7 +81,9 @@ class CameraTrackingVM: ObservableObject {
         engine.setExercise(selectedClass)
         
         setupBindings()
-        startLiveActivity()
+        if maxHP > 0 || BattleEngine.shared.activeBattle != nil {
+            startLiveActivity()
+        }
     }
     
     private func setupBindings() {
@@ -138,8 +140,9 @@ class CameraTrackingVM: ObservableObject {
                 if comboCount % 2 == 0 {
                     hpBarShake = true
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-                        // Keep shaking if boss is low HP
-                        if let self = self, Double(self.bossCurrentHP) / Double(self.bossMaxHP) > 0.25 {
+                        guard let self = self else { return }
+                        // Keep shaking only if boss is low HP (guard bossMaxHP > 0 against NaN)
+                        if self.bossMaxHP == 0 || Double(self.bossCurrentHP) / Double(self.bossMaxHP) > 0.25 {
                             self.hpBarShake = false
                         }
                     }
@@ -157,7 +160,7 @@ class CameraTrackingVM: ObservableObject {
             } else {
                 comboCount = 0
                 activeCombo = 1.0
-                if Double(bossCurrentHP) / Double(bossMaxHP) > 0.25 {
+                if bossMaxHP == 0 || Double(bossCurrentHP) / Double(bossMaxHP) > 0.25 {
                     hpBarBurn = false
                     hpBarShake = false
                 }

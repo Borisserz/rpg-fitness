@@ -794,7 +794,7 @@ private struct DungeonVictoryView: View {
                                 level: char?.level ?? 1,
                                 metricValue: "\(vm.totalSessionReps)",
                                 metricLabel: "TOTAL DUNGEON REPS",
-                                funComparison: vm.droppedLoot != nil ? "Looted \(vm.droppedLoot!.name)!" : "Cleared all 3 Guardian Waves",
+                                funComparison: vm.droppedLoot.map { "Looted \($0.name)!" } ?? "Cleared all 3 Guardian Waves",
                                 xpGained: vm.xpEarned,
                                 goldGained: vm.goldEarned,
                                 streakDays: char?.unwrappedStreak ?? 1

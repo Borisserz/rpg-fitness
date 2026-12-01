@@ -1,7 +1,4 @@
 {
-  "remoteconfig": {
-    "template": "remote_config.json"
-  },
   "functions": [
     {
       "source": "functions",

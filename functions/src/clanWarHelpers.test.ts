@@ -6,6 +6,8 @@ import {
   buildActiveWarVsBot,
   buildActiveWarVsOpponent,
   buildSearchingWar,
+  clampClanTrophiesAfterWar,
+  computeBotWarScoreIncrement,
   isBotClanId,
   shouldAssignBotAfterSearch,
   shouldSkipBotScoreUpdate,
@@ -57,5 +59,16 @@ assert(
 // Ending wars must not also receive bot score increments in the same batch.
 assert(shouldSkipBotScoreUpdate("clan_1", new Set(["clan_1", "clan_2"])) === true, "ending skipped");
 assert(shouldSkipBotScoreUpdate("clan_3", new Set(["clan_1"])) === false, "ongoing kept");
+
+// Bot war scoring scales realistically with clan size and caps cleanly (beatable!)
+assert(computeBotWarScoreIncrement(3, 900, () => 0.05) === 0, "bot stops scoring at clan-size cap");
+assert(computeBotWarScoreIncrement(5, 0, () => 0.9) === 0, "bot stays quiet on most 5-min ticks");
+const botHit = computeBotWarScoreIncrement(5, 0, () => 0.05);
+assert(botHit >= 10 && botHit <= 35, "bot scores 10..35 on active tick");
+
+// Trophies never go negative
+assert(clampClanTrophiesAfterWar(10, false, false) === 0, "loss clamps trophies at 0");
+assert(clampClanTrophiesAfterWar(100, true, false) === 150, "win adds 50 trophies");
+assert(clampClanTrophiesAfterWar(100, false, true) === 100, "tie preserves trophies");
 
 console.log("clanWarHelpers.test.ts OK");

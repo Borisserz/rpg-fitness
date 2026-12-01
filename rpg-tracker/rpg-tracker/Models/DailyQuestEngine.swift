@@ -174,7 +174,48 @@ final class DailyQuestStore: ObservableObject {
 
     func isClaimed(_ questId: String) -> Bool {
         ensureToday()
+        if let serverIds = FirebaseService.shared.currentCharacter?.claimedDailyQuests?[DailyQuestProgressStore.utcDayKey()],
+           serverIds.contains(questId) {
+            return true
+        }
         return todayProgress.claimedQuestIds.contains(questId)
+    }
+
+    func markClaimed(_ questId: String) {
+        ensureToday()
+        if !todayProgress.claimedQuestIds.contains(questId) {
+            todayProgress.claimedQuestIds.append(questId)
+            save()
+        }
+    }
+
+    func unmarkClaimed(_ questId: String) {
+        ensureToday()
+        todayProgress.claimedQuestIds.removeAll { $0 == questId }
+        if questId == "daily_bonus_chest" {
+            todayProgress.bonusChestClaimed = false
+        }
+        save()
+    }
+
+    func record(_ type: DailyQuest.QuestType, amount: Int = 1) {
+        guard amount > 0 else { return }
+        ensureToday()
+        switch type {
+        case .squats:     todayProgress.squats += amount
+        case .pushups:    todayProgress.pushups += amount
+        case .pullups:    todayProgress.pullups += amount
+        case .dips:       todayProgress.dips += amount
+        case .pvpMatch:   todayProgress.pvpMatches += amount
+        case .dungeonRun: todayProgress.dungeonRuns += amount
+        case .steps:      todayProgress.steps = max(todayProgress.steps, amount)
+        case .calories:   todayProgress.calories = max(todayProgress.calories, amount)
+        case .equipItem:  todayProgress.equipItemCount += amount
+        case .visitShop:  todayProgress.shopVisits = max(todayProgress.shopVisits, amount)
+        case .goldEarned: todayProgress.goldEarned += amount
+        case .generic:    break
+        }
+        save()
     }
 
     func canClaim(_ quest: DailyQuest) -> Bool {
@@ -184,23 +225,26 @@ final class DailyQuestStore: ObservableObject {
     @discardableResult
     func claimReward(for quest: DailyQuest) -> Bool {
         ensureToday()
-        guard !todayProgress.claimedQuestIds.contains(quest.id), progress(for: quest) >= 1.0 else {
+        guard !isClaimed(quest.id), progress(for: quest) >= 1.0 else {
             return false
         }
-        todayProgress.claimedQuestIds.append(quest.id)
-        save()
+        markClaimed(quest.id)
         FirebaseService.shared.claimDailyQuest(quest)
         return true
     }
 
     func canClaimAllQuestsBonusChest(quests: [DailyQuest]) -> Bool {
         ensureToday()
-        guard !todayProgress.bonusChestClaimed else { return false }
-        return !quests.isEmpty && quests.allSatisfy { todayProgress.claimedQuestIds.contains($0.id) }
+        guard !isAllQuestsBonusClaimed() else { return false }
+        return !quests.isEmpty && quests.allSatisfy { isClaimed($0.id) }
     }
 
     func isAllQuestsBonusClaimed() -> Bool {
         ensureToday()
+        if let serverIds = FirebaseService.shared.currentCharacter?.claimedDailyQuests?[DailyQuestProgressStore.utcDayKey()],
+           serverIds.contains("daily_bonus_chest") {
+            return true
+        }
         return todayProgress.bonusChestClaimed
     }
 
@@ -209,6 +253,7 @@ final class DailyQuestStore: ObservableObject {
         guard canClaimAllQuestsBonusChest(quests: quests) else { return false }
         todayProgress.bonusChestClaimed = true
         save()
+        FirebaseService.shared.claimDailyBonusChest()
         return true
     }
 }
@@ -334,6 +379,15 @@ enum DailyQuestProgressStore {
         var counts = UserDefaults.standard.dictionary(forKey: countsKey) as? [String: Int] ?? [:]
         counts[type.rawValue, default: 0] += amount
         UserDefaults.standard.set(counts, forKey: countsKey)
+        if Thread.isMainThread {
+            MainActor.assumeIsolated {
+                DailyQuestStore.shared.record(type, amount: amount)
+            }
+        } else {
+            Task { @MainActor in
+                DailyQuestStore.shared.record(type, amount: amount)
+            }
+        }
         notifyChange()
     }
 
@@ -379,6 +433,11 @@ enum DailyQuestProgressStore {
             claimed.append(questId)
             UserDefaults.standard.set(claimed, forKey: claimedKey)
         }
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { DailyQuestStore.shared.markClaimed(questId) }
+        } else {
+            Task { @MainActor in DailyQuestStore.shared.markClaimed(questId) }
+        }
         notifyChange()
     }
 
@@ -387,6 +446,11 @@ enum DailyQuestProgressStore {
         var claimed = UserDefaults.standard.stringArray(forKey: claimedKey) ?? []
         claimed.removeAll { $0 == questId }
         UserDefaults.standard.set(claimed, forKey: claimedKey)
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { DailyQuestStore.shared.unmarkClaimed(questId) }
+        } else {
+            Task { @MainActor in DailyQuestStore.shared.unmarkClaimed(questId) }
+        }
         notifyChange()
     }
 

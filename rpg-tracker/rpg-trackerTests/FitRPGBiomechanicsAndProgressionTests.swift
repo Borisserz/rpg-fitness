@@ -103,6 +103,86 @@ final class FitRPGBiomechanicsAndProgressionTests: XCTestCase {
         XCTAssertFalse(engine.isCorrectForm)
     }
 
+    func testPullupArmsDownDoesNotCountFalsePositiveRep() {
+        // Vision Y=0 is top, Y=1 is bottom. Arms hanging DOWN at sides have wrist.y > shoulder.y.
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .swordsman))
+        let armsDownFactors: [Double] = [-1.2, -1.2, -0.5, -0.1, -0.1, -0.5, -1.2, -1.2]
+        for factor in armsDownFactors {
+            _ = tracker.process(joints: pullupJoints(wristOffsetFactor: factor))
+        }
+        XCTAssertEqual(tracker.state.repsCount, 0, "Arms down at sides waving up/down must NEVER count as a pull-up")
+    }
+
+    func testPullupWithoutHipTriggersOcclusionInsteadOfRawFallback() {
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .swordsman))
+        // Only shoulder + wrist, NO hip -> torsoHeight is nil -> must treat as occluded
+        for _ in 0..<10 {
+            let state = tracker.process(joints: [
+                .shoulder: CGPoint(x: 0.5, y: 0.4),
+                .wrist: CGPoint(x: 0.5, y: 0.2),
+            ])
+            XCTAssertEqual(state.repsCount, 0)
+        }
+        XCTAssertEqual(tracker.state.phase, .unknown)
+    }
+
+    func testEnteringFrameContractedDoesNotCountPhantomRep() {
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .archer))
+        // Enter frame crouched (85 deg) then stand up (170 deg) without ever being relaxed first
+        for angle in [85.0, 85.0, 120.0, 150.0, 170.0, 170.0] {
+            _ = tracker.process(joints: squatJoints(kneeAngleDeg: angle))
+        }
+        XCTAssertEqual(tracker.state.repsCount, 0, "Standing up from initial crouched frame must not count a phantom rep")
+    }
+
+    func testEmptyFramesTriggerOcclusionAndPreventStalePhantomRep() {
+        let engine = AITrackerEngine()
+        engine.setExercise(.archer)
+        // Reach contracted squat
+        for angle in [170.0, 170.0, 130.0, 85.0, 85.0] {
+            let j = squatJoints(kneeAngleDeg: angle)
+            engine.processFrame(joints: [
+                .leftAnkle: j[.ankle]!,
+                .leftKnee: j[.knee]!,
+                .leftHip: j[.hip]!,
+                .leftShoulder: j[.shoulder]!,
+            ])
+        }
+        // Step out of frame for 12 empty frames
+        for _ in 0..<12 {
+            engine.processFrame(joints: [:])
+        }
+        // Re-enter standing upright -> must NOT count a rep
+        for _ in 0..<4 {
+            let j = squatJoints(kneeAngleDeg: 170.0)
+            engine.processFrame(joints: [
+                .leftAnkle: j[.ankle]!,
+                .leftKnee: j[.knee]!,
+                .leftHip: j[.hip]!,
+                .leftShoulder: j[.shoulder]!,
+            ])
+        }
+        XCTAssertEqual(engine.repsCount, 0, "Leaving frame mid-squat and returning standing must not count a phantom rep")
+    }
+
+    func testRapidJitterDebounceBlocksSubHumanRep() {
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .archer))
+        var t: TimeInterval = 100.0
+        // Normal first rep (~1.2s)
+        for angle in [170.0, 170.0, 130.0, 85.0, 85.0, 130.0, 170.0, 170.0] {
+            t += 0.15
+            _ = tracker.process(joints: squatJoints(kneeAngleDeg: angle), timestamp: t)
+        }
+        XCTAssertEqual(tracker.state.repsCount, 1)
+
+        // Sub-human 0.16s jitter cycle immediately after -> must be rejected by debounce
+        for angle in [170.0, 130.0, 85.0, 85.0, 130.0, 170.0, 170.0] {
+            t += 0.02
+            _ = tracker.process(joints: squatJoints(kneeAngleDeg: angle), timestamp: t)
+        }
+        XCTAssertEqual(tracker.state.repsCount, 1, "Sub-human 0.16s jitter cycle must be ignored")
+    }
+
     // MARK: - Character Progression & Combat Power
 
     func testCharacterLevelUpAndEnergyRefill() {

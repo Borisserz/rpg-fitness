@@ -55,10 +55,26 @@ struct TeardropShape: Shape {
         var path = Path()
         let w = rect.width
         let h = rect.height
+        let r = min(w * 0.44, h * 0.36)
+        let centerY = h - r
         path.move(to: CGPoint(x: w / 2, y: 0))
-        path.addCurve(to: CGPoint(x: w, y: h * 0.7), control1: CGPoint(x: w * 0.8, y: h * 0.3), control2: CGPoint(x: w, y: h * 0.5))
-        path.addArc(center: CGPoint(x: w / 2, y: h * 0.7), radius: w / 2, startAngle: .degrees(0), endAngle: .degrees(180), clockwise: false)
-        path.addCurve(to: CGPoint(x: w / 2, y: 0), control1: CGPoint(x: 0, y: h * 0.5), control2: CGPoint(x: w * 0.2, y: h * 0.3))
+        path.addCurve(
+            to: CGPoint(x: w / 2 + r, y: centerY),
+            control1: CGPoint(x: w / 2 + r * 0.65, y: h * 0.28),
+            control2: CGPoint(x: w / 2 + r, y: centerY - r * 0.55)
+        )
+        path.addArc(
+            center: CGPoint(x: w / 2, y: centerY),
+            radius: r,
+            startAngle: .degrees(0),
+            endAngle: .degrees(180),
+            clockwise: false
+        )
+        path.addCurve(
+            to: CGPoint(x: w / 2, y: 0),
+            control1: CGPoint(x: w / 2 - r, y: centerY - r * 0.55),
+            control2: CGPoint(x: w / 2 - r * 0.65, y: h * 0.28)
+        )
         path.closeSubpath()
         return path
     }

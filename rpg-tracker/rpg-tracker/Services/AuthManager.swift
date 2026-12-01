@@ -12,19 +12,29 @@ final class AuthManager: ObservableObject {
     
     static let shared = AuthManager()
 
+    private var authStateHandle: AuthStateDidChangeListenerHandle?
+
     private init() {
-        Auth.auth().addStateDidChangeListener { [weak self] _, user in
+        authStateHandle = Auth.auth().addStateDidChangeListener { [weak self] _, user in
             guard let self = self else { return }
-            self.currentUser = user
-            self.isAnonymous = user?.isAnonymous ?? true
-            self.isAuthenticated = user != nil && !(user?.isAnonymous ?? true)
-            
-            if user != nil {
-                self.isConnecting = false
-                self.authError = nil
-            } else {
+            self.applyUserState(user)
+            if user == nil {
                 self.signInAnonymously()
             }
+        }
+    }
+
+    func refreshCurrentUserState() {
+        applyUserState(Auth.auth().currentUser)
+    }
+
+    private func applyUserState(_ user: FirebaseAuth.User?) {
+        self.currentUser = user
+        self.isAnonymous = user?.isAnonymous ?? true
+        self.isAuthenticated = user != nil && !(user?.isAnonymous ?? true)
+        if user != nil {
+            self.isConnecting = false
+            self.authError = nil
         }
     }
     

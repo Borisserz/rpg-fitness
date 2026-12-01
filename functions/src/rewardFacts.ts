@@ -45,6 +45,7 @@ const DAILY_QUEST_REWARDS: Record<string, { xp: number; gold: number }> = {
   q_shop_1: { xp: 40, gold: 10 },
   q_equip_1: { xp: 60, gold: 15 },
   q_earn_100g: { xp: 80, gold: 0 },
+  daily_bonus_chest: { xp: 250, gold: 100 },
 };
 
 const PVE_BOSSES: Record<string, { xp: number; gold: number; loot: number }> = {
@@ -53,6 +54,14 @@ const PVE_BOSSES: Record<string, { xp: number; gold: number; loot: number }> = {
   boss_dragon: { xp: 2500, gold: 1000, loot: 1 },
   boss_abyssal: { xp: 10000, gold: 5000, loot: 1 },
   dungeon: { xp: 1000, gold: 500, loot: 1 },
+  // Solo Boss Raid roster (BossRaidView.swift RaidBoss.all)
+  goblin_brute: { xp: 300, gold: 100, loot: 0.25 },
+  gorgon_behemoth: { xp: 350, gold: 140, loot: 0.3 },
+  ice_colossus: { xp: 400, gold: 160, loot: 0.3 },
+  volcanic_peak: { xp: 420, gold: 170, loot: 0.3 },
+  shadow_reaper: { xp: 450, gold: 185, loot: 0.35 },
+  ancient_dragon: { xp: 500, gold: 220, loot: 0.35 },
+  dark_lord: { xp: 500, gold: 250, loot: 0.35 },
 };
 
 export type RewardBudget = {
@@ -155,6 +164,9 @@ export function activityRewardFromFacts(input: ActivityFactInput): ActivityFactR
     const questId = String(input.questId || "").trim().slice(0, 64);
     const row = DAILY_QUEST_REWARDS[questId];
     if (!row) return { ok: false, reason: "unknown_quest" };
+    if (questId === "daily_bonus_chest") {
+      return { ok: true, xp: row.xp, gold: row.gold, budget, questId };
+    }
     const capped = clampActivityRewards(row.xp, row.gold);
     return { ok: true, xp: capped.xp, gold: capped.gold, budget, questId };
   }

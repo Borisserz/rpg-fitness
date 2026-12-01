@@ -89,7 +89,7 @@ struct ExerciseCard: View {
     let action: () -> Void
 
     private var repMetricLabel: String {
-        "+15 XP · +5 GOLD / REP"
+        "+6 XP · +1.5 GOLD / REP (DAILY CAP 50)"
     }
 
     var body: some View {

@@ -637,7 +637,7 @@ struct LobbySlotRow: View {
     var body: some View {
         HStack(spacing: 12) {
             if let name = friendName {
-                let friendClass: CharacterClass = name == "AquaHealer" ? .healer : .mage
+                let friendClass: CharacterClass = .swordsman
                 Circle()
                     .fill(friendClass.themeColor.opacity(0.15))
                     .frame(width: 44, height: 44)
@@ -1851,38 +1851,43 @@ struct LogRowView: View {
 struct DuelResultOverlay: View {
     let winnerTitle: String
     let closeAction: () -> Void
+    @ObservedObject private var firebaseService = FirebaseService.shared
     @State private var sharePayload: RPGShareCardPayload? = nil
 
-    private var xpText: String {
-        switch winnerTitle {
-        case "VICTORY!": return "+250 XP"
-        case "DRAW!": return "+100 XP"
-        default: return "+50 XP"
-        }
-    }
-
-    private var goldText: String {
-        switch winnerTitle {
-        case "VICTORY!": return "+60 Gold"
-        case "DRAW!": return "+30 Gold"
-        default: return "+15 Gold"
-        }
-    }
-
     private var xpNumeric: Int {
+        if case let .settled(_, xp, _) = firebaseService.lastPvPSettlement?.status {
+            return xp
+        }
         switch winnerTitle {
-        case "VICTORY!": return 250
-        case "DRAW!": return 100
-        default: return 50
+        case "VICTORY!": return 120
+        case "DRAW!": return 60
+        default: return 35
         }
     }
 
     private var goldNumeric: Int {
+        if case let .settled(_, _, gold) = firebaseService.lastPvPSettlement?.status {
+            return gold
+        }
         switch winnerTitle {
         case "VICTORY!": return 60
         case "DRAW!": return 30
         default: return 15
         }
+    }
+
+    private var xpText: String {
+        if case .settling = firebaseService.lastPvPSettlement?.status {
+            return "..."
+        }
+        return "+\(xpNumeric) XP"
+    }
+
+    private var goldText: String {
+        if case .settling = firebaseService.lastPvPSettlement?.status {
+            return "..."
+        }
+        return "+\(goldNumeric) Gold"
     }
 
     private var accentColor: Color {

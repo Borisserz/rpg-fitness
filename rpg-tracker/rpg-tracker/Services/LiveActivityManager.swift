@@ -18,11 +18,12 @@ public final class LiveActivityManager {
         bossMaxHP: Int,
         endDate: Date
     ) {
-        // End any active activity first
-        let currentActivity = activeActivity
-        if currentActivity != nil {
+        // End any previous activity without racing the new `activeActivity` assignment
+        if let previousActivity = activeActivity {
+            activeActivity = nil
             Task {
-                await endLiveActivity()
+                let finalContent = ActivityContent(state: previousActivity.content.state, staleDate: nil)
+                await previousActivity.end(finalContent, dismissalPolicy: .immediate)
             }
         }
         

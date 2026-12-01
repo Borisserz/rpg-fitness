@@ -465,6 +465,7 @@ struct BossCard: View {
 struct BossRaidCameraView: View {
     let boss: RaidBoss
     let characterClass: CharacterClass
+    let isWorldBoss: Bool
     let onComplete: (BossRaidResult) -> Void
     let onExit: (Int) -> Void
 
@@ -490,11 +491,13 @@ struct BossRaidCameraView: View {
     init(
         boss: RaidBoss,
         characterClass: CharacterClass,
+        isWorldBoss: Bool = false,
         onComplete: @escaping (BossRaidResult) -> Void,
         onExit: @escaping (Int) -> Void
     ) {
         self.boss = boss
         self.characterClass = characterClass
+        self.isWorldBoss = isWorldBoss
         self.onComplete = onComplete
         self.onExit = onExit
 
@@ -954,29 +957,39 @@ struct BossRaidCameraView: View {
 
     private func triggerVictory() {
         let damageDealt = max(0, boss.maxHP - max(0, vm.bossCurrentHP))
-        let clanXPMult = FirebaseService.shared.userClan?.xpMultiplier ?? 1.0
-        let xp = Int(Double(boss.xpReward) * clanXPMult)
-        let gold = boss.goldReward
-
-        if var char = FirebaseService.shared.currentCharacter {
-            _ = char.addXP(xp)
-            char.gold += gold
-            char.recordWorkoutStreak()
-            FirebaseService.shared.syncCharacter(char)
-        }
-        DailyQuestStore.shared.recordGoldEarned(gold)
         HapticManager.success()
 
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(1200))
-            onComplete(BossRaidResult(
-                victory: true,
-                repsCompleted: vm.repCount,
-                damageDealt: damageDealt,
-                bossMaxHP: boss.maxHP,
-                xpEarned: xp,
-                goldEarned: gold
-            ))
+        if isWorldBoss {
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(900))
+                onComplete(BossRaidResult(
+                    victory: true,
+                    repsCompleted: vm.repCount,
+                    damageDealt: damageDealt,
+                    bossMaxHP: boss.maxHP,
+                    xpEarned: 0,
+                    goldEarned: 0
+                ))
+            }
+            return
+        }
+
+        // Server-authoritative PvE boss settlement via resolvePvEBattle CF
+        FirebaseService.shared.resolvePvEBattle(won: true, bossId: boss.id) { result in
+            if result.success && result.gold > 0 {
+                DailyQuestStore.shared.recordGoldEarned(result.gold)
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(900))
+                onComplete(BossRaidResult(
+                    victory: result.success,
+                    repsCompleted: vm.repCount,
+                    damageDealt: damageDealt,
+                    bossMaxHP: boss.maxHP,
+                    xpEarned: result.xp,
+                    goldEarned: result.gold
+                ))
+            }
         }
     }
 

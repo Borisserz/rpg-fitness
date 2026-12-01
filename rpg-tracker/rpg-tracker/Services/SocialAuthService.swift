@@ -62,17 +62,21 @@ final class SocialAuthService {
         if let user = Auth.auth().currentUser, user.isAnonymous {
             do {
                 _ = try await user.link(with: credential)
+                try? await user.reload()
+                AuthManager.shared.refreshCurrentUserState()
             } catch let error as NSError {
                 let code = AuthErrorCode(rawValue: error.code)
                 if code == .credentialAlreadyInUse || code == .emailAlreadyInUse {
                     let updated = error.userInfo[AuthErrorUserInfoUpdatedCredentialKey] as? AuthCredential
                     _ = try await Auth.auth().signIn(with: updated ?? credential)
+                    AuthManager.shared.refreshCurrentUserState()
                 } else {
                     throw error
                 }
             }
         } else {
             _ = try await Auth.auth().signIn(with: credential)
+            AuthManager.shared.refreshCurrentUserState()
         }
     }
 
@@ -114,28 +118,36 @@ final class SocialAuthService {
     }
     // MARK: - Account deletion support (Guideline 5.1.1(v))
     
-    /// Re-authenticates the current user immediately before deletion and,
-    /// for Sign in with Apple, revokes the Apple refresh token.
-    /// MUST be called BEFORE any destructive server-side deletion.
-    func reauthenticateForDeletion() async throws {
+    /// Re-authenticates the current user immediately before deletion.
+    /// For Sign in with Apple, returns the authorizationCode WITHOUT revoking yet —
+    /// call `revokeAppleTokenIfNeeded(_:)` ONLY when `cleanupFitRPGAccount` confirms
+    /// `authDeleteSafe == true` so sibling ecosystem apps keep a valid Apple login.
+    func reauthenticateForDeletion() async throws -> String? {
         guard let user = Auth.auth().currentUser else {
             throw AuthError.notSignedIn
         }
 
         // Anonymous users never linked a provider: no recent-login requirement,
         // and nothing to revoke.
-        if user.isAnonymous { return }
+        if user.isAnonymous { return nil }
 
         let providerIDs = user.providerData.map { $0.providerID }
 
         if providerIDs.contains("apple.com") {
-            try await reauthenticateWithApple(user: user)
+            return try await reauthenticateWithApple(user: user)
         } else if providerIDs.contains("google.com") {
             try await reauthenticateWithGoogle(user: user)
+            return nil
         }
+        return nil
     }
 
-    private func reauthenticateWithApple(user: User) async throws {
+    func revokeAppleTokenIfNeeded(_ authCode: String?) async throws {
+        guard let authCode, !authCode.isEmpty else { return }
+        try await Auth.auth().revokeToken(withAuthorizationCode: authCode)
+    }
+
+    private func reauthenticateWithApple(user: User) async throws -> String? {
         let nonce = Self.randomNonce()
         currentNonce = nonce
         defer { currentNonce = nil }
@@ -158,11 +170,12 @@ final class SocialAuthService {
         // 1) Satisfy requiresRecentLogin.
         try await user.reauthenticate(with: firebaseCredential)
 
-        // 2) Revoke the Apple refresh token — this is the part Apple requires.
+        // 2) Return authCode so caller revokes only if shared Auth account will be deleted.
         if let codeData = appleIDCredential.authorizationCode,
            let authCode = String(data: codeData, encoding: .utf8) {
-            try await Auth.auth().revokeToken(withAuthorizationCode: authCode)
+            return authCode
         }
+        return nil
     }
 
     private func reauthenticateWithGoogle(user: User) async throws {
@@ -189,6 +202,8 @@ final class SocialAuthService {
 
     func signOut() async throws {
         GIDSignIn.sharedInstance.signOut()
+        BlockedUsersStore.clearLocalCache()
+        UserDefaults.standard.removeObject(forKey: "saved_character")
         try Auth.auth().signOut()
     }
 }

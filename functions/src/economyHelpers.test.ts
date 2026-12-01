@@ -9,6 +9,7 @@ import {
   computePassiveRegen,
   computeTrainEnergyGrant,
   consumeEnergyChargeForRefund,
+  isItemCompatibleWithSlot,
   pvpOutcomeForPlayer,
   registerEnergySpend,
   rewardsForPvpOutcome,
@@ -144,6 +145,32 @@ const qDup = computeDailyQuestClaim({ claimedDailyQuests: q1.ok ? q1.nextClaimed
 assert(!qDup.ok && qDup.reason === "already_claimed", "reject duplicate claim same day");
 const qNextDay = computeDailyQuestClaim({ claimedDailyQuests: q1.ok ? q1.nextClaimed : {}, dayKey: "2026-11-23", questId: "q_squat_15" });
 assert(qNextDay.ok && !qNextDay.nextClaimed["2026-11-22"], "prune old days and allow next day claim");
+const qBonusEarly = computeDailyQuestClaim({
+  claimedDailyQuests: { "2026-11-22": ["q_squat_15", "q_push_10", "q_shop_1"] },
+  dayKey: "2026-11-22",
+  questId: "daily_bonus_chest",
+});
+assert(!qBonusEarly.ok && qBonusEarly.reason === "quests_incomplete", "bonus chest requires 4 claimed quests");
+const qFifthRegular = computeDailyQuestClaim({
+  claimedDailyQuests: { "2026-11-22": ["q_squat_15", "q_push_10", "q_shop_1", "q_pvp_1"] },
+  dayKey: "2026-11-22",
+  questId: "q_dips_8",
+});
+assert(!qFifthRegular.ok && qFifthRegular.reason === "daily_limit", "max 4 regular daily quests per UTC day");
+const qBonusOk = computeDailyQuestClaim({
+  claimedDailyQuests: { "2026-11-22": ["q_squat_15", "q_push_10", "q_shop_1", "q_pvp_1"] },
+  dayKey: "2026-11-22",
+  questId: "daily_bonus_chest",
+});
+assert(qBonusOk.ok && qBonusOk.nextClaimed["2026-11-22"]?.includes("daily_bonus_chest"), "bonus chest allowed after 4 quests");
+
+// Slot compatibility
+assert(isItemCompatibleWithSlot("w_arch_1", "weapon", {}), "starter weapon fits weapon");
+assert(!isItemCompatibleWithSlot("w_arch_1", "armor", {}), "starter weapon rejected in armor");
+assert(isItemCompatibleWithSlot("a_mage_1", "armor", {}), "starter armor fits armor");
+assert(!isItemCompatibleWithSlot("a_mage_1", "ring", {}), "starter armor rejected in ring");
+assert(isItemCompatibleWithSlot("item_ring_1", "ring", { item_ring_1: "ring" }), "shop ring fits ring");
+assert(!isItemCompatibleWithSlot("item_ring_1", "weapon", { item_ring_1: "ring" }), "shop ring rejected in weapon");
 
 // Clan treasury deposit
 const depOk = computeClanTreasuryDeposit({ userGold: 300, treasuryGold: 1000, amount: 100 });

@@ -16,6 +16,8 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         
         #if DEBUG
         AppCheck.setAppCheckProviderFactory(AppCheckDebugProviderFactory())
+        #else
+        AppCheck.setAppCheckProviderFactory(FitRPGAppCheckProviderFactory())
         #endif
         
         FirebaseApp.configure()
@@ -41,6 +43,15 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         #if canImport(FirebaseMessaging)
         Messaging.messaging().apnsToken = deviceToken
         #endif
+    }
+}
+
+final class FitRPGAppCheckProviderFactory: NSObject, AppCheckProviderFactory {
+    func createProvider(with app: FirebaseApp) -> (any AppCheckProvider)? {
+        if #available(iOS 14.0, *) {
+            return AppAttestProvider(app: app)
+        }
+        return DeviceCheckProvider(app: app)
     }
 }
 
@@ -105,13 +116,10 @@ struct FitRPGApp: App {
                 #endif
                 guard hasCompletedOnboarding, firebaseService.currentCharacter != nil else { return }
 
-                NotificationManager.shared.requestAuthorization()
-                NotificationManager.shared.scheduleDailyReminder()
+                // Refresh already-granted permissions silently — never auto-prompt HealthKit or Push on launch.
+                NotificationManager.shared.refreshAuthorizationAndScheduleIfGranted()
 
                 let healthService = HealthKitService.shared
-                if healthService.isAvailable && !healthService.isAuthorized {
-                    try? await healthService.requestAuthorization()
-                }
                 if healthService.isAuthorized,
                    let char = firebaseService.currentCharacter {
                     let result = try? await healthService.syncHealthData(since: char.lastHealthSyncDate)
@@ -273,6 +281,7 @@ private struct DebugRoutePreviewHost: View {
 #endif
 
 private struct FitRPGConnectingView: View {
+    @ObservedObject private var authManager = AuthManager.shared
     @State private var pulse = false
     @State private var ringRotation: Double = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -314,19 +323,40 @@ private struct FitRPGConnectingView: View {
                         .glow(color: Theme.kingdomGold, radius: 10)
                 }
 
-                VStack(spacing: 8) {
-                    Text("ENTERING THE REALM")
+                VStack(spacing: 12) {
+                    Text(authManager.authError == nil ? "ENTERING THE REALM" : "CONNECTION FAILED")
                         .font(.system(size: 15, weight: .black, design: .rounded))
                         .tracking(2.5)
-                        .foregroundColor(Theme.textPrimary)
+                        .foregroundColor(authManager.authError == nil ? Theme.textPrimary : Theme.warning)
 
-                    HStack(spacing: 10) {
-                        ProgressView()
-                            .tint(Theme.kingdomGoldBright)
-                            .scaleEffect(0.85)
-                        Text("Connecting to tavern servers...")
-                            .font(.system(.caption, design: .monospaced))
+                    if let error = authManager.authError {
+                        Text(error)
+                            .font(.system(.caption, design: .rounded))
                             .foregroundColor(Theme.textSecondary)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(3)
+
+                        Button(action: {
+                            HapticManager.medium()
+                            authManager.retryAnonymousSignIn()
+                        }) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "arrow.clockwise")
+                                Text("RETRY CONNECTION")
+                                    .tracking(1)
+                            }
+                        }
+                        .buttonStyle(KingdomGoldButtonStyle(verticalPadding: 12))
+                        .padding(.top, 4)
+                    } else {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                                .tint(Theme.kingdomGoldBright)
+                                .scaleEffect(0.85)
+                            Text("Connecting to tavern servers...")
+                                .font(.system(.caption, design: .monospaced))
+                                .foregroundColor(Theme.textSecondary)
+                        }
                     }
                 }
             }

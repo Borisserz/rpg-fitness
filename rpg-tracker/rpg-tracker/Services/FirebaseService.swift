@@ -114,35 +114,20 @@ class FirebaseService: ObservableObject {
                     do {
                         let char = try snapshot.data(as: Character.self)
                         DispatchQueue.main.async {
+                            let previousLevel = (self.currentCharacter?.id == char.id) ? self.currentCharacter?.level : nil
                             self.isLoadingCharacter = false
                             self.currentCharacter = char
+                            self.writeWidgetSnapshot(from: char)
+                            if let prev = previousLevel, char.level > prev {
+                                self.recentLevelUpEvent = char.level
+                            }
                             self.applyEnergyRegenIfNeeded()
                             self.startEnergyRegenTimerIfNeeded()
                             
-                            // Migration: ensure all required fields exist in Firestore
+                            // Migration: only touch client-writable usernameLower if missing
                             let rawData = snapshot.data() ?? [:]
-                            let needsMigration = char.pvpTrophies == nil
-                                || char.currentLevel != char.level
-                                || char.classTrophies == nil
-                                || rawData["usernameLower"] == nil
-                            if needsMigration {
-                                var updated = char
-                                // Ensure pvpTrophies exists
-                                if updated.pvpTrophies == nil {
-                                    updated.pvpTrophies = 0
-                                }
-                                // Keep currentLevel in sync for server-side leaderboard sort
-                                updated.currentLevel = updated.level
-                                // Initialize per-class trophies if missing
-                                if updated.classTrophies == nil {
-                                    var dict = Dictionary(
-                                        uniqueKeysWithValues: CharacterClass.allCases.map { ($0.rawValue, 0) }
-                                    )
-                                    // Carry over existing pvpTrophies to the current class
-                                    dict[updated.selectedClass.rawValue] = updated.pvpTrophies ?? 0
-                                    updated.classTrophies = dict
-                                }
-                                self.syncCharacter(updated)
+                            if rawData["usernameLower"] == nil {
+                                self.syncCharacter(char)
                             }
                             
                             // Manage Clan Listener
@@ -260,13 +245,17 @@ class FirebaseService: ObservableObject {
     }
 
     private func writeWidgetSnapshot(from character: Character) {
-        WidgetSharedData.write(
-            level: character.level,
-            xp: character.xp,
-            nextLevelXp: character.xpForNextLevel,
-            gold: character.gold,
-            username: character.username,
-            className: character.selectedClass.rawValue.uppercased()
+        SharedWidgetStore.save(
+            WidgetHeroSnapshot(
+                username: character.username,
+                className: character.selectedClass.rawValue.uppercased(),
+                level: character.level,
+                xp: character.xp,
+                nextLevelXP: character.xpForNextLevel,
+                gold: character.gold,
+                streakDays: character.unwrappedStreak,
+                updatedAt: Date()
+            )
         )
         WidgetCenter.shared.reloadAllTimelines()
     }
@@ -357,24 +346,28 @@ class FirebaseService: ObservableObject {
     }
 
     /// Story stage clear: CF mints capped XP/gold and advances storyStage server-side.
+    /// Replaying an already-cleared stage awards practice XP/Gold without failing `wrong_stage`.
     func awardStoryStageRewards(stage: Int, completion: @escaping ((Int, Int)?) -> Void = { _ in }) {
-        guard currentCharacter != nil else {
+        guard let currentChar = currentCharacter else {
             completion(nil)
             return
         }
+        let isReplay = stage < currentChar.storyStage
 
         Task {
             do {
-                let result = try await Functions.functions().httpsCallable("awardActivityRewards").call([
-                    "reason": "story",
-                    "completedStoryStage": stage
-                ])
+                let payload: [String: Any] = isReplay
+                    ? ["reason": "practice", "reps": max(5, min(25, stage))]
+                    : ["reason": "story", "completedStoryStage": stage]
+                let result = try await Functions.functions().httpsCallable("awardActivityRewards").call(payload)
                 let data = result.data as? [String: Any]
                 let awardedXP = Self.intValue(data?["xp"])
                 let awardedGold = Self.intValue(data?["gold"])
                 await MainActor.run {
                     if var char = self.currentCharacter {
-                        char.advanceStoryStage(completedStage: stage)
+                        if !isReplay {
+                            char.advanceStoryStage(completedStage: stage)
+                        }
                         if awardedXP > 0 { _ = char.addXP(awardedXP) }
                         if awardedGold > 0 { char.gold += awardedGold }
                         self.currentCharacter = char
@@ -397,12 +390,17 @@ class FirebaseService: ObservableObject {
     
     /// Free-train session complete rewards. Energy via CF `adjustEnergy` op `train` only (+5, +40/day).
     /// Completion reports confirmed energy (0 if CF failed / rolled back). Callers must not toast +ENERGY before completion.
-    func awardWorkoutRewards(reps: Int, completion: @escaping (_ xp: Int, _ gold: Int, _ energy: Int) -> Void) {
-        guard var char = currentCharacter else {
+    func awardWorkoutRewards(
+        reps: Int,
+        exerciseClass: CharacterClass? = nil,
+        completion: @escaping (_ xp: Int, _ gold: Int, _ energy: Int) -> Void
+    ) {
+        guard var char = currentCharacter, reps > 0 else {
             completion(0, 0, 0)
             return
         }
 
+        let performedClass = exerciseClass ?? char.selectedClass
         let used = CameraTrackingVM.freeTrainingRepsUsedToday()
         let remaining = max(0, CameraTrackingVM.freeTrainingDailyCapPublic - used)
         let cappedReps = min(reps, remaining, 50)
@@ -411,108 +409,89 @@ class FirebaseService: ObservableObject {
             completion(0, 0, 0)
             return
         }
-        let baseXP = cappedReps > 0 ? 10 : 0
-        let baseGold = cappedReps > 0 ? 3 : 0
-        let xpReward = baseXP + (cappedReps * 6)
-        let goldReward = baseGold + Int(Double(cappedReps) * 1.5)
 
-        // Optimistic train energy (+5, capped at maxEnergy). Server enforces daily +40.
-        let trainEnergyPreview = min(5, max(0, char.maxEnergy - char.energy))
-        if trainEnergyPreview > 0 {
-            char.energy = min(char.maxEnergy, char.energy + trainEnergyPreview)
-        }
-        
-        _ = char.addXP(xpReward)
+        let prevChar = char
         let goldBeforeReward = char.gold
-        char.gold += goldReward
-        
-        switch char.selectedClass {
+        let energyBeforeReward = char.energy
+
+        switch performedClass {
         case .archer: char.stats.totalSquats += cappedReps
         case .mage: char.stats.totalPushups += cappedReps
         case .swordsman: char.stats.totalPullups += cappedReps
         case .healer: char.stats.totalDips += cappedReps
         }
-        
-        self.currentCharacter = char
-        writeWidgetSnapshot(from: char)
-        // Rules reject gold increases — sync stats with pre-reward gold; mint via CF.
+
+        // Rules reject client gold/energy increases — sync stats with pre-reward gold & energy only.
         var statsSync = char
         statsSync.gold = goldBeforeReward
+        statsSync.energy = energyBeforeReward
         syncCharacter(statsSync)
-        self.currentCharacter = char
-        writeWidgetSnapshot(from: char)
 
-        // Advance daily free-train counter once at FINISH (not mid-session).
-        CameraTrackingVM.recordFreeTrainingRepsAwarded(cappedReps)
-        
-        if xpReward > 0 || goldReward > 0 {
-            Task {
-                do {
-                    _ = try await Functions.functions().httpsCallable("awardActivityRewards").call([
-                        "reps": cappedReps,
-                        "reason": "workout"
-                    ])
-                } catch {
-                    await MainActor.run {
-                        self.lastActionError = "Couldn't save workout rewards."
-                    }
-                    print("awardWorkoutRewards CF failed: \(error)")
-                }
-            }
-        }
-
-        // Persist train energy via adjustEnergy (rules block client energy increases).
         Task {
+            var confirmedXP = 0
+            var confirmedGold = 0
             var confirmedEnergy = 0
+            var activitySucceeded = false
+
             do {
-                let result = try await Functions.functions().httpsCallable("adjustEnergy").call([
-                    "op": "train"
+                let rewardResult = try await Functions.functions().httpsCallable("awardActivityRewards").call([
+                    "reps": cappedReps,
+                    "reason": "workout"
                 ])
-                if let data = result.data as? [String: Any] {
-                    if let awarded = data["trainAwarded"] as? Int {
-                        confirmedEnergy = awarded
-                    } else if let awarded = data["trainAwarded"] as? Double {
-                        confirmedEnergy = Int(awarded)
-                    }
-                    if let serverEnergy = data["energy"] as? Int {
-                        await MainActor.run {
-                            if var c = self.currentCharacter {
-                                c.energy = serverEnergy
-                                self.currentCharacter = c
-                            }
-                        }
-                    } else if confirmedEnergy == 0, trainEnergyPreview > 0 {
-                        // No server energy stamp and no grant — drop optimistic bump.
-                        await MainActor.run {
-                            if var c = self.currentCharacter {
-                                c.energy = max(0, c.energy - trainEnergyPreview)
-                                self.currentCharacter = c
-                            }
-                        }
-                    }
+                if let data = rewardResult.data as? [String: Any] {
+                    confirmedXP = Self.intValue(data["xp"])
+                    confirmedGold = Self.intValue(data["gold"])
                 }
+                activitySucceeded = true
             } catch {
                 await MainActor.run {
-                    if trainEnergyPreview > 0, var c = self.currentCharacter {
-                        c.energy = max(0, c.energy - trainEnergyPreview)
-                        self.currentCharacter = c
-                    }
-                    self.lastActionError = "Couldn't save training energy."
+                    self.currentCharacter = prevChar
+                    self.writeWidgetSnapshot(from: prevChar)
+                    self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't save workout rewards.")
                 }
-                print("awardWorkoutRewards train energy CF failed: \(error)")
-                confirmedEnergy = 0
+                print("awardWorkoutRewards CF failed: \(error)")
             }
-            await MainActor.run {
-                completion(xpReward, goldReward, confirmedEnergy)
+
+            if activitySucceeded {
+                do {
+                    let result = try await Functions.functions().httpsCallable("adjustEnergy").call([
+                        "op": "train"
+                    ])
+                    if let data = result.data as? [String: Any] {
+                        confirmedEnergy = Self.intValue(data["trainAwarded"])
+                        if let serverEnergy = data["energy"] as? Int {
+                            await MainActor.run {
+                                if var c = self.currentCharacter {
+                                    c.energy = serverEnergy
+                                    self.currentCharacter = c
+                                }
+                            }
+                        }
+                    }
+                } catch {
+                    print("awardWorkoutRewards train energy CF failed: \(error)")
+                    confirmedEnergy = 0
+                }
+
+                await MainActor.run {
+                    CameraTrackingVM.recordFreeTrainingRepsAwarded(cappedReps)
+                    DailyQuestProgressStore.recordExercise(for: performedClass, amount: cappedReps)
+                    if confirmedGold > 0 {
+                        DailyQuestProgressStore.record(.goldEarned, amount: confirmedGold)
+                    }
+                    if self.userClan != nil {
+                        self.addClanReps(cappedReps)
+                    }
+                    if let c = self.currentCharacter {
+                        self.writeWidgetSnapshot(from: c)
+                    }
+                    completion(confirmedXP, confirmedGold, confirmedEnergy)
+                }
+            } else {
+                await MainActor.run {
+                    completion(0, 0, 0)
+                }
             }
-        }
-        
-        if cappedReps > 0 {
-            DailyQuestProgressStore.recordExercise(for: char.selectedClass, amount: cappedReps)
-        }
-        
-        if cappedReps > 0, userClan != nil {
-            addClanReps(cappedReps)
         }
     }
     
@@ -563,10 +542,13 @@ class FirebaseService: ObservableObject {
         guard !uid.isEmpty, uid != currentCharacter?.id else { return }
         BlockedUsersStore.block(uid)
         blockedUsersRevision += 1
-        // Drop local friendship so they disappear from friends list immediately.
-        if var char = currentCharacter {
+        // Remove friendship server-side via removeFriend CF if currently friends
+        if var char = currentCharacter, char.unwrappedFriends.contains(uid) {
             char.friends = char.unwrappedFriends.filter { $0 != uid }
-            syncCharacter(char)
+            currentCharacter = char
+            Task {
+                _ = try? await Functions.functions().httpsCallable("removeFriend").call(["friendUid": uid])
+            }
         }
     }
 
@@ -899,37 +881,6 @@ class FirebaseService: ObservableObject {
         }
     }
 
-    /// App Store screenshot helper — CF-only gold/energy top-up (gated server-side).
-    func fillScreenshotWallet() async -> (Bool, String?) {
-        do {
-            let result = try await Functions.functions().httpsCallable("fillScreenshotWallet").call([:])
-            if let data = result.data as? [String: Any] {
-                await MainActor.run {
-                    if let gold = data["gold"] as? Int {
-                        self.currentCharacter?.gold = gold
-                    }
-                    if let energy = data["energy"] as? Int {
-                        self.currentCharacter?.energy = energy
-                    }
-                    if let maxEnergy = data["maxEnergy"] as? Int {
-                        self.currentCharacter?.maxEnergy = maxEnergy
-                    }
-                    if let char = self.currentCharacter {
-                        self.writeWidgetSnapshot(from: char)
-                    }
-                }
-            }
-            return (true, nil)
-        } catch {
-            let message = (error as NSError).localizedDescription
-            await MainActor.run {
-                self.lastActionError = "Screenshot fill failed."
-            }
-            print("fillScreenshotWallet failed: \(message)")
-            return (false, message)
-        }
-    }
-    
     // MARK: - Energy Regeneration
     
     private func energyRegenDefaultsKey(for uid: String) -> String {
@@ -1023,12 +974,17 @@ class FirebaseService: ObservableObject {
         
         // Energy increases are CF-only — do not bump locally (would not persist).
         char.lastHealthSyncDate = Date()
-        // Optimistic UI for gold/xp; persist via CF (rules block client increases)
+        let goldBeforeReward = char.gold
+        // Sync lastHealthSyncDate without sending increased gold (firestore.rules rejects client gold increases).
+        var syncable = char
+        syncable.gold = goldBeforeReward
+        syncCharacter(syncable)
+
+        // Optimistic UI for gold/xp; persist via CF (server also stamps lastHealthSyncDate)
         _ = char.addXP(result.xpGained)
         char.gold += result.goldGained
         self.currentCharacter = char
         writeWidgetSnapshot(from: char)
-        syncCharacter(char)
         
         if result.xpGained > 0 || result.goldGained > 0 {
             Task {
@@ -1569,11 +1525,15 @@ class FirebaseService: ObservableObject {
         recordClanWarAttack(won: true)
     }
 
-    func recordClanWarAttack(won: Bool) {
+    func recordClanWarAttack(won: Bool, battleId: String? = nil) {
         Task {
             do {
                 let functions = Functions.functions()
-                _ = try await functions.httpsCallable("recordClanWarAttack").call(["won": won])
+                var payload: [String: Any] = ["won": won]
+                if let battleId, !battleId.isEmpty {
+                    payload["battleId"] = battleId
+                }
+                _ = try await functions.httpsCallable("recordClanWarAttack").call(payload)
                 // Clan listener reflects server-updated scores and member stats
             } catch {
                 print("Error recording clan war attack: \(error.localizedDescription)")
@@ -1584,8 +1544,8 @@ class FirebaseService: ObservableObject {
         }
     }
 
-    func recordClanWarBattle(won: Bool) {
-        recordClanWarAttack(won: won)
+    func recordClanWarBattle(won: Bool, battleId: String? = nil) {
+        recordClanWarAttack(won: won, battleId: battleId)
     }
     
     // MARK: - Leaderboard Fetch
@@ -1725,7 +1685,7 @@ class FirebaseService: ObservableObject {
 
     // MARK: - Server-Authoritative Stat Points & Daily Quests
 
-    func allocateStatPoint(stat: String, completion: @escaping (Bool, String?) -> Void) {
+    func allocateStatPoint(stat: String, nodeId: String? = nil, completion: @escaping (Bool, String?) -> Void) {
         guard var char = currentCharacter else {
             completion(false, "No hero loaded.")
             return
@@ -1741,9 +1701,11 @@ class FirebaseService: ObservableObject {
 
         Task {
             do {
-                let result = try await Functions.functions().httpsCallable("allocateStatPoint").call([
-                    "stat": stat
-                ])
+                var payload: [String: Any] = ["stat": stat]
+                if let nodeId, !nodeId.isEmpty {
+                    payload["nodeId"] = nodeId
+                }
+                let result = try await Functions.functions().httpsCallable("allocateStatPoint").call(payload)
                 if let data = result.data as? [String: Any],
                    let remainingSP = data["statPoints"] as? Int {
                     await MainActor.run {
@@ -1814,6 +1776,50 @@ class FirebaseService: ObservableObject {
         }
     }
     
+    @MainActor
+    func claimDailyBonusChest(completion: ((Bool) -> Void)? = nil) {
+        guard var char = currentCharacter else {
+            completion?(false)
+            return
+        }
+        let dayKey = DailyQuestProgressStore.utcDayKey()
+        let prevChar = char
+        let bonusXP = 250
+        let bonusGold = 100
+
+        _ = char.addXP(bonusXP)
+        char.gold += bonusGold
+        var claimedMap = char.claimedDailyQuests ?? [:]
+        var todayIds = claimedMap[dayKey] ?? []
+        if !todayIds.contains("daily_bonus_chest") {
+            todayIds.append("daily_bonus_chest")
+        }
+        claimedMap[dayKey] = todayIds
+        char.claimedDailyQuests = claimedMap
+        self.currentCharacter = char
+        writeWidgetSnapshot(from: char)
+
+        Task {
+            do {
+                _ = try await Functions.functions().httpsCallable("awardActivityRewards").call([
+                    "reason": "daily_quest",
+                    "questId": "daily_bonus_chest"
+                ])
+                DailyQuestProgressStore.record(.goldEarned, amount: bonusGold)
+                await MainActor.run { completion?(true) }
+            } catch {
+                await MainActor.run {
+                    self.currentCharacter = prevChar
+                    self.writeWidgetSnapshot(from: prevChar)
+                    DailyQuestStore.shared.unmarkClaimed("daily_bonus_chest")
+                    self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't open Royal Bounty Chest.")
+                    completion?(false)
+                }
+                print("claimDailyBonusChest CF failed: \(error)")
+            }
+        }
+    }
+
     func equipItem(itemId: String, slot: EquipmentSlot, completion: ((Bool, String?) -> Void)? = nil) {
         guard var char = currentCharacter else {
             completion?(false, "No hero loaded.")
@@ -1923,9 +1929,15 @@ class FirebaseService: ObservableObject {
                 let result = try await functions.httpsCallable("purchaseItem").call(["itemId": itemId])
                 let data = result.data as? [String: Any]
                 let already = data?["alreadyOwned"] as? Bool ?? false
-                completion(true, already ? "Already owned" : "Purchase complete!")
+                await MainActor.run {
+                    completion(true, already ? "Already owned" : "Purchase complete!")
+                }
             } catch {
-                completion(false, Self.userFacingCallableError(error, fallback: "Purchase failed. Try again."))
+                let msg = Self.userFacingCallableError(error, fallback: "Purchase failed. Try again.")
+                await MainActor.run {
+                    self.lastActionError = msg
+                    completion(false, msg)
+                }
             }
         }
     }
@@ -1984,7 +1996,8 @@ class FirebaseService: ObservableObject {
             "app": "fitrpg"
         ]
 
-        Firestore.firestore().collection("reports").addDocument(data: payload) { error in
+        let reportId = "fitrpg_\(targetUid)_\(reporterUid)"
+        Firestore.firestore().collection("reports").document(reportId).setData(payload) { error in
             if let error {
                 completion(false, error.localizedDescription)
             } else {
@@ -2023,7 +2036,7 @@ class FirebaseService: ObservableObject {
         unlocked.append(id)
         char.unlockedConstellationIds = unlocked
         currentCharacter = char
-        allocateStatPoint(stat: stat) { [weak self] ok, _ in
+        allocateStatPoint(stat: stat, nodeId: id) { [weak self] ok, _ in
             guard let self, !ok else { return }
             if var rolled = self.currentCharacter {
                 rolled.unlockedConstellationIds = rolled.unwrappedConstellations.filter { $0 != id }
@@ -2074,15 +2087,16 @@ class FirebaseService: ObservableObject {
         return 0
     }
 
-    /// Reauthenticate, strip FitRPG fields, then delete Auth only when this uid is not shared.
+    /// Reauthenticate, strip FitRPG fields, then revoke Apple token & delete Auth only when this uid is not shared.
     func deleteAccountAndData() async throws {
-        try await SocialAuthService.shared.reauthenticateForDeletion()
+        let appleAuthCode = try await SocialAuthService.shared.reauthenticateForDeletion()
         let uid = currentCharacter?.id ?? Auth.auth().currentUser?.uid ?? ""
         let authDeleteSafe = try await deleteFitRPGAccountData(uid: uid)
         if authDeleteSafe {
+            try await SocialAuthService.shared.revokeAppleTokenIfNeeded(appleAuthCode)
             try await AuthManager.shared.deleteCurrentUser()
         } else {
-            try await AuthManager.shared.signOut()
+            try await SocialAuthService.shared.signOut()
         }
     }
 

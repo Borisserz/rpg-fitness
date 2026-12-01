@@ -6,7 +6,9 @@ struct PlayerProfileView: View {
     @ObservedObject var authManager = AuthManager.shared
     @ObservedObject var languageManager = AppLanguageManager.shared
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var notificationManager = NotificationManager.shared
 
     @State private var profileToastMessage: String? = nil
     @State private var toastDismissTask: Task<Void, Never>? = nil
@@ -18,6 +20,8 @@ struct PlayerProfileView: View {
     @State private var showInventory = false
     @State private var showConstellations = false
     @State private var sharePayload: RPGShareCardPayload? = nil
+    @State private var legalDocument: LegalDocumentRef? = nil
+    @State private var showBlockedSheet = false
 
     // Account Linking & Deletion State
     @State private var isAuthBusy = false
@@ -530,6 +534,139 @@ struct PlayerProfileView: View {
                         onDeleteAccount: { showDeleteStep1 = true }
                     )
                     .padding(.horizontal)
+
+                    // Legal, Safety, Notifications & Medical Disclaimer (App Store 1.2, 5.1.1, 5.1.3)
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("LEGAL, SAFETY & SUPPORT")
+                            .font(.system(.caption, design: .monospaced).weight(.bold))
+                            .foregroundStyle(Theme.textSecondary)
+                            .tracking(1)
+
+                        VStack(spacing: 0) {
+                            if !notificationManager.isAuthorized {
+                                Button {
+                                    HapticManager.selection()
+                                    notificationManager.requestAuthorization()
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: "bell.badge.fill")
+                                            .foregroundStyle(Theme.kingdomGoldBright)
+                                            .frame(width: 24)
+                                        Text("Enable Workout & Duel Notifications")
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(Theme.textPrimary)
+                                        Spacer()
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption.bold())
+                                            .foregroundStyle(Theme.textMuted)
+                                    }
+                                    .padding(14)
+                                }
+                                .buttonStyle(.plain)
+                                Divider().background(Theme.border)
+                            }
+
+                            Button {
+                                legalDocument = LegalDocumentRef(name: "privacy", title: "Privacy Policy")
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "hand.raised.fill")
+                                        .foregroundStyle(Theme.cyan)
+                                        .frame(width: 24)
+                                    Text("Privacy Policy")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(Theme.textPrimary)
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption.bold())
+                                        .foregroundStyle(Theme.textMuted)
+                                }
+                                .padding(14)
+                            }
+                            .buttonStyle(.plain)
+
+                            Divider().background(Theme.border)
+
+                            Button {
+                                legalDocument = LegalDocumentRef(name: "terms", title: "Terms of Use")
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "doc.text.fill")
+                                        .foregroundStyle(Theme.kingdomGoldBright)
+                                        .frame(width: 24)
+                                    Text("Terms of Use (EULA)")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(Theme.textPrimary)
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption.bold())
+                                        .foregroundStyle(Theme.textMuted)
+                                }
+                                .padding(14)
+                            }
+                            .buttonStyle(.plain)
+
+                            Divider().background(Theme.border)
+
+                            Button {
+                                openURL(LegalURLs.publicSupport)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "questionmark.circle.fill")
+                                        .foregroundStyle(Theme.mossBright)
+                                        .frame(width: 24)
+                                    Text("Support & Contact")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(Theme.textPrimary)
+                                    Spacer()
+                                    Image(systemName: "arrow.up.right")
+                                        .font(.caption.bold())
+                                        .foregroundStyle(Theme.textMuted)
+                                }
+                                .padding(14)
+                            }
+                            .buttonStyle(.plain)
+
+                            if !BlockedUsersStore.blockedUIDs.isEmpty {
+                                Divider().background(Theme.border)
+                                Button {
+                                    showBlockedSheet = true
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: "nosign")
+                                            .foregroundStyle(Theme.danger)
+                                            .frame(width: 24)
+                                        Text("Blocked Players (\(BlockedUsersStore.blockedUIDs.count))")
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(Theme.textPrimary)
+                                        Spacer()
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption.bold())
+                                            .foregroundStyle(Theme.textMuted)
+                                    }
+                                    .padding(14)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .tavernCard(cornerRadius: 16, padding: 0, accentColor: Theme.kingdomGold.opacity(0.6), showMoss: false)
+
+                        // Medical & Fitness Disclaimer (Guideline 5.1.3)
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: "heart.text.square.fill")
+                                .font(.subheadline)
+                                .foregroundStyle(Theme.textMuted)
+                                .padding(.top, 2)
+                            Text("FitRPG is for entertainment and fitness motivation only. It is not medical advice. Consult a physician before starting any exercise program and stop if you experience pain or dizziness.")
+                                .font(.caption)
+                                .foregroundStyle(Theme.textMuted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(12)
+                        .background(Theme.tavernWoodDark.opacity(0.6))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    .padding(.horizontal)
                     .padding(.bottom, 40)
                 }
                 .readableContainer()
@@ -567,13 +704,50 @@ struct PlayerProfileView: View {
         .sheet(item: $sharePayload) { payload in
             RPGShareReceiptSheet(payload: payload)
         }
+        .sheet(item: $legalDocument) { doc in
+            NavigationStack {
+                LegalDocumentView(documentName: doc.name)
+                    .navigationTitle(doc.title)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { legalDocument = nil }
+                        }
+                    }
+            }
+        }
+        .sheet(isPresented: $showBlockedSheet) {
+            NavigationStack {
+                List {
+                    ForEach(Array(BlockedUsersStore.blockedUIDs).sorted(), id: \.self) { uid in
+                        HStack {
+                            Text(uid)
+                                .font(.system(.caption, design: .monospaced))
+                                .lineLimit(1)
+                            Spacer()
+                            Button("Unblock") {
+                                firebaseService.unblockUser(uid: uid)
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                }
+                .navigationTitle("Blocked Players")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { showBlockedSheet = false }
+                    }
+                }
+            }
+        }
         .alert("Sign Out?", isPresented: $showSignOutConfirm) {
             Button("Sign Out", role: .destructive) {
                 Task {
                     isAuthBusy = true
                     defer { isAuthBusy = false }
                     do {
-                        try await AuthManager.shared.signOut()
+                        try await SocialAuthService.shared.signOut()
                         dismiss()
                     } catch {
                         authErrorMessage = error.localizedDescription
@@ -603,14 +777,13 @@ struct PlayerProfileView: View {
     }
 
     private func saveEditedUsername() {
-        let cleanName = usernameInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard cleanName.count >= 2 else {
-            usernameError = "Enter at least 2 characters"
+        guard let cleanName = UGCText.heroName(usernameInput) else {
+            usernameError = "Use 2–18 letters or numbers. No links or profanity."
             HapticManager.warning()
             return
         }
         var updated = character
-        updated.username = String(cleanName.prefix(20))
+        updated.username = cleanName
         firebaseService.syncCharacter(updated)
         usernameError = nil
         isEditingUsername = false

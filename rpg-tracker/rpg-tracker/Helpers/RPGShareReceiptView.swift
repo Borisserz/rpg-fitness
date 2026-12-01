@@ -133,6 +133,7 @@ struct RPGShareReceiptSheet: View {
     let payload: RPGShareCardPayload
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.locale) private var locale
     @State private var renderedImage: UIImage? = nil
     @State private var cardEntranceScale: CGFloat = 0.90
     @State private var cardEntranceTilt: Double = 8.0
@@ -195,7 +196,10 @@ struct RPGShareReceiptSheet: View {
 
     @MainActor
     private func renderShareImage() {
-        let renderer = ImageRenderer(content: RPGShareReceiptGraphic(payload: payload))
+        let renderer = ImageRenderer(
+            content: RPGShareReceiptGraphic(payload: payload)
+                .environment(\.locale, locale)
+        )
         renderer.scale = 3.0
         renderedImage = renderer.uiImage
     }

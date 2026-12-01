@@ -4,6 +4,7 @@ struct RPGOnboardingView: View {
     let onComplete: () -> Void
     @State private var currentSlide: Int = 0
     @State private var isTransitioning: Bool = false
+    @State private var onboardingLegalDoc: LegalDocumentRef? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let dialogues: [NPCDialogue] = [
@@ -222,30 +223,61 @@ struct RPGOnboardingView: View {
                         .padding(.horizontal, 22)
                         .padding(.bottom, 26)
                     } else {
-                        Button(action: enterTavern) {
-                            HStack(spacing: 10) {
-                                Image(systemName: "door.left.hand.open")
-                                    .font(.system(size: 17, weight: .bold))
-                                Text("ENTER TAVERN")
-                                    .tracking(1.4)
+                        VStack(spacing: 10) {
+                            HStack(spacing: 4) {
+                                Text("By continuing you agree to our")
+                                    .foregroundStyle(Theme.textMuted)
+                                Button("Terms of Use") {
+                                    onboardingLegalDoc = LegalDocumentRef(name: "terms", title: "Terms of Use")
+                                }
+                                .foregroundStyle(Theme.kingdomGoldBright)
+                                Text("&")
+                                    .foregroundStyle(Theme.textMuted)
+                                Button("Privacy Policy") {
+                                    onboardingLegalDoc = LegalDocumentRef(name: "privacy", title: "Privacy Policy")
+                                }
+                                .foregroundStyle(Theme.kingdomGoldBright)
                             }
-                        }
-                        .buttonStyle(
-                            TavernMossButtonStyle(
-                                colors: [Theme.gold, Color(hex: "9A4814")],
-                                accent: Theme.kingdomGold,
-                                verticalPadding: 16
+                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            .padding(.horizontal, 22)
+
+                            Button(action: enterTavern) {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "flame.fill")
+                                        .font(.system(size: 15, weight: .bold))
+                                    Text("ENTER THE TAVERN")
+                                        .tracking(1.4)
+                                }
+                            }
+                            .buttonStyle(
+                                TavernMossButtonStyle(
+                                    colors: [Theme.gold, Color(hex: "9A4814")],
+                                    accent: Theme.kingdomGold,
+                                    verticalPadding: 16
+                                )
                             )
-                        )
-                        .disabled(isTransitioning)
-                        .padding(.horizontal, 22)
-                        .padding(.bottom, 28)
+                            .disabled(isTransitioning)
+                            .padding(.horizontal, 22)
+                            .padding(.bottom, 28)
+                        }
                     }
                 }
             }
             .readableContainer()
         }
         .hideNavigationBar()
+        .sheet(item: $onboardingLegalDoc) { doc in
+            NavigationStack {
+                LegalDocumentView(documentName: doc.name)
+                    .navigationTitle(doc.title)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { onboardingLegalDoc = nil }
+                        }
+                    }
+            }
+        }
     }
 
     private func enterTavern() {

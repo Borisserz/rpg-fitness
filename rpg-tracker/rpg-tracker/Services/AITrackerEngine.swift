@@ -145,8 +145,12 @@ enum BiomechanicsMath {
         return acos(cosineAngle) * (180.0 / .pi)
     }
 
+    /// Signed vertical projection (p2.y - p1.y).
+    /// With flipped Vision coordinates (y=0 top, y=1 bottom), for (.wrist, .shoulder),
+    /// hands overhead produce positive values (~+1.1 torso), chin-at-bar (~+0.2),
+    /// and hands hanging DOWN at sides produce negative values (~-1.1) — preventing false positives.
     static func projectedDistanceY(p1: CGPoint, p2: CGPoint) -> Double {
-        return abs(p1.y - p2.y)
+        return p2.y - p1.y
     }
 
     static func amplitudePercentage(current: Double, relaxed: Double, contracted: Double) -> Double {
@@ -209,6 +213,7 @@ struct TrackingState: Sendable {
     fileprivate var missingFramesCount: Int = 0
     fileprivate var lastValidMetricValue: Double? = nil
     fileprivate var smoothedMetricValue: Double? = nil
+    fileprivate var lastRepTimestamp: TimeInterval? = nil
 }
 
 // MARK: - RepetitionTracker
@@ -219,13 +224,18 @@ struct RepetitionTracker {
 
     private let emaAlphaMin: Double = 0.15
     private let emaAlphaMax: Double = 0.80
+    private let minRepInterval: TimeInterval
 
-    init(profile: BiomechanicsProfile) {
+    init(profile: BiomechanicsProfile, minRepInterval: TimeInterval = 0.70) {
         self.profile = profile
         self.state = TrackingState()
+        self.minRepInterval = minRepInterval
     }
 
-    mutating func process(joints: [AgnosticJointName: CGPoint]) -> TrackingState {
+    mutating func process(
+        joints: [AgnosticJointName: CGPoint],
+        timestamp: TimeInterval? = nil
+    ) -> TrackingState {
         guard let rawMetricValue = extractMetricValue(profile.metric, from: joints) else {
             return handleOcclusion()
         }
@@ -248,7 +258,7 @@ struct RepetitionTracker {
             contracted: profile.thresholds.contracted
         )
 
-        updatePhase(with: smoothed)
+        updatePhase(with: smoothed, timestamp: timestamp)
         return state
     }
 
@@ -268,11 +278,12 @@ struct RepetitionTracker {
             state.phase = .unknown
             state.currentAmplitude = 0.0
             state.lastValidMetricValue = nil
+            state.smoothedMetricValue = nil
         }
         return state
     }
 
-    private mutating func updatePhase(with value: Double) {
+    private mutating func updatePhase(with value: Double, timestamp: TimeInterval?) {
         let t = profile.thresholds
         let isDecreasing = t.contracted < t.relaxed
 
@@ -284,7 +295,12 @@ struct RepetitionTracker {
             : (value <= t.relaxed + t.hysteresis)
 
         switch state.phase {
-        case .unknown, .relaxed:
+        case .unknown:
+            // Must observe a true relaxed starting position before tracking a rep
+            if reachedRelaxed {
+                state.phase = .relaxed
+            }
+        case .relaxed:
             if !reachedRelaxed {
                 state.phase = .contracting
             }
@@ -299,7 +315,18 @@ struct RepetitionTracker {
         case .extending:
             if reachedRelaxed {
                 state.phase = .relaxed
-                state.repsCount += 1
+                let allowedByDebounce: Bool
+                if let now = timestamp, let last = state.lastRepTimestamp {
+                    allowedByDebounce = (now - last) >= minRepInterval
+                } else {
+                    allowedByDebounce = true
+                }
+                if allowedByDebounce {
+                    state.repsCount += 1
+                    if let now = timestamp {
+                        state.lastRepTimestamp = now
+                    }
+                }
             } else if reachedContracted {
                 state.phase = .contracted
             }
@@ -325,18 +352,18 @@ struct RepetitionTracker {
 
         case .normalizedDistance(let j1, let j2):
             guard let p1 = joints[j1], let p2 = joints[j2] else { return nil }
-            let raw = BiomechanicsMath.distance(p1: p1, p2: p2)
             guard let torso = BiomechanicsMath.torsoHeight(joints: joints) else {
-                return raw
+                return nil
             }
+            let raw = BiomechanicsMath.distance(p1: p1, p2: p2)
             return raw / torso
 
         case .normalizedProjectionY(let j1, let j2):
             guard let p1 = joints[j1], let p2 = joints[j2] else { return nil }
-            let raw = BiomechanicsMath.projectedDistanceY(p1: p1, p2: p2)
             guard let torso = BiomechanicsMath.torsoHeight(joints: joints) else {
-                return raw
+                return nil
             }
+            let raw = BiomechanicsMath.projectedDistanceY(p1: p1, p2: p2)
             return raw / torso
 
         case .fallback(let primary, let secondary):
@@ -348,7 +375,8 @@ struct RepetitionTracker {
 
 // MARK: - AITrackerEngine
 
-nonisolated final class AITrackerEngine: ObservableObject {
+@MainActor
+final class AITrackerEngine: ObservableObject {
     @Published private(set) var repsCount: Int = 0
     @Published private(set) var feedbackMessage: String = "Initializing AI..."
     @Published private(set) var isCorrectForm: Bool = true
@@ -361,6 +389,8 @@ nonisolated final class AITrackerEngine: ObservableObject {
 
     init() { }
 
+    deinit { }
+
     func setExercise(_ characterClass: CharacterClass) {
         self.profile = RPGExerciseRegistry.profile(for: characterClass)
         
@@ -370,10 +400,16 @@ nonisolated final class AITrackerEngine: ObservableObject {
         }
     }
 
-    func processFrame(joints rawJoints: [VNHumanBodyPoseObservation.JointName: CGPoint]?) {
+    func processFrame(
+        joints rawJoints: [VNHumanBodyPoseObservation.JointName: CGPoint]?,
+        timestamp: TimeInterval? = nil
+    ) {
         guard var tracker = repetitionTracker, let profile = self.profile else { return }
         guard let rawJoints = rawJoints, !rawJoints.isEmpty else {
             self.isPersonDetected = false
+            let state = tracker.process(joints: [:], timestamp: timestamp)
+            repetitionTracker = tracker
+            syncStateToUI(state: state, profile: profile)
             return
         }
 
@@ -387,7 +423,8 @@ nonisolated final class AITrackerEngine: ObservableObject {
             preferLeft: sideSelector.preferLeft
         )
 
-        let state = tracker.process(joints: agnosticJoints)
+        let effectiveTimestamp = timestamp ?? Date().timeIntervalSinceReferenceDate
+        let state = tracker.process(joints: agnosticJoints, timestamp: effectiveTimestamp)
         repetitionTracker = tracker
         syncStateToUI(state: state, profile: profile)
     }

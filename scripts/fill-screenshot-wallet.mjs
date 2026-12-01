@@ -117,16 +117,6 @@ async function main() {
     lastEnergyRegenAt: admin.firestore.Timestamp.now(),
   });
 
-  await db.collection("config").doc("fitrpg").set(
-    {
-      screenshotFillEnabled: true,
-      screenshotFillEnabledAt: admin.firestore.FieldValue.serverTimestamp(),
-      screenshotFillNote:
-        "Enable DEBUG/TestFlight Profile → Fill for Screenshots. Set false after ASC shots.",
-    },
-    { merge: true }
-  );
-
   console.log(
     JSON.stringify(
       {
@@ -134,7 +124,6 @@ async function main() {
         username: before.username,
         before,
         after: { gold: GOLD, energy: maxEnergy, maxEnergy },
-        screenshotFillEnabled: true,
       },
       null,
       2

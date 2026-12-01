@@ -1,8 +1,10 @@
 import {
+  canSettlePvPBattle,
   derivePvpWinnerId,
   isAllowedActivityReason,
   isBattleParticipant,
   participantUidsFromTeams,
+  sanitizeBattlePlayerFromUser,
   stripUserForPublic,
 } from "./battleHelpers";
 
@@ -65,6 +67,72 @@ const pub = stripUserForPublic({
 assert(
   pub.username === "A" && pub.pvpTrophies === 10 && pub.stats?.totalSquats === 12 && !("fcmToken" in pub) && !("gold" in pub),
   "strip"
+);
+
+// Anti-cheat: status='Finished' 2s after start with both teams alive MUST NOT settle
+const t0 = 1_700_000_000_000;
+assert(
+  !canSettlePvPBattle(
+    {
+      status: "Finished",
+      localTeam: [{ id: "u1", health: 100, reps: 1 }],
+      opponentTeam: [{ id: "bot_1", health: 90, reps: 0 }],
+      createdAtMs: t0,
+    },
+    t0 + 2_000
+  ),
+  "blocks 2-second early status=Finished exploit"
+);
+assert(
+  canSettlePvPBattle(
+    {
+      status: "Finished",
+      localTeam: [{ id: "u1", health: 100, reps: 1 }],
+      opponentTeam: [{ id: "bot_1", health: 90, reps: 0 }],
+      createdAtMs: t0,
+    },
+    t0 + 56_000
+  ),
+  "allows status=Finished once timer elapsed (>= 55s)"
+);
+assert(
+  canSettlePvPBattle(
+    {
+      status: "Active Combat",
+      localTeam: [{ id: "u1", health: 100, reps: 8 }],
+      opponentTeam: [{ id: "bot_1", health: 0, reps: 0 }],
+      createdAtMs: t0,
+    },
+    t0 + 10_000
+  ),
+  "allows early settle when one side is wiped"
+);
+assert(
+  canSettlePvPBattle(
+    {
+      status: "Active Combat",
+      localTeam: [{ id: "u1", health: 100, reps: 0 }],
+      opponentTeam: [{ id: "u2", health: 100, reps: 0 }],
+      surrenderedBy: "u1",
+      createdAtMs: t0,
+    },
+    t0 + 3_000
+  ),
+  "allows settle on surrender"
+);
+
+const sanitized = sanitizeBattlePlayerFromUser(
+  "u1",
+  { username: "RealHero", selectedClass: "Mage", currentLevel: 5, avatarName: "avatar_mage" },
+  { id: "u1", name: "Hacker", health: 999999, maxHealth: 999999, reps: 500 }
+);
+assert(
+  sanitized.name === "RealHero"
+    && sanitized.characterClass === "Mage"
+    && sanitized.health === 150
+    && sanitized.maxHealth === 150
+    && sanitized.reps === 0,
+  "battle player stats derived from server user doc with reps reset to 0"
 );
 
 console.log("battleHelpers.test.ts: OK");

@@ -96,4 +96,38 @@ final class FitRPGCoreTests: XCTestCase {
         XCTAssertNil(UGCText.clanDescription("mail a@b.co"))
         XCTAssertEqual(UGCText.clanEmblem("shield.fill"), "shield.fill")
     }
+
+    func testCharacterRoundTripPreservesStreaksAndConstellations() throws {
+        var hero = Character(id: "u_streak", username: "Valkyrie", selectedClass: .mage)
+        hero.unlockedConstellationIds = ["node_str_1", "node_int_2"]
+        hero.currentStreak = 7
+        hero.bestStreak = 14
+        let workoutAt = Date(timeIntervalSince1970: 1_760_000_000)
+        hero.lastWorkoutDate = workoutAt
+
+        let encoded = try JSONEncoder().encode(hero)
+        let decoded = try JSONDecoder().decode(Character.self, from: encoded)
+        XCTAssertEqual(decoded.unwrappedConstellations, ["node_str_1", "node_int_2"])
+        XCTAssertEqual(decoded.unwrappedStreak, 7)
+        XCTAssertEqual(decoded.unwrappedBestStreak, 14)
+        XCTAssertNotNil(decoded.lastWorkoutDate)
+    }
+
+    func testDailyQuestProgressStoreSyncsIntoDailyQuestStore() {
+        let squatQuest = DailyQuest(
+            id: "q_squat_15",
+            title: "Leg Day Warrior",
+            description: "Perform 15 squats",
+            icon: "figure.run",
+            iconColor: .green,
+            xpReward: 80,
+            goldReward: 20,
+            targetCount: 15,
+            questType: .squats
+        )
+        let before = DailyQuestStore.shared.currentValue(for: squatQuest)
+        DailyQuestProgressStore.recordExercise(for: .archer, amount: 15)
+        let after = DailyQuestStore.shared.currentValue(for: squatQuest)
+        XCTAssertEqual(after - before, 15, "DailyQuestProgressStore updates must immediately reflect in DailyQuestStore UI")
+    }
 }

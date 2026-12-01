@@ -9,6 +9,12 @@ import AppKit
 // MARK: - Avatar resolution (never leave bots on person.fill)
 
 enum BattleAvatar {
+    private static let imageCache: NSCache<NSString, PlatformImage> = {
+        let cache = NSCache<NSString, PlatformImage>()
+        cache.countLimit = 48
+        return cache
+    }()
+
     /// Aliases written by older clients / Cloud Functions → real Assets.xcassets names.
     private static let aliases: [String: String] = [
         "avatar_swordsman": "avatar_knight",
@@ -53,37 +59,24 @@ enum BattleAvatar {
 
     static func loadPlatformImage(named name: String) -> PlatformImage? {
         let resolved = canonicalName(name) ?? name
+        let cacheKey = resolved as NSString
+        if let cached = imageCache.object(forKey: cacheKey) {
+            return cached
+        }
         if let bundleImage = PlatformImage(named: resolved) {
+            imageCache.setObject(bundleImage, forKey: cacheKey)
             return bundleImage
         }
-        // Asset may be JPEG bytes with a .png filename — UIImage(contentsOfFile:) can fail;
-        // UIImage(data:) inspects magic bytes and succeeds.
+        // Fallback for standalone bundle resources
         let urls = [
             Bundle.main.url(forResource: resolved, withExtension: "png"),
             Bundle.main.url(forResource: resolved, withExtension: "jpg"),
             Bundle.main.url(forResource: resolved, withExtension: "jpeg"),
-            Bundle.main.url(forResource: resolved, withExtension: "png", subdirectory: "Assets"),
-            Bundle.main.url(forResource: resolved, withExtension: "jpg", subdirectory: "Assets"),
-            Bundle.main.url(forResource: resolved, withExtension: "jpeg", subdirectory: "Assets"),
         ].compactMap { $0 }
         for url in urls {
             if let data = try? Data(contentsOf: url), let img = PlatformImage(data: data) {
+                imageCache.setObject(img, forKey: cacheKey)
                 return img
-            }
-        }
-        // Last resort: scan Bundle for a matching basename (covers nested resource copies).
-        if let resourcePath = Bundle.main.resourcePath {
-            let candidates = [
-                "\(resourcePath)/\(resolved).png",
-                "\(resourcePath)/Assets/\(resolved).png",
-                "\(resourcePath)/\(resolved).jpg",
-                "\(resourcePath)/Assets/\(resolved).jpg",
-            ]
-            for path in candidates {
-                if let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
-                   let img = PlatformImage(data: data) {
-                    return img
-                }
             }
         }
         return nil

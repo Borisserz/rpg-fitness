@@ -73,7 +73,11 @@ private enum BackgroundAssetCache {
     }()
 
     static var particleCache: [BackgroundType: [AmbientSeed]] = [:]
-    static var imageCache: [String: PlatformImage] = [:]
+    static let imageCache: NSCache<NSString, PlatformImage> = {
+        let cache = NSCache<NSString, PlatformImage>()
+        cache.countLimit = 12
+        return cache
+    }()
 
     static func particles(for type: BackgroundType) -> [AmbientSeed] {
         if let cached = particleCache[type] {
@@ -85,11 +89,12 @@ private enum BackgroundAssetCache {
     }
 
     static func image(named name: String) -> PlatformImage? {
-        if let cached = imageCache[name] {
+        let key = name as NSString
+        if let cached = imageCache.object(forKey: key) {
             return cached
         }
         if let loaded = loadBundledImage(named: name) {
-            imageCache[name] = loaded
+            imageCache.setObject(loaded, forKey: key)
             return loaded
         }
         return nil
@@ -353,12 +358,9 @@ extension Image {
 
 extension View {
     func loadLocalAvatar(named name: String) -> PlatformImage? {
-        let resolvedName: String
-        switch name {
-        case "avatar_swordsman", "": resolvedName = "avatar_knight"
-        default: resolvedName = name
-        }
-        return loadBundledImage(named: resolvedName) ?? loadBundledImage(named: "avatar_knight")
+        let resolvedName = BattleAvatar.canonicalName(name) ?? "avatar_knight"
+        return BattleAvatar.loadPlatformImage(named: resolvedName)
+            ?? BattleAvatar.loadPlatformImage(named: "avatar_knight")
     }
 }
 

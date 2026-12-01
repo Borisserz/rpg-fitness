@@ -198,4 +198,16 @@ final class FitRPGCoreTests: XCTestCase {
         let msg = FirebaseService.userFacingCallableError(err, fallback: "Failed")
         XCTAssertTrue(msg.contains("App Check"), "Expected explicit App Check message in DEBUG, got: \(msg)")
     }
+
+    func testASCIIBackgroundLookCashmereAndStrikeBus() {
+        XCTAssertTrue(ASCIIBackgroundLook.allCases.contains(.cashmere))
+        XCTAssertEqual(ASCIIBackgroundLook.cashmere.title, "Cashmere")
+        XCTAssertEqual(ASCIIBackgroundLook.cashmere.remap(character: "#"), "#")
+        XCTAssertEqual(ASCIIBackgroundLook.dots.remap(character: "#"), "⣿")
+
+        let bus = ASCIIBackgroundEventBus.shared
+        bus.triggerStrike(intensity: 5.0)
+        XCTAssertGreaterThan(bus.lastStrikeTimestamp, 0)
+        XCTAssertEqual(bus.strikeIntensity, 2.0, "Strike intensity should clamp at 2.0")
+    }
 }

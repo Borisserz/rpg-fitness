@@ -1009,18 +1009,21 @@ private struct AccountSecuritySection: View {
                 HStack(spacing: 12) {
                     if !isAnonymous {
                         Button("Sign Out", action: onSignOut)
-                            .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.textSecondary, verticalPadding: 11, biome: .tavernMoss))
+                            .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.textSecondary, verticalPadding: 11, biome: .royalKingdom, withMoss: false))
                             .disabled(isBusy)
                     }
 
-                    Button(action: onDeleteAccount) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "trash.fill")
-                            Text("Delete Account")
-                        }
-                    }
-                    .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger, verticalPadding: 11, biome: .tavernMoss))
-                    .disabled(isBusy)
+                    HoldToConfirmButton(
+                        title: "Hold to Delete",
+                        holdingTitle: "DELETING...",
+                        icon: "trash.fill",
+                        accentColor: Theme.danger,
+                        textColor: Theme.danger,
+                        holdDuration: 1.0,
+                        biome: .combatObsidian,
+                        isDisabled: isBusy,
+                        onConfirm: onDeleteAccount
+                    )
                 }
             }
             .royalCard(cornerRadius: 18, padding: 16, accentColor: Theme.kingdomGold)

@@ -1,5 +1,8 @@
 import Combine
 import SwiftUI
+#if canImport(CoreMotion)
+import CoreMotion
+#endif
 #if canImport(UIKit)
 import UIKit
 typealias PlatformImage = UIImage
@@ -43,6 +46,7 @@ enum ASCIIBackgroundMode: String, CaseIterable, Identifiable, Sendable {
 
 enum ASCIIBackgroundLook: String, CaseIterable, Identifiable, Sendable {
     case ascii = "ascii"
+    case cashmere = "cashmere"
     case dots = "dots"
     case binary = "binary"
     case runic = "runic"
@@ -52,6 +56,7 @@ enum ASCIIBackgroundLook: String, CaseIterable, Identifiable, Sendable {
     var title: String {
         switch self {
         case .ascii: return "ASCII"
+        case .cashmere: return "Cashmere"
         case .dots: return "Dots"
         case .binary: return "Binary"
         case .runic: return "Runic"
@@ -61,7 +66,7 @@ enum ASCIIBackgroundLook: String, CaseIterable, Identifiable, Sendable {
     nonisolated func remap(character ch: Swift.Character) -> String {
         guard ch != " " else { return " " }
         switch self {
-        case .ascii:
+        case .ascii, .cashmere:
             return String(ch)
         case .dots:
             switch ch {
@@ -99,11 +104,74 @@ enum ASCIIBackgroundLook: String, CaseIterable, Identifiable, Sendable {
 
     var pulseGlyphs: [String] {
         switch self {
-        case .ascii: return ["*", "+", ":", "·", "~", "#"]
+        case .ascii, .cashmere: return ["*", "+", ":", "·", "x", "#"]
         case .dots: return ["⣿", "⠿", "⠟", "⠏", "⠇", "⠃"]
         case .binary: return ["1", "0", "1", "·", "0", "1"]
         case .runic: return ["✦", "◈", "ᛟ", "ᚱ", "+", "·"]
         }
+    }
+}
+
+// MARK: - Reactive Gameplay & Gyroscope Backdrop Telemetry
+
+enum ASCIIBackgroundMood: Sendable, Equatable {
+    case idle
+    case lowHealth
+    case victory
+}
+
+/// Event bus allowing combat VFX (`ORFXStrikeFeed`) or workout state to ripple cleanly through the active ASCII backdrop.
+@MainActor
+final class ASCIIBackgroundEventBus: ObservableObject {
+    static let shared = ASCIIBackgroundEventBus()
+
+    @Published var lastStrikeTimestamp: TimeInterval = 0
+    @Published var strikeIntensity: Double = 1.0
+    @Published var activeMood: ASCIIBackgroundMood = .idle
+
+    nonisolated deinit {}
+    private init() {}
+
+    func triggerStrike(intensity: Double = 1.0) {
+        lastStrikeTimestamp = Date().timeIntervalSinceReferenceDate
+        strikeIntensity = max(0.6, min(2.0, intensity))
+    }
+}
+
+/// Low-overhead CoreMotion gyroscope tilt tracker for 2.5D separation between artwork and ASCII layers.
+@MainActor
+private final class MotionParallaxTracker: ObservableObject {
+    @Published private(set) var offset: CGSize = .zero
+
+    #if canImport(CoreMotion)
+    private let motionManager = CMMotionManager()
+    #endif
+    private var isRunning = false
+
+    nonisolated deinit {}
+
+    func setActive(_ active: Bool) {
+        #if canImport(CoreMotion)
+        guard active else {
+            if isRunning {
+                motionManager.stopDeviceMotionUpdates()
+                isRunning = false
+                offset = .zero
+            }
+            return
+        }
+        guard !isRunning, motionManager.isDeviceMotionAvailable else { return }
+        isRunning = true
+        motionManager.deviceMotionUpdateInterval = 1.0 / 15.0
+        motionManager.startDeviceMotionUpdates(to: .main) { [weak self] data, _ in
+            guard let self, let attitude = data?.attitude else { return }
+            let dx = max(-7.0, min(7.0, attitude.roll * 12.0))
+            let dy = max(-6.0, min(6.0, (attitude.pitch - 0.55) * 10.0))
+            self.offset = CGSize(width: dx, height: dy)
+        }
+        #else
+        if !active { offset = .zero }
+        #endif
     }
 }
 
@@ -471,14 +539,25 @@ private final class BackgroundAssetCache: ObservableObject {
                         let animRank = max(0, min(maxRank, Int((Double(baseRank) + wave * 1.45).rounded())))
 
                         let rgb = x < cRow.count ? cRow[x] : ASCIIRGB(r: 0.2, g: 0.25, b: 0.35)
+                        let resolvedRGB: ASCIIRGB
+                        if look == .cashmere {
+                            switch animRank {
+                            case 6...7: resolvedRGB = ASCIIRGB(r: 0.937, g: 0.890, b: 0.827) // #EFE3D3 Oat highlight
+                            case 4...5: resolvedRGB = ASCIIRGB(r: 0.984, g: 0.749, b: 0.141) // #FBBF24 Warm amber
+                            case 2...3: resolvedRGB = ASCIIRGB(r: 0.063, g: 0.725, b: 0.506) // #10B981 Athletic emerald
+                            default:    resolvedRGB = ASCIIRGB(r: 0.42,  g: 0.45,  b: 0.52)  // Slate midtone
+                            }
+                        } else {
+                            resolvedRGB = rgb
+                        }
                         let glint = CGFloat(0.88 + 0.26 * (0.5 + 0.5 * sin(phase + nx * 5.0 - ny * 4.0)))
                         let gain = scan * glint
                         let alpha: CGFloat = animRank >= 5 ? 0.98 : 0.88
 
                         attrs[.foregroundColor] = UIColor(
-                            red: min(1.0, rgb.r * gain),
-                            green: min(1.0, rgb.g * gain),
-                            blue: min(1.0, rgb.b * gain),
+                            red: min(1.0, resolvedRGB.r * gain),
+                            green: min(1.0, resolvedRGB.g * gain),
+                            blue: min(1.0, resolvedRGB.b * gain),
                             alpha: alpha
                         )
                         let point = CGPoint(x: CGFloat(x) * cellW + 0.5, y: py)
@@ -613,6 +692,8 @@ struct AnimatedBackgroundView: View {
     var isAnimated: Bool = true
 
     @ObservedObject private var cache = BackgroundAssetCache.shared
+    @ObservedObject private var eventBus = ASCIIBackgroundEventBus.shared
+    @StateObject private var parallaxTracker = MotionParallaxTracker()
     @AppStorage("rpg_ascii_bg_mode_v4") private var storedModeRaw: String = ASCIIBackgroundMode.hybrid.rawValue
     @AppStorage("rpg_ascii_bg_look_v4") private var storedLookRaw: String = ASCIIBackgroundLook.ascii.rawValue
 
@@ -646,6 +727,16 @@ struct AnimatedBackgroundView: View {
                 backgroundScene(time: 0)
             }
         }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: backgroundType)
+        .onAppear {
+            parallaxTracker.setActive(shouldRunTimeline)
+        }
+        .onChange(of: shouldRunTimeline) { _, active in
+            parallaxTracker.setActive(active)
+        }
+        .onDisappear {
+            parallaxTracker.setActive(false)
+        }
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -669,6 +760,9 @@ struct AnimatedBackgroundView: View {
                         hotspots: activeMode == .classic ? [] : (cache.asciiScene(for: backgroundType)?.hotspots ?? []),
                         look: activeLook,
                         enableASCIIAlive: activeMode != .classic,
+                        strikeTimestamp: eventBus.lastStrikeTimestamp,
+                        strikeIntensity: eventBus.strikeIntensity,
+                        mood: eventBus.activeMood,
                         time: time
                     )
                 }
@@ -683,8 +777,8 @@ struct AnimatedBackgroundView: View {
     @ViewBuilder
     private func baseArtworkLayer(size: CGSize, time: TimeInterval) -> some View {
         let animateParallax = shouldRunTimeline
-        let panX: CGFloat = animateParallax ? CGFloat(sin(time * 0.21) * 7.0) : 0
-        let panY: CGFloat = animateParallax ? CGFloat(cos(time * 0.16) * 5.0) : 0
+        let panX: CGFloat = (animateParallax ? CGFloat(sin(time * 0.21) * 7.0) : 0) + parallaxTracker.offset.width * 0.6
+        let panY: CGFloat = (animateParallax ? CGFloat(cos(time * 0.16) * 5.0) : 0) + parallaxTracker.offset.height * 0.6
         let zoom: CGFloat = animateParallax ? CGFloat(1.06 + 0.012 * sin(time * 0.14)) : 1.03
 
         if let uiImage = cache.image(named: backgroundType.rawValue) {
@@ -727,8 +821,8 @@ struct AnimatedBackgroundView: View {
     @ViewBuilder
     private func digitizedASCIILayer(size: CGSize, time: TimeInterval) -> some View {
         let animateParallax = shouldRunTimeline
-        let panX: CGFloat = animateParallax ? CGFloat(sin(time * 0.21) * 7.0) : 0
-        let panY: CGFloat = animateParallax ? CGFloat(cos(time * 0.16) * 5.0) : 0
+        let panX: CGFloat = (animateParallax ? CGFloat(sin(time * 0.21) * 7.0) : 0) + parallaxTracker.offset.width * 1.3
+        let panY: CGFloat = (animateParallax ? CGFloat(cos(time * 0.16) * 5.0) : 0) + parallaxTracker.offset.height * 1.3
         let zoom: CGFloat = animateParallax ? CGFloat(1.06 + 0.012 * sin(time * 0.14)) : 1.03
 
         if let asciiImage = cache.asciiFrame(for: backgroundType, look: activeLook, time: time) {
@@ -817,6 +911,9 @@ private struct CanvasAtmosphericLayer: View {
     let hotspots: [ASCIIHotspot]
     let look: ASCIIBackgroundLook
     let enableASCIIAlive: Bool
+    let strikeTimestamp: TimeInterval
+    let strikeIntensity: Double
+    let mood: ASCIIBackgroundMood
     let time: TimeInterval
 
     var body: some View {
@@ -826,9 +923,28 @@ private struct CanvasAtmosphericLayer: View {
                 drawLivingASCIIHotspots(in: &context, size: canvasSize, time: time)
                 drawCRTScanSweep(in: &context, size: canvasSize, time: time)
             }
+            drawCombatShockwave(in: &context, size: canvasSize, time: time)
             drawParticles(in: &context, size: canvasSize, time: time)
         }
         .ignoresSafeArea()
+    }
+
+    private func drawCombatShockwave(in context: inout GraphicsContext, size: CGSize, time: TimeInterval) {
+        let strikeAge = time - strikeTimestamp
+        if strikeTimestamp > 0, strikeAge >= 0, strikeAge < 0.48 {
+            let p = CGFloat(strikeAge / 0.48)
+            let maxR = max(size.width, size.height) * 0.72
+            let radius = 36 + maxR * p
+            let center = CGPoint(x: size.width * 0.5, y: size.height * 0.42)
+            let ringRect = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
+            let ringAlpha = Double(1.0 - p) * 0.34 * min(1.5, strikeIntensity)
+            let ringColor: Color = mood == .victory ? Theme.kingdomGoldBright : Theme.warning
+            context.stroke(Path(ellipseIn: ringRect), with: .color(ringColor.opacity(ringAlpha)), lineWidth: 2.2)
+        }
+        if mood == .lowHealth {
+            let dangerAlpha = 0.06 + 0.04 * (0.5 + 0.5 * sin(time * 3.8))
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Theme.danger.opacity(dangerAlpha)))
+        }
     }
 
     private func drawLivingASCIIHotspots(in context: inout GraphicsContext, size: CGSize, time: TimeInterval) {

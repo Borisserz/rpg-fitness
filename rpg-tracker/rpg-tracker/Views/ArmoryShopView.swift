@@ -573,13 +573,27 @@ private struct ShopItemRow: View {
                     HStack(spacing: 10) {
                         if !isOwned {
                             let missingGold = max(0, item.cost - (FirebaseService.shared.currentCharacter?.gold ?? 0))
-                            ActionButton(
-                                label: canAfford ? "BUY  \(item.cost)g" : "NEED \(missingGold)g MORE",
-                                icon: canAfford ? "cart.fill" : "lock.fill",
-                                color: canAfford ? Theme.kingdomGoldBright : Color.gray,
-                                textColor: canAfford ? Color(hex: "1B1206") : Theme.textMuted,
-                                enabled: canAfford
-                            ) { onAction(.buy) }
+                            if canAfford && item.rarity.sortRank >= 2 {
+                                HoldToConfirmButton(
+                                    title: "HOLD TO BUY · \(item.cost)g",
+                                    holdingTitle: "FORGING GEAR...",
+                                    icon: "hammer.fill",
+                                    accentColor: Theme.kingdomGoldBright,
+                                    textColor: Theme.kingdomGoldBright,
+                                    holdDuration: 0.75,
+                                    biome: .royalKingdom
+                                ) {
+                                    onAction(.buy)
+                                }
+                            } else {
+                                ActionButton(
+                                    label: canAfford ? "BUY  \(item.cost)g" : "NEED \(missingGold)g MORE",
+                                    icon: canAfford ? "cart.fill" : "lock.fill",
+                                    color: canAfford ? Theme.kingdomGoldBright : Color.gray,
+                                    textColor: canAfford ? Color(hex: "1B1206") : Theme.textMuted,
+                                    enabled: canAfford
+                                ) { onAction(.buy) }
+                            }
                         } else if isEquipped {
                             ActionButton(
                                 label: "UNEQUIP",
@@ -684,13 +698,18 @@ private struct ActionButton: View {
                 Text(LocalizedStringKey(label))
                     .font(.system(size: 12, weight: .black, design: .monospaced))
             }
-            .foregroundStyle(enabled ? textColor : Theme.textMuted)
             .frame(maxWidth: .infinity)
-            .frame(minHeight: 44)
-            .background(enabled ? color : Color.gray.opacity(0.16))
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .disabled(!enabled)
-        .buttonStyle(TactileButtonStyle())
+        .buttonStyle(
+            TactileCapButtonStyle(
+                fill: color,
+                lipColor: color.opacity(0.45),
+                textColor: textColor,
+                cornerRadius: 12,
+                biome: .royalKingdom,
+                verticalPadding: 11
+            )
+        )
     }
 }

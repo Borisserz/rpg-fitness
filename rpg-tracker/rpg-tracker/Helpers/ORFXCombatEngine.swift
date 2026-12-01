@@ -419,6 +419,7 @@ final class ORFXStrikeFeed: ObservableObject {
     }
 
     func fire(_ strike: ORFXCombatStrike) {
+        ASCIIBackgroundEventBus.shared.triggerStrike(intensity: strike.isCritical ? 1.4 : 1.0)
         strikes.append(strike)
         // Cap concurrent sprite instances to preserve frame budget on rapid combos
         if strikes.count > 8 {

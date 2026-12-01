@@ -3,7 +3,16 @@ import SwiftUI
 struct TrainingSelectionView: View {
     @ObservedObject var firebaseService = FirebaseService.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("training_rep_goal") private var targetRepsGoal: Int = 20
     @State private var selectedClassForTraining: CharacterClass? = nil
+
+    private var safeGoal: Int {
+        min(50, max(10, targetRepsGoal))
+    }
+
+    private var activeHeroClass: CharacterClass {
+        firebaseService.currentCharacter?.selectedClass ?? .archer
+    }
 
     var body: some View {
         ZStack {
@@ -58,6 +67,67 @@ struct TrainingSelectionView: View {
 
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 14) {
+                        // Tactile Detent Dial for Target Reps + Quick Launch
+                        HStack(spacing: 14) {
+                            RPGDetentKnob(
+                                value: $targetRepsGoal,
+                                range: 10...50,
+                                step: 5,
+                                accentColor: activeHeroClass.themeColor,
+                                size: 54,
+                                accessibilityLabel: "Session Rep Target"
+                            )
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("SESSION TARGET")
+                                    .font(.system(size: 10, weight: .black, design: .monospaced))
+                                    .foregroundStyle(Theme.textMuted)
+                                    .tracking(1.2)
+
+                                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                    Text("\(safeGoal)")
+                                        .font(.system(size: 26, weight: .heavy, design: .rounded))
+                                        .foregroundStyle(Theme.textPrimary)
+                                        .monospacedDigit()
+                                        .contentTransition(.numericText())
+                                    Text("REPS")
+                                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                        .foregroundStyle(activeHeroClass.themeColor)
+                                }
+
+                                Text("+\(safeGoal * 6) XP · +\(Int(Double(safeGoal) * 1.5)) G")
+                                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(Theme.kingdomGoldBright)
+                                    .monospacedDigit()
+                                    .contentTransition(.numericText())
+                            }
+
+                            Spacer()
+
+                            Button {
+                                HapticManager.medium()
+                                selectedClassForTraining = activeHeroClass
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: activeHeroClass.iconName)
+                                    Text("GO")
+                                }
+                            }
+                            .buttonStyle(
+                                TactileCapButtonStyle(
+                                    fill: activeHeroClass.themeColor,
+                                    lipColor: activeHeroClass.themeColor.opacity(0.45),
+                                    textColor: activeHeroClass.contrastingForeground,
+                                    cornerRadius: 12,
+                                    biome: .tavernMoss,
+                                    verticalPadding: 11
+                                )
+                            )
+                        }
+                        .padding(12)
+                        .tavernCard(cornerRadius: 18, padding: 0, accentColor: activeHeroClass.themeColor, showMoss: false)
+                        .uberEntrance(index: 1)
+
                         ForEach(Array(CharacterClass.allCases.enumerated()), id: \.element.id) { idx, charClass in
                             let isPrimary = firebaseService.currentCharacter?.selectedClass == charClass
                             ExerciseCard(
@@ -67,7 +137,7 @@ struct TrainingSelectionView: View {
                                 HapticManager.medium()
                                 selectedClassForTraining = charClass
                             }
-                            .uberEntrance(index: idx + 1)
+                            .uberEntrance(index: idx + 2)
                             .uberScrollDepth()
                         }
 

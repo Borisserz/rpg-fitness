@@ -16,12 +16,8 @@ struct TrainingSelectionView: View {
 
     var body: some View {
         ZStack {
-            AnimatedBackgroundView(
-                backgroundType: .trainingRuins,
-                isAnimated: selectedClassForTraining == nil
-            )
-            .ignoresSafeArea()
-
+            // MainHubView already renders AnimatedBackgroundView(.trainingRuins) behind this tab;
+            // avoiding a nested animated backdrop prevents double 12fps + CoreMotion overhead.
             VStack(spacing: 0) {
                 // Header
                 HStack(alignment: .center) {

@@ -18,6 +18,12 @@
             "state": "new",
             "value": "%1$@ %2$@"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ %2$@"
+          }
         }
       }
     },
@@ -92,7 +98,26 @@
         }
       }
     },
-    "%@ portrait": {},
+    "%@ portrait": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Портрет %@"
+          }
+        }
+      }
+    },
+    "%@ unequipped": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Снято: %@"
+          }
+        }
+      }
+    },
     "%@ wants you on their team!": {
       "localizations": {
         "ru": {
@@ -108,6 +133,12 @@
         "en": {
           "stringUnit": {
             "state": "new",
+            "value": "%1$@ · %2$@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
             "value": "%1$@ · %2$@"
           }
         }
@@ -130,6 +161,12 @@
             "state": "new",
             "value": "%1$@ • Lvl %2$lld %3$@"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ • Ур. %2$lld %3$@"
+          }
         }
       }
     },
@@ -138,6 +175,12 @@
         "en": {
           "stringUnit": {
             "state": "new",
+            "value": "%1$@%2$lld"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
             "value": "%1$@%2$lld"
           }
         }
@@ -150,15 +193,36 @@
             "state": "new",
             "value": "%1$@, %2$@"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, %2$@"
+          }
         }
       }
     },
-    "%lld": {},
+    "%lld": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld"
+          }
+        }
+      }
+    },
     "%lld / %lld": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "new",
+            "value": "%1$lld / %2$lld"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
             "value": "%1$lld / %2$lld"
           }
         }
@@ -169,6 +233,12 @@
         "en": {
           "stringUnit": {
             "state": "new",
+            "value": "%1$lld / %2$lld (%3$lld%%)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
             "value": "%1$lld / %2$lld (%3$lld%%)"
           }
         }
@@ -190,6 +260,12 @@
           "stringUnit": {
             "state": "new",
             "value": "%1$lld / %2$lld Reps"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld / %2$lld повт."
           }
         }
       }
@@ -221,10 +297,25 @@
             "state": "new",
             "value": "%1$lld FRIEND REQUEST%2$@"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ЗАПРОСОВ В ДРУЗЬЯ: %1$lld"
+          }
         }
       }
     },
-    "%lld GOLD": {},
+    "%lld GOLD": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld ЗОЛ."
+          }
+        }
+      }
+    },
     "%lld HP": {
       "localizations": {
         "ru": {
@@ -322,6 +413,12 @@
             "state": "new",
             "value": "%1$lld request%2$@"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запросов: %1$lld"
+          }
         }
       }
     },
@@ -330,6 +427,12 @@
         "en": {
           "stringUnit": {
             "state": "new",
+            "value": "%1$lld/%2$lld"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
             "value": "%1$lld/%2$lld"
           }
         }
@@ -345,7 +448,16 @@
         }
       }
     },
-    "%lld/150": {},
+    "%lld/150": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld/150"
+          }
+        }
+      }
+    },
     "%lldd": {
       "localizations": {
         "ru": {
@@ -366,8 +478,26 @@
         }
       }
     },
-    "%llds": {},
-    "+%lld": {},
+    "%llds": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lldс"
+          }
+        }
+      }
+    },
+    "+%lld": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+%lld"
+          }
+        }
+      }
+    },
     "+%lld DEF": {
       "localizations": {
         "ru": {
@@ -523,8 +653,26 @@
         }
       }
     },
-    "-%lld": {},
-    "0d": {},
+    "-%lld": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "-%lld"
+          }
+        }
+      }
+    },
+    "0d": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0д"
+          }
+        }
+      }
+    },
     "1 SP → +1 STAT": {
       "localizations": {
         "ru": {
@@ -755,7 +903,16 @@
         }
       }
     },
-    ">": {},
+    ">": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ">"
+          }
+        }
+      }
+    },
     "A basic iron blade used by city guards and low-level adventurers.": {
       "extractionState": "stale",
       "localizations": {
@@ -1284,7 +1441,16 @@
         }
       }
     },
-    "ASCII BACKDROP (ASCII MAGIC)": {},
+    "ASCII BACKDROP (ASCII MAGIC)": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ASCII-ФОН (ASCII MAGIC)"
+          }
+        }
+      }
+    },
     "ATK PWR": {
       "localizations": {
         "ru": {
@@ -1378,7 +1544,16 @@
         }
       }
     },
-    "Add %@.html under Legal/ in the app bundle.": {},
+    "Add %@.html under Legal/ in the app bundle.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавьте %@.html в папку Legal/ бандла приложения."
+          }
+        }
+      }
+    },
     "Add friends first from the Friends tab.": {
       "localizations": {
         "ru": {
@@ -1818,7 +1993,16 @@
         }
       }
     },
-    "BATTLE! (%lld/3)": {},
+    "BATTLE! (%lld/3)": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В БОЙ! (%lld/3)"
+          }
+        }
+      }
+    },
     "BEGIN DUNGEON RUN": {
       "localizations": {
         "ru": {
@@ -1940,6 +2124,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "БОТ ЧЕРЕЗ %lldС"
+          }
+        }
+      }
+    },
+    "BUY %lldg": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "КУПИТЬ %lldз"
           }
         }
       }
@@ -2580,6 +2774,16 @@
         }
       }
     },
+    "COMBAT SOUND FX": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ЗВУКИ БОЯ"
+          }
+        }
+      }
+    },
     "COMMON": {
       "extractionState": "stale",
       "localizations": {
@@ -2946,6 +3150,16 @@
         }
       }
     },
+    "Choose your combat class and exercise for this 60-second Arena duel. Clean AI-tracked reps power your attacks!": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите боевой класс и упражнение для 60-секундной дуэли на Арене. Чистые повторы с ИИ-трекингом усиливают ваши атаки!"
+          }
+        }
+      }
+    },
     "Chronos Mage Robe": {
       "extractionState": "stale",
       "localizations": {
@@ -2984,6 +3198,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Опыт класса"
+          }
+        }
+      }
+    },
+    "Class changed to %@!": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Класс изменён: %@!"
           }
         }
       }
@@ -3274,6 +3498,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Космическая печать"
+          }
+        }
+      }
+    },
+    "Couldn't equip. Try again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось надеть. Попробуйте снова."
+          }
+        }
+      }
+    },
+    "Couldn't unequip. Try again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось снять. Попробуйте снова."
           }
         }
       }
@@ -3782,7 +4026,16 @@
         }
       }
     },
-    "Document unavailable": {},
+    "Document unavailable": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Документ недоступен"
+          }
+        }
+      }
+    },
     "Dots": {
       "localizations": {
         "ru": {
@@ -4267,6 +4520,16 @@
         }
       }
     },
+    "Enable ORFX strike & impact sound effects": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включить звуковые эффекты ударов ORFX"
+          }
+        }
+      }
+    },
     "Enable Steps, Active Energy, and Workouts in Apple Health Settings to earn rewards.": {
       "localizations": {
         "ru": {
@@ -4434,6 +4697,16 @@
         }
       }
     },
+    "Equipped %@!": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Надето: %@!"
+          }
+        }
+      }
+    },
     "Error": {
       "localizations": {
         "ru": {
@@ -4485,8 +4758,26 @@
         }
       }
     },
-    "Exiting now ends this session immediately.": {},
-    "FIGHT SOLO 🤖": {},
+    "Exiting now ends this session immediately.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выход сейчас немедленно завершит текущую тренировку."
+          }
+        }
+      }
+    },
+    "FIGHT SOLO 🤖": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В БОЙ СОЛО 🤖"
+          }
+        }
+      }
+    },
     "FIGHT!": {
       "localizations": {
         "ru": {
@@ -5312,6 +5603,16 @@
         }
       }
     },
+    "HOLD TO BUY · %lldg": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "УДЕРЖИВАЙ · %lldз"
+          }
+        }
+      }
+    },
     "HOME": {
       "extractionState": "stale",
       "localizations": {
@@ -5697,7 +5998,16 @@
         }
       }
     },
-    "ID: %@": {},
+    "ID: %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID: %@"
+          }
+        }
+      }
+    },
     "INCOMING STRIKE": {
       "localizations": {
         "ru": {
@@ -5791,7 +6101,16 @@
         }
       }
     },
-    "INVITED ✓": {},
+    "INVITED ✓": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ПРИГЛАШЁН ✓"
+          }
+        }
+      }
+    },
     "ISLAND CONQUERED": {
       "extractionState": "stale",
       "localizations": {
@@ -5997,7 +6316,16 @@
         }
       }
     },
-    "JOINED ✓": {},
+    "JOINED ✓": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В КОМАНДЕ ✓"
+          }
+        }
+      }
+    },
     "Join Team!": {
       "localizations": {
         "ru": {
@@ -6732,6 +7060,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "ПРИРОДА"
+          }
+        }
+      }
+    },
+    "NEED %lldg MORE": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "НУЖНО ЕЩЁ %lldз"
           }
         }
       }
@@ -7588,6 +7926,26 @@
         }
       }
     },
+    "Purchase failed. Try again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось купить. Попробуйте снова."
+          }
+        }
+      }
+    },
+    "Purchased %@!": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Куплено: %@!"
+          }
+        }
+      }
+    },
     "Push Master": {
       "extractionState": "stale",
       "localizations": {
@@ -8046,7 +8404,16 @@
         }
       }
     },
-    "Remove %@?": {},
+    "Remove %@?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить %@?"
+          }
+        }
+      }
+    },
     "Remove Friend": {
       "localizations": {
         "ru": {
@@ -8085,6 +8452,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Повт.: %lld"
+          }
+        }
+      }
+    },
+    "Requires %@ class": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Требуется класс: %@"
           }
         }
       }
@@ -9394,6 +9771,16 @@
         }
       }
     },
+    "Switched to %@!": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выбран класс: %@!"
+          }
+        }
+      }
+    },
     "Swordsman": {
       "extractionState": "stale",
       "localizations": {
@@ -9421,6 +9808,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Синхронизировать Apple Health"
+          }
+        }
+      }
+    },
+    "Synced %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Синхр. %@"
           }
         }
       }
@@ -10957,7 +11354,16 @@
         }
       }
     },
-    "You completed %lld reps. Save XP and Gold before leaving?": {},
+    "You completed %lld reps. Save XP and Gold before leaving?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вы выполнили %lld повт. Сохранить опыт и золото перед выходом?"
+          }
+        }
+      }
+    },
     "You defeated the defender of Stage %lld and advanced on the adventure map.": {
       "localizations": {
         "ru": {
@@ -11060,7 +11466,16 @@
         }
       }
     },
-    "·": {},
+    "·": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "·"
+          }
+        }
+      }
+    },
     "Русский": {
       "localizations": {
         "ru": {
@@ -11071,10 +11486,46 @@
         }
       }
     },
-    "•": {},
-    "🍻": {},
-    "💤": {},
-    "🔥": {}
+    "•": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "•"
+          }
+        }
+      }
+    },
+    "🍻": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "🍻"
+          }
+        }
+      }
+    },
+    "💤": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "💤"
+          }
+        }
+      }
+    },
+    "🔥": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "🔥"
+          }
+        }
+      }
+    }
   },
   "version": "1.0"
 }

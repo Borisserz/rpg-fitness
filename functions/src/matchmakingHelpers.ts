@@ -63,3 +63,28 @@ export function requireMyTicketId(myTicketId: unknown, opponentTicketId: unknown
   }
   return { ok: true, myTicketId, opponentTicketId };
 }
+
+/**
+ * Validates that two matchmaking tickets can legally pair in `matchWithOpponent`:
+ * - both must be `searchingOpponent`
+ * - caller must own `myTicket` and cannot match against themselves
+ * - `teamType` must match when both tickets declare one (prevents 1v1 vs 3v3 mismatch)
+ */
+export function canMatchTickets(
+  myTicket: { status?: unknown; uid?: unknown; teamType?: unknown } | null | undefined,
+  oppTicket: { status?: unknown; uid?: unknown; teamType?: unknown } | null | undefined,
+  callerUid: string
+): { ok: boolean; reason?: string } {
+  if (!myTicket || !oppTicket) return { ok: false, reason: "missing_ticket" };
+  if (myTicket.status !== "searchingOpponent" || oppTicket.status !== "searchingOpponent") {
+    return { ok: false, reason: "not_searching" };
+  }
+  if (myTicket.uid !== callerUid) return { ok: false, reason: "not_ticket_owner" };
+  if (typeof oppTicket.uid !== "string" || !oppTicket.uid || oppTicket.uid === callerUid) {
+    return { ok: false, reason: "self_match" };
+  }
+  if (myTicket.teamType && oppTicket.teamType && myTicket.teamType !== oppTicket.teamType) {
+    return { ok: false, reason: "team_type_mismatch" };
+  }
+  return { ok: true };
+}

@@ -194,10 +194,22 @@ struct UbernaturalPulseBeacon: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .onAppear {
-            guard shouldAnimate else { return }
-            withAnimation(UbernaturalMotion.expoOut(duration: 1.7).repeatForever(autoreverses: false)) {
-                pulsing = true
+            restartPulse()
+        }
+        .onChange(of: shouldAnimate) { _, active in
+            if active {
+                restartPulse()
+            } else {
+                pulsing = false
             }
+        }
+    }
+
+    private func restartPulse() {
+        pulsing = false
+        guard shouldAnimate else { return }
+        withAnimation(UbernaturalMotion.expoOut(duration: 1.7).repeatForever(autoreverses: false)) {
+            pulsing = true
         }
     }
 }

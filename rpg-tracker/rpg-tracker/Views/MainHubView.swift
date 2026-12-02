@@ -26,22 +26,31 @@ struct MainHubView: View {
         )
     }
 
+    private var shouldAnimateBackground: Bool {
+        !hideBottomNavBar
+            && !showDungeonRun
+            && !showProfile
+            && !showFriends
+            && !showNotifications
+            && !showClassSelection
+    }
+
     var body: some View {
         NavigationStack {
             ZStack {
                 switch currentTab {
                 case 0:
-                    AnimatedBackgroundView(backgroundType: .tavern, isAnimated: !hideBottomNavBar)
+                    AnimatedBackgroundView(backgroundType: .tavern, isAnimated: shouldAnimateBackground)
                 case 1:
-                    AnimatedBackgroundView(backgroundType: .trainingRuins, isAnimated: !hideBottomNavBar)
+                    AnimatedBackgroundView(backgroundType: .trainingRuins, isAnimated: shouldAnimateBackground)
                 case 2:
-                    AnimatedBackgroundView(backgroundType: .arena, isAnimated: !hideBottomNavBar)
+                    AnimatedBackgroundView(backgroundType: .arena, isAnimated: shouldAnimateBackground)
                 case 3:
-                    AnimatedBackgroundView(backgroundType: .clanHall, isAnimated: !hideBottomNavBar)
+                    AnimatedBackgroundView(backgroundType: .clanHall, isAnimated: shouldAnimateBackground)
                 case 4:
-                    AnimatedBackgroundView(backgroundType: .mountain, isAnimated: !hideBottomNavBar)
+                    AnimatedBackgroundView(backgroundType: .mountain, isAnimated: shouldAnimateBackground)
                 default:
-                    AnimatedBackgroundView(backgroundType: .general, isAnimated: !hideBottomNavBar)
+                    AnimatedBackgroundView(backgroundType: .general, isAnimated: shouldAnimateBackground)
                 }
 
                 if firebaseService.currentCharacter == nil {
@@ -1132,7 +1141,7 @@ private struct HomeHealthSyncStrip: View {
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .short
         formatter.locale = AppLanguageManager.shared.currentLocale
-        return "Synced \(formatter.localizedString(for: date, relativeTo: Date()))"
+        return AppLanguageManager.shared.localizedFormat("Synced %@", formatter.localizedString(for: date, relativeTo: Date()))
     }
 
     var body: some View {
@@ -1620,7 +1629,7 @@ struct ClassSwitcherPanel: View {
                         guard let char = firebaseService.currentCharacter else { return }
                         if char.selectedClass != charClass {
                             HapticManager.selection()
-                            let msg = "Switched to \(charClass.rawValue)!"
+                            let msg = AppLanguageManager.shared.localizedFormat("Switched to %@!", AppLanguageManager.shared.localized(charClass.rawValue))
                             withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
                                 firebaseService.switchPrimaryClass(charClass)
                                 toastMessage = msg

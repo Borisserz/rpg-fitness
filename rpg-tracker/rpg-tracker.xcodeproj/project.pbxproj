@@ -21,7 +21,6 @@
 		AC7766A62FE736EE0067B7D3 /* GoogleSignInSwift in Frameworks */ = {isa = PBXBuildFile; productRef = 8EB1AEBA9744F78D8CB919FC /* GoogleSignInSwift */; };
 		AC7769E92FE73D970067B7D3 /* FirebaseFunctions in Frameworks */ = {isa = PBXBuildFile; productRef = AC7769E82FE73D970067B7D3 /* FirebaseFunctions */; };
 		B1WIDGET001PRIV0000000001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B1WIDGET001PRIV0000000002 /* PrivacyInfo.xcprivacy */; };
-		B1WIDGET001SHARED0000000001 /* WidgetSharedData.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1WIDGET001SHARED0000000002 /* WidgetSharedData.swift */; };
 		F8C4E889E7C344B7086CCE31 /* LiveActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64891D2319AF89FD8223E730 /* LiveActivityAttributes.swift */; };
 /* End PBXBuildFile section */
 
@@ -64,7 +63,6 @@
 		A1B2C3D4E5F60718293A4B5D /* SharedWidgetStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SharedWidgetStore.swift; path = "rpg-tracker/Models/SharedWidgetStore.swift"; sourceTree = "<group>"; };
 		B1WIDGET001ENTIT0000000003 /* FitRPGWidget.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; name = FitRPGWidget.entitlements; path = FitRPGWidget/FitRPGWidget.entitlements; sourceTree = "<group>"; };
 		B1WIDGET001PRIV0000000002 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xml; name = PrivacyInfo.xcprivacy; path = FitRPGWidget/PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
-		B1WIDGET001SHARED0000000002 /* WidgetSharedData.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WidgetSharedData.swift; path = FitRPGWidget/WidgetSharedData.swift; sourceTree = "<group>"; };
 		E17EF1D2C58DAEDDB74FBADD /* FitRPGWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = FitRPGWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		T00100000000000000000002 /* rpg-trackerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "rpg-trackerTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -149,7 +147,6 @@
 			isa = PBXGroup;
 			children = (
 				6449F96403895101857D41DF /* FitRPGWidget.swift */,
-				B1WIDGET001SHARED0000000002 /* WidgetSharedData.swift */,
 				64891D2319AF89FD8223E730 /* LiveActivityAttributes.swift */,
 				A1B2C3D4E5F60718293A4B5D /* SharedWidgetStore.swift */,
 				B1WIDGET001ENTIT0000000003 /* FitRPGWidget.entitlements */,
@@ -359,7 +356,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				8E806396EF342D6A3044CC3D /* FitRPGWidget.swift in Sources */,
-				B1WIDGET001SHARED0000000001 /* WidgetSharedData.swift in Sources */,
 				F8C4E889E7C344B7086CCE31 /* LiveActivityAttributes.swift in Sources */,
 				A1B2C3D4E5F60718293A4B5C /* SharedWidgetStore.swift in Sources */,
 			);

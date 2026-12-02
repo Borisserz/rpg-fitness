@@ -67,4 +67,10 @@ final class AppLanguageManager: ObservableObject {
         }
         return NSLocalizedString(key, comment: "")
     }
+
+    /// Formats a localized template string using the active in-app locale.
+    func localizedFormat(_ key: String, _ args: CVarArg...) -> String {
+        let format = localized(key)
+        return String(format: format, locale: currentLocale, arguments: args)
+    }
 }

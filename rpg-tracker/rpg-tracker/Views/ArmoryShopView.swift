@@ -105,21 +105,21 @@ struct ArmoryShopView: View {
                 inFlightItemId = nil
                 if ok {
                     HapticManager.success()
-                    showToast("Purchased \(item.name)!", success: true)
+                    showToast(AppLanguageManager.shared.localizedFormat("Purchased %@!", AppLanguageManager.shared.localized(item.name)), success: true)
                     // Server purchaseItem CF already auto-equips empty class-compatible slots.
                     if canAutoEquip && slotIsEmpty {
                         DailyQuestProgressStore.record(.equipItem)
                     }
                 } else {
                     HapticManager.warning()
-                    showToast(message ?? "Purchase failed. Try again.", success: false)
+                    showToast(message ?? AppLanguageManager.shared.localized("Purchase failed. Try again."), success: false)
                 }
             }
 
         case .equip:
             if let restricted = item.classRestriction, restricted != char.selectedClass {
                 HapticManager.warning()
-                showToast("Requires \(restricted.rawValue) class", success: false)
+                showToast(AppLanguageManager.shared.localizedFormat("Requires %@ class", AppLanguageManager.shared.localized(restricted.rawValue)), success: false)
                 return
             }
             inFlightItemId = item.id
@@ -128,10 +128,10 @@ struct ArmoryShopView: View {
                 if ok {
                     // FirebaseService.equipItem already records DailyQuestProgressStore.record(.equipItem).
                     HapticManager.medium()
-                    showToast("Equipped \(item.name)!", success: true)
+                    showToast(AppLanguageManager.shared.localizedFormat("Equipped %@!", AppLanguageManager.shared.localized(item.name)), success: true)
                 } else {
                     HapticManager.warning()
-                    showToast(message ?? "Couldn't equip. Try again.", success: false)
+                    showToast(message ?? AppLanguageManager.shared.localized("Couldn't equip. Try again."), success: false)
                 }
             }
 
@@ -141,10 +141,10 @@ struct ArmoryShopView: View {
                 inFlightItemId = nil
                 if ok {
                     HapticManager.selection()
-                    showToast("\(item.name) unequipped", success: true)
+                    showToast(AppLanguageManager.shared.localizedFormat("%@ unequipped", AppLanguageManager.shared.localized(item.name)), success: true)
                 } else {
                     HapticManager.warning()
-                    showToast(message ?? "Couldn't unequip. Try again.", success: false)
+                    showToast(message ?? AppLanguageManager.shared.localized("Couldn't unequip. Try again."), success: false)
                 }
             }
         }
@@ -587,9 +587,13 @@ private struct ShopItemRow: View {
                     HStack(spacing: 10) {
                         if !isOwned {
                             let missingGold = max(0, item.cost - (FirebaseService.shared.currentCharacter?.gold ?? 0))
+                            let buyLabel = canAfford
+                                ? AppLanguageManager.shared.localizedFormat("BUY %lldg", item.cost)
+                                : AppLanguageManager.shared.localizedFormat("NEED %lldg MORE", missingGold)
+                            let holdBuyLabel = AppLanguageManager.shared.localizedFormat("HOLD TO BUY · %lldg", item.cost)
                             if canAfford && item.rarity.sortRank >= 2 {
                                 HoldToConfirmButton(
-                                    title: isBusy ? "PROCESSING..." : "HOLD TO BUY · \(item.cost)g",
+                                    title: isBusy ? "PROCESSING..." : holdBuyLabel,
                                     holdingTitle: "FORGING GEAR...",
                                     icon: "hammer.fill",
                                     accentColor: Theme.kingdomGoldBright,
@@ -602,7 +606,7 @@ private struct ShopItemRow: View {
                                 }
                             } else {
                                 ActionButton(
-                                    label: isBusy ? "PROCESSING..." : (canAfford ? "BUY  \(item.cost)g" : "NEED \(missingGold)g MORE"),
+                                    label: isBusy ? "PROCESSING..." : buyLabel,
                                     icon: canAfford ? "cart.fill" : "lock.fill",
                                     color: canAfford ? Theme.kingdomGoldBright : Color.gray,
                                     textColor: canAfford ? Color(hex: "1B1206") : Theme.textMuted,

@@ -971,6 +971,7 @@ struct CombatArenaView: View {
     @State private var shakeTrigger: Int = 0
     @State private var combatLogCount: Int = 0
     @State private var damageNumbers: [FloatingDamage] = []
+    @State private var arenaViewportSize: CGSize = CGSize(width: 390, height: 844)
     @State private var countdownValue: Int = 3
     @State private var showCountdown: Bool = true
     @State private var countdownScale: CGFloat = 1.0
@@ -1188,12 +1189,6 @@ struct CombatArenaView: View {
 
                             Spacer(minLength: 8)
                         }
-
-                        ZStack {
-                            ForEach(damageNumbers) { dmg in
-                                DamageNumberView(damage: dmg)
-                            }
-                        }
                     }
                     .frame(height: geo.size.height * 0.48)
 
@@ -1336,12 +1331,19 @@ struct CombatArenaView: View {
         }
         .ignoresSafeArea(edges: .top)
         .overlay {
-            ZStack {
-                ForEach(damageNumbers) { dmg in
-                    DamageNumberView(damage: dmg)
+            GeometryReader { overlayGeo in
+                ZStack {
+                    ForEach(damageNumbers) { dmg in
+                        DamageNumberView(damage: dmg)
+                    }
+                    ORFXCombatOverlay(strikes: vfxFeed.strikes)
                 }
-                ORFXCombatOverlay(strikes: vfxFeed.strikes)
+                .onAppear { arenaViewportSize = overlayGeo.size }
+                .onChange(of: overlayGeo.size) { _, newSize in
+                    arenaViewportSize = newSize
+                }
             }
+            .allowsHitTesting(false)
         }
         .onChange(of: battle.combatLog.count) { _, newCount in
             if newCount > combatLogCount {
@@ -1557,14 +1559,17 @@ struct CombatArenaView: View {
     }
 
     private func spawnDamageNumber(amount: Int, isCritical: Bool, isPlayerTarget: Bool) {
-        let xOff: CGFloat = isPlayerTarget ? -70 : 70
-        let yPos: CGFloat = isPlayerTarget ? 380 : 220
+        let w = max(320, arenaViewportSize.width)
+        let h = max(568, arenaViewportSize.height)
+        let horizontalSpread = min(110, w * 0.22)
+        let xOff: CGFloat = isPlayerTarget ? -horizontalSpread : horizontalSpread
+        let yPos: CGFloat = isPlayerTarget ? h * 0.40 : h * 0.23
 
         let damage = FloatingDamage(
             amount: amount,
             isCritical: isCritical,
             isPlayer: !isPlayerTarget,
-            position: CGPoint(x: 190 + xOff + CGFloat.random(in: -18...18), y: yPos + CGFloat.random(in: -16...16))
+            position: CGPoint(x: (w * 0.5) + xOff + CGFloat.random(in: -18...18), y: yPos + CGFloat.random(in: -16...16))
         )
         damageNumbers.append(damage)
 
@@ -3150,7 +3155,7 @@ struct MatchmakingClassPickerSheet: View {
     
     var body: some View {
         ZStack {
-            AnimatedBackgroundView(backgroundType: .arena)
+            AnimatedBackgroundView(backgroundType: .arena, isAnimated: false)
             
             VStack(spacing: 20) {
                 // Header
@@ -3167,7 +3172,7 @@ struct MatchmakingClassPickerSheet: View {
                         .foregroundColor(Theme.textPrimary)
                 }
                 
-                Text("Matchmaking will pair you with opponents performing the SAME exercise type to ensure absolute fairness.")
+                Text("Choose your combat class and exercise for this 60-second Arena duel. Clean AI-tracked reps power your attacks!")
                     .font(.caption2)
                     .foregroundColor(Theme.textSecondary)
                     .multilineTextAlignment(.center)

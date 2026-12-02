@@ -35,6 +35,7 @@ struct PlayerProfileView: View {
 
     @AppStorage("rpg_ascii_bg_mode_v4") private var asciiModeRaw: String = ASCIIBackgroundMode.hybrid.rawValue
     @AppStorage("rpg_ascii_bg_look_v4") private var asciiLookRaw: String = ASCIIBackgroundLook.ascii.rawValue
+    @AppStorage("orfxAudioEnabled") private var orfxAudioEnabled: Bool = true
 
     init(character: Character) {
         // Direct observation of FirebaseService handles reactivity; signature kept for compatibility.
@@ -431,7 +432,7 @@ struct PlayerProfileView: View {
                                     guard let char = firebaseService.currentCharacter else { return }
                                     if char.selectedClass != charClass {
                                         HapticManager.selection()
-                                        let msg = "Class changed to \(charClass.rawValue)!"
+                                        let msg = AppLanguageManager.shared.localizedFormat("Class changed to %@!", AppLanguageManager.shared.localized(charClass.rawValue))
                                         withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
                                             firebaseService.switchPrimaryClass(charClass)
                                             profileToastMessage = msg
@@ -567,6 +568,38 @@ struct PlayerProfileView: View {
                     }
                     .padding(.horizontal)
                     .uberEntrance(index: 5)
+                    .uberScrollDepth()
+
+                    // Combat Sound FX Toggle (ORFX)
+                    HStack(spacing: 12) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(Theme.kingdomGold.opacity(0.16))
+                                .frame(width: 38, height: 38)
+                            Image(systemName: orfxAudioEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(orfxAudioEnabled ? Theme.kingdomGoldBright : Theme.textMuted)
+                        }
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("COMBAT SOUND FX")
+                                .font(.system(.caption, design: .monospaced).weight(.black))
+                                .foregroundStyle(Theme.textPrimary)
+                                .tracking(0.8)
+                            Text("Enable ORFX strike & impact sound effects")
+                                .font(.system(.caption2, design: .rounded))
+                                .foregroundStyle(Theme.textSecondary)
+                        }
+
+                        Spacer()
+
+                        Toggle("", isOn: $orfxAudioEnabled)
+                            .labelsHidden()
+                            .tint(Theme.kingdomGoldBright)
+                    }
+                    .royalCard(cornerRadius: 16, padding: 12, accentColor: Theme.kingdomGold)
+                    .padding(.horizontal)
+                    .uberEntrance(index: 6)
                     .uberScrollDepth()
 
                     // Achievements

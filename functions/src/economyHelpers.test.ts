@@ -1,6 +1,7 @@
 import {
   allocateStatPointUpdate,
   applyXpToProgression,
+  capTopAttackersMap,
   clampPvERewards,
   computeClanBuffActivation,
   computeClanBuffMultipliers,
@@ -280,5 +281,16 @@ const sNext = computeWorkoutStreakUpdate({ currentStreak: 1, bestStreak: 1, last
 assert(sNext.currentStreak === 2 && sNext.bestStreak === 2, "consecutive UTC day increments streak");
 const sBreak = computeWorkoutStreakUpdate({ currentStreak: 2, bestStreak: 2, lastWorkoutDateMs: day2 }, day5);
 assert(sBreak.currentStreak === 1 && sBreak.bestStreak === 2, "missed day resets streak and keeps bestStreak");
+
+// P2: capTopAttackersMap prevents 1 MiB World Boss doc overflow
+{
+  const many: Record<string, number> = {};
+  for (let i = 1; i <= 75; i++) many[`u_${i}`] = i * 10;
+  const capped = capTopAttackersMap(many, 50);
+  const keys = Object.keys(capped);
+  assert(keys.length === 50, "caps topAttackers to 50 entries");
+  assert(capped["u_75"] === 750 && capped["u_26"] === 260, "keeps top 50 highest damage attackers");
+  assert(!("u_1" in capped) && !("u_25" in capped), "evicts lowest damage attackers beyond cap");
+}
 
 console.log("economyHelpers.test.ts: OK");

@@ -304,4 +304,30 @@ final class FitRPGCoreTests: XCTestCase {
         XCTAssertGreaterThan(bus.lastStrikeTimestamp, 0)
         XCTAssertEqual(bus.strikeIntensity, 2.0, "Strike intensity should clamp at 2.0")
     }
+
+    func testORFXAudioAssetsUseCompressedM4A() throws {
+        let manifestURL = try XCTUnwrap(
+            Bundle(for: FirebaseService.self).url(forResource: "orfx_manifest", withExtension: "json")
+                ?? Bundle.main.url(forResource: "orfx_manifest", withExtension: "json")
+        )
+        let data = try Data(contentsOf: manifestURL)
+        let root = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let effects = try XCTUnwrap(root["effects"] as? [String: [String: Any]])
+        var stems = Set<String>()
+        for (_, spec) in effects {
+            if let routes = spec["audioRoutes"] as? [[String: Any]] {
+                for r in routes {
+                    if let stem = r["wavStem"] as? String, !stem.isEmpty {
+                        stems.insert(stem)
+                    }
+                }
+            }
+        }
+        XCTAssertFalse(stems.isEmpty, "Manifest should declare ORFX audio stems")
+        for stem in stems {
+            let m4a = Bundle.main.url(forResource: stem, withExtension: "m4a")
+                ?? Bundle(for: FirebaseService.self).url(forResource: stem, withExtension: "m4a")
+            XCTAssertNotNil(m4a, "Expected compressed AAC .m4a audio for stem \(stem)")
+        }
+    }
 }

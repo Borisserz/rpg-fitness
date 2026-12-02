@@ -39,6 +39,8 @@ class FirebaseService: ObservableObject {
     private var energyRegenTimer: Timer?
     private var isRegenInFlight: Bool = false
     private var pendingFCMToken: String?
+    private var lastWidgetSignature: String = ""
+    private var lastWidgetReloadAt: Date = .distantPast
     
     /// One energy point every 5 minutes, up to maxEnergy.
     private static let energyRegenInterval: TimeInterval = 300
@@ -297,6 +299,12 @@ class FirebaseService: ObservableObject {
     }
 
     private func writeWidgetSnapshot(from character: Character) {
+        let signature = "\(character.username)|\(character.selectedClass.rawValue)|\(character.level)|\(character.xp)|\(character.gold)|\(character.unwrappedStreak)"
+        let now = Date()
+        guard signature != lastWidgetSignature || now.timeIntervalSince(lastWidgetReloadAt) >= 30 else {
+            return
+        }
+        lastWidgetSignature = signature
         SharedWidgetStore.save(
             WidgetHeroSnapshot(
                 username: character.username,
@@ -306,10 +314,14 @@ class FirebaseService: ObservableObject {
                 nextLevelXP: character.xpForNextLevel,
                 gold: character.gold,
                 streakDays: character.unwrappedStreak,
-                updatedAt: Date()
+                updatedAt: now
             )
         )
-        WidgetCenter.shared.reloadAllTimelines()
+        // Throttle WidgetKit timeline reloads (max once every 15s) to protect the daily iOS refresh budget.
+        if now.timeIntervalSince(lastWidgetReloadAt) >= 15 {
+            lastWidgetReloadAt = now
+            WidgetCenter.shared.reloadAllTimelines()
+        }
     }
     
     func syncClan(_ clan: Clan) {

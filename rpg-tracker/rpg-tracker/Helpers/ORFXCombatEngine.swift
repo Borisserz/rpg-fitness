@@ -337,7 +337,8 @@ final class ORFXAssetStore {
                 let (decoded, cost) = Self.decodeDownscaledFrames(spec: spec)
                 var wavPairs: [(String, Data)] = []
                 for route in spec.audioRoutes {
-                    if let url = Bundle.main.url(forResource: route.wavStem, withExtension: "wav"),
+                    if let url = Bundle.main.url(forResource: route.wavStem, withExtension: "m4a")
+                        ?? Bundle.main.url(forResource: route.wavStem, withExtension: "wav"),
                        let data = try? Data(contentsOf: url) {
                         wavPairs.append((route.wavStem, data))
                     }
@@ -389,7 +390,8 @@ final class ORFXAssetStore {
         let data: Data
         if let cached = wavDataCache.object(forKey: stem as NSString) {
             data = cached as Data
-        } else if let url = Bundle.main.url(forResource: stem, withExtension: "wav"),
+        } else if let url = Bundle.main.url(forResource: stem, withExtension: "m4a")
+                    ?? Bundle.main.url(forResource: stem, withExtension: "wav"),
                   let loaded = try? Data(contentsOf: url) {
             wavDataCache.setObject(loaded as NSData, forKey: stem as NSString, cost: loaded.count)
             data = loaded

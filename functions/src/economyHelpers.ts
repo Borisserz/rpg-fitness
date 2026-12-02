@@ -534,3 +534,29 @@ export function computeWorkoutStreakUpdate(
     lastWorkoutDateMs: nowMs,
   };
 }
+
+/**
+ * Caps `world_bosses/current.topAttackers` to the top N highest-damage players so
+ * the document never grows past Firestore's 1 MiB limit, while full history lives
+ * in `world_bosses/current/attackers/{uid}`.
+ */
+export function capTopAttackersMap(
+  rawMap: Record<string, unknown> | null | undefined,
+  maxEntries = 50
+): Record<string, number> {
+  const entries: Array<[string, number]> = [];
+  if (rawMap && typeof rawMap === "object") {
+    for (const [k, v] of Object.entries(rawMap)) {
+      const dmg = Math.floor(Number(v) || 0);
+      if (k && dmg > 0) {
+        entries.push([k, dmg]);
+      }
+    }
+  }
+  entries.sort((a, b) => b[1] - a[1]);
+  const out: Record<string, number> = {};
+  for (const [k, dmg] of entries.slice(0, Math.max(1, maxEntries))) {
+    out[k] = dmg;
+  }
+  return out;
+}

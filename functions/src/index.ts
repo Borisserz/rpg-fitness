@@ -13,6 +13,7 @@ import {
     ACTIVITY_REWARDS_PER_HOUR,
     allocateStatPointUpdate,
     applyXpToProgression,
+    capTopAttackersMap,
     computeClanBuffActivation,
     computeClanBuffMultipliers,
     computeClanTreasuryDeposit,
@@ -44,6 +45,7 @@ import {
     teamPlayerIds,
 } from "./battleHelpers";
 import {
+    canMatchTickets,
     mergeTeamGuests,
     requireMyTicketId,
 } from "./matchmakingHelpers";
@@ -118,7 +120,19 @@ async function commitUpdatesInChunks(
         for (const op of slice) {
             batch.update(op.ref, op.data);
         }
-        await batch.commit();
+        try {
+            await batch.commit();
+        } catch (batchErr) {
+            // Isolate any deleted/mutated clan doc so one stale entry cannot abort the entire cron batch.
+            console.warn("Batch update failed; falling back to isolated per-doc updates:", batchErr);
+            for (const op of slice) {
+                try {
+                    await op.ref.update(op.data);
+                } catch (docErr) {
+                    console.warn(`Skipping failed update for ${op.ref.path}:`, docErr);
+                }
+            }
+        }
     }
 }
 
@@ -865,12 +879,16 @@ export const attackWorldBoss = fitRpgOnCall(async (data, context) => {
     const correctForm = data.correctForm !== false;
 
     const bossRef = db.collection("world_bosses").doc("current");
+    const attackerRef = bossRef.collection("attackers").doc(uid);
     const userRef = db.collection("users").doc(uid);
     let damage = 0;
 
     await db.runTransaction(async (transaction) => {
-        const bossDoc = await transaction.get(bossRef);
-        const userDoc = await transaction.get(userRef);
+        const [bossDoc, userDoc, attackerDoc] = await Promise.all([
+            transaction.get(bossRef),
+            transaction.get(userRef),
+            transaction.get(attackerRef),
+        ]);
         if (!bossDoc.exists) {
             throw new functions.https.HttpsError("not-found", "World boss not found.");
         }
@@ -919,8 +937,18 @@ export const attackWorldBoss = fitRpgOnCall(async (data, context) => {
         }
 
         const currentHealth = Math.max(0, bossData.currentHealth - damage);
-        const topAttackers = { ...(bossData.topAttackers || {}) };
-        topAttackers[uid] = (topAttackers[uid] || 0) + damage;
+        const bossStartedAtMs = bossData.startedAt?.toMillis
+            ? bossData.startedAt.toMillis()
+            : Number(bossData.startedAt || 0);
+        const attackerData = attackerDoc.exists ? attackerDoc.data() : null;
+        const sameBossCycle = attackerData && Number(attackerData.bossStartedAtMs || 0) === bossStartedAtMs;
+        const prevAttackerDamage = sameBossCycle
+            ? Math.max(0, Math.floor(Number(attackerData?.damage) || 0))
+            : Math.max(0, Math.floor(Number(bossData.topAttackers?.[uid]) || 0));
+        const nextUserDamage = prevAttackerDamage + damage;
+        const rawTopAttackers: Record<string, number> = { ...(bossData.topAttackers || {}) };
+        rawTopAttackers[uid] = nextUserDamage;
+        const topAttackers = capTopAttackersMap(rawTopAttackers, 50);
 
         const bossUpdates: any = {
             currentHealth,
@@ -930,6 +958,17 @@ export const attackWorldBoss = fitRpgOnCall(async (data, context) => {
             bossUpdates.isActive = false;
         }
         transaction.update(bossRef, bossUpdates);
+        transaction.set(
+            attackerRef,
+            {
+                uid,
+                damage: nextUserDamage,
+                bossTemplateId: bossData.bossTemplateId || "",
+                bossStartedAtMs,
+                updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+        );
 
         const nextEnergy = energy - WORLD_BOSS_ATTACK_ENERGY;
         // Reset regen clock when dropping below maxEnergy so stale timestamps cannot refund free energy
@@ -1641,9 +1680,7 @@ export const matchWithOpponent = fitRpgOnCall(async (data, context) => {
         
         const currentOpp = opDoc.data();
         const myTicket = myDoc.data();
-        if (!currentOpp || currentOpp.status !== "searchingOpponent") return;
-        if (!myTicket || myTicket.status !== "searchingOpponent") return;
-        if (myTicket.uid !== uid) return;
+        if (!canMatchTickets(myTicket, currentOpp, uid).ok || !currentOpp || !myTicket) return;
         
         actualOpponentData = currentOpp;
         let candidateBattleId = currentOpp.battleId || myTicket.battleId || randomUUID();

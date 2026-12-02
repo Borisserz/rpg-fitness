@@ -998,9 +998,13 @@ public struct TiltCardModifier: ViewModifier {
                     .degrees(Double(-dragOffset.height / 15)),
                     axis: (x: 1.0, y: 0.0, z: 0.0)
                 )
-                .gesture(
-                    DragGesture(minimumDistance: 12)
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 14)
                         .onChanged { value in
+                            // Let vertical ScrollView gestures win when dragging predominantly vertically
+                            guard abs(value.translation.width) >= abs(value.translation.height) * 0.55 else {
+                                return
+                            }
                             withAnimation(.interactiveSpring()) {
                                 let w = max(-maxTiltAngle * 15, min(maxTiltAngle * 15, value.translation.width))
                                 let h = max(-maxTiltAngle * 15, min(maxTiltAngle * 15, value.translation.height))

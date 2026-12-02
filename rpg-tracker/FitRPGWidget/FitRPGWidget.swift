@@ -104,10 +104,25 @@ struct CharacterProgressWidgetEntryView: View {
     private let tavernWoodDark = Color(red: 0.08, green: 0.065, blue: 0.055)
     private let tavernWoodWarm = Color(red: 0.15, green: 0.11, blue: 0.09)
 
+    private var isRussian: Bool {
+        Locale.preferredLanguages.first?.hasPrefix("ru") == true
+    }
+
+    private var localizedClassName: String {
+        guard isRussian else { return entry.className }
+        switch entry.className.lowercased() {
+        case "swordsman": return "ВОИН"
+        case "archer": return "ЛУЧНИК"
+        case "mage": return "МАГ"
+        case "healer": return "ЦЕЛИТЕЛЬ"
+        default: return entry.className
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("LV \(entry.level) \(entry.className)")
+                Text("\(isRussian ? "УР" : "LV") \(entry.level) \(localizedClassName)")
                     .font(.system(size: 12, weight: .black, design: .monospaced))
                     .foregroundStyle(kingdomGold)
                     .lineLimit(1)
@@ -118,7 +133,7 @@ struct CharacterProgressWidgetEntryView: View {
                     HStack(spacing: 3) {
                         Image(systemName: "flame.fill")
                             .font(.system(size: 10))
-                        Text("\(entry.streakDays)d")
+                        Text("\(entry.streakDays)\(isRussian ? "д" : "d")")
                             .font(.system(size: 10, weight: .black, design: .monospaced))
                     }
                     .foregroundStyle(Color.orange)
@@ -157,7 +172,7 @@ struct CharacterProgressWidgetEntryView: View {
                 Image(systemName: "dollarsign.circle.fill")
                     .foregroundStyle(kingdomGold)
                     .font(.system(size: 12))
-                Text("\(entry.gold) GOLD")
+                Text("\(entry.gold) \(isRussian ? "ЗОЛ" : "GOLD")")
                     .font(.system(size: 11, weight: .black, design: .monospaced))
                     .foregroundStyle(kingdomGold)
                     .monospacedDigit()
@@ -188,6 +203,10 @@ struct CharacterProgressWidget: Widget {
 }
 
 struct FitRPGLiveActivity: Widget {
+    private var isRussian: Bool {
+        Locale.preferredLanguages.first?.hasPrefix("ru") == true
+    }
+
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: FitRPGLiveActivityAttributes.self) { context in
             LiveActivityLockScreenView(context: context)
@@ -206,7 +225,7 @@ struct FitRPGLiveActivity: Widget {
                         Text("\(context.state.repCount)")
                             .font(.system(size: 26, weight: .black, design: .monospaced))
                             .foregroundStyle(.white)
-                        Text("REPS")
+                        Text(isRussian ? "ПОВТ" : "REPS")
                             .font(.system(size: 9, weight: .bold))
                             .foregroundStyle(.gray)
                     }
@@ -223,11 +242,11 @@ struct FitRPGLiveActivity: Widget {
                                 .font(.system(size: 14, weight: .bold, design: .monospaced))
                                 .foregroundStyle(.white)
                         } else {
-                            Text("TRAINING")
+                            Text(isRussian ? "ТРЕНИРОВКА" : "TRAINING")
                                 .font(.system(size: 10, weight: .bold, design: .monospaced))
                                 .foregroundStyle(.green)
                             Spacer()
-                            Text("PRACTICE")
+                            Text(isRussian ? "ПРАКТИКА" : "PRACTICE")
                                 .font(.system(size: 14, weight: .bold, design: .monospaced))
                                 .foregroundStyle(.white)
                         }
@@ -243,7 +262,7 @@ struct FitRPGLiveActivity: Widget {
                                 .background(Color.red.opacity(0.2))
                         }
                         HStack {
-                            Text("Time remaining:")
+                            Text(isRussian ? "Осталось:" : "Time remaining:")
                                 .font(.system(size: 10))
                                 .foregroundStyle(.gray)
                             Spacer()

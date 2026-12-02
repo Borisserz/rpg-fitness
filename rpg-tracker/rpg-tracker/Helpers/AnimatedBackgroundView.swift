@@ -977,6 +977,10 @@ private struct CanvasAtmosphericLayer: View {
         let panX = CGFloat(sin(time * 0.21) * 7.0)
         let panY = CGFloat(cos(time * 0.16) * 5.0)
         let waveFront = (time * 0.22).truncatingRemainder(dividingBy: 1.4) - 0.2
+        let smallFont = Font.system(size: 11.5, weight: .bold, design: .monospaced)
+        let largeFont = Font.system(size: 13.0, weight: .bold, design: .monospaced)
+        var resolvedCache: [String: GraphicsContext.ResolvedText] = [:]
+        resolvedCache.reserveCapacity(16)
 
         for (index, spot) in hotspots.enumerated() {
             // Directional wave sweep synchronized with biome mood
@@ -1007,12 +1011,20 @@ private struct CanvasAtmosphericLayer: View {
                 ? pulseGlyphs[abs(glyphStep + index) % pulseGlyphs.count]
                 : look.remap(character: spot.baseChar)
 
+            let isLarge = waveBoost > 0.4
+            let cacheKey = (isLarge ? "L:" : "S:") + symbol
+            var resolved: GraphicsContext.ResolvedText
+            if let cached = resolvedCache[cacheKey] {
+                resolved = cached
+            } else {
+                let fresh = context.resolve(Text(symbol).font(isLarge ? largeFont : smallFont))
+                resolvedCache[cacheKey] = fresh
+                resolved = fresh
+            }
             let alpha = min(0.95, 0.28 + activation * 0.58 * spot.intensity)
-            let text = Text(symbol)
-                .font(.system(size: waveBoost > 0.4 ? 13 : 11.5, weight: .bold, design: .monospaced))
-                .foregroundColor(spot.color.opacity(alpha))
+            resolved.shading = .color(spot.color.opacity(alpha))
 
-            context.draw(text, at: CGPoint(x: gx, y: gy), anchor: .center)
+            context.draw(resolved, at: CGPoint(x: gx, y: gy), anchor: .center)
         }
     }
 

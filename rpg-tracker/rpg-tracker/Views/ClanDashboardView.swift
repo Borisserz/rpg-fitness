@@ -376,7 +376,7 @@ struct CreateClanSheetView: View {
         }
         .background(
             ZStack {
-                AnimatedBackgroundView(backgroundType: .clanHall)
+                AnimatedBackgroundView(backgroundType: .clanHall, isAnimated: false)
                 Color.black.opacity(0.45).ignoresSafeArea()
             }
         )

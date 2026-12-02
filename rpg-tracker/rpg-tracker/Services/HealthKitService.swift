@@ -10,7 +10,6 @@ struct HealthSyncResult {
     let xpGained: Int
     let energyGained: Int
     let goldGained: Int
-    let damageDealt: Int
 }
 
 @MainActor
@@ -77,12 +76,14 @@ class HealthKitService: ObservableObject {
         self.isSyncing = true
         defer { self.isSyncing = false }
         
-        // If no last sync, fetch for today only to prevent giving 10 years of XP
-        let startDate = lastSync ?? Calendar.current.startOfDay(for: Date())
+        // Clamp lookback to max 24 hours to prevent unbounded multi-week accumulation
         let endDate = Date()
+        let maxLookback = endDate.addingTimeInterval(-86_400)
+        let defaultStart = Calendar.current.startOfDay(for: endDate)
+        let startDate = max(lastSync ?? defaultStart, maxLookback)
         
         guard startDate < endDate else {
-            return HealthSyncResult(steps: 0, activeCalories: 0, workoutMinutes: 0, xpGained: 0, energyGained: 0, goldGained: 0, damageDealt: 0)
+            return HealthSyncResult(steps: 0, activeCalories: 0, workoutMinutes: 0, xpGained: 0, energyGained: 0, goldGained: 0)
         }
         
         async let steps = fetchSum(for: .stepCount, unit: .count(), start: startDate, end: endDate)
@@ -93,30 +94,30 @@ class HealthKitService: ObservableObject {
         let totalCalories = try await calories
         let totalMins = try await workoutMins
         
-        // Rules:
-        // 10 steps = 1 XP
-        // 1 kcal = 5 XP
-        // 1 min workout = 10 XP + 1 Gold
-        // Energy is CF-only — Health Sync must NEVER grant energy.
-        
-        let xpGained = Int(totalSteps / 10.0) + Int(totalCalories * 5.0) + (totalMins * 10)
-        let energyGained = 0
-        let goldGained = totalMins
-        let damageDealt = Int(totalSteps) + (Int(totalCalories) * 10)
+        // Preview capped to match server awardActivityRewards daily cap (server response is authoritative).
+        let rawXP = Int(totalSteps / 10.0) + Int(totalCalories * 5.0) + (totalMins * 10)
+        let capped = FitRPGEconomyCaps.clampActivity(xp: rawXP, gold: totalMins)
         
         return HealthSyncResult(
             steps: Int(totalSteps),
             activeCalories: Int(totalCalories),
             workoutMinutes: totalMins,
-            xpGained: xpGained,
-            energyGained: energyGained,
-            goldGained: goldGained,
-            damageDealt: damageDealt
+            xpGained: capped.xp,
+            energyGained: 0,
+            goldGained: capped.gold
         )
     }
     
+    private static let processedWorkoutUUIDsKey = "fitrpg_processed_hk_workouts_v1"
+
     private func fetchSum(for identifier: HKQuantityTypeIdentifier, unit: HKUnit, start: Date, end: Date) async throws -> Double {
-        let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: .strictStartDate)
+        let datePredicate = HKQuery.predicateForSamples(withStart: start, end: end, options: .strictStartDate)
+        let notManualPredicate = HKQuery.predicateForObjects(
+            withMetadataKey: HKMetadataKeyWasUserEntered,
+            operatorType: .notEqualTo,
+            value: true
+        )
+        let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [datePredicate, notManualPredicate])
         let quantityType = HKQuantityType(identifier)
         let samplePredicate = HKSamplePredicate.quantitySample(type: quantityType, predicate: predicate)
         
@@ -126,14 +127,42 @@ class HealthKitService: ObservableObject {
     }
     
     private func fetchWorkoutMinutes(start: Date, end: Date) async throws -> Int {
-        let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: .strictStartDate)
+        // Use overlapping sample query (not .strictStartDate) so workouts that started before lastSync
+        // and finished afterward are not permanently lost; deduplicate by workout UUID and ignore manual entries.
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: [])
         let descriptor = HKSampleQueryDescriptor(
             predicates: [.workout(predicate)],
             sortDescriptors: [SortDescriptor(\.endDate, order: .reverse)]
         )
         
         let workouts = try await descriptor.result(for: healthStore)
-        let totalDuration = workouts.reduce(0.0) { $0 + $1.duration }
+        var seenIds = Set(UserDefaults.standard.stringArray(forKey: Self.processedWorkoutUUIDsKey) ?? [])
+        var newIds: [String] = []
+        var intervals: [(Date, Date)] = []
+        for w in workouts {
+            if (w.metadata?[HKMetadataKeyWasUserEntered] as? Bool) == true { continue }
+            guard w.endDate > start, w.endDate <= end else { continue }
+            let idStr = w.uuid.uuidString
+            guard !seenIds.contains(idStr) else { continue }
+            seenIds.insert(idStr)
+            newIds.append(idStr)
+            intervals.append((w.startDate, w.endDate))
+        }
+        if !newIds.isEmpty {
+            let trimmed = Array(seenIds.suffix(200))
+            UserDefaults.standard.set(trimmed, forKey: Self.processedWorkoutUUIDsKey)
+        }
+        // Merge overlapping workout intervals (e.g., Apple Watch + Strava) so duration is never double-counted.
+        let sorted = intervals.sorted { $0.0 < $1.0 }
+        var merged: [(Date, Date)] = []
+        for iv in sorted {
+            if let last = merged.last, iv.0 <= last.1 {
+                merged[merged.count - 1] = (last.0, max(last.1, iv.1))
+            } else {
+                merged.append(iv)
+            }
+        }
+        let totalDuration = merged.reduce(0.0) { $0 + max(0, $1.1.timeIntervalSince($1.0)) }
         return Int(totalDuration / 60.0)
     }
 }

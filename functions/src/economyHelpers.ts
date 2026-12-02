@@ -1,3 +1,5 @@
+import { SHOP_ITEM_CLASS_RESTRICTIONS, SHOP_ITEM_POWERS } from "./shopCatalog";
+
 /**
  * Pure helpers for FitRPG economy / battle settlement (unit-testable).
  */
@@ -462,5 +464,73 @@ export function computeClanBuffMultipliers(
     xpMultiplier: isActive("xp_surge") ? 1.2 : 1.0,
     goldMultiplier: isActive("gold_rush") ? 1.2 : 1.0,
     warPowerBonus: isActive("war_valor") ? 0.15 : 0.0,
+  };
+}
+
+function itemPowerBonus(itemId: unknown): number {
+  if (typeof itemId !== "string" || !itemId) return 0;
+  return Object.prototype.hasOwnProperty.call(SHOP_ITEM_POWERS, itemId)
+    ? SHOP_ITEM_POWERS[itemId]
+    : 0;
+}
+
+/**
+ * Computes server-authoritative combat power including basePower, allocated STR/DEX/INT/VIT,
+ * and equipped weapon/armor/ring/amulet bonuses so gear & stat points genuinely boost damage.
+ */
+export function computeEffectiveCombatPower(userData: Record<string, any> | undefined | null): number {
+  if (!userData) return 100;
+  const basePower = Math.max(50, Math.floor(Number(userData.basePower) || 100));
+  const strBonus = Math.max(0, Math.floor(Number(userData.baseStrength) || 10) - 10) * 4;
+  const dexBonus = Math.max(0, Math.floor(Number(userData.baseDexterity) || 10) - 10) * 4;
+  const intBonus = Math.max(0, Math.floor(Number(userData.baseIntelligence) || 10) - 10) * 4;
+  const vitBonus = Math.max(0, Math.floor(Number(userData.baseVitality) || 10) - 10) * 2;
+  const gearBonus =
+    itemPowerBonus(userData.equippedWeaponId) +
+    itemPowerBonus(userData.equippedArmorId) +
+    itemPowerBonus(userData.equippedRingId) +
+    itemPowerBonus(userData.equippedAmuletId);
+  return Math.min(2500, basePower + strBonus + dexBonus + intBonus + vitBonus + gearBonus);
+}
+
+/** Validates whether an item can be equipped by the given class. */
+export function isItemAllowedForClass(itemId: string, selectedClass: unknown): boolean {
+  if (!Object.prototype.hasOwnProperty.call(SHOP_ITEM_CLASS_RESTRICTIONS, itemId)) {
+    return true;
+  }
+  const required = SHOP_ITEM_CLASS_RESTRICTIONS[itemId];
+  return String(selectedClass || "") === required;
+}
+
+/**
+ * Computes server-side UTC daily workout streak update.
+ * Same UTC day keeps streak unchanged; consecutive UTC day increments; 2+ day gap resets to 1.
+ */
+export function computeWorkoutStreakUpdate(
+  userData: { currentStreak?: unknown; bestStreak?: unknown; lastWorkoutDateMs?: unknown },
+  nowMs: number
+): { currentStreak: number; bestStreak: number; lastWorkoutDateMs: number } {
+  const prevStreak = Math.max(0, Math.floor(Number(userData.currentStreak) || 0));
+  const prevBest = Math.max(prevStreak, Math.floor(Number(userData.bestStreak) || 0));
+  const lastMs = Number(userData.lastWorkoutDateMs);
+  const todayKey = utcDayKey(nowMs);
+
+  if (!Number.isFinite(lastMs) || lastMs <= 0) {
+    const next = Math.max(1, prevStreak);
+    return { currentStreak: next, bestStreak: Math.max(prevBest, next), lastWorkoutDateMs: nowMs };
+  }
+
+  const lastKey = utcDayKey(lastMs);
+  if (lastKey === todayKey) {
+    const next = Math.max(1, prevStreak);
+    return { currentStreak: next, bestStreak: Math.max(prevBest, next), lastWorkoutDateMs: nowMs };
+  }
+
+  const yesterdayKey = utcDayKey(nowMs - 24 * 60 * 60 * 1000);
+  const nextStreak = lastKey === yesterdayKey ? prevStreak + 1 : 1;
+  return {
+    currentStreak: nextStreak,
+    bestStreak: Math.max(prevBest, nextStreak),
+    lastWorkoutDateMs: nowMs,
   };
 }

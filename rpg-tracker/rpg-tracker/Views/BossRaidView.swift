@@ -80,6 +80,7 @@ struct BossRaidResult {
     let bossMaxHP: Int
     let xpEarned: Int
     let goldEarned: Int
+    var droppedItemId: String? = nil
 }
 
 struct RaidBoss: Identifiable {
@@ -139,8 +140,8 @@ struct RaidBoss: Identifiable {
             attackPower: 20,
             attackInterval: 5,
             element: .fire,
-            xpReward: 2500,
-            goldReward: 800,
+            xpReward: 500,
+            goldReward: 220,
             description: "A legend brought to life. Its fire consumes all who dare challenge it."
         ),
         RaidBoss(
@@ -152,8 +153,8 @@ struct RaidBoss: Identifiable {
             attackPower: 18,
             attackInterval: 5.5,
             element: .ice,
-            xpReward: 2000,
-            goldReward: 650,
+            xpReward: 400,
+            goldReward: 160,
             description: "A colossal behemoth born from glacial depths. Its touch freezes all."
         ),
         RaidBoss(
@@ -165,8 +166,8 @@ struct RaidBoss: Identifiable {
             attackPower: 22,
             attackInterval: 4,
             element: .shadow,
-            xpReward: 2200,
-            goldReward: 700,
+            xpReward: 450,
+            goldReward: 185,
             description: "A phantom that feeds on mortal fear. Darkness is its domain."
         ),
         RaidBoss(
@@ -178,8 +179,8 @@ struct RaidBoss: Identifiable {
             attackPower: 16,
             attackInterval: 6,
             element: .earth,
-            xpReward: 1800,
-            goldReward: 580,
+            xpReward: 350,
+            goldReward: 140,
             description: "A primordial colossus of stone and fury. Its gaze turns heroes to statues."
         ),
         RaidBoss(
@@ -191,8 +192,8 @@ struct RaidBoss: Identifiable {
             attackPower: 25,
             attackInterval: 4.5,
             element: .dark,
-            xpReward: 3000,
-            goldReward: 1000,
+            xpReward: 500,
+            goldReward: 250,
             description: "Emperor of the abyss. His power warps reality itself."
         ),
         RaidBoss(
@@ -204,8 +205,8 @@ struct RaidBoss: Identifiable {
             attackPower: 19,
             attackInterval: 5,
             element: .volcanic,
-            xpReward: 2100,
-            goldReward: 680,
+            xpReward: 420,
+            goldReward: 170,
             description: "Born in the heart of the volcano. Lava is its lifeblood."
         ),
         RaidBoss(
@@ -217,8 +218,8 @@ struct RaidBoss: Identifiable {
             attackPower: 12,
             attackInterval: 6.5,
             element: .nature,
-            xpReward: 1200,
-            goldReward: 400,
+            xpReward: 300,
+            goldReward: 100,
             description: "The largest goblin ever seen. A mindless engine of destruction."
         )
     ]
@@ -994,7 +995,8 @@ struct BossRaidCameraView: View {
                     damageDealt: damageDealt,
                     bossMaxHP: boss.maxHP,
                     xpEarned: result.xp,
-                    goldEarned: result.gold
+                    goldEarned: result.gold,
+                    droppedItemId: result.droppedItemId
                 ))
             }
         }
@@ -1071,6 +1073,30 @@ struct BossRaidResultScreen: View {
                             ResultStatCard(title: "BOSS HP LEFT", value: "\(max(0, result.bossMaxHP - result.damageDealt))", icon: "heart.fill", color: Theme.danger)
                             ResultStatCard(title: "DAMAGE %", value: "\(pct)%", icon: "chart.bar.fill", color: Theme.kingdomGold)
                         }
+                    }
+
+                    if let dropId = result.droppedItemId, let item = EquipmentItem.findItem(by: dropId) {
+                        HStack(spacing: 12) {
+                            Image(systemName: item.getIconName())
+                                .font(.title2.bold())
+                                .foregroundStyle(item.rarity.color)
+                                .frame(width: 44, height: 44)
+                                .background(item.rarity.color.opacity(0.16))
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("LOOT DROPPED!")
+                                    .font(.system(size: 10, weight: .black, design: .monospaced))
+                                    .foregroundStyle(Theme.kingdomGoldBright)
+                                Text(item.name)
+                                    .font(.system(.subheadline, design: .rounded).weight(.bold))
+                                    .foregroundStyle(Theme.textPrimary)
+                                Text("\(item.rarity.rawValue) · +\(item.combatPowerBonus) PWR")
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(item.rarity.color)
+                            }
+                            Spacer()
+                        }
+                        .royalCard(cornerRadius: 16, padding: 14, accentColor: item.rarity.color)
                     }
 
                     VStack(spacing: 12) {

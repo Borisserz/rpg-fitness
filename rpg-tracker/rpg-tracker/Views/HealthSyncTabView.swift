@@ -172,9 +172,9 @@ struct HealthSyncTabView: View {
                       let char = firebaseService.currentCharacter else { return }
 
                 let res = try await healthService.syncHealthData(since: char.lastHealthSyncDate)
-                recentResult = res
+                let confirmed = await firebaseService.handleHealthSync(result: res)
+                recentResult = confirmed
                 showRewards = true
-                firebaseService.handleHealthSync(result: res)
                 HapticManager.success()
             } catch {
                 HapticManager.warning()

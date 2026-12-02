@@ -9,6 +9,7 @@ public final class LiveActivityManager {
     
     private var activeActivity: Activity<FitRPGLiveActivityAttributes>? = nil
     
+    @discardableResult
     public func startLiveActivity(
         bossName: String?,
         bossImage: String?,
@@ -17,19 +18,27 @@ public final class LiveActivityManager {
         bossCurrentHP: Int,
         bossMaxHP: Int,
         endDate: Date
-    ) {
-        // End any previous activity without racing the new `activeActivity` assignment
-        if let previousActivity = activeActivity {
-            activeActivity = nil
+    ) -> String? {
+        // End any previous or orphaned FitRPG Live Activities without racing the new assignment.
+        let existingActivities = Activity<FitRPGLiveActivityAttributes>.activities
+        let previousActive = activeActivity
+        activeActivity = nil
+        if !existingActivities.isEmpty || previousActive != nil {
+            var toEnd: [Activity<FitRPGLiveActivityAttributes>] = existingActivities
+            if let prev = previousActive, !toEnd.contains(where: { $0.id == prev.id }) {
+                toEnd.append(prev)
+            }
             Task {
-                let finalContent = ActivityContent(state: previousActivity.content.state, staleDate: nil)
-                await previousActivity.end(finalContent, dismissalPolicy: .immediate)
+                for stale in toEnd {
+                    let finalContent = ActivityContent(state: stale.content.state, staleDate: nil)
+                    await stale.end(finalContent, dismissalPolicy: .immediate)
+                }
             }
         }
         
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
             print("Live Activities are not enabled.")
-            return
+            return nil
         }
         
         let attributes = FitRPGLiveActivityAttributes(
@@ -58,8 +67,10 @@ public final class LiveActivityManager {
                 pushType: nil
             )
             print("Successfully requested Live Activity: \(activeActivity?.id ?? "nil")")
+            return activeActivity?.id
         } catch {
             print("Error requesting Live Activity: \(error.localizedDescription)")
+            return nil
         }
     }
     
@@ -89,14 +100,36 @@ public final class LiveActivityManager {
         }
     }
     
-    public func endLiveActivity() async {
-        guard let activity = activeActivity else { return }
-        
-        let finalContentState = activity.content.state
-        let finalContent = ActivityContent(state: finalContentState, staleDate: nil)
-        
-        await activity.end(finalContent, dismissalPolicy: .immediate)
+    public func endLiveActivity(activityId: String? = nil) async {
+        if let targetId = activityId {
+            // Only end if it matches the currently active activity or is still registered by ActivityKit
+            if let current = activeActivity, current.id == targetId {
+                activeActivity = nil
+                let finalContent = ActivityContent(state: current.content.state, staleDate: nil)
+                await current.end(finalContent, dismissalPolicy: .immediate)
+                print("Live Activity ended (\(targetId)).")
+            } else if let orphan = Activity<FitRPGLiveActivityAttributes>.activities.first(where: { $0.id == targetId }) {
+                let finalContent = ActivityContent(state: orphan.content.state, staleDate: nil)
+                await orphan.end(finalContent, dismissalPolicy: .immediate)
+                print("Orphaned Live Activity ended (\(targetId)).")
+            }
+            return
+        }
+
+        // Clear reference before awaiting so a concurrent startLiveActivity cannot be wiped out.
+        let activity = activeActivity
         activeActivity = nil
-        print("Live Activity ended.")
+        let allToEnd = Activity<FitRPGLiveActivityAttributes>.activities
+        if let activity, !allToEnd.contains(where: { $0.id == activity.id }) {
+            let finalContent = ActivityContent(state: activity.content.state, staleDate: nil)
+            await activity.end(finalContent, dismissalPolicy: .immediate)
+        }
+        for item in allToEnd {
+            let finalContent = ActivityContent(state: item.content.state, staleDate: nil)
+            await item.end(finalContent, dismissalPolicy: .immediate)
+        }
+        if activity != nil || !allToEnd.isEmpty {
+            print("Live Activity ended.")
+        }
     }
 }

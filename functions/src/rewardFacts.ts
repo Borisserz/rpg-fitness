@@ -15,6 +15,7 @@ export const CLAN_BOSS_CYCLE_REPS = 500;
 export const CLAN_BOSS_CHEST_XP = 500;
 export const CLAN_BOSS_CHEST_GOLD = 150;
 export const CLAN_BOSS_CHESTS_PER_DAY = 4;
+export const CLAN_BOSS_MIN_MEMBER_REPS = 10;
 
 const HEALTH_STEPS_PER_CALL = 40000;
 const HEALTH_CALORIES_PER_CALL = 3000;
@@ -169,8 +170,14 @@ export function activityRewardFromFacts(input: ActivityFactInput): ActivityFactR
     if (questId === "daily_bonus_chest") {
       return { ok: true, xp: row.xp, gold: row.gold, budget, questId };
     }
-    const capped = clampActivityRewards(row.xp, row.gold);
-    return { ok: true, xp: capped.xp, gold: capped.gold, budget, questId };
+    // Verified quest rows from DAILY_QUEST_REWARDS pay their full table reward (bounded <= 300 XP / 100 Gold).
+    return {
+      ok: true,
+      xp: Math.min(300, Math.max(0, row.xp)),
+      gold: Math.min(100, Math.max(0, row.gold)),
+      budget,
+      questId,
+    };
   }
 
   if (reason === "story") {
@@ -238,10 +245,14 @@ export function claimClanBossChest(opts: {
   claimDay: unknown;
   todayKey: string;
   isMember: boolean;
+  memberRepsContributed?: unknown;
 }):
   | { ok: true; xp: number; gold: number; claimedCycles: number; claimsToday: number; day: string }
-  | { ok: false; reason: "not_member" | "nothing_to_claim" | "daily_cap" } {
+  | { ok: false; reason: "not_member" | "nothing_to_claim" | "daily_cap" | "insufficient_contribution" } {
   if (!opts.isMember) return { ok: false, reason: "not_member" };
+  if (opts.memberRepsContributed !== undefined && nonNeg(opts.memberRepsContributed) < CLAN_BOSS_MIN_MEMBER_REPS) {
+    return { ok: false, reason: "insufficient_contribution" };
+  }
   const completed = Math.floor(nonNeg(opts.totalReps) / CLAN_BOSS_CYCLE_REPS);
   const claimed = nonNeg(opts.claimedCycles);
   if (claimed >= completed) return { ok: false, reason: "nothing_to_claim" };

@@ -178,6 +178,7 @@
 				93E04F172FE41A0700C2384D /* Frameworks */,
 				93E04F182FE41A0700C2384D /* Resources */,
 				D7FC0B0A6E23B400268359E3 /* Embed App Extensions */,
+				C4A51B203F104D209A1B2C3D /* Upload Crashlytics dSYMs */,
 			);
 			buildRules = (
 			);
@@ -317,6 +318,33 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		C4A51B203F104D209A1B2C3D /* Upload Crashlytics dSYMs */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}",
+				"${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}/Contents/Resources/DWARF/${PRODUCT_NAME}",
+				"${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}/Contents/Info.plist",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleService-Info.plist",
+				"$(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)",
+			);
+			name = "Upload Crashlytics dSYMs";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "if [ \"${CONFIGURATION}\" = \"Release\" ]; then\n  CRASHLYTICS_RUN=\"${BUILD_DIR%/Build/*}/SourcePackages/checkouts/firebase-ios-sdk/Crashlytics/run\"\n  if [ -x \"${CRASHLYTICS_RUN}\" ]; then\n    \"${CRASHLYTICS_RUN}\"\n  fi\nfi\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		93E04F162FE41A0700C2384D /* Sources */ = {
@@ -516,6 +544,7 @@
 				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = LSCCP92LMG;
 				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = FitRPG;
@@ -524,7 +553,6 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
 				INFOPLIST_KEY_NSCameraUsageDescription = "FitRPG uses the camera to count reps from your pose. Video stays on this device and is not saved or uploaded.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "FitRPG reads your steps, active energy, and workouts (with your permission) to award XP, gold, and in-game power. We do not write data to Apple Health.";
-				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "FitRPG does not write workout data to Apple Health. This permission is required by HealthKit even for read-only access.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "FitRPG saves your workout receipt cards to your Photo Library when you choose Save Image.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
@@ -570,6 +598,7 @@
 				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = LSCCP92LMG;
 				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = FitRPG;
@@ -578,7 +607,6 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
 				INFOPLIST_KEY_NSCameraUsageDescription = "FitRPG uses the camera to count reps from your pose. Video stays on this device and is not saved or uploaded.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "FitRPG reads your steps, active energy, and workouts (with your permission) to award XP, gold, and in-game power. We do not write data to Apple Health.";
-				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "FitRPG does not write workout data to Apple Health. This permission is required by HealthKit even for read-only access.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "FitRPG saves your workout receipt cards to your Photo Library when you choose Save Image.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;

@@ -247,6 +247,7 @@ struct ConstellationSkillTreeView: View {
                         // Node Details Panel
                         if let node = selectedNode {
                             let unlocked = isNodeUnlocked(node)
+                            let prereqMet = canUnlockNode(node)
                             VStack(alignment: .leading, spacing: 14) {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 3) {
@@ -275,21 +276,50 @@ struct ConstellationSkillTreeView: View {
                                     .fixedSize(horizontal: false, vertical: true)
 
                                 if !unlocked {
+                                    let buttonTitle: String = {
+                                        if !prereqMet { return "UNLOCK PREVIOUS STAR FIRST" }
+                                        return character.statPoints > 0 ? "UNLOCK NODE (1 SP)" : "EARN SP BY LEVELING UP"
+                                    }()
                                     Button(action: { allocatePoint(for: node) }) {
                                         HStack(spacing: 8) {
                                             if isUpgrading {
                                                 ProgressView().tint(.black)
                                             } else {
-                                                Image(systemName: "sparkles")
-                                                Text(LocalizedStringKey(character.statPoints > 0 ? "UNLOCK NODE (1 SP)" : "EARN SP BY LEVELING UP"))
+                                                Image(systemName: prereqMet ? "sparkles" : "lock.fill")
+                                                Text(LocalizedStringKey(buttonTitle))
                                             }
                                         }
                                     }
                                     .buttonStyle(KingdomGoldButtonStyle(verticalPadding: 13))
-                                    .disabled(character.statPoints == 0 || isUpgrading)
+                                    .disabled(character.statPoints == 0 || !prereqMet || isUpgrading)
                                 }
                             }
                             .royalCard(cornerRadius: 20, padding: 18, accentColor: Theme.kingdomGold)
+                            .padding(.horizontal, 18)
+                        }
+
+                        // Direct Stat Training (lets Lv 4+ heroes spend SP even after completing constellations)
+                        if character.statPoints > 0 {
+                            VStack(alignment: .leading, spacing: 10) {
+                                HStack {
+                                    Text("DIRECT STAT TRAINING")
+                                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                                        .foregroundColor(Theme.kingdomGoldBright)
+                                        .tracking(1.2)
+                                    Spacer()
+                                    Text("1 SP → +1 STAT")
+                                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                        .foregroundColor(Theme.textMuted)
+                                }
+
+                                HStack(spacing: 8) {
+                                    directStatButton(stat: "STR", color: Theme.swordsmanColor)
+                                    directStatButton(stat: "DEX", color: Theme.archerColor)
+                                    directStatButton(stat: "INT", color: Theme.mageColor)
+                                    directStatButton(stat: "VIT", color: Theme.healerColor)
+                                }
+                            }
+                            .royalCard(cornerRadius: 18, padding: 14, accentColor: Theme.kingdomGold)
                             .padding(.horizontal, 18)
                         }
                     }
@@ -344,39 +374,79 @@ struct ConstellationSkillTreeView: View {
 
     private func isNodeUnlocked(_ node: ConstellationNode) -> Bool {
         if node.index == 0 { return true }
-        if character.unwrappedConstellations.contains(node.id) { return true }
-        let threshold = 10 + (node.index / 2)
-        switch node.stat {
-        case "STR": return character.baseStrength > threshold
-        case "DEX": return character.baseDexterity > threshold
-        case "INT": return character.baseIntelligence > threshold
-        case "VIT": return character.baseVitality > threshold
-        default: return false
+        return character.unwrappedConstellations.contains(node.id)
+    }
+
+    private func canUnlockNode(_ node: ConstellationNode) -> Bool {
+        guard !isNodeUnlocked(node) else { return false }
+        if node.index == 0 { return true }
+        let parentIndices = lineConnections.filter { $0.1 == node.index }.map(\.0)
+        return parentIndices.contains { parentIdx in
+            guard let parent = nodes.first(where: { $0.index == parentIdx }) else { return false }
+            return isNodeUnlocked(parent)
+        }
+    }
+
+    private func directStatButton(stat: String, color: Color) -> some View {
+        Button(action: { allocateDirectStat(stat) }) {
+            VStack(spacing: 3) {
+                Text("+1")
+                    .font(.system(size: 13, weight: .black, design: .monospaced))
+                    .foregroundColor(color)
+                Text(stat)
+                    .font(.system(size: 10, weight: .black, design: .monospaced))
+                    .foregroundColor(Theme.textPrimary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background(color.opacity(0.14))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(color.opacity(0.45), lineWidth: 1)
+            )
+        }
+        .buttonStyle(TactileButtonStyle())
+        .disabled(character.statPoints == 0 || isUpgrading)
+    }
+
+    private func allocateDirectStat(_ stat: String) {
+        guard character.statPoints > 0, !isUpgrading else { return }
+        isUpgrading = true
+        firebaseService.allocateStatPoint(stat: stat) { ok, _ in
+            isUpgrading = false
+            if ok {
+                HapticManager.success()
+            } else {
+                HapticManager.warning()
+            }
         }
     }
 
     private func allocatePoint(for node: ConstellationNode) {
-        guard character.statPoints > 0 else { return }
-        HapticManager.success()
+        guard character.statPoints > 0, canUnlockNode(node), !isUpgrading else { return }
         isUpgrading = true
-        firebaseService.unlockConstellationNode(id: node.id, stat: node.stat)
-        if !reduceMotion {
-            unlockedBurstNodeId = node.id
-            edgeFlashTrim = 0.0
-            nodeBurstScale = 0.72
-            nodeBurstOpacity = 0.92
-            withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.42)) {
-                edgeFlashTrim = 1.0
-            }
-            withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.55).delay(0.14)) {
-                nodeBurstScale = 1.95
-                nodeBurstOpacity = 0.0
-            }
-        }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(550))
+        firebaseService.unlockConstellationNode(id: node.id, stat: node.stat) { ok, _ in
             isUpgrading = false
-            selectedNode = node
+            if ok {
+                HapticManager.success()
+                selectedNode = node
+                if !reduceMotion {
+                    unlockedBurstNodeId = node.id
+                    edgeFlashTrim = 0.0
+                    nodeBurstScale = 0.72
+                    nodeBurstOpacity = 0.92
+                    withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.42)) {
+                        edgeFlashTrim = 1.0
+                    }
+                    withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.55).delay(0.14)) {
+                        nodeBurstScale = 1.95
+                        nodeBurstOpacity = 0.0
+                    }
+                }
+            } else {
+                HapticManager.warning()
+            }
         }
     }
 }

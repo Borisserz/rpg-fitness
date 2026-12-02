@@ -392,6 +392,7 @@ class MultiplayerService: ObservableObject {
                 }
                 
                 // Listen for battle to become active (host will trigger startTeamBattle)
+                self.matchmakingListener?.remove()
                 self.matchmakingListener = db.collection("battles").document(battleId)
                     .addSnapshotListener { [weak self] snapshot, _ in
                         guard let self = self, let snap = snapshot, snap.exists else { return }
@@ -442,6 +443,10 @@ class MultiplayerService: ObservableObject {
     /// Challenger creates the battle document immediately and waits for acceptor to fill in their player.
     func challengeFriend(friendUid: String) {
         guard let char = FirebaseService.shared.currentCharacter else { return }
+        guard activeBattle == nil && !isSearching else {
+            matchmakingError = "Finish your current match search first."
+            return
+        }
 
         if BlockedUsersStore.isBlocked(friendUid) {
             matchmakingError = "You've blocked this player."
@@ -499,11 +504,17 @@ class MultiplayerService: ObservableObject {
                 actionData: ["type": "duel", "ticketId": docRef.documentID]
             )
             
-            // Listen for battle to become active (acceptor fills opponentTeam)
+            // Listen for battle to become active OR declined
+            self.matchmakingListener?.remove()
             self.matchmakingListener = db.collection("battles").document(battleId)
                 .addSnapshotListener { [weak self] snapshot, error in
                     guard let self = self, let snapshot = snapshot, snapshot.exists else { return }
                     guard let battle = try? snapshot.data(as: Battle.self) else { return }
+                    if battle.status == .completed || battle.winnerId == "declined" {
+                        self.leaveMatch()
+                        self.matchmakingError = "Duel challenge was declined."
+                        return
+                    }
                     guard battle.status == .active, !battle.opponentTeam.isEmpty else { return }
                     
                     self.matchmakingListener?.remove()
@@ -826,6 +837,7 @@ class MultiplayerService: ObservableObject {
     }
     
     private func listenToTicketAsHost(docRef: DocumentReference, type: BattleType) {
+        self.matchmakingListener?.remove()
         self.matchmakingListener = docRef.addSnapshotListener { [weak self] snapshot, error in
             guard let self = self, let snapshot = snapshot, snapshot.exists else { return }
             guard let ticket = try? snapshot.data(as: MatchmakingTicket.self) else { return }
@@ -912,6 +924,7 @@ class MultiplayerService: ObservableObject {
 
     private func listenToTicketAsGuest(ticketId: String) {
         let docRef = db.collection("matchmaking").document(ticketId)
+        self.matchmakingListener?.remove()
         self.matchmakingListener = docRef.addSnapshotListener { [weak self] snapshot, error in
             guard let self = self, let snapshot = snapshot, snapshot.exists else { return }
             guard let ticket = try? snapshot.data(as: MatchmakingTicket.self) else { return }
@@ -1196,6 +1209,7 @@ class MultiplayerService: ObservableObject {
             }
         }
         
+        self.battleListener?.remove()
         self.battleListener = db.collection("battles").document(battleId).addSnapshotListener { [weak self] snapshot, error in
             Task { @MainActor in
                 guard let self = self else { return }

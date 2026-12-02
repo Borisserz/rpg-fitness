@@ -865,11 +865,11 @@ struct ExerciseCameraSetupGuideCard: View {
     private var framingHint: LocalizedStringKey {
         switch characterClass {
         case .archer:
-            return "Place phone ~2m away, full body visible (front or 45° angle) for deep Squats."
+            return "Place phone ~2m away at a 45°–90° side angle, full body visible, for deep Squats."
         case .mage:
             return "Place phone low ~1.5–2m to your side so shoulders, elbows, and hips stay in frame for Push-ups."
         case .swordsman:
-            return "Frame chest to waist at ~2m distance so elbows and wrists track Pull-ups cleanly."
+            return "Place phone ~2m away showing overhead bar, hands, shoulders, and hips for Pull-ups."
         case .healer:
             return "Side or 45° angle at ~1.5–2m distance showing shoulders, elbows, and hips for Dips."
         }
@@ -924,6 +924,7 @@ struct RPGTacticalCameraSurface: View {
     var comboMultiplier: Double = 1.0
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ZStack {
@@ -996,6 +997,69 @@ struct RPGTacticalCameraSurface: View {
                 movementAmplitude: movementAmplitude,
                 comboMultiplier: comboMultiplier
             )
+
+            if cameraManager.isInterrupted {
+                VStack {
+                    HStack(spacing: 8) {
+                        Image(systemName: "pause.circle.fill")
+                            .foregroundStyle(Theme.warning)
+                        Text("Camera Interrupted — Paused")
+                            .font(.system(size: 12, weight: .bold, design: .monospaced))
+                            .foregroundStyle(.white)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Color.black.opacity(0.75))
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(Theme.warning.opacity(0.6), lineWidth: 1))
+                    .padding(.top, 56)
+                    Spacer()
+                }
+            }
+
+            if !cameraManager.isSimulator && cameraManager.isAuthorized {
+                VStack {
+                    Spacer()
+                    HStack {
+                        Spacer()
+                        Button {
+                            HapticManager.selection()
+                            cameraManager.switchCamera()
+                        } label: {
+                            Image(systemName: "camera.rotate.fill")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 40, height: 40)
+                                .background(Color.black.opacity(0.55))
+                                .clipShape(Circle())
+                                .overlay(Circle().stroke(Color.white.opacity(0.22), lineWidth: 1))
+                        }
+                        .buttonStyle(TactileButtonStyle())
+                        .accessibilityLabel("Switch Camera")
+                        .padding(.trailing, 14)
+                        .padding(.bottom, 14)
+                    }
+                }
+            }
+        }
+        .onAppear {
+            #if canImport(UIKit)
+            UIApplication.shared.isIdleTimerDisabled = true
+            #endif
+        }
+        .onDisappear {
+            #if canImport(UIKit)
+            UIApplication.shared.isIdleTimerDisabled = false
+            #endif
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active {
+                if cameraManager.isAuthorized && !cameraManager.isSimulator {
+                    cameraManager.checkPermission()
+                }
+            } else {
+                cameraManager.stopSession()
+            }
         }
     }
 }

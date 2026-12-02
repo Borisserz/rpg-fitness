@@ -52,6 +52,59 @@ struct DungeonRunView: View {
                 }
                 .transition(.opacity)
 
+            case .settlingVictory:
+                VStack(spacing: 18) {
+                    ProgressView()
+                        .scaleEffect(1.3)
+                        .tint(Theme.kingdomGoldBright)
+                    Text("CLAIMING DUNGEON REWARDS...")
+                        .font(.system(.headline, design: .monospaced).weight(.black))
+                        .foregroundStyle(Theme.kingdomGoldBright)
+                    Text("Recording your 3-wave victory with the server.")
+                        .font(.system(.caption, design: .rounded))
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                .padding(28)
+                .royalCard(cornerRadius: 20, padding: 0, accentColor: Theme.kingdomGold)
+                .padding(.horizontal, 24)
+                .transition(.opacity)
+
+            case .settlementFailed(let message):
+                VStack(spacing: 18) {
+                    Image(systemName: "wifi.exclamationmark")
+                        .font(.system(size: 42, weight: .bold))
+                        .foregroundStyle(Theme.warning)
+                    Text("REWARD SYNC FAILED")
+                        .font(.system(.headline, design: .monospaced).weight(.black))
+                        .foregroundStyle(Theme.textPrimary)
+                    Text(LocalizedStringKey(message))
+                        .font(.system(.subheadline, design: .rounded))
+                        .foregroundStyle(Theme.textSecondary)
+                        .multilineTextAlignment(.center)
+                    VStack(spacing: 10) {
+                        Button(action: {
+                            HapticManager.medium()
+                            vm.retryVictorySettlement()
+                        }) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "arrow.clockwise")
+                                Text("RETRY CLAIM")
+                            }
+                        }
+                        .buttonStyle(KingdomGoldButtonStyle())
+
+                        Button("Exit Dungeon") {
+                            vm.exitDungeon()
+                            dismiss()
+                        }
+                        .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger, biome: .tavernMoss))
+                    }
+                }
+                .padding(24)
+                .royalCard(cornerRadius: 20, padding: 0, accentColor: Theme.warning)
+                .padding(.horizontal, 24)
+                .transition(.opacity)
+
             case .victory:
                 DungeonVictoryView(vm: vm, selectedClass: selectedClass) {
                     vm.exitDungeon()
@@ -76,6 +129,26 @@ struct DungeonRunView: View {
         }
         .onChange(of: cameraVM.isPersonDetected) { _, detected in
             vm.notifyPersonDetected(detected)
+        }
+        .onChange(of: vm.boss?.currentHP) { _, _ in
+            if let boss = vm.boss {
+                cameraVM.syncLiveActivityBoss(
+                    name: boss.name,
+                    image: boss.imageName,
+                    currentHP: boss.currentHP,
+                    maxHP: boss.maxHP
+                )
+            }
+        }
+        .onChange(of: vm.phase) { _, newPhase in
+            if case .combat = newPhase, let boss = vm.boss {
+                cameraVM.syncLiveActivityBoss(
+                    name: boss.name,
+                    image: boss.imageName,
+                    currentHP: boss.currentHP,
+                    maxHP: boss.maxHP
+                )
+            }
         }
         .onChange(of: cameraVM.repCount) { oldVal, newVal in
             guard newVal > oldVal else { return }
@@ -527,8 +600,10 @@ private struct DungeonCombatView: View {
             .onDisappear {
                 cameraVM.cameraManager.stopSession()
             }
-            .onChange(of: vm.bossShake) { _, _ in
-                bossHitTrigger += 1
+            .onChange(of: vm.bossShake) { _, newValue in
+                if newValue {
+                    bossHitTrigger += 1
+                }
             }
 
             if showExitAlert {
@@ -674,10 +749,10 @@ private struct DungeonWaveClearView: View {
                                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(nextBoss.color.opacity(0.6), lineWidth: 1.5))
 
                             VStack(alignment: .leading, spacing: 5) {
-                                Text(nextBoss.name.uppercased())
+                                Text(LocalizedStringKey(nextBoss.name.uppercased()))
                                     .font(.system(size: 15, weight: .black, design: .monospaced))
                                     .foregroundStyle(nextBoss.color)
-                                Text(nextBoss.subtitle)
+                                Text(LocalizedStringKey(nextBoss.subtitle))
                                     .font(.system(size: 10, weight: .bold, design: .monospaced))
                                     .foregroundStyle(Theme.textSecondary)
                                 Text("\(nextBoss.maxHP) HP")

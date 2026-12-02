@@ -40,6 +40,7 @@ class CameraTrackingVM: ObservableObject {
     private var bossName: String?
     private var bossImage: String?
     private var endDate: Date = Date()
+    nonisolated(unsafe) private var ownedLiveActivityId: String?
 
     private static let freeTrainingRepsKey = "freeTrainingRepsCount"
     private static let freeTrainingDateKey = "freeTrainingDate"
@@ -248,12 +249,26 @@ class CameraTrackingVM: ObservableObject {
         Self.recordFreeTrainingRepsAwarded(1)
     }
 
+    func syncLiveActivityBoss(name: String, image: String?, currentHP: Int, maxHP: Int) {
+        let bossChanged = (bossName != name)
+        bossName = name
+        bossImage = image
+        bossMaxHP = maxHP
+        bossCurrentHP = currentHP
+        if bossChanged || ownedLiveActivityId == nil {
+            endDate = Date().addingTimeInterval(180)
+            startLiveActivity()
+        } else {
+            updateLiveActivity()
+        }
+    }
+
     private func startLiveActivity() {
         let bName = bossName ?? BattleEngine.shared.activeBoss?.name
         let bImg = bossImage ?? BattleEngine.shared.activeBoss?.avatarName
         let exercise = selectedClass.primaryExercise
         
-        LiveActivityManager.shared.startLiveActivity(
+        ownedLiveActivityId = LiveActivityManager.shared.startLiveActivity(
             bossName: bName,
             bossImage: bImg,
             exerciseName: exercise,
@@ -274,8 +289,10 @@ class CameraTrackingVM: ObservableObject {
     }
     
     deinit {
+        let activityId = ownedLiveActivityId
+        guard activityId != nil else { return }
         Task { @MainActor in
-            await LiveActivityManager.shared.endLiveActivity()
+            await LiveActivityManager.shared.endLiveActivity(activityId: activityId)
         }
     }
 }

@@ -185,9 +185,10 @@ enum RPGExerciseRegistry: Sendable {
         case .swordsman:
             // Pull-ups (Vertical Pull)
             // Vision y is normalized, 0 at top, 1 at bottom (since we flipped it in CameraManager: 1 - location.y)
+            // Relaxed=0.95 allows wide-grip pull-ups (~0.80+) while still rejecting arms hanging down (< 0).
             return BiomechanicsProfile(exerciseName: "Pull-ups",
                 metric: .normalizedProjectionY(.wrist, .shoulder),
-                thresholds: PhaseThresholds(relaxed: 1.1, contracted: 0.25, hysteresis: 0.15),
+                thresholds: PhaseThresholds(relaxed: 0.95, contracted: 0.25, hysteresis: 0.15),
                 maxOccludedFrames: 8,
                 texts: PhaseTexts(contracting: "Pull up!", contracted: "Chin over bar!", extending: "Lower down slowly", relaxed: "Hang straight"))
         case .healer:
@@ -216,6 +217,7 @@ struct TrackingState: Sendable {
     fileprivate var lastValidMetricValue: Double? = nil
     fileprivate var smoothedMetricValue: Double? = nil
     fileprivate var lastRepTimestamp: TimeInterval? = nil
+    fileprivate var usingSecondaryFallback: Bool = false
 }
 
 // MARK: - RepetitionTracker
@@ -239,8 +241,14 @@ struct RepetitionTracker {
         timestamp: TimeInterval? = nil,
         aspectRatio: Double = 1.0
     ) -> TrackingState {
-        guard let rawMetricValue = extractMetricValue(profile.metric, from: joints, aspectRatio: aspectRatio) else {
+        var usedFallback = false
+        guard let rawMetricValue = extractMetricValue(profile.metric, from: joints, aspectRatio: aspectRatio, usedSecondary: &usedFallback) else {
             return handleOcclusion()
+        }
+
+        if usedFallback != state.usingSecondaryFallback {
+            state.usingSecondaryFallback = usedFallback
+            state.smoothedMetricValue = nil
         }
 
         state.missingFramesCount = 0
@@ -339,7 +347,8 @@ struct RepetitionTracker {
     private func extractMetricValue(
         _ metric: MovementMetric,
         from joints: [AgnosticJointName: CGPoint],
-        aspectRatio: Double = 1.0
+        aspectRatio: Double = 1.0,
+        usedSecondary: inout Bool
     ) -> Double? {
         switch metric {
         case .angle(let j1, let j2, let j3):
@@ -371,8 +380,16 @@ struct RepetitionTracker {
             return raw / torso
 
         case .fallback(let primary, let secondary):
-            return extractMetricValue(primary, from: joints, aspectRatio: aspectRatio)
-                ?? extractMetricValue(secondary, from: joints, aspectRatio: aspectRatio)
+            var dummy = false
+            if let primaryVal = extractMetricValue(primary, from: joints, aspectRatio: aspectRatio, usedSecondary: &dummy) {
+                usedSecondary = false
+                return primaryVal
+            }
+            if let secondaryVal = extractMetricValue(secondary, from: joints, aspectRatio: aspectRatio, usedSecondary: &dummy) {
+                usedSecondary = true
+                return secondaryVal
+            }
+            return nil
         }
     }
 }
@@ -420,8 +437,9 @@ final class AITrackerEngine: ObservableObject {
 
         self.isPersonDetected = true
 
-        // SideSelector only needs to know if the joint exists (since CameraManager filtered by confidence > 0.2)
-        sideSelector.updateSidePreference(points: rawJoints)
+        // Score side preference over the exercise's required joints only (e.g., arm joints for Push-ups/Dips)
+        // so unrelated leg joints don't pull side selection toward an occluded arm.
+        sideSelector.updateSidePreference(points: rawJoints, for: profile.metric)
 
         let agnosticJoints = BiomechanicsMath.extractAgnosticJoints(
             from: rawJoints,
@@ -487,14 +505,23 @@ final class AITrackerEngine: ObservableObject {
 
 // SideSelector extension for dictionary checks
 extension SideSelector {
-    mutating func updateSidePreference(points: [VNHumanBodyPoseObservation.JointName: CGPoint]) {
-        let leftJoints: [VNHumanBodyPoseObservation.JointName] =
-            [.leftShoulder, .leftElbow, .leftWrist, .leftHip, .leftKnee, .leftAnkle]
-        let rightJoints: [VNHumanBodyPoseObservation.JointName] =
-            [.rightShoulder, .rightElbow, .rightWrist, .rightHip, .rightKnee, .rightAnkle]
+    mutating func updateSidePreference(
+        points: [VNHumanBodyPoseObservation.JointName: CGPoint],
+        for metric: MovementMetric? = nil
+    ) {
+        let pairs: [(VNHumanBodyPoseObservation.JointName, VNHumanBodyPoseObservation.JointName)]
+        if let metric {
+            let needed = Self.requiredAgnosticJoints(for: metric)
+            pairs = needed.compactMap { Self.jointPair(for: $0) }
+        } else {
+            pairs = [
+                (.leftShoulder, .rightShoulder), (.leftElbow, .rightElbow), (.leftWrist, .rightWrist),
+                (.leftHip, .rightHip), (.leftKnee, .rightKnee), (.leftAnkle, .rightAnkle)
+            ]
+        }
 
-        let rawLeft = Float(leftJoints.filter { points[$0] != nil }.count)
-        let rawRight = Float(rightJoints.filter { points[$0] != nil }.count)
+        let rawLeft = Float(pairs.filter { points[$0.0] != nil }.count)
+        let rawRight = Float(pairs.filter { points[$0.1] != nil }.count)
 
         leftScore  = smoothingAlpha * rawLeft  + (1 - smoothingAlpha) * leftScore
         rightScore = smoothingAlpha * rawRight + (1 - smoothingAlpha) * rightScore
@@ -503,6 +530,27 @@ extension SideSelector {
             preferLeft = false
         } else if !preferLeft && leftScore > rightScore + switchHysteresis {
             preferLeft = true
+        }
+    }
+
+    private static func requiredAgnosticJoints(for metric: MovementMetric) -> Set<AgnosticJointName> {
+        switch metric {
+        case .angle(let a, let b, let c): return [a, b, c]
+        case .distance(let a, let b), .projectionY(let a, let b): return [a, b]
+        case .normalizedDistance(let a, let b), .normalizedProjectionY(let a, let b): return [a, b, .shoulder, .hip]
+        case .fallback(let p, let s): return requiredAgnosticJoints(for: p).union(requiredAgnosticJoints(for: s))
+        }
+    }
+
+    private static func jointPair(for joint: AgnosticJointName) -> (VNHumanBodyPoseObservation.JointName, VNHumanBodyPoseObservation.JointName)? {
+        switch joint {
+        case .shoulder: return (.leftShoulder, .rightShoulder)
+        case .elbow: return (.leftElbow, .rightElbow)
+        case .wrist: return (.leftWrist, .rightWrist)
+        case .hip: return (.leftHip, .rightHip)
+        case .knee: return (.leftKnee, .rightKnee)
+        case .ankle: return (.leftAnkle, .rightAnkle)
+        case .neck, .root: return nil
         }
     }
 }

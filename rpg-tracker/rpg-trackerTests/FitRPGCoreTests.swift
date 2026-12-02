@@ -158,4 +158,70 @@ final class FitRPGCoreTests: XCTestCase {
         XCTAssertFalse(FirebaseService.isFitRPGHeroDocument(["id": "u1", "fitrpgDeletedAt": 123456]))
         XCTAssertFalse(FirebaseService.isFitRPGHeroDocument(["id": "u1", "selectedClass": "InvalidClass"]))
     }
+
+    func testDailyQuestEngineUsesUTCDayBoundary() {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(secondsFromGMT: 0)!
+        let startOfDay = utc.date(from: DateComponents(year: 2026, month: 6, day: 15, hour: 0, minute: 5))!
+        let endOfSameUtcDay = utc.date(from: DateComponents(year: 2026, month: 6, day: 15, hour: 23, minute: 55))!
+        let nextUtcDay = utc.date(from: DateComponents(year: 2026, month: 6, day: 16, hour: 0, minute: 5))!
+
+        let q1 = DailyQuestEngine.dailyQuests(for: startOfDay).map(\.id)
+        let q2 = DailyQuestEngine.dailyQuests(for: endOfSameUtcDay).map(\.id)
+        let q3 = DailyQuestEngine.dailyQuests(for: nextUtcDay).map(\.id)
+
+        XCTAssertEqual(q1, q2, "Quests must remain identical throughout the same UTC calendar day")
+        XCTAssertNotEqual(q1, q3, "Quests should roll over at UTC midnight")
+        XCTAssertGreaterThanOrEqual(DailyQuestEngine.secondsUntilReset, 0)
+        XCTAssertLessThanOrEqual(DailyQuestEngine.secondsUntilReset, 86400)
+    }
+
+    func testDailyQuestMix20CapsEachExerciseAt10() {
+        let mixQuest = DailyQuest(
+            id: "q_mix_20",
+            title: "Combo Warrior",
+            description: "Do 10 pushups + 10 squats",
+            icon: "bolt.fill",
+            iconColor: .yellow,
+            xpReward: 180,
+            goldReward: 45,
+            targetCount: 20,
+            questType: .generic
+        )
+        UserDefaults.standard.set([DailyQuest.QuestType.squats.rawValue: 25, DailyQuest.QuestType.pushups.rawValue: 0], forKey: "dailyQuestProgressCounts")
+        UserDefaults.standard.set(DailyQuestProgressStore.utcDayKey(), forKey: "dailyQuestProgressDate")
+        XCTAssertEqual(DailyQuestEngine.currentCount(for: mixQuest), 10, "25 squats + 0 pushups must cap squats at 10 for q_mix_20")
+    }
+
+    func testBattleEngineCritAndImmediateBossVictory() {
+        let engine = BattleEngine.shared
+        defer { engine.endBattle() }
+
+        let hero = Character(id: "u_boss_test", username: "Tester", selectedClass: .swordsman)
+        let boss = Boss(
+            id: "goblin_king",
+            name: "Goblin King",
+            description: "Test Boss",
+            difficulty: .easy,
+            maxHealth: 1,
+            currentHealth: 1,
+            attackPower: 5,
+            avatarName: "boss_goblin_brute",
+            isGlobalWorldBoss: false,
+            attackInterval: 5.0,
+            skills: [],
+            xpReward: 100,
+            goldReward: 25,
+            lootDropChance: 0.2,
+            possibleLootRarity: [.common]
+        )
+        engine.startBossRaid(bossTemplate: boss, player: hero)
+        // Force remaining HP to 1 so one critical rep kills immediately
+        engine.activeBoss?.currentHealth = 1
+
+        engine.registerPlayerRepetition(isCorrectForm: true, isCritical: true)
+        XCTAssertEqual(engine.activeBoss?.currentHealth, 0)
+        XCTAssertEqual(engine.activeBattle?.status, .completed, "Killing boss on a rep must complete battle immediately without waiting for timer")
+        XCTAssertEqual(engine.activeBattle?.winnerId, hero.id)
+    }
 }

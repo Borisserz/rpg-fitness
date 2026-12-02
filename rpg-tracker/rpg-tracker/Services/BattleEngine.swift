@@ -167,36 +167,41 @@ class BattleEngine: ObservableObject {
                 battleTimer?.invalidate()
             }
         } else {
-            // Boss Raid win conditions
-            if battle.localTeam.first?.isDead == true || battle.secondsRemaining <= 0 {
+            // Boss Raid win conditions — check boss defeat BEFORE timeout so killing on the last second still wins
+            if boss.currentHealth <= 0 {
+                completeBossRaidVictory(battle: &battle, boss: boss)
+            } else if battle.localTeam.first?.isDead == true || battle.secondsRemaining <= 0 {
                 battle.status = .completed
                 battle.winnerId = "boss"
                 battleTimer?.invalidate()
-            } else if boss.currentHealth <= 0 {
-                battle.status = .completed
-                battle.winnerId = battle.localTeam.first?.id
-                battleTimer?.invalidate()
-                
-                // Server-Side Loot & Rewards resolution
-                self.raidRewardSettlement = .settling
-                FirebaseService.shared.resolvePvEBattle(won: true, bossId: boss.id) { result in
-                    DispatchQueue.main.async {
-                        if !result.success {
-                            self.raidRewardSettlement = .failed
-                            // lastActionError already set — do not treat as loot win
-                            return
-                        }
-                        self.raidRewardSettlement = .settled(xp: result.xp, gold: result.gold)
-                        if let id = result.droppedItemId, let item = EquipmentItem.findItem(by: id) {
-                            self.droppedLoot = item
-                        }
-                    }
-                }
             }
         }
         
         self.activeBattle = battle
         self.activeBoss = boss
+    }
+
+    private func completeBossRaidVictory(battle: inout Battle, boss: Boss) {
+        guard battle.status == .active else { return }
+        battle.status = .completed
+        battle.winnerId = battle.localTeam.first?.id
+        battleTimer?.invalidate()
+
+        // Server-Side Loot & Rewards resolution
+        self.raidRewardSettlement = .settling
+        FirebaseService.shared.resolvePvEBattle(won: true, bossId: boss.id) { result in
+            DispatchQueue.main.async {
+                if !result.success {
+                    self.raidRewardSettlement = .failed
+                    // lastActionError already set — do not treat as loot win
+                    return
+                }
+                self.raidRewardSettlement = .settled(xp: result.xp, gold: result.gold)
+                if let id = result.droppedItemId, let item = EquipmentItem.findItem(by: id) {
+                    self.droppedLoot = item
+                }
+            }
+        }
     }
     
     private func performBossAttack(boss: inout Boss, battle: inout Battle, isEnraged: Bool) {
@@ -231,12 +236,10 @@ class BattleEngine: ObservableObject {
             isUnblockable = skill.isUnblockable
         }
         
-        // Apply player defense
+        // Apply full player defense (armor + rings + amulets + vitality)
         if !isUnblockable {
-            if let char = FirebaseService.shared.currentCharacter,
-               let armorId = char.equippedArmorId,
-               let armor = EquipmentItem.findArmor(by: armorId) {
-                damage = max(1, damage - armor.defense)
+            if let char = FirebaseService.shared.currentCharacter {
+                damage = max(1, damage - char.totalDefense)
             }
         } else {
             skillText += "(Unblockable) "
@@ -271,10 +274,12 @@ class BattleEngine: ObservableObject {
         
         // Calculate damage
         let basePower = FirebaseService.shared.currentCharacter?.combatPower ?? 10
-        var damage = Int(Double(basePower) * 0.15) // 15% of combat power per rep
+        var damage = max(1, Int(Double(basePower) * 0.15)) // 15% of combat power per rep
         
         if !isCorrectForm {
             damage = max(1, damage / 2) // 50% damage penalty for bad form
+        } else if isCritical {
+            damage = max(1, Int(Double(damage) * 1.5)) // 1.5x critical strike multiplier
         }
         
         if (battle.type == .duel1v1 || battle.type == .team3v3 || battle.type == .clanWar),
@@ -285,8 +290,9 @@ class BattleEngine: ObservableObject {
             }
         } else {
             boss.currentHealth = max(0, boss.currentHealth - damage)
-            if boss.isGlobalWorldBoss {
-                FirebaseService.shared.attackWorldBoss(reps: 1, correctForm: isCorrectForm)
+            // Note: World Boss attacks are submitted in batches via WorldBossBattleView, not per single rep.
+            if boss.currentHealth <= 0 {
+                completeBossRaidVictory(battle: &battle, boss: boss)
             }
         }
         

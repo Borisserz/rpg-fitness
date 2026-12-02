@@ -428,13 +428,12 @@ struct PlayerProfileView: View {
                                 let reps = prog?.totalReps ?? 0
 
                                 Button(action: {
-                                    guard var char = firebaseService.currentCharacter else { return }
+                                    guard let char = firebaseService.currentCharacter else { return }
                                     if char.selectedClass != charClass {
                                         HapticManager.selection()
                                         let msg = "Class changed to \(charClass.rawValue)!"
                                         withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
-                                            char.selectedClass = charClass
-                                            firebaseService.syncCharacter(char)
+                                            firebaseService.switchPrimaryClass(charClass)
                                             profileToastMessage = msg
                                         }
 

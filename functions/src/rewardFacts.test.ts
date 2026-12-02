@@ -59,7 +59,7 @@ const bigQuest = activityRewardFromFacts({
   questId: "q_dungeon_3",
   todayKey: day,
 });
-assert(bigQuest.ok === true && bigQuest.xp === 200 && bigQuest.gold === 80, "quest rewards stay inside activity caps");
+assert(bigQuest.ok === true && bigQuest.xp === 280 && bigQuest.gold === 80, "verified daily quests pay full table XP without silent 200 XP clip");
 
 const unknownQuest = activityRewardFromFacts({
   reason: "quest",
@@ -151,8 +151,19 @@ const chest = claimClanBossChest({
   claimDay: "",
   todayKey: day,
   isMember: true,
+  memberRepsContributed: 15,
 });
 assert(chest.ok === true && chest.xp === 500 && chest.gold === 150 && chest.xp <= PVE_XP_CAP && chest.gold <= PVE_GOLD_CAP, "chest uses the pve ceiling");
+const freeloader = claimClanBossChest({
+  totalReps: 500,
+  claimedCycles: 0,
+  claimsToday: 0,
+  claimDay: "",
+  todayKey: day,
+  isMember: true,
+  memberRepsContributed: 0,
+});
+assert(freeloader.ok === false && freeloader.reason === "insufficient_contribution", "clan hoppers with 0 reps cannot farm clan boss chests");
 const again = claimClanBossChest({
   totalReps: 500,
   claimedCycles: chest.ok ? chest.claimedCycles : 0,
@@ -160,6 +171,7 @@ const again = claimClanBossChest({
   claimDay: day,
   todayKey: day,
   isMember: true,
+  memberRepsContributed: 15,
 });
 assert(again.ok === false && again.reason === "nothing_to_claim", "a cycle is claimed once");
 const outsider = claimClanBossChest({
@@ -169,6 +181,7 @@ const outsider = claimClanBossChest({
   claimDay: "",
   todayKey: day,
   isMember: false,
+  memberRepsContributed: 100,
 });
 assert(outsider.ok === false && outsider.reason === "not_member", "only members claim the chest");
 

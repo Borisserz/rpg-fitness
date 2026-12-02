@@ -17,9 +17,12 @@ import {
     computeClanBuffMultipliers,
     computeClanTreasuryDeposit,
     computeDailyQuestClaim,
+    computeEffectiveCombatPower,
     computePassiveRegen,
     computeTrainEnergyGrant,
+    computeWorkoutStreakUpdate,
     consumeEnergyChargeForRefund,
+    isItemAllowedForClass,
     isItemCompatibleWithSlot,
     pvpOutcomeForPlayer,
     registerEnergySpend,
@@ -124,6 +127,26 @@ function assertValidDocId(raw: unknown, label: string): string {
         throw new functions.https.HttpsError("invalid-argument", `Invalid ${label}.`);
     }
     return raw;
+}
+
+function streakFieldsForUser(userData: Record<string, any>, nowMs: number): Record<string, any> {
+    const rawLast = userData.lastWorkoutDate;
+    const lastMs = rawLast?.toMillis
+        ? rawLast.toMillis()
+        : (typeof rawLast === "number" ? rawLast : undefined);
+    const next = computeWorkoutStreakUpdate(
+        {
+            currentStreak: userData.currentStreak,
+            bestStreak: userData.bestStreak,
+            lastWorkoutDateMs: lastMs,
+        },
+        nowMs
+    );
+    return {
+        currentStreak: next.currentStreak,
+        bestStreak: next.bestStreak,
+        lastWorkoutDate: admin.firestore.Timestamp.fromMillis(next.lastWorkoutDateMs),
+    };
 }
 
 async function sanitizeTeamInTransaction(
@@ -607,7 +630,11 @@ export const startClanWarBattle = fitRpgOnCall(async (_data, context) => {
         if (!me) {
             throw new functions.https.HttpsError("permission-denied", "Not a clan member.");
         }
-        if ((me.warAttacksUsed || 0) >= 3) {
+        const attacksByUid = (activeWar.attacksByUid && typeof activeWar.attacksByUid === "object")
+            ? activeWar.attacksByUid as Record<string, number>
+            : {};
+        const usedInWar = Math.max(Number(me.warAttacksUsed) || 0, Number(attacksByUid[uid]) || 0);
+        if (usedInWar >= 3) {
             throw new functions.https.HttpsError("resource-exhausted", "Attack limit reached for this war.");
         }
 
@@ -691,7 +718,11 @@ export const recordClanWarAttack = fitRpgOnCall(async (data, context) => {
         if (memberIndex === -1) {
             throw new functions.https.HttpsError("permission-denied", "Not a clan member.");
         }
-        if ((members[memberIndex].warAttacksUsed || 0) >= 3) {
+        const attacksByUid = (clanData.activeWar.attacksByUid && typeof clanData.activeWar.attacksByUid === "object")
+            ? { ...(clanData.activeWar.attacksByUid as Record<string, number>) }
+            : {};
+        const usedInWar = Math.max(Number(members[memberIndex].warAttacksUsed) || 0, Number(attacksByUid[uid]) || 0);
+        if (usedInWar >= 3) {
             throw new functions.https.HttpsError("resource-exhausted", "Attack limit reached for this war.");
         }
 
@@ -752,13 +783,15 @@ export const recordClanWarAttack = fitRpgOnCall(async (data, context) => {
         const won = battleDerivedWon !== null ? battleDerivedWon : rollClanWarWin(effectivePower);
         const scoreToAdd = won ? 100 : 0;
 
-        members[memberIndex].warAttacksUsed = (members[memberIndex].warAttacksUsed || 0) + 1;
+        members[memberIndex].warAttacksUsed = usedInWar + 1;
+        attacksByUid[uid] = usedInWar + 1;
         if (won) {
             members[memberIndex].warScoreContributed = (members[memberIndex].warScoreContributed || 0) + scoreToAdd;
         }
 
         transaction.update(clanRef, {
             "activeWar.myClanScore": admin.firestore.FieldValue.increment(scoreToAdd),
+            "activeWar.attacksByUid": attacksByUid,
             members: members
         });
 
@@ -880,7 +913,7 @@ export const attackWorldBoss = fitRpgOnCall(async (data, context) => {
             throw new functions.https.HttpsError("failed-precondition", "Not enough energy.");
         }
 
-        damage = worldBossDamageFromReps(userData.basePower, data.reps, correctForm);
+        damage = worldBossDamageFromReps(computeEffectiveCombatPower(userData), data.reps, correctForm);
         if (damage <= 0) {
             throw new functions.https.HttpsError("invalid-argument", "Reps required.");
         }
@@ -1696,10 +1729,11 @@ export const purchaseItem = fitRpgOnCall(async (data, context) => {
             gold: gold - cost,
             ownedEquipmentIds: owned
         };
-        if (slot === "weapon" && !userData.equippedWeaponId) updates.equippedWeaponId = itemId;
-        if (slot === "armor" && !userData.equippedArmorId) updates.equippedArmorId = itemId;
-        if (slot === "ring" && !userData.equippedRingId) updates.equippedRingId = itemId;
-        if (slot === "amulet" && !userData.equippedAmuletId) updates.equippedAmuletId = itemId;
+        const canAutoEquip = isItemAllowedForClass(itemId, userData.selectedClass);
+        if (canAutoEquip && slot === "weapon" && !userData.equippedWeaponId) updates.equippedWeaponId = itemId;
+        if (canAutoEquip && slot === "armor" && !userData.equippedArmorId) updates.equippedArmorId = itemId;
+        if (canAutoEquip && slot === "ring" && !userData.equippedRingId) updates.equippedRingId = itemId;
+        if (canAutoEquip && slot === "amulet" && !userData.equippedAmuletId) updates.equippedAmuletId = itemId;
         transaction.update(userRef, updates);
         return { success: true, alreadyOwned: false, gold: gold - cost, cost };
     });
@@ -1758,6 +1792,9 @@ export const equipItem = fitRpgOnCall(async (data, context) => {
         }
         if (!isItemCompatibleWithSlot(itemId, slot, SHOP_ITEM_SLOTS)) {
              throw new functions.https.HttpsError("invalid-argument", "Item does not match this equipment slot.");
+        }
+        if (!isItemAllowedForClass(itemId, userData.selectedClass)) {
+             throw new functions.https.HttpsError("failed-precondition", "Item is restricted to another class.");
         }
         
         transaction.update(userRef, { [slotKey]: itemId });
@@ -1998,7 +2035,7 @@ export const resolvePvEBattle = fitRpgOnCall(async (data, context) => {
                 finalXp,
                 userData
             );
-            Object.assign(updates, progUpdates);
+            Object.assign(updates, progUpdates, streakFieldsForUser(userData, Date.now()));
             
             if (Math.random() <= bossLootChance) {
                 const possibleLoot = [
@@ -2131,6 +2168,7 @@ export const resolvePvPBattle = fitRpgOnCall(async (data, context) => {
 
         const userUpdates: any = {
             ...progUpdates,
+            ...streakFieldsForUser(userData, nowMs),
             gold: admin.firestore.FieldValue.increment(rewards.gold),
             classTrophies: trophies,
             pvpTrophies: trophies[selectedClass] || 0,
@@ -2303,7 +2341,8 @@ export const claimClanBossCycleReward = fitRpgOnCall(async (_data, context) => {
         const clan = clanDoc.data() || {};
         const members = Array.isArray(clan.members) ? clan.members : [];
         const memberIds = Array.isArray(clan.memberIds) ? clan.memberIds : [];
-        const isMember = memberIds.includes(uid) || members.some((member: { id?: string }) => member?.id === uid);
+        const memberEntry = members.find((member: { id?: string }) => member?.id === uid) as { repsContributed?: number } | undefined;
+        const isMember = memberIds.includes(uid) || Boolean(memberEntry);
 
         const nowMs = Date.now();
         const todayKey = utcDayKey(nowMs);
@@ -2315,6 +2354,7 @@ export const claimClanBossCycleReward = fitRpgOnCall(async (_data, context) => {
             claimDay: budget.day,
             todayKey,
             isMember,
+            memberRepsContributed: memberEntry?.repsContributed ?? 0,
         });
         if (!claim.ok) {
             const code = claim.reason === "not_member" ? "permission-denied" : "failed-precondition";
@@ -2445,6 +2485,17 @@ export const awardActivityRewards = fitRpgOnCall(async (data, context) => {
         if (reason === "health" || reason === "health_sync") {
             updates.lastHealthSyncDate = admin.firestore.Timestamp.now();
         }
+        if (
+            reason === "workout"
+            || reason === "free_training"
+            || reason === "training"
+            || reason === "practice"
+            || reason === "health"
+            || reason === "health_sync"
+            || reason === "story"
+        ) {
+            Object.assign(updates, streakFieldsForUser(userData, nowMs));
+        }
 
         finalXp = Math.round(grant.xp * clanBuffs.xpMultiplier);
         finalGold = Math.round(grant.gold * clanBuffs.goldMultiplier);
@@ -2475,6 +2526,34 @@ export const awardActivityRewards = fitRpgOnCall(async (data, context) => {
 
     if (softZero) return { success: true, xp: 0, gold: 0 };
     return { success: true, xp: finalXp, gold: finalGold, storyStage: storyStageOut, claimedDayKey };
+});
+
+// -------------------------------------------------------------------
+// 10c2. HTTP Callable: Fetch sanitized public FitRPG profiles (works for anonymous users too)
+// -------------------------------------------------------------------
+export const getPublicProfiles = fitRpgOnCall(async (data, context) => {
+    if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
+    const rawUids: unknown[] = Array.isArray(data?.uids) ? data.uids : [];
+    const uids: string[] = Array.from(
+        new Set<string>(
+            rawUids
+                .filter((u): u is string => isValidDocId(u))
+                .slice(0, 25)
+        )
+    );
+    if (uids.length === 0) return { profiles: {} };
+
+    const refs = uids.map((id) => db.collection("users").doc(id));
+    const snaps = await db.getAll(...refs);
+    const profiles: Record<string, Record<string, any>> = {};
+    for (const snap of snaps) {
+        if (!snap.exists) continue;
+        const d = snap.data() || {};
+        if (!isFitRPGClass(d.selectedClass)) continue;
+        if (d.fitrpgModerationStatus === "hidden") continue;
+        profiles[snap.id] = stripUserForPublic({ id: snap.id, ...d });
+    }
+    return { profiles };
 });
 
 // -------------------------------------------------------------------

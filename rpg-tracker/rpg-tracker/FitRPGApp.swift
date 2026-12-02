@@ -120,15 +120,19 @@ struct FitRPGApp: App {
                 NotificationManager.shared.refreshAuthorizationAndScheduleIfGranted()
 
                 let healthService = HealthKitService.shared
+                await healthService.refreshAuthorizationStatus()
                 if healthService.isAuthorized,
                    let char = firebaseService.currentCharacter {
-                    let result = try? await healthService.syncHealthData(since: char.lastHealthSyncDate)
-                    if let result = result {
-                        firebaseService.handleHealthSync(result: result)
+                    // Avoid re-syncing on rapid relaunches within 5 minutes
+                    let recentlySynced = char.lastHealthSyncDate.map { Date().timeIntervalSince($0) < 300 } ?? false
+                    if !recentlySynced,
+                       let result = try? await healthService.syncHealthData(since: char.lastHealthSyncDate) {
+                        _ = await firebaseService.handleHealthSync(result: result)
                     }
                 }
             }
             .onOpenURL { url in
+                if GIDSignIn.sharedInstance.handle(url) { return }
                 if url.scheme == "rpgfitness", url.host == "friend" {
                     if let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
                        let uid = components.queryItems?.first(where: { $0.name == "uid" })?.value {
@@ -144,11 +148,7 @@ struct FitRPGApp: App {
     @ViewBuilder
     private var mainRouterView: some View {
         ZStack {
-            if !networkMonitor.isConnected {
-                NoInternetView()
-                    .transition(.opacity)
-                    .zIndex(1000)
-            } else if authManager.currentUser == nil {
+            if authManager.currentUser == nil {
                 FitRPGConnectingView()
                     .transition(.opacity)
             } else if !hasCompletedOnboarding {
@@ -163,6 +163,12 @@ struct FitRPGApp: App {
                     .environmentObject(authManager)
                     .environmentObject(firebaseService)
                     .transition(.opacity)
+            }
+
+            if !networkMonitor.isConnected {
+                NoInternetView()
+                    .transition(.opacity)
+                    .zIndex(1000)
             }
 
             if versionManager.updateRequirement == .hardUpdate ||
@@ -224,7 +230,7 @@ private struct DebugRoutePreviewHost: View {
                 ZStack {
                     AnimatedBackgroundView(backgroundType: .tavern)
                     ZStack(alignment: .bottom) {
-                        HomeDashboardView(showClassSelection: .constant(false), showProfile: .constant(false), toastMessage: .constant(nil), showNotifications: .constant(false))
+                        HomeDashboardView(showClassSelection: .constant(false), showProfile: .constant(false), showFriends: .constant(false), toastMessage: .constant(nil), showNotifications: .constant(false))
                         CustomBottomNavBar(currentTab: .constant(0), activeColor: Theme.swordsmanColor)
                     }
                 }

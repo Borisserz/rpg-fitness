@@ -52,10 +52,7 @@ final class DailyQuestStore: ObservableObject {
     @Published private(set) var todayProgress: DailyQuestProgress
 
     private static var currentDateKey: String {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: Date())
+        DailyQuestProgressStore.utcDayKey()
     }
 
     private init() {
@@ -296,10 +293,15 @@ struct DailyQuestEngine {
         DailyQuest(id: "q_earn_100g",   title: "Gold Digger",           description: "Earn 100 gold today",        icon: "centsign.circle.fill",               iconColor: Color(hex: "FBBF24"), xpReward: 80,  goldReward: 0,  targetCount: 100, questType: .generic),
     ]
 
-    /// Returns a stable set of 4 quests for the given date (changes at midnight)
+    private static var utcCalendar: Calendar {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
+        return cal
+    }
+
+    /// Returns a stable set of 4 quests for the given UTC date (resets at 00:00 UTC to match the server)
     static func dailyQuests(for date: Date = Date()) -> [DailyQuest] {
-        let calendar = Calendar.current
-        let components = calendar.dateComponents([.year, .month, .day], from: date)
+        let components = utcCalendar.dateComponents([.year, .month, .day], from: date)
         let seed = (components.year ?? 2026) * 10000 + (components.month ?? 1) * 100 + (components.day ?? 1)
         var rng = SeededRNG(seed: seed)
 
@@ -311,14 +313,14 @@ struct DailyQuestEngine {
         return Array(pool.prefix(4))
     }
 
-    /// How many seconds until tomorrow's refresh
+    /// How many seconds until next 00:00 UTC refresh (aligned with server claimedDailyQuests)
     static var secondsUntilReset: TimeInterval {
         let now = Date()
-        let calendar = Calendar.current
+        let calendar = utcCalendar
         guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) else {
             return 86400
         }
-        return tomorrow.timeIntervalSince(now)
+        return max(0, tomorrow.timeIntervalSince(now))
     }
 
     /// Returns real daily progress 0…1 tracked in `DailyQuestStore`.
@@ -340,7 +342,7 @@ struct DailyQuestEngine {
         case .visitShop:  return DailyQuestProgressStore.count(for: .visitShop)
         case .equipItem:  return DailyQuestProgressStore.count(for: .equipItem)
         case .generic where quest.id == "q_mix_20":
-            return DailyQuestProgressStore.count(for: .pushups) + DailyQuestProgressStore.count(for: .squats)
+            return min(DailyQuestProgressStore.count(for: .pushups), 10) + min(DailyQuestProgressStore.count(for: .squats), 10)
         case .generic where quest.id == "q_earn_100g":
             return DailyQuestProgressStore.count(for: .goldEarned)
         default:
@@ -465,10 +467,7 @@ enum DailyQuestProgressStore {
     }
 
     private static func dayString(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar.current
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: date)
+        utcDayKey(for: date)
     }
 
     private static func notifyChange() {

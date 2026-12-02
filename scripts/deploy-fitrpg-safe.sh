@@ -95,6 +95,7 @@ exports = [
     "createFitRPGHero",
     "cleanupFitRPGAccount",
     "getLeaderboards",
+    "getPublicProfiles",
 ]
 print(",".join(f"functions:{n}" for n in exports))
 PY

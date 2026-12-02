@@ -66,6 +66,7 @@ struct TeamLobbyView: View {
                             }
                         }
                         .buttonStyle(KingdomGoldButtonStyle())
+                        .disabled(multiplayerService.isSearching)
 
                         Button("Cancel Lobby", action: cancelLobby)
                             .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger, biome: .tavernMoss))
@@ -80,6 +81,13 @@ struct TeamLobbyView: View {
         .onDisappear {
             countdownTimer?.invalidate()
             countdownTimer = nil
+        }
+        .onChange(of: multiplayerService.isSearching) { _, searching in
+            if searching {
+                countdownTimer?.invalidate()
+                countdownTimer = nil
+                dismiss()
+            }
         }
         .onChange(of: multiplayerService.activeBattle) { _, battle in
             if battle != nil {
@@ -107,6 +115,7 @@ struct TeamLobbyView: View {
     }
 
     private func startBattle() {
+        guard !multiplayerService.isSearching else { return }
         countdownTimer?.invalidate()
         countdownTimer = nil
         multiplayerService.startTeamBattleFromLobby()

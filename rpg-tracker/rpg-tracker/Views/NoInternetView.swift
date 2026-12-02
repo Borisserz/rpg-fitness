@@ -106,6 +106,7 @@ struct NoInternetView: View {
         HapticManager.medium()
         isChecking = true
         statusHint = "Checking connection..."
+        networkMonitor.retryConnectionCheck()
 
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(700))
@@ -113,6 +114,9 @@ struct NoInternetView: View {
             if networkMonitor.isConnected {
                 statusHint = "Connection restored!"
                 HapticManager.success()
+                if AuthManager.shared.currentUser == nil {
+                    AuthManager.shared.retryAnonymousSignIn()
+                }
                 FirebaseService.shared.fetchLeaderboards()
             } else {
                 statusHint = "Still offline — check Wi-Fi or cellular data."

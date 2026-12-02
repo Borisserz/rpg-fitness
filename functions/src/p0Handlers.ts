@@ -10,6 +10,7 @@ import {
   isBattleWiped,
   isValidDocId,
 } from "./battleHelpers";
+import { computeEffectiveCombatPower } from "./economyHelpers";
 import {
   appendCombatLog,
   applyBotTick,
@@ -353,7 +354,7 @@ export async function handleRecordBattleRep(
       return { applied: false, reason: "cooldown" };
     }
 
-    const damage = strikeDamage(userSnap.data()?.basePower, correctForm);
+    const damage = strikeDamage(computeEffectiveCombatPower(userSnap.data()), correctForm);
     const applied = applyPlayerStrike({
       localTeam: local,
       opponentTeam: opp,

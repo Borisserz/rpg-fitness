@@ -525,6 +525,16 @@
     },
     "-%lld": {},
     "0d": {},
+    "1 SP → +1 STAT": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 ОЧКО → +1 ХАРАКТ."
+          }
+        }
+      }
+    },
     "1 kcal = 5 XP + 1 EN": {
       "extractionState": "stale",
       "localizations": {
@@ -606,6 +616,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "1 на 1"
+          }
+        }
+      }
+    },
+    "1v1 duels, 3v3 co-op, Clan Halls & World Bosses": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дуэли 1 на 1, кооператив 3 на 3, Кланы и Мировые Боссы"
           }
         }
       }
@@ -2066,6 +2086,16 @@
         }
       }
     },
+    "Bold words, champion! Climb the league trophies to prove it.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Смелые слова, чемпион! Докажи их в рейтинге лиги."
+          }
+        }
+      }
+    },
     "Bone Charm": {
       "extractionState": "stale",
       "localizations": {
@@ -2159,6 +2189,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "ГИД ПО КАДРИРОВАНИЮ КАМЕРЫ"
+          }
+        }
+      }
+    },
+    "CAMERA INTERRUPTED": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "КАМЕРА ПРЕРВАНА"
           }
         }
       }
@@ -2341,6 +2381,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "ЗАБРАТЬ НАГРАДЫ И ВЫЙТИ"
+          }
+        }
+      }
+    },
+    "CLAIMING DUNGEON REWARDS...": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ПОЛУЧЕНИЕ НАГРАД ПОДЗЕМЕЛЬЯ..."
           }
         }
       }
@@ -2559,6 +2609,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "ПОДКЛЮЧЕНО"
+          }
+        }
+      }
+    },
+    "CONNECTION FAILED": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ОШИБКА ПОДКЛЮЧЕНИЯ"
           }
         }
       }
@@ -3210,6 +3270,16 @@
         }
       }
     },
+    "Crushing vanguard power! Every pull-up shatters enemy armor.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сокрушительная мощь! Каждое подтягивание крушит броню врага."
+          }
+        }
+      }
+    },
     "Currency": {
       "localizations": {
         "ru": {
@@ -3356,6 +3426,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "ОТЖИМАНИЯ НА БРУСЬЯХ"
+          }
+        }
+      }
+    },
+    "DIRECT STAT TRAINING": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ПРЯМАЯ ПРОКАЧКА ХАРАКТЕРИСТИК"
           }
         }
       }
@@ -3598,7 +3678,16 @@
         }
       }
     },
-    "Discard Session": {},
+    "Discard Session": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отменить тренировку"
+          }
+        }
+      }
+    },
     "Disconnected": {
       "localizations": {
         "ru": {
@@ -3705,6 +3794,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Парные изогнутые клинки для двойного удара."
+          }
+        }
+      }
+    },
+    "Duel challenge was declined.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вызов на дуэль отклонён."
           }
         }
       }
@@ -3898,7 +3997,16 @@
         }
       }
     },
-    "EQUIP.": {},
+    "EQUIP.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "НАДЕТО"
+          }
+        }
+      }
+    },
     "EQUIPPED": {
       "localizations": {
         "ru": {
@@ -4317,6 +4425,16 @@
         }
       }
     },
+    "Exit Dungeon": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выйти из подземелья"
+          }
+        }
+      }
+    },
     "Exiting now ends this session immediately.": {},
     "FIGHT SOLO 🤖": {},
     "FIGHT!": {
@@ -4496,7 +4614,16 @@
         }
       }
     },
-    "Filter by class": {},
+    "Filter by class": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Фильтр по классу"
+          }
+        }
+      }
+    },
     "First Blood": {
       "extractionState": "stale",
       "localizations": {
@@ -4767,6 +4894,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "МИРОВАЯ УГРОЗА"
+          }
+        }
+      }
+    },
+    "GOBLIN BRUTE": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ГОБЛИН-ГРОМИЛА"
           }
         }
       }
@@ -5968,6 +6105,16 @@
         }
       }
     },
+    "LOOT DROPPED!": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ВЫПАЛА ДОБЫЧА!"
+          }
+        }
+      }
+    },
     "LOOT SECURED": {
       "localizations": {
         "ru": {
@@ -6138,6 +6285,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Легендарный"
+          }
+        }
+      }
+    },
+    "Let's enter the Tavern!": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войти в Таверну!"
           }
         }
       }
@@ -6442,6 +6599,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Исцеляющая мелодия усиливает восстановление союзников."
+          }
+        }
+      }
+    },
+    "Mythic blades await those who earn them. Warm up!": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Мифические клинки ждут достойных. Разминайся!"
           }
         }
       }
@@ -6807,7 +6974,16 @@
         }
       }
     },
-    "OWNED": {},
+    "OWNED": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "КУПЛЕНО"
+          }
+        }
+      }
+    },
     "Oak Recurve Bow": {
       "extractionState": "stale",
       "localizations": {
@@ -7006,6 +7182,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "ФАЗА ПОДГОТОВКИ"
+          }
+        }
+      }
+    },
+    "PROCESSING...": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ОБРАБОТКА..."
           }
         }
       }
@@ -7522,6 +7708,16 @@
         }
       }
     },
+    "RETRY CLAIM": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ПОВТОРИТЬ"
+          }
+        }
+      }
+    },
     "RETRY CONNECTION": {
       "localizations": {
         "ru": {
@@ -7538,6 +7734,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "ВЕРНУТЬСЯ В ТАВЕРНУ"
+          }
+        }
+      }
+    },
+    "REWARD SYNC FAILED": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ОШИБКА СОХРАНЕНИЯ НАГРАД"
           }
         }
       }
@@ -7687,6 +7893,16 @@
         }
       }
     },
+    "Recording your 3-wave victory with the server.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохраняем победу в 3 волнах на сервере."
+          }
+        }
+      }
+    },
     "Recruit's Cuirass": {
       "extractionState": "stale",
       "localizations": {
@@ -7793,7 +8009,16 @@
         }
       }
     },
-    "Retreat from Battle": {},
+    "Retreat from Battle": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отступить из боя"
+          }
+        }
+      }
+    },
     "Retreat from battle": {
       "localizations": {
         "ru": {
@@ -8590,6 +8815,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Карточка героя"
+          }
+        }
+      }
+    },
+    "Sharp eye! Deep squats charge piercing critical volleys.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Меткий глаз! Глубокие приседания заряжают критические залпы."
           }
         }
       }
@@ -9455,6 +9690,16 @@
         }
       }
     },
+    "Terms of Use": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Условия использования"
+          }
+        }
+      }
+    },
     "Terms of Use (EULA)": {
       "extractionState": "manual",
       "localizations": {
@@ -9786,6 +10031,16 @@
         }
       }
     },
+    "UNLOCK PREVIOUS STAR FIRST": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "СНАЧАЛА ОТКРОЙ ПРЕДЫДУЩУЮ ЗВЕЗДУ"
+          }
+        }
+      }
+    },
     "UPDATE NOW": {
       "localizations": {
         "ru": {
@@ -9834,6 +10089,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Объединитесь со всеми героями против Титана"
+          }
+        }
+      }
+    },
+    "Update Available": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Доступно обновление"
+          }
+        }
+      }
+    },
+    "Update Required": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Требуется обновление"
           }
         }
       }
@@ -10251,6 +10526,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Путник миров"
+          }
+        }
+      }
+    },
+    "We conquer faster as a Clan.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вместе с Кланом побеждать быстрее."
           }
         }
       }

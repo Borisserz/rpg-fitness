@@ -6,9 +6,12 @@ import {
   computeClanBuffMultipliers,
   computeClanTreasuryDeposit,
   computeDailyQuestClaim,
+  computeEffectiveCombatPower,
   computePassiveRegen,
   computeTrainEnergyGrant,
+  computeWorkoutStreakUpdate,
   consumeEnergyChargeForRefund,
+  isItemAllowedForClass,
   isItemCompatibleWithSlot,
   pvpOutcomeForPlayer,
   registerEnergySpend,
@@ -236,5 +239,46 @@ assert(
   }).ok,
   "reject prototype buff key"
 );
+
+// P1: server-side effective combat power includes gear & stats
+const baseOnly = computeEffectiveCombatPower({
+  basePower: 100,
+  baseStrength: 10,
+  baseDexterity: 10,
+  baseIntelligence: 10,
+  baseVitality: 10,
+});
+const geared = computeEffectiveCombatPower({
+  basePower: 100,
+  baseStrength: 15,
+  baseDexterity: 10,
+  baseIntelligence: 10,
+  baseVitality: 12,
+  equippedWeaponId: "wpn_leg_3",
+  equippedArmorId: "arm_leg_3",
+  equippedRingId: "rng_leg_1",
+  equippedAmuletId: "amu_leg_1",
+});
+assert(geared > baseOnly + 200, "equipped gear and stat points must increase server combatPower");
+
+// P1: classRestriction validation
+assert(isItemAllowedForClass("wpn_rar_2", "Mage"), "Mage weapon allowed for Mage");
+assert(!isItemAllowedForClass("wpn_rar_2", "Swordsman"), "Mage weapon rejected for Swordsman");
+assert(isItemAllowedForClass("rng_com_1", "Swordsman"), "Universal ring allowed for Swordsman");
+assert(!isItemAllowedForClass("w_arch_1", "Healer"), "Archer starter rejected for Healer");
+
+// P1: server-side workout streaks (UTC days)
+const day1 = Date.UTC(2026, 11, 1, 10, 0, 0);
+const day1Later = Date.UTC(2026, 11, 1, 20, 0, 0);
+const day2 = Date.UTC(2026, 11, 2, 9, 0, 0);
+const day5 = Date.UTC(2026, 11, 5, 9, 0, 0);
+const s1 = computeWorkoutStreakUpdate({}, day1);
+assert(s1.currentStreak === 1 && s1.bestStreak === 1, "first workout sets streak to 1");
+const sSame = computeWorkoutStreakUpdate({ currentStreak: 1, bestStreak: 1, lastWorkoutDateMs: day1 }, day1Later);
+assert(sSame.currentStreak === 1 && sSame.bestStreak === 1, "same UTC day keeps streak unchanged");
+const sNext = computeWorkoutStreakUpdate({ currentStreak: 1, bestStreak: 1, lastWorkoutDateMs: day1 }, day2);
+assert(sNext.currentStreak === 2 && sNext.bestStreak === 2, "consecutive UTC day increments streak");
+const sBreak = computeWorkoutStreakUpdate({ currentStreak: 2, bestStreak: 2, lastWorkoutDateMs: day2 }, day5);
+assert(sBreak.currentStreak === 1 && sBreak.bestStreak === 2, "missed day resets streak and keeps bestStreak");
 
 console.log("economyHelpers.test.ts: OK");

@@ -12,6 +12,7 @@ struct MainHubView: View {
     @State private var currentTab: Int = 0
     @State private var showClassSelection: Bool = false
     @State private var showProfile: Bool = false
+    @State private var showFriends: Bool = false
     @State private var toastMessage: String? = nil
     @State private var showDungeonRun: Bool = false
     @State private var showNotifications: Bool = false
@@ -59,6 +60,7 @@ struct MainHubView: View {
                                 HomeDashboardView(
                                     showClassSelection: $showClassSelection,
                                     showProfile: $showProfile,
+                                    showFriends: $showFriends,
                                     toastMessage: $toastMessage,
                                     showNotifications: $showNotifications
                                 )
@@ -74,6 +76,7 @@ struct MainHubView: View {
                                 HomeDashboardView(
                                     showClassSelection: $showClassSelection,
                                     showProfile: $showProfile,
+                                    showFriends: $showFriends,
                                     toastMessage: $toastMessage,
                                     showNotifications: $showNotifications
                                 )
@@ -328,7 +331,9 @@ struct MainHubView: View {
                 switch link {
                 case "duel", "arena":
                     currentTab = 2
-                case "friends", "clanwar":
+                case "friends":
+                    showFriends = true
+                case "clanwar":
                     currentTab = 3
                 default:
                     break
@@ -342,11 +347,23 @@ struct MainHubView: View {
                     }
                 }
             }
+            .onChange(of: multiplayerService.isSearching) { _, searching in
+                if searching && currentTab != 2 {
+                    withAnimation(reduceMotion ? nil : Theme.Motion.easeOut) {
+                        currentTab = 2
+                    }
+                }
+            }
             .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("ShowDungeonRun"))) { _ in
                 showDungeonRun = true
             }
             .fullScreenCover(isPresented: $showDungeonRun) {
                 DungeonRunView()
+            }
+            .sheet(isPresented: $showFriends) {
+                FriendsView()
+                    .environmentObject(FirebaseService.shared)
+                    .environmentObject(MultiplayerService.shared)
             }
         }
     }
@@ -513,12 +530,12 @@ struct HomeDashboardView: View {
     @ObservedObject var firebaseService = FirebaseService.shared
     @Binding var showClassSelection: Bool
     @Binding var showProfile: Bool
+    @Binding var showFriends: Bool
     @Binding var toastMessage: String?
     @Binding var showNotifications: Bool
 
     @State private var showArmoryShop: Bool = false
     @State private var armoryInitialSlot: EquipmentSlot = .weapon
-    @State private var showFriends: Bool = false
     @State private var showConstellations: Bool = false
     @State private var sharePayload: RPGShareCardPayload? = nil
     @State private var recentHealthResult: HealthSyncResult? = nil
@@ -527,15 +544,13 @@ struct HomeDashboardView: View {
     private var character: Character? { firebaseService.currentCharacter }
 
     private var equippedWeapon: EquipmentItem? {
-        guard let char = character else { return nil }
-        if let id = char.equippedWeaponId { return EquipmentItem.findWeapon(by: id) }
-        return EquipmentItem.starterWeapons[char.selectedClass]
+        guard let char = character, let id = char.equippedWeaponId else { return nil }
+        return EquipmentItem.findWeapon(by: id)
     }
 
     private var equippedArmor: EquipmentItem? {
-        guard let char = character else { return nil }
-        if let id = char.equippedArmorId { return EquipmentItem.findArmor(by: id) }
-        return EquipmentItem.starterArmors[char.selectedClass]
+        guard let char = character, let id = char.equippedArmorId else { return nil }
+        return EquipmentItem.findArmor(by: id)
     }
 
     private var equippedRing: EquipmentItem? {
@@ -633,11 +648,6 @@ struct HomeDashboardView: View {
         }
         .sheet(isPresented: $showArmoryShop) {
             ArmoryShopView(initialSlot: armoryInitialSlot)
-        }
-        .sheet(isPresented: $showFriends) {
-            FriendsView()
-                .environmentObject(FirebaseService.shared)
-                .environmentObject(MultiplayerService.shared)
         }
         .fullScreenCover(isPresented: $showConstellations) {
             ConstellationSkillTreeView()
@@ -1121,6 +1131,7 @@ private struct HomeHealthSyncStrip: View {
         }
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .short
+        formatter.locale = AppLanguageManager.shared.currentLocale
         return "Synced \(formatter.localizedString(for: date, relativeTo: Date()))"
     }
 
@@ -1180,9 +1191,11 @@ private struct HomeHealthSyncStrip: View {
                 }
                 guard healthService.isAuthorized else { return }
                 let res = try await healthService.syncHealthData(since: char.lastHealthSyncDate)
-                recentResult = res
-                FirebaseService.shared.handleHealthSync(result: res)
-                HapticManager.success()
+                let confirmed = await FirebaseService.shared.handleHealthSync(result: res)
+                await MainActor.run {
+                    recentResult = confirmed
+                    HapticManager.success()
+                }
             } catch {
                 HapticManager.warning()
                 showPermissionHelp = true
@@ -1604,13 +1617,12 @@ struct ClassSwitcherPanel: View {
                     let lvl = prog?.level ?? 1
 
                     Button(action: {
-                        guard var char = firebaseService.currentCharacter else { return }
+                        guard let char = firebaseService.currentCharacter else { return }
                         if char.selectedClass != charClass {
                             HapticManager.selection()
                             let msg = "Switched to \(charClass.rawValue)!"
                             withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
-                                char.selectedClass = charClass
-                                firebaseService.syncCharacter(char)
+                                firebaseService.switchPrimaryClass(charClass)
                                 toastMessage = msg
                             }
 

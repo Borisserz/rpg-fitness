@@ -37,6 +37,8 @@ class FirebaseService: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
     private var battleTimer: Timer?
     private var energyRegenTimer: Timer?
+    private var isRegenInFlight: Bool = false
+    private var pendingFCMToken: String?
     
     /// One energy point every 5 minutes, up to maxEnergy.
     private static let energyRegenInterval: TimeInterval = 300
@@ -78,9 +80,9 @@ class FirebaseService: ObservableObject {
     private func listenToWorldBoss() {
         worldBossListener?.remove()
         worldBossStatus = .loading
-        worldBossListener = Firestore.firestore().collection("world_bosses")
-            .whereField("isActive", isEqualTo: true)
-            .limit(to: 1)
+        // Listen directly to world_bosses/current so defeated bosses (isActive == false) render defeatedBossView
+        // instead of returning 0 docs and showing a false connection error during the hourly respawn window.
+        worldBossListener = Firestore.firestore().collection("world_bosses").document("current")
             .addSnapshotListener { [weak self] snapshot, error in
                 guard let self = self else { return }
                 if let error {
@@ -90,8 +92,8 @@ class FirebaseService: ObservableObject {
                     }
                     return
                 }
-                if let doc = snapshot?.documents.first,
-                   let boss = try? doc.data(as: WorldBoss.self) {
+                if let snapshot, snapshot.exists,
+                   let boss = try? snapshot.data(as: WorldBoss.self) {
                     DispatchQueue.main.async {
                         self.activeWorldBoss = boss
                         self.worldBossStatus = .ready
@@ -147,6 +149,10 @@ class FirebaseService: ObservableObject {
                             }
                             self.applyEnergyRegenIfNeeded()
                             self.startEnergyRegenTimerIfNeeded()
+                            if let pendingToken = self.pendingFCMToken {
+                                self.pendingFCMToken = nil
+                                self.updateFCMToken(pendingToken)
+                            }
                             
                             // Migration: only touch client-writable usernameLower if missing
                             if rawData["usernameLower"] == nil {
@@ -266,14 +272,18 @@ class FirebaseService: ObservableObject {
         }
     }
 
-    /// Class switch from the tavern. Class is client-writable; the starter weapon goes through equip CF.
+    /// Class switch from the tavern/profile. Class is client-writable; incompatible weapon & armor swap to starters via equip CF.
     func switchPrimaryClass(_ newClass: CharacterClass) {
         guard var char = currentCharacter else { return }
         let previousWeaponFits = char.equippedWeapon?.classRestriction == newClass || char.equippedWeapon?.classRestriction == nil
+        let previousArmorFits = char.equippedArmor?.classRestriction == newClass || char.equippedArmor?.classRestriction == nil
         char.selectedClass = newClass
         syncCharacter(char)
-        if !previousWeaponFits, let starter = EquipmentItem.starterWeapons[newClass] {
-            equipItem(itemId: starter.id, slot: .weapon) { _, _ in }
+        if !previousWeaponFits, let starterWeapon = EquipmentItem.starterWeapons[newClass] {
+            equipItem(itemId: starterWeapon.id, slot: .weapon) { _, _ in }
+        }
+        if !previousArmorFits, let starterArmor = EquipmentItem.starterArmors[newClass] {
+            equipItem(itemId: starterArmor.id, slot: .armor) { _, _ in }
         }
     }
 
@@ -397,15 +407,8 @@ class FirebaseService: ObservableObject {
                 let awardedXP = Self.intValue(data?["xp"])
                 let awardedGold = Self.intValue(data?["gold"])
                 await MainActor.run {
-                    if var char = self.currentCharacter {
-                        if !isReplay {
-                            char.advanceStoryStage(completedStage: stage)
-                        }
-                        if awardedXP > 0 { _ = char.addXP(awardedXP) }
-                        if awardedGold > 0 { char.gold += awardedGold }
-                        self.currentCharacter = char
-                        self.writeWidgetSnapshot(from: char)
-                    }
+                    // Rely on the Firestore snapshot listener for authoritative XP/Gold/storyStage updates
+                    // to avoid double-adding rewards when the snapshot arrives before this continuation resumes.
                     if awardedGold > 0 {
                         DailyQuestProgressStore.record(.goldEarned, amount: awardedGold)
                     }
@@ -732,45 +735,42 @@ class FirebaseService: ObservableObject {
         }
     }
     
-    /// Search players by username prefix or UID. Uses native Firestore queries to ensure Timestamps decode properly.
+    /// Search players via server `searchPlayers` CF (works for anonymous users too; strips private fields).
     func searchPlayers(query: String) async -> [Character] {
-        guard query.count >= 2 else { return [] }
-        
-        let lowerQuery = query.lowercased()
-        let db = Firestore.firestore()
-        var results: [Character] = []
-        
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 2 else { return [] }
+        let blocked = BlockedUsersStore.blockedUIDs
+
         do {
-            // 1. Prefix search using usernameLower
+            let res = try await Functions.functions().httpsCallable("searchPlayers").call(["query": trimmed])
+            if let dict = res.data as? [String: Any],
+               let rawList = dict["results"] as? [[String: Any]] {
+                let decoded: [Character] = rawList.compactMap { entry in
+                    guard let jsonData = try? JSONSerialization.data(withJSONObject: entry),
+                          let char = try? JSONDecoder().decode(Character.self, from: jsonData) else {
+                        return nil
+                    }
+                    return char
+                }
+                return decoded.filter { $0.id != self.currentCharacter?.id && !blocked.contains($0.id) }
+            }
+        } catch {
+            print("searchPlayers CF failed, trying direct query: \(error)")
+        }
+
+        // Fallback for non-anonymous accounts if CF is temporarily unreachable
+        let lowerQuery = trimmed.lowercased()
+        let db = Firestore.firestore()
+        do {
             let snap = try await db.collection("users")
                 .whereField("usernameLower", isGreaterThanOrEqualTo: lowerQuery)
                 .whereField("usernameLower", isLessThan: lowerQuery + "\u{f8ff}")
                 .limit(to: 20)
                 .getDocuments()
-            
-            results = snap.documents.compactMap { try? $0.data(as: Character.self) }
-            
-            // 2. Fallback: exact username match
-            if results.isEmpty {
-                let exactSnap = try await db.collection("users")
-                    .whereField("username", isEqualTo: query)
-                    .limit(to: 5)
-                    .getDocuments()
-                results = exactSnap.documents.compactMap { try? $0.data(as: Character.self) }
-            }
-            
-            // 3. Fallback: direct UID lookup if it looks like a UID
-            if results.isEmpty && query.count >= 20 {
-                let doc = try await db.collection("users").document(query).getDocument()
-                if let char = try? doc.data(as: Character.self) {
-                    results.append(char)
-                }
-            }
-            
-            let blocked = BlockedUsersStore.blockedUIDs
+            let results = snap.documents.compactMap { try? $0.data(as: Character.self) }
             return results.filter { $0.id != self.currentCharacter?.id && !blocked.contains($0.id) }
         } catch {
-            print("searchPlayers failed: \(error)")
+            print("searchPlayers fallback failed: \(error)")
             return []
         }
     }
@@ -798,12 +798,34 @@ class FirebaseService: ObservableObject {
     }
     
     func fetchCharacters(byUids uids: [String]) async -> [Character] {
-        guard !uids.isEmpty else { return [] }
+        let unique = Array(Set(uids.filter { !$0.isEmpty }))
+        guard !unique.isEmpty else { return [] }
         var characters: [Character] = []
+
+        // Prefer server getPublicProfiles CF (works for anonymous users and strips private fields).
         do {
-            for i in stride(from: 0, to: uids.count, by: 10) {
-                let end = min(i + 10, uids.count)
-                let chunk = Array(uids[i..<end])
+            for i in stride(from: 0, to: unique.count, by: 25) {
+                let chunk = Array(unique[i..<min(i + 25, unique.count)])
+                let res = try await Functions.functions().httpsCallable("getPublicProfiles").call(["uids": chunk])
+                if let dict = res.data as? [String: Any],
+                   let profiles = dict["profiles"] as? [String: [String: Any]] {
+                    for (_, entry) in profiles {
+                        if let jsonData = try? JSONSerialization.data(withJSONObject: entry),
+                           let char = try? JSONDecoder().decode(Character.self, from: jsonData) {
+                            characters.append(char)
+                        }
+                    }
+                }
+            }
+            if !characters.isEmpty { return characters }
+        } catch {
+            print("getPublicProfiles CF failed, trying Firestore fallback: \(error)")
+        }
+
+        do {
+            for i in stride(from: 0, to: unique.count, by: 10) {
+                let end = min(i + 10, unique.count)
+                let chunk = Array(unique[i..<end])
                 let snapshot = try await Firestore.firestore().collection("users")
                     .whereField("id", in: chunk)
                     .getDocuments()
@@ -921,6 +943,7 @@ class FirebaseService: ObservableObject {
     }
     
     func applyEnergyRegenIfNeeded() {
+        guard !isRegenInFlight else { return }
         guard var char = currentCharacter else { return }
         let key = energyRegenDefaultsKey(for: char.id)
         let now = Date()
@@ -938,7 +961,6 @@ class FirebaseService: ObservableObject {
         let pointsToAdd = Int(elapsed / Self.energyRegenInterval)
         guard pointsToAdd > 0 || forceServerSync else { return }
         
-        let energyBefore = char.energy
         let previewAmount = pointsToAdd > 0
             ? min(pointsToAdd, max(0, char.maxEnergy - char.energy))
             : 0
@@ -953,11 +975,13 @@ class FirebaseService: ObservableObject {
             self.currentCharacter = char
         }
         
+        isRegenInFlight = true
         Task {
             do {
                 let result = try await Functions.functions().httpsCallable("adjustEnergy").call(["op": "regen"])
                 if let data = result.data as? [String: Any], let energy = data["energy"] as? Int {
                     await MainActor.run {
+                        self.isRegenInFlight = false
                         if var c = self.currentCharacter {
                             c.energy = energy
                             self.currentCharacter = c
@@ -971,9 +995,12 @@ class FirebaseService: ObservableObject {
                             }
                         }
                     }
+                } else {
+                    await MainActor.run { self.isRegenInFlight = false }
                 }
             } catch {
                 await MainActor.run {
+                    self.isRegenInFlight = false
                     if previewAmount > 0, var c = self.currentCharacter {
                         c.energy = max(0, c.energy - previewAmount)
                         self.currentCharacter = c
@@ -1002,51 +1029,61 @@ class FirebaseService: ObservableObject {
         NotificationManager.shared.scheduleEnergyRestored(inSeconds: TimeInterval(remaining) * Self.energyRegenInterval)
     }
     
-    func handleHealthSync(result: HealthSyncResult) {
-        guard var char = currentCharacter else { return }
-        
-        // Energy increases are CF-only — do not bump locally (would not persist).
-        char.lastHealthSyncDate = Date()
-        let goldBeforeReward = char.gold
-        // Sync lastHealthSyncDate without sending increased gold (firestore.rules rejects client gold increases).
-        var syncable = char
-        syncable.gold = goldBeforeReward
-        syncCharacter(syncable)
+    /// Submits HealthKit activity to server `awardActivityRewards` and returns the server-confirmed result.
+    /// Does NOT advance `lastHealthSyncDate` or mutate hero XP/Gold before CF confirms (prevents data loss on error).
+    @discardableResult
+    func handleHealthSync(result: HealthSyncResult) async -> HealthSyncResult {
+        guard currentCharacter != nil else { return result }
 
-        // Optimistic UI for gold/xp; persist via CF (server also stamps lastHealthSyncDate)
-        _ = char.addXP(result.xpGained)
-        char.gold += result.goldGained
-        self.currentCharacter = char
-        writeWidgetSnapshot(from: char)
-        
-        if result.xpGained > 0 || result.goldGained > 0 {
-            Task {
-                do {
-                    _ = try await Functions.functions().httpsCallable("awardActivityRewards").call([
-                        "steps": result.steps,
-                        "activeCalories": result.activeCalories,
-                        "workoutMinutes": result.workoutMinutes,
-                        "reason": "health_sync"
-                    ])
-                } catch {
-                    await MainActor.run {
-                        self.lastActionError = "Couldn't save Health Sync rewards."
-                    }
-                    print("health sync rewards failed: \(error)")
-                }
+        guard result.steps > 0 || result.activeCalories > 0 || result.workoutMinutes > 0 else {
+            return HealthSyncResult(
+                steps: 0,
+                activeCalories: 0,
+                workoutMinutes: 0,
+                xpGained: 0,
+                energyGained: 0,
+                goldGained: 0
+            )
+        }
+
+        var confirmedXP = 0
+        var confirmedGold = 0
+        do {
+            let cfResult = try await Functions.functions().httpsCallable("awardActivityRewards").call([
+                "steps": result.steps,
+                "activeCalories": result.activeCalories,
+                "workoutMinutes": result.workoutMinutes,
+                "reason": "health_sync"
+            ])
+            if let data = cfResult.data as? [String: Any] {
+                confirmedXP = Self.intValue(data["xp"])
+                confirmedGold = Self.intValue(data["gold"])
             }
+            if result.steps > 0 {
+                DailyQuestProgressStore.record(.steps, amount: result.steps)
+            }
+            if result.activeCalories > 0 {
+                DailyQuestProgressStore.record(.calories, amount: result.activeCalories)
+            }
+            if confirmedGold > 0 {
+                DailyQuestProgressStore.record(.goldEarned, amount: confirmedGold)
+            }
+        } catch {
+            let msg = Self.userFacingCallableError(error, fallback: "Couldn't save Health Sync rewards.")
+            await MainActor.run {
+                self.lastActionError = msg
+            }
+            print("health sync rewards failed: \(error)")
         }
-        
-        if result.steps > 0 {
-            DailyQuestProgressStore.record(.steps, amount: result.steps)
-        }
-        if result.activeCalories > 0 {
-            DailyQuestProgressStore.record(.calories, amount: Int(result.activeCalories))
-        }
-        if result.goldGained > 0 {
-            DailyQuestProgressStore.record(.goldEarned, amount: result.goldGained)
-        }
-        // World Boss is not attacked from Health Sync — attack from Raids tab.
+
+        return HealthSyncResult(
+            steps: result.steps,
+            activeCalories: result.activeCalories,
+            workoutMinutes: result.workoutMinutes,
+            xpGained: confirmedXP,
+            energyGained: 0,
+            goldGained: confirmedGold
+        )
     }
     
     func updateClanDescription(description: String) {
@@ -2041,7 +2078,7 @@ class FirebaseService: ObservableObject {
     
     // MARK: - UI bridges for the tavern client
 
-    /// Profiles behind the world-boss damage list. Missing heroes are fetched once.
+    /// Profiles behind the world-boss damage list. Uses getPublicProfiles CF so anonymous users see names too.
     private func resolveWorldBossAttackers(_ attackers: [String: Int]) {
         let topIds = attackers.sorted { $0.value > $1.value }.prefix(15).map(\.key)
         let known = leaderboards["global"] ?? []
@@ -2049,32 +2086,41 @@ class FirebaseService: ObservableObject {
             !known.contains(where: { $0.id == uid }) && worldBossAttackers[uid] == nil
         }
         guard !missingIds.isEmpty else { return }
-        let db = Firestore.firestore()
-        for uid in missingIds {
-            db.collection("users").document(uid).getDocument { [weak self] doc, _ in
-                guard let self, let doc, doc.exists,
-                      let resolved = try? doc.data(as: Character.self) else { return }
-                DispatchQueue.main.async {
-                    self.worldBossAttackers[uid] = resolved
+        Task { [weak self] in
+            guard let self else { return }
+            let fetched = await self.fetchCharacters(byUids: missingIds)
+            await MainActor.run {
+                for char in fetched {
+                    self.worldBossAttackers[char.id] = char
                 }
             }
         }
     }
 
     /// Skill-tree tap. The stat point is server-authoritative; the node id is shown locally.
-    func unlockConstellationNode(id: String, stat: String) {
-        guard var char = currentCharacter, char.statPoints > 0 else { return }
+    func unlockConstellationNode(id: String, stat: String, completion: ((Bool, String?) -> Void)? = nil) {
+        guard var char = currentCharacter, char.statPoints > 0 else {
+            completion?(false, "No skill points available.")
+            return
+        }
         var unlocked = char.unwrappedConstellations
-        guard !unlocked.contains(id) else { return }
+        guard !unlocked.contains(id) else {
+            completion?(false, "Already unlocked.")
+            return
+        }
         unlocked.append(id)
         char.unlockedConstellationIds = unlocked
         currentCharacter = char
-        allocateStatPoint(stat: stat, nodeId: id) { [weak self] ok, _ in
-            guard let self, !ok else { return }
-            if var rolled = self.currentCharacter {
+        allocateStatPoint(stat: stat, nodeId: id) { [weak self] ok, message in
+            guard let self else {
+                completion?(ok, message)
+                return
+            }
+            if !ok, var rolled = self.currentCharacter {
                 rolled.unlockedConstellationIds = rolled.unwrappedConstellations.filter { $0 != id }
                 self.currentCharacter = rolled
             }
+            completion?(ok, message)
         }
     }
 
@@ -2165,10 +2211,15 @@ class FirebaseService: ObservableObject {
 
     // MARK: - FCM Token
     func updateFCMToken(_ token: String) {
-        guard var char = currentCharacter else { return }
+        guard !token.isEmpty else { return }
+        guard var char = currentCharacter else {
+            pendingFCMToken = token
+            return
+        }
         char.fcmToken = token
+        currentCharacter = char
         // Persist to Firestore without triggering full character sync overhead
-        Firestore.firestore().collection("users").document(char.id).updateData(["fcmToken": token])
+        Firestore.firestore().collection("users").document(char.id).setData(["fcmToken": token], merge: true)
     }
 
     // MARK: - Account deletion (FitRPG data only — preserves shared users/{uid} fields for other apps)

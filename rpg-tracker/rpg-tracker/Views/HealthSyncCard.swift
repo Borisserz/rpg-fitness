@@ -34,6 +34,11 @@ struct HealthRewardsView: View {
                                 .font(.system(.headline, design: .rounded))
                                 .foregroundStyle(Theme.textSecondary)
                                 .multilineTextAlignment(.center)
+
+                            Text("Seeing 0? Verify Read permissions in Apple Health → Sharing → Apps → FitRPG.")
+                                .font(.system(.caption, design: .rounded))
+                                .foregroundStyle(Theme.textMuted)
+                                .multilineTextAlignment(.center)
                         }
                         .tavernCard(cornerRadius: 20, padding: 24, accentColor: Theme.mossBright)
                     } else {
@@ -54,24 +59,6 @@ struct HealthRewardsView: View {
                                     RewardBadge(icon: "bolt.fill", value: "+\(result.energyGained) ENERGY", color: Theme.primary)
                                 }
                                 RewardBadge(icon: Theme.goldCoinIcon, value: "+\(result.goldGained) G", color: Theme.kingdomGoldBright)
-                            }
-
-                            if result.damageDealt > 0 {
-                                HStack(spacing: 8) {
-                                    Image(systemName: "flame.fill")
-                                        .foregroundStyle(Theme.danger)
-                                    Text("Dealt \(result.damageDealt) DMG to World Boss!")
-                                        .font(.system(.subheadline, design: .monospaced).weight(.bold))
-                                        .foregroundStyle(Theme.textPrimary)
-                                }
-                                .padding()
-                                .frame(maxWidth: .infinity)
-                                .background(Theme.danger.opacity(0.18))
-                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .stroke(Theme.danger.opacity(0.45), lineWidth: 1)
-                                )
                             }
                         }
                         .royalCard(cornerRadius: 20, padding: 18, accentColor: Theme.kingdomGold)

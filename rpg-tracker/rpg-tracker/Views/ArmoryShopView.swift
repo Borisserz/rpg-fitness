@@ -12,6 +12,7 @@ struct ArmoryShopView: View {
     @State private var selectedSlot: EquipmentSlot = .weapon
     @State private var selectedItem: EquipmentItem? = nil
     @State private var filterByClass = true
+    @State private var inFlightItemId: String? = nil
     @State private var toastMessage: String? = nil
     @State private var toastIsSuccess = true
     @State private var toastDismissTask: Task<Void, Never>? = nil
@@ -47,6 +48,7 @@ struct ArmoryShopView: View {
                     character: character,
                     slot: selectedSlot,
                     filterByClass: filterByClass,
+                    inFlightItemId: inFlightItemId,
                     selectedItem: $selectedItem,
                     onAction: handleItemAction
                 )
@@ -80,6 +82,7 @@ struct ArmoryShopView: View {
 
     private func handleItemAction(_ action: ItemAction, _ item: EquipmentItem) {
         guard let char = firebaseService.currentCharacter else { return }
+        guard inFlightItemId == nil else { return }
 
         switch action {
         case .buy:
@@ -97,16 +100,15 @@ struct ArmoryShopView: View {
                 case .amulet: return char.equippedAmuletId == nil
                 }
             }()
+            inFlightItemId = item.id
             firebaseService.purchaseItem(itemId: item.id) { ok, message in
+                inFlightItemId = nil
                 if ok {
                     HapticManager.success()
                     showToast("Purchased \(item.name)!", success: true)
+                    // Server purchaseItem CF already auto-equips empty class-compatible slots.
                     if canAutoEquip && slotIsEmpty {
-                        firebaseService.equipItem(itemId: item.id, slot: item.slot) { equipOk, _ in
-                            if equipOk {
-                                DailyQuestStore.shared.recordEquip()
-                            }
-                        }
+                        DailyQuestProgressStore.record(.equipItem)
                     }
                 } else {
                     HapticManager.warning()
@@ -120,9 +122,11 @@ struct ArmoryShopView: View {
                 showToast("Requires \(restricted.rawValue) class", success: false)
                 return
             }
+            inFlightItemId = item.id
             firebaseService.equipItem(itemId: item.id, slot: item.slot) { ok, message in
+                inFlightItemId = nil
                 if ok {
-                    DailyQuestStore.shared.recordEquip()
+                    // FirebaseService.equipItem already records DailyQuestProgressStore.record(.equipItem).
                     HapticManager.medium()
                     showToast("Equipped \(item.name)!", success: true)
                 } else {
@@ -132,7 +136,9 @@ struct ArmoryShopView: View {
             }
 
         case .unequip:
+            inFlightItemId = item.id
             firebaseService.unequipItem(slot: item.slot) { ok, message in
+                inFlightItemId = nil
                 if ok {
                     HapticManager.selection()
                     showToast("\(item.name) unequipped", success: true)
@@ -223,12 +229,12 @@ private struct EquippedPreviewStrip: View {
     let selectedSlot: EquipmentSlot
 
     private var equippedWeapon: EquipmentItem? {
-        guard let id = character.equippedWeaponId else { return EquipmentItem.starterWeapons[character.selectedClass] }
+        guard let id = character.equippedWeaponId else { return nil }
         return EquipmentItem.findWeapon(by: id) ?? EquipmentItem.allShopWeapons.first { $0.id == id }
     }
 
     private var equippedArmor: EquipmentItem? {
-        guard let id = character.equippedArmorId else { return EquipmentItem.starterArmors[character.selectedClass] }
+        guard let id = character.equippedArmorId else { return nil }
         return EquipmentItem.findArmor(by: id)
     }
 
@@ -338,6 +344,7 @@ private struct ShopItemList: View {
     let character: Character
     let slot: EquipmentSlot
     let filterByClass: Bool
+    let inFlightItemId: String?
     @Binding var selectedItem: EquipmentItem?
     let onAction: (ItemAction, EquipmentItem) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -359,11 +366,16 @@ private struct ShopItemList: View {
     }
 
     private var starterItems: [EquipmentItem] {
+        let raw: [EquipmentItem]
         switch slot {
-        case .weapon: return Array(EquipmentItem.starterWeapons.values.filter { character.ownedEquipmentIds.contains($0.id) })
-        case .armor:  return Array(EquipmentItem.starterArmors.values.filter { character.ownedEquipmentIds.contains($0.id) })
-        default: return []
+        case .weapon: raw = Array(EquipmentItem.starterWeapons.values)
+        case .armor:  raw = Array(EquipmentItem.starterArmors.values)
+        default: raw = []
         }
+        return raw
+            .filter { character.ownedEquipmentIds.contains($0.id) }
+            .filter { !filterByClass || $0.classRestriction == nil || $0.classRestriction == character.selectedClass }
+            .sorted { $0.id < $1.id }
     }
 
     private var displayItems: [EquipmentItem] {
@@ -419,6 +431,7 @@ private struct ShopItemList: View {
                         isEquipped: isEquipped,
                         canAfford: canAfford,
                         isClassAllowed: isClassAllowed,
+                        isBusy: inFlightItemId == item.id,
                         isExpanded: isSelected,
                         accentColor: character.selectedClass.themeColor,
                         onTap: {
@@ -449,6 +462,7 @@ private struct ShopItemRow: View {
     let isEquipped: Bool
     let canAfford: Bool
     let isClassAllowed: Bool
+    let isBusy: Bool
     let isExpanded: Bool
     let accentColor: Color
     let onTap: () -> Void
@@ -574,19 +588,19 @@ private struct ShopItemRow: View {
                         if !isOwned {
                             let missingGold = max(0, item.cost - (FirebaseService.shared.currentCharacter?.gold ?? 0))
                             ActionButton(
-                                label: canAfford ? "BUY  \(item.cost)g" : "NEED \(missingGold)g MORE",
+                                label: isBusy ? "PROCESSING..." : (canAfford ? "BUY  \(item.cost)g" : "NEED \(missingGold)g MORE"),
                                 icon: canAfford ? "cart.fill" : "lock.fill",
                                 color: canAfford ? Theme.kingdomGoldBright : Color.gray,
                                 textColor: canAfford ? Color(hex: "1B1206") : Theme.textMuted,
-                                enabled: canAfford
+                                enabled: canAfford && !isBusy
                             ) { onAction(.buy) }
                         } else if isEquipped {
                             ActionButton(
-                                label: "UNEQUIP",
+                                label: isBusy ? "PROCESSING..." : "UNEQUIP",
                                 icon: "xmark.circle.fill",
                                 color: Theme.danger,
                                 textColor: .white,
-                                enabled: true
+                                enabled: !isBusy
                             ) { onAction(.unequip) }
                         } else if !isClassAllowed, let restriction = item.classRestriction {
                             ActionButton(
@@ -598,11 +612,11 @@ private struct ShopItemRow: View {
                             ) {}
                         } else {
                             ActionButton(
-                                label: "EQUIP",
+                                label: isBusy ? "PROCESSING..." : "EQUIP",
                                 icon: "checkmark.circle.fill",
                                 color: accentColor,
                                 textColor: .white,
-                                enabled: true
+                                enabled: !isBusy
                             ) { onAction(.equip) }
                         }
                     }

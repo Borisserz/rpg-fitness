@@ -72,7 +72,7 @@ struct BattleArenaView: View {
                             }
                         }
                         .toolbar(.hidden, for: .tabBar)
-                    } else if MultiplayerService.shared.isInTeamLobby {
+                    } else if MultiplayerService.shared.isInTeamLobby && !showInviteSheet {
                         TeamLobbyView(onBattleStarted: { })
                             .environmentObject(MultiplayerService.shared)
                             .environmentObject(FirebaseService.shared)
@@ -795,7 +795,7 @@ struct InviteFriendsSheet: View {
                                     Spacer()
                                     Button {
                                         if !isInvited {
-                                            multiplayerService.sendTeamInvite(uid: friend.id)
+                                            multiplayerService.sendTeamInvite(uid: friend.id, friendName: friend.username)
                                         }
                                     } label: {
                                         Text(hasJoined ? "JOINED ✓" : (isInvited ? "INVITED ✓" : "INVITE"))

@@ -181,6 +181,7 @@ struct NotificationCard: View {
     private func timeAgoDisplay(_ date: Date) -> String {
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .abbreviated
+        formatter.locale = AppLanguageManager.shared.currentLocale
         return formatter.localizedString(for: date, relativeTo: Date())
     }
 }

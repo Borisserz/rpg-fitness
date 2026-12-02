@@ -155,3 +155,35 @@ export const SHOP_ITEM_SLOTS: Record<string, string> = {
   "amu_leg_2": "amulet",
   "amu_myt_1": "amulet",
 };
+
+export const SHOP_ITEM_POWERS: Record<string, number> = {
+  "w_arch_1": 15, "w_mage_1": 18, "w_swor_1": 22, "w_heal_1": 12,
+  "a_arch_1": 10, "a_mage_1": 8, "a_swor_1": 15, "a_heal_1": 12,
+  "wpn_com_1": 12, "wpn_com_2": 10, "wpn_com_3": 11, "wpn_com_4": 9, "wpn_com_5": 14,
+  "wpn_rar_1": 28, "wpn_rar_2": 30, "wpn_rar_3": 34, "wpn_rar_4": 26, "wpn_rar_5": 32,
+  "wpn_epi_1": 50, "wpn_epi_2": 54, "wpn_epi_3": 60, "wpn_epi_4": 45, "wpn_epi_5": 56,
+  "wpn_leg_1": 80, "wpn_leg_2": 85, "wpn_leg_3": 90, "wpn_leg_4": 70,
+  "wpn_myt_1": 130, "wpn_myt_2": 120, "wpn_myt_3": 140, "wpn_myt_4": 110,
+  "arm_com_1": 5, "arm_com_2": 4, "arm_com_3": 6, "arm_com_4": 5, "arm_com_5": 4, "arm_com_6": 6, "arm_com_7": 7, "arm_com_8": 8,
+  "arm_rar_1": 12, "arm_rar_2": 14, "arm_rar_3": 16, "arm_rar_4": 11, "arm_rar_5": 15, "arm_rar_6": 13, "arm_rar_7": 18, "arm_rar_8": 15,
+  "arm_epi_1": 22, "arm_epi_2": 25, "arm_epi_3": 28, "arm_epi_4": 20, "arm_epi_5": 26, "arm_epi_6": 23, "arm_epi_7": 30, "arm_epi_8": 24,
+  "arm_leg_1": 38, "arm_leg_2": 40, "arm_leg_3": 45, "arm_leg_4": 35, "arm_leg_5": 42, "arm_leg_6": 48,
+  "arm_myt_1": 60, "arm_myt_2": 65, "arm_myt_3": 58, "arm_myt_4": 55, "arm_myt_5": 70,
+  "rng_com_1": 5, "rng_com_2": 8, "rng_rar_1": 15, "rng_rar_2": 18, "rng_epi_1": 28, "rng_epi_2": 32, "rng_leg_1": 50, "rng_leg_2": 55, "rng_myt_1": 80,
+  "amu_com_1": 4, "amu_com_2": 6, "amu_rar_1": 12, "amu_rar_2": 14, "amu_epi_1": 22, "amu_epi_2": 26, "amu_leg_1": 38, "amu_leg_2": 42, "amu_myt_1": 65,
+};
+
+export const SHOP_ITEM_CLASS_RESTRICTIONS: Record<string, string> = {
+  "w_arch_1": "Archer", "w_mage_1": "Mage", "w_swor_1": "Swordsman", "w_heal_1": "Healer",
+  "a_arch_1": "Archer", "a_mage_1": "Mage", "a_swor_1": "Swordsman", "a_heal_1": "Healer",
+  "wpn_com_2": "Archer", "wpn_com_3": "Mage", "wpn_com_4": "Healer",
+  "wpn_rar_1": "Archer", "wpn_rar_2": "Mage", "wpn_rar_3": "Swordsman", "wpn_rar_4": "Healer",
+  "wpn_epi_1": "Archer", "wpn_epi_2": "Mage", "wpn_epi_3": "Swordsman", "wpn_epi_4": "Healer",
+  "wpn_leg_1": "Archer", "wpn_leg_2": "Mage", "wpn_leg_3": "Swordsman", "wpn_leg_4": "Healer",
+  "wpn_myt_1": "Swordsman", "wpn_myt_2": "Archer", "wpn_myt_3": "Mage", "wpn_myt_4": "Healer",
+  "arm_com_2": "Mage", "arm_com_3": "Swordsman", "arm_com_4": "Archer", "arm_com_5": "Healer",
+  "arm_rar_1": "Archer", "arm_rar_2": "Mage", "arm_rar_3": "Swordsman", "arm_rar_4": "Healer",
+  "arm_epi_1": "Archer", "arm_epi_2": "Mage", "arm_epi_3": "Swordsman", "arm_epi_4": "Healer",
+  "arm_leg_1": "Archer", "arm_leg_2": "Mage", "arm_leg_3": "Swordsman", "arm_leg_4": "Healer",
+  "arm_myt_1": "Mage", "arm_myt_2": "Swordsman", "arm_myt_3": "Archer", "arm_myt_4": "Healer",
+};

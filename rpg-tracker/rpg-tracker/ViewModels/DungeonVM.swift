@@ -8,6 +8,8 @@ enum DungeonPhase: Equatable {
     case intro
     case combat(wave: Int)
     case waveClear(wave: Int)
+    case settlingVictory
+    case settlementFailed(message: String)
     case victory
     case defeat
 }
@@ -107,6 +109,7 @@ class DungeonVM: ObservableObject {
     nonisolated(unsafe) private var idleWarningTimer: AnyCancellable?
     private var lastRepTime: Date = .distantPast
     private var cancellables = Set<AnyCancellable>()
+    private var hasRecordedSessionReps: Bool = false
 
     deinit {
         bossAttackTimer?.cancel()
@@ -140,6 +143,7 @@ class DungeonVM: ObservableObject {
 
     func startDungeon() {
         totalSessionReps = 0
+        hasRecordedSessionReps = false
         if let char = FirebaseService.shared.currentCharacter {
             playerMaxHP = 100 + char.level * 15
         }
@@ -165,6 +169,7 @@ class DungeonVM: ObservableObject {
 
     func exitDungeon() {
         stopTimers()
+        recordSessionRepsIfNeeded()
         BattleEngine.shared.activeBattle = nil
         BattleEngine.shared.activeBoss = nil
     }
@@ -264,6 +269,7 @@ class DungeonVM: ObservableObject {
 
         if playerHP <= 0 {
             stopTimers()
+            recordSessionRepsIfNeeded()
             phase = .defeat
         }
     }
@@ -273,21 +279,31 @@ class DungeonVM: ObservableObject {
         guard case .combat(let w) = phase else { return }
 
         if w >= 3 {
+            // Immediately leave `.combat` so extra camera reps cannot trigger duplicate `resolvePvEBattle` calls.
+            phase = .settlingVictory
             grantVictoryRewards()
         } else {
             phase = .waveClear(wave: w)
         }
     }
 
+    func retryVictorySettlement() {
+        guard case .settlementFailed = phase else { return }
+        phase = .settlingVictory
+        grantVictoryRewards()
+    }
+
     private func grantVictoryRewards() {
+        recordSessionRepsIfNeeded()
         FirebaseService.shared.resolvePvEBattle(won: true, bossId: "dungeon") { result in
             DispatchQueue.main.async {
                 guard result.success else {
-                    // No victory celebration when CF mint fails (lastActionError toast).
+                    // Keep the cleared run recoverable via Retry instead of discarding all 3 waves to `.intro`.
                     self.xpEarned = 0
                     self.goldEarned = 0
                     self.droppedLoot = nil
-                    self.phase = .intro
+                    let msg = FirebaseService.shared.lastActionError ?? "Couldn't save dungeon rewards. Check your connection and retry."
+                    self.phase = .settlementFailed(message: msg)
                     return
                 }
                 self.xpEarned = result.xp
@@ -297,9 +313,28 @@ class DungeonVM: ObservableObject {
                     self.droppedLoot = item
                 }
                 DailyQuestProgressStore.record(.dungeonRun)
+                if result.gold > 0 {
+                    DailyQuestProgressStore.record(.goldEarned, amount: result.gold)
+                }
                 self.phase = .victory
             }
         }
+    }
+
+    private func recordSessionRepsIfNeeded() {
+        guard !hasRecordedSessionReps, totalSessionReps > 0 else { return }
+        hasRecordedSessionReps = true
+        guard var char = FirebaseService.shared.currentCharacter else { return }
+        let reps = totalSessionReps
+        switch char.selectedClass {
+        case .archer:    char.stats.totalSquats += reps
+        case .mage:      char.stats.totalPushups += reps
+        case .swordsman: char.stats.totalPullups += reps
+        case .healer:    char.stats.totalDips += reps
+        }
+        FirebaseService.shared.syncCharacter(char)
+        DailyQuestProgressStore.recordExercise(for: char.selectedClass, amount: reps)
+        FirebaseService.shared.addClanReps(reps)
     }
 
     private func stopTimers() {

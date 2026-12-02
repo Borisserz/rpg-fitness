@@ -33,8 +33,8 @@ struct PlayerProfileView: View {
     @State private var showDeleteStep1 = false
     @State private var showDeleteStep2 = false
 
-    @AppStorage("rpg_ascii_bg_mode") private var asciiModeRaw: String = ASCIIBackgroundMode.livingASCII.rawValue
-    @AppStorage("rpg_ascii_bg_look") private var asciiLookRaw: String = ASCIIBackgroundLook.ascii.rawValue
+    @AppStorage("rpg_ascii_bg_mode_v4") private var asciiModeRaw: String = ASCIIBackgroundMode.hybrid.rawValue
+    @AppStorage("rpg_ascii_bg_look_v4") private var asciiLookRaw: String = ASCIIBackgroundLook.ascii.rawValue
 
     init(character: Character) {
         // Direct observation of FirebaseService handles reactivity; signature kept for compatibility.
@@ -89,8 +89,8 @@ struct PlayerProfileView: View {
     private var asciiModeIndexBinding: Binding<Int> {
         Binding(
             get: {
-                let current = ASCIIBackgroundMode(rawValue: asciiModeRaw) ?? .livingASCII
-                return ASCIIBackgroundMode.allCases.firstIndex(of: current) ?? 0
+                let current = ASCIIBackgroundMode(rawValue: asciiModeRaw) ?? .hybrid
+                return ASCIIBackgroundMode.allCases.firstIndex(of: current) ?? 1
             },
             set: { idx in
                 guard ASCIIBackgroundMode.allCases.indices.contains(idx) else { return }
@@ -1067,18 +1067,21 @@ private struct AccountSecuritySection: View {
                 HStack(spacing: 12) {
                     if !isAnonymous {
                         Button("Sign Out", action: onSignOut)
-                            .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.textSecondary, verticalPadding: 11, biome: .tavernMoss))
+                            .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.textSecondary, verticalPadding: 11, biome: .royalKingdom, withMoss: false))
                             .disabled(isBusy)
                     }
 
-                    Button(action: onDeleteAccount) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "trash.fill")
-                            Text("Delete Account")
-                        }
-                    }
-                    .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger, verticalPadding: 11, biome: .tavernMoss))
-                    .disabled(isBusy)
+                    HoldToConfirmButton(
+                        title: "Hold to Delete",
+                        holdingTitle: "DELETING...",
+                        icon: "trash.fill",
+                        accentColor: Theme.danger,
+                        textColor: Theme.danger,
+                        holdDuration: 1.0,
+                        biome: .combatObsidian,
+                        isDisabled: isBusy,
+                        onConfirm: onDeleteAccount
+                    )
                 }
             }
             .royalCard(cornerRadius: 18, padding: 16, accentColor: Theme.kingdomGold)

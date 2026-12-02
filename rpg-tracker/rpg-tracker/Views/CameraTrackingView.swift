@@ -564,12 +564,25 @@ struct CameraTrackingView: View {
 
                         Spacer()
 
-                        Text("\(viewModel.repCount)")
-                            .font(.system(size: 72, weight: .black, design: .rounded))
-                            .foregroundStyle(.white)
-                            .monospacedDigit()
-                            .contentTransition(.numericText())
-                            .shadow(color: viewModel.selectedClass.themeColor.opacity(0.8), radius: 14)
+                        HStack(alignment: .lastTextBaseline, spacing: 4) {
+                            Text("\(viewModel.repCount)")
+                                .font(.system(size: 72, weight: .black, design: .rounded))
+                                .foregroundStyle(
+                                    (viewModel.targetReps.map { viewModel.repCount >= $0 } ?? false)
+                                        ? Theme.success
+                                        : .white
+                                )
+                                .monospacedDigit()
+                                .contentTransition(.numericText())
+                                .shadow(color: viewModel.selectedClass.themeColor.opacity(0.8), radius: 14)
+
+                            if let target = viewModel.targetReps {
+                                Text("/ \(target)")
+                                    .font(.system(size: 20, weight: .black, design: .monospaced))
+                                    .foregroundStyle(viewModel.repCount >= target ? Theme.success : Theme.kingdomGoldBright.opacity(0.85))
+                                    .monospacedDigit()
+                            }
+                        }
                     }
                     .padding(.horizontal, 24)
                     .padding(.bottom, 16)

@@ -121,7 +121,15 @@ class FirebaseService: ObservableObject {
         characterListener?.remove()
         characterListener = Firestore.firestore().collection("users").document(uid)
             .addSnapshotListener { [weak self] snapshot, error in
-                guard let self = self, let snapshot = snapshot else { return }
+                guard let self = self else { return }
+                if let error {
+                    print("Error listening to character \(uid): \(error.localizedDescription)")
+                    DispatchQueue.main.async {
+                        self.isLoadingCharacter = false
+                    }
+                    return
+                }
+                guard let snapshot = snapshot else { return }
 
                 if snapshot.exists {
                     let rawData = snapshot.data() ?? [:]
@@ -249,16 +257,17 @@ class FirebaseService: ObservableObject {
     }
     
     // MARK: - Character & Clan Sync
-    /// Client-safe profile sync. Economy / energy / stats / equip / clanId / currentLevel are CF-only.
-    private static let clientWritableUserKeys: Set<String> = [
+    /// Client-safe profile sync. Protected economy/level/progression fields are server-only on deployed rules.
+    static let clientWritableUserKeys: Set<String> = [
         "id", "username", "usernameLower", "selectedClass",
         "avatarName", "lastActive", "lastHealthSyncDate", "fcmToken",
-        "gold", "clanId", "stats" // gold decrease-only; clanId for join/leave; stats = rep counters
+        "clanId", "stats"
     ]
 
     func syncCharacter(_ character: Character) {
         let updated = character
         self.currentCharacter = updated
+        saveCharacterToDisk()
         writeWidgetSnapshot(from: updated)
 
         guard var data = try? Firestore.Encoder().encode(updated) as? [String: Any] else { return }

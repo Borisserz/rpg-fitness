@@ -141,13 +141,27 @@ struct DungeonRunView: View {
             }
         }
         .onChange(of: vm.phase) { _, newPhase in
-            if case .combat = newPhase, let boss = vm.boss {
-                cameraVM.syncLiveActivityBoss(
-                    name: boss.name,
-                    image: boss.imageName,
-                    currentHP: boss.currentHP,
-                    maxHP: boss.maxHP
-                )
+            switch newPhase {
+            case .combat:
+                ASCIIBackgroundEventBus.shared.activeMood = vm.playerHPPercent < 0.25 ? .lowHealth : .idle
+                if let boss = vm.boss {
+                    cameraVM.syncLiveActivityBoss(
+                        name: boss.name,
+                        image: boss.imageName,
+                        currentHP: boss.currentHP,
+                        maxHP: boss.maxHP
+                    )
+                }
+            case .victory:
+                ASCIIBackgroundEventBus.shared.activeMood = .victory
+                ASCIIBackgroundEventBus.shared.triggerStrike(intensity: 1.8)
+            default:
+                ASCIIBackgroundEventBus.shared.activeMood = .idle
+            }
+        }
+        .onChange(of: vm.playerHPPercent) { _, hpPct in
+            if case .combat = vm.phase {
+                ASCIIBackgroundEventBus.shared.activeMood = hpPct < 0.25 ? .lowHealth : .idle
             }
         }
         .onChange(of: cameraVM.repCount) { oldVal, newVal in
@@ -182,6 +196,7 @@ struct DungeonRunView: View {
         .sensoryFeedback(.increase, trigger: cameraVM.repCount)
         .onDisappear {
             debuffTask?.cancel()
+            ASCIIBackgroundEventBus.shared.activeMood = .idle
             vm.exitDungeon()
         }
     }

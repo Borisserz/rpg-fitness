@@ -35,7 +35,7 @@ class ClanVM: ObservableObject {
     private let firebaseService = FirebaseService.shared
     private var cancellables = Set<AnyCancellable>()
 
-    deinit {
+    nonisolated deinit {
         clansListener?.remove()
         searchClaimTask?.cancel()
     }

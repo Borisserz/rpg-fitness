@@ -1,5 +1,8 @@
 import Combine
 import SwiftUI
+#if canImport(CoreMotion)
+import CoreMotion
+#endif
 #if canImport(UIKit)
 import UIKit
 typealias PlatformImage = UIImage
@@ -43,6 +46,7 @@ enum ASCIIBackgroundMode: String, CaseIterable, Identifiable, Sendable {
 
 enum ASCIIBackgroundLook: String, CaseIterable, Identifiable, Sendable {
     case ascii = "ascii"
+    case cashmere = "cashmere"
     case dots = "dots"
     case binary = "binary"
     case runic = "runic"
@@ -52,6 +56,7 @@ enum ASCIIBackgroundLook: String, CaseIterable, Identifiable, Sendable {
     var title: String {
         switch self {
         case .ascii: return "ASCII"
+        case .cashmere: return "Cashmere"
         case .dots: return "Dots"
         case .binary: return "Binary"
         case .runic: return "Runic"
@@ -61,48 +66,116 @@ enum ASCIIBackgroundLook: String, CaseIterable, Identifiable, Sendable {
     nonisolated func remap(character ch: Swift.Character) -> String {
         guard ch != " " else { return " " }
         switch self {
-        case .ascii:
+        case .ascii, .cashmere:
             return String(ch)
         case .dots:
             switch ch {
-            case ".", ",": return "⠁"
-            case ":", ";": return "⠃"
-            case "-", "~": return "⠇"
-            case "=", "+": return "⠏"
-            case "*", "|", "/", "\\": return "⠟"
-            case "#", "%": return "⠿"
-            case "@": return "⣿"
+            case ".": return "⠁"
+            case ",": return "⠂"
+            case ":": return "⠃"
+            case "+": return "⠇"
+            case "*": return "⠏"
+            case "o": return "⠟"
+            case "x", "O": return "⠿"
+            case "#": return "⣿"
             default: return "⠏"
             }
         case .binary:
             switch ch {
-            case ".", ",", ":": return "·"
-            case ";", "-", "~", "=": return "0"
-            case "+", "*", "|", "/", "\\", "#", "%", "@": return "1"
+            case ".", ",": return "·"
+            case ":", "+": return "0"
+            case "*", "o", "x", "O", "#": return "1"
             default: return "0"
             }
         case .runic:
             switch ch {
-            case ".", ",": return "·"
-            case ":", ";": return ":"
-            case "-", "~": return "×"
-            case "=", "+": return "+"
-            case "|", "/", "\\": return "ᚱ"
+            case ".": return "·"
+            case ",": return ":"
+            case ":": return "×"
+            case "+": return "+"
             case "*": return "ᚦ"
-            case "#", "%": return "ᛟ"
-            case "@": return "✦"
-            default: return "◈"
+            case "o": return "ᚱ"
+            case "x", "O": return "◈"
+            case "#": return "ᛟ"
+            default: return "✦"
             }
         }
     }
 
     var pulseGlyphs: [String] {
         switch self {
-        case .ascii: return ["*", "+", ":", "·", "~", "#"]
+        case .ascii, .cashmere: return ["*", "+", ":", "·", "x", "#"]
         case .dots: return ["⣿", "⠿", "⠟", "⠏", "⠇", "⠃"]
         case .binary: return ["1", "0", "1", "·", "0", "1"]
         case .runic: return ["✦", "◈", "ᛟ", "ᚱ", "+", "·"]
         }
+    }
+}
+
+// MARK: - Reactive Gameplay & Gyroscope Backdrop Telemetry
+
+enum ASCIIBackgroundMood: Sendable, Equatable {
+    case idle
+    case lowHealth
+    case victory
+}
+
+/// Event bus allowing combat VFX (`ORFXStrikeFeed`) or workout state to ripple cleanly through the active ASCII backdrop.
+@MainActor
+final class ASCIIBackgroundEventBus: ObservableObject {
+    static let shared = ASCIIBackgroundEventBus()
+
+    @Published var lastStrikeTimestamp: TimeInterval = 0
+    @Published var strikeIntensity: Double = 1.0
+    @Published var activeMood: ASCIIBackgroundMood = .idle
+
+    nonisolated deinit {}
+    private init() {}
+
+    func triggerStrike(intensity: Double = 1.0) {
+        lastStrikeTimestamp = Date().timeIntervalSinceReferenceDate
+        strikeIntensity = max(0.6, min(2.0, intensity))
+    }
+}
+
+/// Low-overhead CoreMotion gyroscope tilt tracker for 2.5D separation between artwork and ASCII layers.
+@MainActor
+private final class MotionParallaxTracker: ObservableObject {
+    @Published private(set) var offset: CGSize = .zero
+
+    #if canImport(CoreMotion)
+    nonisolated(unsafe) private let motionManager = CMMotionManager()
+    #endif
+    private var isRunning = false
+
+    nonisolated deinit {
+        #if canImport(CoreMotion)
+        motionManager.stopDeviceMotionUpdates()
+        #endif
+    }
+
+    func setActive(_ active: Bool) {
+        #if canImport(CoreMotion)
+        guard active else {
+            if isRunning {
+                motionManager.stopDeviceMotionUpdates()
+                isRunning = false
+                offset = .zero
+            }
+            return
+        }
+        guard !isRunning, motionManager.isDeviceMotionAvailable else { return }
+        isRunning = true
+        motionManager.deviceMotionUpdateInterval = 1.0 / 15.0
+        motionManager.startDeviceMotionUpdates(to: .main) { [weak self] data, _ in
+            guard let self, let attitude = data?.attitude else { return }
+            let dx = max(-7.0, min(7.0, attitude.roll * 12.0))
+            let dy = max(-6.0, min(6.0, (attitude.pitch - 0.55) * 10.0))
+            self.offset = CGSize(width: dx, height: dy)
+        }
+        #else
+        if !active { offset = .zero }
+        #endif
     }
 }
 
@@ -204,7 +277,7 @@ private final class BackgroundAssetCache: ObservableObject {
     }()
 
     @Published private(set) var decodedScenes: [String: DecodedASCIIScene] = [:]
-    @Published private(set) var asciiTextureCache: [ASCIITextureKey: PlatformImage] = [:]
+    @Published private(set) var asciiVideoClips: [ASCIITextureKey: [PlatformImage]] = [:]
 
     private var particleCache: [BackgroundType: [AmbientSeed]] = [:]
     private let imageCache: NSCache<NSString, PlatformImage> = {
@@ -213,10 +286,32 @@ private final class BackgroundAssetCache: ObservableObject {
         return cache
     }()
     private var isLoadingScenes = false
-    private var pendingTextures = Set<ASCIITextureKey>()
+    private var pendingClips = Set<ASCIITextureKey>()
+    private var recentClipOrder: [ASCIITextureKey] = []
+    nonisolated(unsafe) private var memoryWarningObserver: NSObjectProtocol?
 
-    private init() {}
-    deinit {}
+    private init() {
+        #if canImport(UIKit)
+        memoryWarningObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.asciiVideoClips.removeAll()
+                self.recentClipOrder.removeAll()
+                self.pendingClips.removeAll()
+            }
+        }
+        #endif
+    }
+
+    nonisolated deinit {
+        if let observer = memoryWarningObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
 
     func particles(for type: BackgroundType) -> [AmbientSeed] {
         if let cached = particleCache[type] {
@@ -247,12 +342,13 @@ private final class BackgroundAssetCache: ObservableObject {
         return nil
     }
 
-    func asciiTexture(for type: BackgroundType, look: ASCIIBackgroundLook) -> PlatformImage? {
+    func asciiFrame(for type: BackgroundType, look: ASCIIBackgroundLook, time: TimeInterval) -> PlatformImage? {
         let key = ASCIITextureKey(type: type, look: look)
-        if let cached = asciiTextureCache[key] {
-            return cached
+        if let frames = asciiVideoClips[key], !frames.isEmpty {
+            let idx = abs(Int((time * 10.0).rounded(.down))) % frames.count
+            return frames[idx]
         }
-        ensureTextureLoaded(for: key)
+        ensureClipLoaded(for: key)
         return nil
     }
 
@@ -266,30 +362,38 @@ private final class BackgroundAssetCache: ObservableObject {
                 guard let self else { return }
                 self.decodedScenes = loaded
                 self.isLoadingScenes = false
-                let queued = self.pendingTextures
-                self.pendingTextures.removeAll()
+                let queued = self.pendingClips
+                self.pendingClips.removeAll()
                 for key in queued {
-                    self.ensureTextureLoaded(for: key)
+                    self.ensureClipLoaded(for: key)
                 }
             }
         }
     }
 
-    private func ensureTextureLoaded(for key: ASCIITextureKey) {
-        if asciiTextureCache[key] != nil || pendingTextures.contains(key) { return }
+    private func ensureClipLoaded(for key: ASCIITextureKey) {
+        if asciiVideoClips[key] != nil || pendingClips.contains(key) { return }
         guard let scene = decodedScenes[key.type.rawValue] else {
-            pendingTextures.insert(key)
+            pendingClips.insert(key)
             ensureScenesLoaded()
             return
         }
-        pendingTextures.insert(key)
+        pendingClips.insert(key)
         Task.detached(priority: .userInitiated) {
-            let rendered = Self.renderASCIITexture(scene: scene, look: key.look)
+            let clip = Self.renderASCIIVideoFrames(scene: scene, type: key.type, look: key.look)
             await MainActor.run { [weak self] in
                 guard let self else { return }
-                self.pendingTextures.remove(key)
-                if let rendered {
-                    self.asciiTextureCache[key] = rendered
+                self.pendingClips.remove(key)
+                if !clip.isEmpty {
+                    self.asciiVideoClips[key] = clip
+                    self.recentClipOrder.removeAll { $0 == key }
+                    self.recentClipOrder.append(key)
+                    while self.recentClipOrder.count > 3 {
+                        let evicted = self.recentClipOrder.removeFirst()
+                        if evicted != key {
+                            self.asciiVideoClips.removeValue(forKey: evicted)
+                        }
+                    }
                 }
             }
         }
@@ -375,39 +479,122 @@ private final class BackgroundAssetCache: ObservableObject {
         }
     }
 
-    nonisolated private static func renderASCIITexture(scene: DecodedASCIIScene, look: ASCIIBackgroundLook) -> PlatformImage? {
+    nonisolated private static func asciiWaveOffset(
+        nx: Double,
+        ny: Double,
+        phase: Double,
+        type: BackgroundType
+    ) -> Double {
+        switch type {
+        case .tavern, .arena, .castle:
+            return sin(phase - ny * 7.5 + sin(nx * 6.0) * 1.4)
+                + 0.55 * cos(phase * 2.0 + nx * 11.0 - ny * 4.0)
+        case .trainingRuins, .forest, .village:
+            return sin(phase + nx * 7.0 - ny * 5.0)
+                + 0.50 * cos(phase - nx * 9.0 + ny * 3.0)
+        case .clanHall, .shop:
+            let dist = hypot(nx - 0.5, ny - 0.45)
+            return sin(phase - dist * 10.0)
+                + 0.50 * cos(phase * 2.0 + nx * 9.0)
+        case .mountain, .general:
+            return sin(phase + (nx + ny) * 6.0)
+                + 0.45 * cos(phase * 2.0 - nx * 8.0)
+        }
+    }
+
+    nonisolated private static func asciiRampRank(for ch: Swift.Character) -> Int? {
+        switch ch {
+        case " ": return nil
+        case ".": return 0
+        case ",": return 1
+        case ":": return 2
+        case "+": return 3
+        case "*": return 4
+        case "o": return 5
+        case "x", "O": return 6
+        case "#": return 7
+        default: return 3
+        }
+    }
+
+    nonisolated private static func renderASCIIVideoFrames(
+        scene: DecodedASCIIScene,
+        type: BackgroundType,
+        look: ASCIIBackgroundLook
+    ) -> [PlatformImage] {
         #if canImport(UIKit)
-        let cellW: CGFloat = 10.0
-        let cellH: CGFloat = 17.0
+        let frameCount = 10
+        let cellW: CGFloat = 9.0
+        let cellH: CGFloat = 15.0
         let canvasSize = CGSize(width: CGFloat(scene.cols) * cellW, height: CGFloat(scene.rows) * cellH)
         let format = UIGraphicsImageRendererFormat()
-        format.scale = 1.5
-        format.opaque = true
+        format.scale = 1.4
+        format.opaque = false
 
         let renderer = UIGraphicsImageRenderer(size: canvasSize, format: format)
-        let font = UIFont.monospacedSystemFont(ofSize: 13.5, weight: .semibold)
+        let font = UIFont.monospacedSystemFont(ofSize: 12.5, weight: .bold)
 
-        return renderer.image { ctx in
-            UIColor(red: 0.031, green: 0.043, blue: 0.067, alpha: 1.0).setFill()
-            ctx.fill(CGRect(origin: .zero, size: canvasSize))
+        let baseRamp: [Swift.Character] = [".", ",", ":", "+", "*", "o", "x", "#"]
+        let rampStrings: [NSString] = baseRamp.map { look.remap(character: $0) as NSString }
+        let rowCount = min(scene.rows, scene.glyphRows.count)
+        let maxRank = rampStrings.count - 1
 
-            var attrs: [NSAttributedString.Key: Any] = [.font: font]
-            for y in 0..<min(scene.rows, scene.glyphRows.count) {
-                let gRow = scene.glyphRows[y]
-                let cRow = y < scene.rgbRows.count ? scene.rgbRows[y] : []
-                for x in 0..<min(scene.cols, gRow.count) {
-                    let ch = gRow[x]
-                    if ch == " " { continue }
-                    let rgb = x < cRow.count ? cRow[x] : ASCIIRGB(r: 0.2, g: 0.25, b: 0.35)
-                    let text = look.remap(character: ch) as NSString
-                    attrs[.foregroundColor] = UIColor(red: rgb.r, green: rgb.g, blue: rgb.b, alpha: 0.96)
-                    let point = CGPoint(x: CGFloat(x) * cellW + 0.5, y: CGFloat(y) * cellH)
-                    text.draw(at: point, withAttributes: attrs)
+        var frames: [PlatformImage] = []
+        frames.reserveCapacity(frameCount)
+
+        for frameIndex in 0..<frameCount {
+            let phase = (Double(frameIndex) / Double(frameCount)) * 2.0 * .pi
+            let frameImage = renderer.image { ctx in
+                UIColor.clear.setFill()
+                ctx.fill(CGRect(origin: .zero, size: canvasSize))
+
+                var attrs: [NSAttributedString.Key: Any] = [.font: font]
+                for y in 0..<rowCount {
+                    let gRow = scene.glyphRows[y]
+                    let cRow = y < scene.rgbRows.count ? scene.rgbRows[y] : []
+                    let colCount = min(scene.cols, gRow.count)
+                    let ny = Double(y) / Double(max(1, scene.rows))
+                    let scan: CGFloat = y.isMultiple(of: 2) ? 0.90 : 1.08
+                    let py = CGFloat(y) * cellH
+
+                    for x in 0..<colCount {
+                        guard let baseRank = asciiRampRank(for: gRow[x]) else { continue }
+                        let nx = Double(x) / Double(max(1, scene.cols))
+                        let wave = asciiWaveOffset(nx: nx, ny: ny, phase: phase, type: type)
+                        let animRank = max(0, min(maxRank, Int((Double(baseRank) + wave * 1.45).rounded())))
+
+                        let rgb = x < cRow.count ? cRow[x] : ASCIIRGB(r: 0.2, g: 0.25, b: 0.35)
+                        let resolvedRGB: ASCIIRGB
+                        if look == .cashmere {
+                            switch animRank {
+                            case 6...7: resolvedRGB = ASCIIRGB(r: 0.937, g: 0.890, b: 0.827) // #EFE3D3 Oat highlight
+                            case 4...5: resolvedRGB = ASCIIRGB(r: 0.984, g: 0.749, b: 0.141) // #FBBF24 Warm amber
+                            case 2...3: resolvedRGB = ASCIIRGB(r: 0.063, g: 0.725, b: 0.506) // #10B981 Athletic emerald
+                            default:    resolvedRGB = ASCIIRGB(r: 0.42,  g: 0.45,  b: 0.52)  // Slate midtone
+                            }
+                        } else {
+                            resolvedRGB = rgb
+                        }
+                        let glint = CGFloat(0.88 + 0.26 * (0.5 + 0.5 * sin(phase + nx * 5.0 - ny * 4.0)))
+                        let gain = scan * glint
+                        let alpha: CGFloat = animRank >= 5 ? 0.98 : 0.88
+
+                        attrs[.foregroundColor] = UIColor(
+                            red: min(1.0, resolvedRGB.r * gain),
+                            green: min(1.0, resolvedRGB.g * gain),
+                            blue: min(1.0, resolvedRGB.b * gain),
+                            alpha: alpha
+                        )
+                        let point = CGPoint(x: CGFloat(x) * cellW + 0.5, y: py)
+                        rampStrings[animRank].draw(at: point, withAttributes: attrs)
+                    }
                 }
             }
+            frames.append(frameImage)
         }
+        return frames
         #else
-        return nil
+        return []
         #endif
     }
 
@@ -530,8 +717,10 @@ struct AnimatedBackgroundView: View {
     var isAnimated: Bool = true
 
     @ObservedObject private var cache = BackgroundAssetCache.shared
-    @AppStorage("rpg_ascii_bg_mode") private var storedModeRaw: String = ASCIIBackgroundMode.livingASCII.rawValue
-    @AppStorage("rpg_ascii_bg_look") private var storedLookRaw: String = ASCIIBackgroundLook.ascii.rawValue
+    @ObservedObject private var eventBus = ASCIIBackgroundEventBus.shared
+    @StateObject private var parallaxTracker = MotionParallaxTracker()
+    @AppStorage("rpg_ascii_bg_mode_v4") private var storedModeRaw: String = ASCIIBackgroundMode.hybrid.rawValue
+    @AppStorage("rpg_ascii_bg_look_v4") private var storedLookRaw: String = ASCIIBackgroundLook.ascii.rawValue
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -542,7 +731,7 @@ struct AnimatedBackgroundView: View {
     }
 
     private var activeMode: ASCIIBackgroundMode {
-        ASCIIBackgroundMode(rawValue: storedModeRaw) ?? .livingASCII
+        ASCIIBackgroundMode(rawValue: storedModeRaw) ?? .hybrid
     }
 
     private var activeLook: ASCIIBackgroundLook {
@@ -556,12 +745,22 @@ struct AnimatedBackgroundView: View {
     var body: some View {
         Group {
             if shouldRunTimeline {
-                TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: false)) { timeline in
+                TimelineView(.animation(minimumInterval: 1.0 / 12.0, paused: false)) { timeline in
                     backgroundScene(time: timeline.date.timeIntervalSinceReferenceDate)
                 }
             } else {
                 backgroundScene(time: 0)
             }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: backgroundType)
+        .onAppear {
+            parallaxTracker.setActive(shouldRunTimeline)
+        }
+        .onChange(of: shouldRunTimeline) { _, active in
+            parallaxTracker.setActive(active)
+        }
+        .onDisappear {
+            parallaxTracker.setActive(false)
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
@@ -586,6 +785,9 @@ struct AnimatedBackgroundView: View {
                         hotspots: activeMode == .classic ? [] : (cache.asciiScene(for: backgroundType)?.hotspots ?? []),
                         look: activeLook,
                         enableASCIIAlive: activeMode != .classic,
+                        strikeTimestamp: eventBus.lastStrikeTimestamp,
+                        strikeIntensity: eventBus.strikeIntensity,
+                        mood: eventBus.activeMood,
                         time: time
                     )
                 }
@@ -600,15 +802,15 @@ struct AnimatedBackgroundView: View {
     @ViewBuilder
     private func baseArtworkLayer(size: CGSize, time: TimeInterval) -> some View {
         let animateParallax = shouldRunTimeline
-        let panX: CGFloat = animateParallax ? CGFloat(sin(time * 0.21) * 7.0) : 0
-        let panY: CGFloat = animateParallax ? CGFloat(cos(time * 0.16) * 5.0) : 0
+        let panX: CGFloat = (animateParallax ? CGFloat(sin(time * 0.21) * 7.0) : 0) + parallaxTracker.offset.width * 0.6
+        let panY: CGFloat = (animateParallax ? CGFloat(cos(time * 0.16) * 5.0) : 0) + parallaxTracker.offset.height * 0.6
         let zoom: CGFloat = animateParallax ? CGFloat(1.06 + 0.012 * sin(time * 0.14)) : 1.03
 
         if let uiImage = cache.image(named: backgroundType.rawValue) {
             let artworkOpacity: Double = {
                 switch activeMode {
-                case .livingASCII: return 0.14
-                case .hybrid: return 0.56
+                case .livingASCII: return 0.12
+                case .hybrid: return 0.30
                 case .classic: return 1.0
                 }
             }()
@@ -644,19 +846,18 @@ struct AnimatedBackgroundView: View {
     @ViewBuilder
     private func digitizedASCIILayer(size: CGSize, time: TimeInterval) -> some View {
         let animateParallax = shouldRunTimeline
-        let panX: CGFloat = animateParallax ? CGFloat(sin(time * 0.21) * 7.0) : 0
-        let panY: CGFloat = animateParallax ? CGFloat(cos(time * 0.16) * 5.0) : 0
+        let panX: CGFloat = (animateParallax ? CGFloat(sin(time * 0.21) * 7.0) : 0) + parallaxTracker.offset.width * 1.3
+        let panY: CGFloat = (animateParallax ? CGFloat(cos(time * 0.16) * 5.0) : 0) + parallaxTracker.offset.height * 1.3
         let zoom: CGFloat = animateParallax ? CGFloat(1.06 + 0.012 * sin(time * 0.14)) : 1.03
 
-        if let asciiImage = cache.asciiTexture(for: backgroundType, look: activeLook) {
+        if let asciiImage = cache.asciiFrame(for: backgroundType, look: activeLook, time: time) {
             Image(platformImage: asciiImage)
                 .resizable()
                 .aspectRatio(contentMode: .fill)
                 .frame(width: size.width, height: size.height)
                 .scaleEffect(zoom)
                 .offset(x: panX, y: panY)
-                .opacity(activeMode == .livingASCII ? 0.94 : 0.72)
-                .blendMode(activeMode == .hybrid ? .screen : .normal)
+                .opacity(activeMode == .livingASCII ? 0.98 : 0.94)
                 .clipped()
         }
     }
@@ -665,17 +866,17 @@ struct AnimatedBackgroundView: View {
         ZStack {
             LinearGradient(
                 colors: [
-                    Color.black.opacity(activeMode == .livingASCII ? 0.52 : 0.62),
-                    Color.black.opacity(activeMode == .livingASCII ? 0.18 : 0.24),
-                    Color.black.opacity(activeMode == .livingASCII ? 0.30 : 0.36),
-                    Color.black.opacity(activeMode == .livingASCII ? 0.70 : 0.74)
+                    Color.black.opacity(activeMode == .livingASCII ? 0.42 : 0.38),
+                    Color.black.opacity(activeMode == .livingASCII ? 0.08 : 0.06),
+                    Color.black.opacity(activeMode == .livingASCII ? 0.18 : 0.16),
+                    Color.black.opacity(activeMode == .livingASCII ? 0.56 : 0.54)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
             )
 
             RadialGradient(
-                colors: [Color.clear, Color.black.opacity(0.45)],
+                colors: [Color.clear, Color.black.opacity(0.36)],
                 center: .center,
                 startRadius: 150,
                 endRadius: 520
@@ -735,6 +936,9 @@ private struct CanvasAtmosphericLayer: View {
     let hotspots: [ASCIIHotspot]
     let look: ASCIIBackgroundLook
     let enableASCIIAlive: Bool
+    let strikeTimestamp: TimeInterval
+    let strikeIntensity: Double
+    let mood: ASCIIBackgroundMood
     let time: TimeInterval
 
     var body: some View {
@@ -744,9 +948,28 @@ private struct CanvasAtmosphericLayer: View {
                 drawLivingASCIIHotspots(in: &context, size: canvasSize, time: time)
                 drawCRTScanSweep(in: &context, size: canvasSize, time: time)
             }
+            drawCombatShockwave(in: &context, size: canvasSize, time: time)
             drawParticles(in: &context, size: canvasSize, time: time)
         }
         .ignoresSafeArea()
+    }
+
+    private func drawCombatShockwave(in context: inout GraphicsContext, size: CGSize, time: TimeInterval) {
+        let strikeAge = time - strikeTimestamp
+        if strikeTimestamp > 0, strikeAge >= 0, strikeAge < 0.48 {
+            let p = CGFloat(strikeAge / 0.48)
+            let maxR = max(size.width, size.height) * 0.72
+            let radius = 36 + maxR * p
+            let center = CGPoint(x: size.width * 0.5, y: size.height * 0.42)
+            let ringRect = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
+            let ringAlpha = Double(1.0 - p) * 0.34 * min(1.5, strikeIntensity)
+            let ringColor: Color = mood == .victory ? Theme.kingdomGoldBright : Theme.warning
+            context.stroke(Path(ellipseIn: ringRect), with: .color(ringColor.opacity(ringAlpha)), lineWidth: 2.2)
+        }
+        if mood == .lowHealth {
+            let dangerAlpha = 0.06 + 0.04 * (0.5 + 0.5 * sin(time * 3.8))
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Theme.danger.opacity(dangerAlpha)))
+        }
     }
 
     private func drawLivingASCIIHotspots(in context: inout GraphicsContext, size: CGSize, time: TimeInterval) {

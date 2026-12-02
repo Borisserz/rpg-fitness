@@ -288,7 +288,7 @@ class CameraTrackingVM: ObservableObject {
         )
     }
     
-    deinit {
+    nonisolated deinit {
         let activityId = ownedLiveActivityId
         guard activityId != nil else { return }
         Task { @MainActor in

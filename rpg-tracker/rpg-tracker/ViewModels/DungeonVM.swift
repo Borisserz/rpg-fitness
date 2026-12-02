@@ -111,7 +111,7 @@ class DungeonVM: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
     private var hasRecordedSessionReps: Bool = false
 
-    deinit {
+    nonisolated deinit {
         bossAttackTimer?.cancel()
         idleWarningTimer?.cancel()
     }

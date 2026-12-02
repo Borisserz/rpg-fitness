@@ -15,7 +15,7 @@ class BattleVM: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
     private var recordedClanWarBattleIds = Set<String>()
 
-    deinit {}
+    nonisolated deinit {}
     
     init() {
         // Bind to BattleEngine activeBattle state for Boss Raids

@@ -19,6 +19,34 @@ struct RPGShareCardPayload: Identifiable {
     let streakDays: Int
 }
 
+/// Torn receipt lower-edge silhouette (`dqnamo` Lab Receipt Printer pattern).
+private struct SerratedTicketShape: Shape {
+    var cornerRadius: CGFloat = 24
+    var toothWidth: CGFloat = 14
+    var toothHeight: CGFloat = 6
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let r = min(cornerRadius, min(rect.width, rect.height) * 0.2)
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY + r))
+        path.addArc(center: CGPoint(x: rect.minX + r, y: rect.minY + r), radius: r, startAngle: .degrees(180), endAngle: .degrees(270), clockwise: false)
+        path.addLine(to: CGPoint(x: rect.maxX - r, y: rect.minY))
+        path.addArc(center: CGPoint(x: rect.maxX - r, y: rect.minY + r), radius: r, startAngle: .degrees(270), endAngle: .degrees(0), clockwise: false)
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - toothHeight))
+
+        let count = max(6, Int((rect.width / max(8, toothWidth)).rounded()))
+        let step = rect.width / CGFloat(count)
+        for idx in stride(from: count - 1, through: 0, by: -1) {
+            let xLeft = CGFloat(idx) * step
+            let xMid = xLeft + step * 0.5
+            path.addLine(to: CGPoint(x: xMid, y: rect.maxY))
+            path.addLine(to: CGPoint(x: xLeft, y: rect.maxY - toothHeight))
+        }
+        path.closeSubpath()
+        return path
+    }
+}
+
 struct RPGShareReceiptGraphic: View {
     let payload: RPGShareCardPayload
 
@@ -30,7 +58,18 @@ struct RPGShareReceiptGraphic: View {
                 endPoint: .bottomTrailing
             )
 
-            VStack(spacing: 20) {
+            // Subtle iridescent diagonal hairline wash
+            LinearGradient(
+                colors: [
+                    payload.heroClass.themeColor.opacity(0.10),
+                    Theme.kingdomGoldBright.opacity(0.06),
+                    Color.clear
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+
+            VStack(spacing: 18) {
                 HStack {
                     Image(systemName: "shield.lefthalf.filled")
                         .foregroundStyle(Theme.kingdomGold)
@@ -61,6 +100,7 @@ struct RPGShareReceiptGraphic: View {
                     Text(payload.metricValue)
                         .font(.system(size: 56, weight: .black, design: .rounded))
                         .foregroundStyle(payload.heroClass.themeColor)
+                        .monospacedDigit()
                     Text(LocalizedStringKey(payload.metricLabel))
                         .font(.system(size: 12, weight: .bold, design: .monospaced))
                         .foregroundStyle(Theme.textMuted)
@@ -90,7 +130,11 @@ struct RPGShareReceiptGraphic: View {
                     statChip(icon: Theme.goldCoinIcon, text: "+\(payload.goldGained) G", color: Theme.kingdomGoldBright)
                 }
 
-                Divider().background(Theme.kingdomGold.opacity(0.3))
+                // Perforated monospace receipt separator
+                Text("- - - - - - - - - - - - - - - - - - - -")
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundStyle(Theme.kingdomGold.opacity(0.38))
+                    .lineLimit(1)
 
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -108,10 +152,11 @@ struct RPGShareReceiptGraphic: View {
                 }
             }
             .padding(24)
+            .padding(.bottom, 8)
             .overlay(RoyalFiligreeOverlay(cornerRadius: 24))
         }
-        .frame(width: 340, height: 480)
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .frame(width: 340, height: 486)
+        .clipShape(SerratedTicketShape(cornerRadius: 24))
     }
 
     private func statChip(icon: String, text: String, color: Color) -> some View {
@@ -145,9 +190,12 @@ struct RPGShareReceiptSheet: View {
 
             VStack(spacing: 20) {
                 HStack {
-                    Text("SHARE CHRONICLE")
-                        .font(.system(size: 14, weight: .black, design: .monospaced))
-                        .foregroundStyle(Theme.kingdomGoldBright)
+                    ASCIIScrambleText(
+                        text: "SHARE CHRONICLE",
+                        triggerKey: payload.id.uuidString,
+                        font: .system(size: 14, weight: .black, design: .monospaced),
+                        color: Theme.kingdomGoldBright
+                    )
                     Spacer()
                     RPGCloseButton(action: { dismiss() }, biome: .royalKingdom)
                 }

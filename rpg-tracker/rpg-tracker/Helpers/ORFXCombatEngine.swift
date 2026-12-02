@@ -203,7 +203,7 @@ final class ORFXAssetStore {
     private var inFlightWarmups: Set<String> = []
     private var activePlayers: [ObjectIdentifier: AVAudioPlayer] = [:]
     private var didConfigureAudioSession = false
-    private var memoryWarningObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var memoryWarningObserver: NSObjectProtocol?
 
     private init() {
         if let url = Bundle.main.url(forResource: "orfx_manifest", withExtension: "json"),
@@ -225,7 +225,7 @@ final class ORFXAssetStore {
         }
     }
 
-    deinit {
+    nonisolated deinit {
         if let obs = memoryWarningObserver {
             NotificationCenter.default.removeObserver(obs)
         }
@@ -487,7 +487,7 @@ struct ORFXCombatStrike: Identifiable, Sendable {
 final class ORFXStrikeFeed: ObservableObject {
     @Published private(set) var strikes: [ORFXCombatStrike] = []
 
-    deinit {}
+    nonisolated deinit {}
 
     func warmUp(for characterClass: CharacterClass, extra: [ORFXEffectCode] = []) {
         let codes = ORFXEffectCode.combatWarmupSet(for: characterClass, extra: extra)
@@ -507,6 +507,7 @@ final class ORFXStrikeFeed: ObservableObject {
     }
 
     func fire(_ strike: ORFXCombatStrike) {
+        ASCIIBackgroundEventBus.shared.triggerStrike(intensity: strike.isCritical ? 1.4 : 1.0)
         strikes.append(strike)
         // Cap concurrent sprite instances to preserve frame budget on rapid combos
         if strikes.count > 8 {

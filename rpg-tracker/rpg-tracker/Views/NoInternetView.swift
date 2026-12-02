@@ -80,7 +80,7 @@ struct NoInternetView: View {
                     .tint(Theme.kingdomGold)
             }
         }
-        .tavernCard(cornerRadius: 16, padding: 16, accentColor: Theme.danger, showMoss: true)
+        .tavernCard(cornerRadius: 16, padding: 16, accentColor: Theme.danger, showMoss: false)
     }
 
     private var retryButton: some View {
@@ -96,7 +96,8 @@ struct NoInternetView: View {
             RPGPrimaryButtonStyle(
                 colors: [Theme.danger, Color(hex: "991B1B")],
                 cornerRadius: 16,
-                biome: .tavernMoss
+                biome: .combatObsidian,
+                withMoss: false
             )
         )
         .disabled(isChecking)

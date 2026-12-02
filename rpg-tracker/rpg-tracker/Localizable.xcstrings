@@ -1684,6 +1684,16 @@
         }
       }
     },
+    "Art": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Арт"
+          }
+        }
+      }
+    },
     "Assassin's Shroud": {
       "extractionState": "stale",
       "localizations": {
@@ -2005,6 +2015,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Колокольчики, настроенные на исцеляющий резонанс на брусьях."
+          }
+        }
+      }
+    },
+    "Binary": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Двоичный"
           }
         }
       }
@@ -2789,6 +2809,16 @@
         }
       }
     },
+    "Cashmere": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Кашемир"
+          }
+        }
+      }
+    },
     "Celestial Sceptre": {
       "extractionState": "stale",
       "localizations": {
@@ -3397,6 +3427,16 @@
         }
       }
     },
+    "DELETING...": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "УДАЛЕНИЕ..."
+          }
+        }
+      }
+    },
     "DEX": {
       "extractionState": "stale",
       "localizations": {
@@ -3743,6 +3783,16 @@
       }
     },
     "Document unavailable": {},
+    "Dots": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Точки"
+          }
+        }
+      }
+    },
     "Dragon's Eye Ring": {
       "extractionState": "stale",
       "localizations": {
@@ -4540,6 +4590,16 @@
         }
       }
     },
+    "FORGING GEAR...": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "КОВКА СНАРЯЖЕНИЯ..."
+          }
+        }
+      }
+    },
     "FOUND A NEW CLAN": {
       "localizations": {
         "ru": {
@@ -4894,6 +4954,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "МИРОВАЯ УГРОЗА"
+          }
+        }
+      }
+    },
+    "GO": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "СТАРТ"
           }
         }
       }
@@ -5487,6 +5557,16 @@
         }
       }
     },
+    "Hold to Delete": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удерживайте для удаления"
+          }
+        }
+      }
+    },
     "Hold your tempo to build combos up to x2.0!": {
       "extractionState": "stale",
       "localizations": {
@@ -5527,6 +5607,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Охотничий лук"
+          }
+        }
+      }
+    },
+    "Hybrid": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Гибрид"
           }
         }
       }
@@ -8127,6 +8217,16 @@
         }
       }
     },
+    "Runic": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Руны"
+          }
+        }
+      }
+    },
     "Runic Hand Bells": {
       "extractionState": "stale",
       "localizations": {
@@ -8226,6 +8326,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "ВЫБЕРИТЕ ГЕРБ КЛАНА"
+          }
+        }
+      }
+    },
+    "SESSION TARGET": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ЦЕЛЬ ТРЕНИРОВКИ"
           }
         }
       }
@@ -8732,6 +8842,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Регалии Серафима"
+          }
+        }
+      }
+    },
+    "Session Rep Target": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Цель повторений за тренировку"
           }
         }
       }

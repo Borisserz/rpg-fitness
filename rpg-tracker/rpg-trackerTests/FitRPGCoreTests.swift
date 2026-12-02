@@ -1,4 +1,5 @@
 import XCTest
+import FirebaseFunctions
 @testable import rpg_tracker
 
 @MainActor
@@ -223,5 +224,84 @@ final class FitRPGCoreTests: XCTestCase {
         XCTAssertEqual(engine.activeBoss?.currentHealth, 0)
         XCTAssertEqual(engine.activeBattle?.status, .completed, "Killing boss on a rep must complete battle immediately without waiting for timer")
         XCTAssertEqual(engine.activeBattle?.winnerId, hero.id)
+    }
+
+    func testClientWritableUserKeysExcludeServerProtectedFields() {
+        let keys = FirebaseService.clientWritableUserKeys
+        XCTAssertTrue(keys.contains("id"))
+        XCTAssertTrue(keys.contains("username"))
+        XCTAssertTrue(keys.contains("usernameLower"))
+        XCTAssertTrue(keys.contains("selectedClass"))
+        XCTAssertTrue(keys.contains("avatarName"))
+        XCTAssertFalse(keys.contains("gold"))
+        XCTAssertFalse(keys.contains("currentLevel"))
+        XCTAssertFalse(keys.contains("energy"))
+        XCTAssertFalse(keys.contains("ownedEquipmentIds"))
+        XCTAssertFalse(keys.contains("progressions"))
+    }
+
+    func testDigitizedBackgroundsContainAll10CleanScenes() throws {
+        let url = try XCTUnwrap(
+            Bundle(for: FirebaseService.self).url(forResource: "rpg_ascii_backgrounds", withExtension: "json")
+                ?? Bundle.main.url(forResource: "rpg_ascii_backgrounds", withExtension: "json")
+        )
+        let data = try Data(contentsOf: url)
+        let obj = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let scenes = try XCTUnwrap(obj["scenes"] as? [String: [String: Any]])
+        XCTAssertEqual(scenes.count, 10)
+        let forbidden = CharacterSet(charactersIn: "|/\\-;@%")
+        let expectedNames: [String] = [
+            BackgroundType.general.rawValue,
+            BackgroundType.village.rawValue,
+            BackgroundType.castle.rawValue,
+            BackgroundType.forest.rawValue,
+            BackgroundType.mountain.rawValue,
+            BackgroundType.tavern.rawValue,
+            BackgroundType.arena.rawValue,
+            BackgroundType.trainingRuins.rawValue,
+            BackgroundType.clanHall.rawValue,
+            BackgroundType.shop.rawValue
+        ]
+        for name in expectedNames {
+            let scene = try XCTUnwrap(scenes[name], "Missing scene \(name)")
+            let glyphs = try XCTUnwrap(scene["glyphs"] as? [String])
+            XCTAssertFalse(glyphs.isEmpty)
+            for row in glyphs {
+                XCTAssertNil(row.rangeOfCharacter(from: forbidden), "Scene \(name) contained stick/@ glyph")
+            }
+        }
+    }
+
+    func testClassSelectionVMSwitchesClassesAndWeapons() {
+        FirebaseService.shared.currentCharacter = nil
+        let vm = ClassSelectionVM()
+        for cls in CharacterClass.allCases {
+            vm.selectedClass = cls
+            XCTAssertEqual(vm.selectedClass, cls)
+            XCTAssertEqual(vm.selectedWeapon?.classRestriction, cls)
+            XCTAssertEqual(vm.selectedArmor?.classRestriction, cls)
+        }
+    }
+
+    func testUserFacingCallableErrorSurfacesAppCheckInDebug() {
+        let err = NSError(
+            domain: FunctionsErrorDomain,
+            code: FunctionsErrorCode.unauthenticated.rawValue,
+            userInfo: [NSLocalizedDescriptionKey: "Unauthenticated"]
+        )
+        let msg = FirebaseService.userFacingCallableError(err, fallback: "Failed")
+        XCTAssertTrue(msg.contains("App Check"), "Expected explicit App Check message in DEBUG, got: \(msg)")
+    }
+
+    func testASCIIBackgroundLookCashmereAndStrikeBus() {
+        XCTAssertTrue(ASCIIBackgroundLook.allCases.contains(.cashmere))
+        XCTAssertEqual(ASCIIBackgroundLook.cashmere.title, "Cashmere")
+        XCTAssertEqual(ASCIIBackgroundLook.cashmere.remap(character: "#"), "#")
+        XCTAssertEqual(ASCIIBackgroundLook.dots.remap(character: "#"), "⣿")
+
+        let bus = ASCIIBackgroundEventBus.shared
+        bus.triggerStrike(intensity: 5.0)
+        XCTAssertGreaterThan(bus.lastStrikeTimestamp, 0)
+        XCTAssertEqual(bus.strikeIntensity, 2.0, "Strike intensity should clamp at 2.0")
     }
 }

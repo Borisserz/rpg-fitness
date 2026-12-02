@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """
-Digitizes rpg-tracker background artworks into edge-aware, color-calibrated
-ASCII matrices (rpg_ascii_backgrounds.json) and optionally renders PNG previews.
+High-resolution aspect-matched halftone/Braille background digitizer for FitRPG (`rpg-tracker`).
+Converts all 10 source background illustrations in Assets.xcassets into clean, luminous
+micro-halftone matrices + atmospheric hotspot coordinates without coarse Sobel sticks (`| / \\ -`)
+or cluttered `@` / `;` glyphs. Uses pure Python + Pillow (no numpy required).
 """
 
 from __future__ import annotations
@@ -12,231 +14,232 @@ import math
 from pathlib import Path
 from typing import Dict, List, Tuple
 
-from PIL import Image, ImageEnhance, ImageOps
+from PIL import Image, ImageDraw, ImageEnhance, ImageFont
 
-ASSETS_MAP: List[Tuple[str, str]] = [
-    ("rpg_bg_wilderness", "rpg_bg_wilderness.imageset/rpg_bg_wilderness.png"),
-    ("bg_tavern", "bg_tavern.imageset/bg_tavern.png"),
-    ("bg_training_ruins", "bg_training_ruins.imageset/bg_training_ruins.png"),
-    ("bg_arena", "bg_arena.imageset/bg_arena.png"),
-    ("bg_clan_hall", "bg_clan_hall.imageset/bg_clan_hall.png"),
-    ("bg_valley_mountains", "bg_valley_mountains.imageset/bg_valley_mountains.png"),
-    ("bg_green_forest", "bg_green_forest.imageset/bg_green_forest.png"),
-    ("bg_village", "bg_village.imageset/bg_village.png"),
-    ("bg_castle", "bg_castle.imageset/bg_castle.png"),
-    ("bg_shop", "bg_shop.imageset/bg_shop.png"),
+# Balanced typographic ASCII ramp (zero Sobel sticks | / \ - ; and zero @ %).
+# Continuous tone progression so looping frame animation smoothly morphs characters across cells.
+LUMA_RAMP = " .,:+*ox#"
+
+# Monospace cell proportions matching UIKit `monospacedSystemFont` aspect (~0.60).
+CELL_W = 8.0
+CELL_H = 13.4
+CELL_ASPECT = CELL_H / CELL_W
+
+ASSETS_SPEC: List[Tuple[str, Tuple[int, int, int]]] = [
+    ("bg_tavern", (22, 16, 12)),
+    ("bg_arena", (22, 14, 10)),
+    ("bg_training_ruins", (10, 20, 16)),
+    ("bg_clan_hall", (14, 15, 22)),
+    ("bg_valley_mountains", (10, 18, 22)),
+    ("bg_green_forest", (8, 20, 12)),
+    ("bg_village", (14, 18, 12)),
+    ("bg_castle", (20, 12, 10)),
+    ("bg_shop", (20, 16, 12)),
+    ("rpg_bg_wilderness", (10, 18, 20)),
 ]
 
-# Ordered from dark void to peak highlight (avoid whitespace clipping by keeping index 0 as space)
-LUMA_RAMP = " .,:;-=+*#%@"
 
-# Biome tint anchors to ensure dark areas remain cohesive OLED tones while keeping original artwork colors
-BIOME_SHADOW_FLOOR: Dict[str, Tuple[int, int, int]] = {
-    "bg_tavern": (18, 13, 10),
-    "bg_arena": (18, 10, 12),
-    "bg_training_ruins": (10, 18, 14),
-    "bg_clan_hall": (15, 13, 22),
-    "bg_valley_mountains": (10, 16, 22),
-    "bg_green_forest": (10, 18, 13),
-    "bg_village": (12, 16, 14),
-    "bg_castle": (14, 12, 20),
-    "bg_shop": (18, 14, 10),
-    "rpg_bg_wilderness": (10, 15, 20),
-}
+def clamp_byte(val: float) -> int:
+    return 0 if val < 0 else (255 if val > 255 else int(val))
 
 
-def crop_to_portrait_aspect(img: Image.Image, target_aspect: float = 0.62) -> Image.Image:
-    """Center-crops image gently toward portrait framing while keeping focal architecture."""
-    w, h = img.size
-    current = w / max(1, h)
-    if current > target_aspect:
-        new_w = max(16, int(round(h * target_aspect)))
-        left = (w - new_w) // 2
-        return img.crop((left, 0, left + new_w, h))
-    elif current < target_aspect * 0.85:
-        new_h = max(16, int(round(w / target_aspect)))
-        top = (h - new_h) // 2
-        return img.crop((0, top, w, top + new_h))
-    return img
+def find_asset_file(assets_dir: Path, name: str) -> Path:
+    imageset = assets_dir / f"{name}.imageset"
+    if imageset.is_dir():
+        for ext in ("png", "jpg", "jpeg", "webp"):
+            candidate = imageset / f"{name}.{ext}"
+            if candidate.is_file():
+                return candidate
+        for child in sorted(imageset.iterdir()):
+            if child.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}:
+                return child
+    raise FileNotFoundError(f"Could not find background image asset for '{name}' under {assets_dir}")
 
 
-def boost_color_for_oled(r: int, g: int, b: int, luma: float, floor_rgb: Tuple[int, int, int]) -> Tuple[int, int, int]:
-    """Lifts color vibrancy slightly so monospaced ASCII glyphs glow cleanly on dark canvas."""
-    avg = (r + g + b) / 3.0
-    sat_boost = 1.28
-    nr = avg + (r - avg) * sat_boost
-    ng = avg + (g - avg) * sat_boost
-    nb = avg + (b - avg) * sat_boost
+def boost_color_for_oled(
+    r: int,
+    g: int,
+    b: int,
+    luma: float,
+    floor_rgb: Tuple[int, int, int],
+) -> Tuple[int, int, int]:
+    """Preserve true artwork palette hues with warm/crisp OLED highlight separation."""
+    mx = max(r, g, b)
+    if mx > 0:
+        avg = (r + g + b) / 3.0
+        sat_boost = 1.24
+        r = clamp_byte(avg + (r - avg) * sat_boost)
+        g = clamp_byte(avg + (g - avg) * sat_boost)
+        b = clamp_byte(avg + (b - avg) * sat_boost)
 
-    # Keep glyphs readable even in shadowed regions by lifting toward biome floor + subtle gain
-    gain = 1.15 if luma > 0.25 else 1.35
-    nr = max(floor_rgb[0], min(255, int(round(nr * gain))))
-    ng = max(floor_rgb[1], min(255, int(round(ng * gain))))
-    nb = max(floor_rgb[2], min(255, int(round(nb * gain))))
+    scale = 0.78 + 0.44 * min(1.0, luma * 1.08)
+    fr, fg, fb = floor_rgb
+    nr = clamp_byte(max(fr * 0.65, r * scale))
+    ng = clamp_byte(max(fg * 0.65, g * scale))
+    nb = clamp_byte(max(fb * 0.65, b * scale))
     return nr, ng, nb
 
 
+def target_grid_for_aspect(img_w: int, img_h: int, base_rows: int) -> Tuple[int, int]:
+    """Match rendered ASCII grid aspect `(cols * CELL_W) / (rows * CELL_H)` to source image `w / h`."""
+    aspect = max(0.5, float(img_w) / max(1.0, float(img_h)))
+    rows = base_rows if aspect <= 1.2 else max(40, int(round(base_rows * 0.80)))
+    cols = int(round(rows * CELL_ASPECT * aspect))
+    cols = max(72, min(136, cols))
+    return cols, rows
+
+
+def percentile_sorted(sorted_vals: List[float], pct: float) -> float:
+    if not sorted_vals:
+        return 0.0
+    pos = (pct / 100.0) * (len(sorted_vals) - 1)
+    lo_idx = int(pos)
+    hi_idx = min(len(sorted_vals) - 1, lo_idx + 1)
+    frac = pos - lo_idx
+    return sorted_vals[lo_idx] * (1.0 - frac) + sorted_vals[hi_idx] * frac
+
+
 def digitize_image(
-    path: Path,
-    key: str,
-    cols: int = 52,
-    rows: int = 54,
-) -> Dict[str, object]:
-    with Image.open(path) as raw:
-        rgb_img = raw.convert("RGB")
-        # Gentle contrast & sharpness boost before sampling
-        rgb_img = crop_to_portrait_aspect(rgb_img, target_aspect=0.64)
-        rgb_img = ImageEnhance.Contrast(rgb_img).enhance(1.18)
-        rgb_img = ImageEnhance.Color(rgb_img).enhance(1.15)
-        small = rgb_img.resize((cols, rows), Image.Resampling.LANCZOS)
+    image_path: Path,
+    base_rows: int,
+    floor_rgb: Tuple[int, int, int],
+    max_hotspots: int = 32,
+) -> Tuple[Dict[str, object], Image.Image]:
+    src = Image.open(image_path).convert("RGB")
+    cols, rows = target_grid_for_aspect(src.width, src.height, base_rows)
 
-    pixels = small.load()
-    gray = [[0.0] * cols for _ in range(rows)]
-    all_vals: List[float] = []
+    enhanced = ImageEnhance.Contrast(src).enhance(1.10)
+    resized = enhanced.resize((cols, rows), Image.Resampling.LANCZOS)
+    pixels = list(resized.getdata())
 
-    for y in range(rows):
-        for x in range(cols):
-            r, g, b = pixels[x, y]
-            y_val = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
-            gray[y][x] = y_val
-            all_vals.append(y_val)
+    raw_lumas = [(0.299 * r + 0.587 * g + 0.114 * b) / 255.0 for (r, g, b) in pixels]
+    sorted_lumas = sorted(raw_lumas)
+    lo = percentile_sorted(sorted_lumas, 3.0)
+    hi = percentile_sorted(sorted_lumas, 92.0)
+    span = max(0.18, hi - lo)
 
-    sorted_vals = sorted(all_vals)
-    lo = sorted_vals[max(0, int(len(sorted_vals) * 0.03))]
-    hi = sorted_vals[min(len(sorted_vals) - 1, int(len(sorted_vals) * 0.98))]
-    span = max(0.08, hi - lo)
-
-    norm = [[0.0] * cols for _ in range(rows)]
-    for y in range(rows):
-        for x in range(cols):
-            v = (gray[y][x] - lo) / span
-            v = max(0.0, min(1.0, v))
-            # Mild gamma lift for dark RPG backgrounds
-            norm[y][x] = math.pow(v, 0.84)
-
-    floor_rgb = BIOME_SHADOW_FLOOR.get(key, (12, 14, 20))
-    char_rows: List[str] = []
+    glyph_rows: List[str] = []
     color_rows: List[str] = []
-    hotspot_candidates: List[Tuple[float, int, int]] = []
+    hotspot_candidates: List[Tuple[float, int, int, int]] = []
 
+    ramp_len = len(LUMA_RAMP) - 1
     for y in range(rows):
-        chars: List[str] = []
-        colors: List[str] = []
+        g_chars: List[str] = []
+        c_hex: List[str] = []
+        row_offset = y * cols
         for x in range(cols):
-            luma = norm[y][x]
-            # Sobel gradient for structural silhouette edges
-            xm = max(0, x - 1)
-            xp = min(cols - 1, x + 1)
-            ym = max(0, y - 1)
-            yp = min(rows - 1, y + 1)
+            idx_px = row_offset + x
+            r, g, b = pixels[idx_px]
+            raw_lu = raw_lumas[idx_px]
+            lu = min(1.0, max(0.0, (raw_lu - lo) / span)) ** 0.92
 
-            gx = (
-                -norm[ym][xm] + norm[ym][xp]
-                - 2.0 * norm[y][xm] + 2.0 * norm[y][xp]
-                - norm[yp][xm] + norm[yp][xp]
-            )
-            gy = (
-                -norm[ym][xm] - 2.0 * norm[ym][x] - norm[ym][xp]
-                + norm[yp][xm] + 2.0 * norm[yp][x] + norm[yp][xp]
-            )
-            grad = math.hypot(gx, gy)
+            if lu < 0.03:
+                g_chars.append(" ")
+                c_hex.append("000")
+                continue
 
-            if grad > 0.70 and luma > 0.16:
-                angle = abs(math.atan2(gy, gx))
-                if angle < math.pi / 8 or angle > 7 * math.pi / 8:
-                    ch = "|"
-                elif math.pi / 8 <= angle < 3 * math.pi / 8:
-                    ch = "/" if (gx * gy) < 0 else "\\"
-                elif 3 * math.pi / 8 <= angle < 5 * math.pi / 8:
-                    ch = "-"
-                else:
-                    ch = "\\" if (gx * gy) > 0 else "/"
-            else:
-                # Softly subdue flat ultra-bright sky fills (low gradient near top) so focal silhouettes pop on OLED dark mode
-                effective_luma = luma
-                if grad < 0.22 and luma > 0.72 and y < rows * 0.42:
-                    effective_luma = 0.28 + (luma - 0.72) * 0.45
-                idx = min(len(LUMA_RAMP) - 1, max(0, int(round(effective_luma * (len(LUMA_RAMP) - 1)))))
-                # Ensure tiny ambient dot texture instead of completely empty voids except darkest corners
-                if idx == 0 and luma > 0.05:
-                    idx = 1
-                ch = LUMA_RAMP[idx]
+            mapped = (lu - 0.03) / 0.97
+            ramp_idx = 1 + int(round(mapped * (ramp_len - 1)))
+            ramp_idx = max(1, min(ramp_len, ramp_idx))
+            g_chars.append(LUMA_RAMP[ramp_idx])
 
-            r, g, b = pixels[x, y]
-            or_, og, ob = boost_color_for_oled(r, g, b, luma, floor_rgb)
-            if grad < 0.22 and luma > 0.72 and y < rows * 0.42:
-                or_ = int(or_ * 0.62)
-                og_scale = 0.68
-                og = int(og * og_scale)
-                ob = int(ob * 0.78)
-            # 12-bit RGB hex (3 chars per cell -> 3x smaller JSON, crisp 4,096 colors)
-            hex3 = f"{or_ >> 4:x}{og >> 4:x}{ob >> 4:x}"
-            chars.append(ch)
-            colors.append(hex3)
+            nr, ng, nb = boost_color_for_oled(r, g, b, lu, floor_rgb)
+            c_hex.append(f"{nr >> 4:x}{ng >> 4:x}{nb >> 4:x}")
 
-            score = luma * 0.65 + min(1.0, grad * 0.5) * 0.35
-            if score > 0.42:
-                hotspot_candidates.append((score, x, y))
+            if lu >= 0.60:
+                sat = (max(r, g, b) - min(r, g, b)) / 255.0
+                score = lu * 0.78 + sat * 0.22
+                brightness_10 = max(4, min(10, int(round(lu * 10))))
+                hotspot_candidates.append((score, x, y, brightness_10))
 
-        char_rows.append("".join(chars))
-        color_rows.append("".join(colors))
+        glyph_rows.append("".join(g_chars))
+        color_rows.append("".join(c_hex))
 
-    # Pick well-distributed top living hotspot cells for 24fps glyph shimmer
-    hotspot_candidates.sort(reverse=True)
-    hotspots: List[List[int]] = []
-    seen_buckets = set()
-    for score, x, y in hotspot_candidates:
-        bucket = (x // 2, y // 2)
-        if bucket in seen_buckets and len(hotspots) < 160:
-            continue
-        seen_buckets.add(bucket)
-        intensity = max(1, min(9, int(round(score * 9))))
-        hotspots.append([x, y, intensity])
-        if len(hotspots) >= 180:
-            break
+    hotspot_candidates.sort(key=lambda item: item[0], reverse=True)
+    selected_hotspots: List[List[int]] = []
+    min_dist_sq = max(25.0, (cols * rows) / 140.0)
+    for _, hx, hy, hb in hotspot_candidates:
+        if all((hx - sx) ** 2 + (hy - sy) ** 2 >= min_dist_sq for sx, sy, _ in selected_hotspots):
+            selected_hotspots.append([hx, hy, hb])
+            if len(selected_hotspots) >= max_hotspots:
+                break
 
-    return {
+    entry: Dict[str, object] = {
         "cols": cols,
         "rows": rows,
-        "glyphs": char_rows,
+        "glyphs": glyph_rows,
         "colors": color_rows,
-        "hotspots": hotspots,
+        "hotspots": selected_hotspots,
     }
+    return entry, src
 
 
-def render_preview_png(entry: Dict[str, object], out_path: Path) -> None:
-    """Renders a crisp visual PNG preview of a digitized ASCII background."""
-    from PIL import ImageDraw, ImageFont
-
+def render_ascii_layer(
+    entry: Dict[str, object],
+    font_size: int = 13,
+    transparent: bool = False,
+    phase: float = 0.0,
+) -> Image.Image:
     cols = int(entry["cols"])
     rows = int(entry["rows"])
     glyphs: List[str] = entry["glyphs"]  # type: ignore[assignment]
     colors: List[str] = entry["colors"]  # type: ignore[assignment]
 
-    cell_w, cell_h = 10, 17
-    img = Image.new("RGB", (cols * cell_w, rows * cell_h), (8, 11, 17))
+    cell_w = max(8, int(round(font_size * 0.64)))
+    cell_h = max(13, int(round(font_size * 1.15)))
+    bg = (0, 0, 0, 0) if transparent else (8, 10, 14, 255)
+    img = Image.new("RGBA", (cols * cell_w, rows * cell_h), bg)
     draw = ImageDraw.Draw(img)
-    try:
-        font = ImageFont.truetype("/System/Library/Fonts/Menlo.ttc", 14)
-    except Exception:
+
+    font = None
+    for path in (
+        "/System/Library/Fonts/Menlo.ttc",
+        "/System/Library/Fonts/Supplemental/Courier New Bold.ttf",
+        "/Library/Fonts/SF-Mono-Medium.otf",
+    ):
+        if Path(path).exists():
+            try:
+                font = ImageFont.truetype(path, font_size)
+                break
+            except OSError:
+                continue
+    if font is None:
         font = ImageFont.load_default()
 
-    for y, (g_row, c_row) in enumerate(zip(glyphs, colors)):
-        for x, ch in enumerate(g_row):
+    ramp_tail = LUMA_RAMP[1:]
+    ramp_index = {ch: i for i, ch in enumerate(ramp_tail)}
+
+    for y, (row_glyphs, row_colors) in enumerate(zip(glyphs, colors)):
+        py = y * cell_h
+        ny = y / max(1.0, float(rows))
+        scan = 0.90 if (y % 2 == 0) else 1.06
+        for x, ch in enumerate(row_glyphs):
             if ch == " ":
                 continue
-            h3 = c_row[x * 3 : x * 3 + 3]
-            r = int(h3[0], 16) * 17
-            g = int(h3[1], 16) * 17
-            b = int(h3[2], 16) * 17
-            draw.text((x * cell_w, y * cell_h), ch, fill=(r, g, b), font=font)
+            nx = x / max(1.0, float(cols))
+            wave = math.sin(phase - ny * 7.5 + math.sin(nx * 6.0) * 1.4) + 0.55 * math.cos(phase * 2.0 + nx * 11.0 - ny * 4.0)
+            base_idx = ramp_index.get(ch, 2)
+            anim_idx = max(0, min(len(ramp_tail) - 1, int(round(base_idx + wave * 1.35))))
+            out_ch = ramp_tail[anim_idx]
 
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    img.save(out_path)
+            token = row_colors[x * 3 : x * 3 + 3]
+            gain = scan * (0.88 + 0.24 * (0.5 + 0.5 * math.sin(phase + nx * 5.0 - ny * 4.0)))
+            r = clamp_byte((int(token[0], 16) * 17) * gain)
+            g = clamp_byte((int(token[1], 16) * 17) * gain)
+            b = clamp_byte((int(token[2], 16) * 17) * gain)
+            draw.text((x * cell_w, py), out_ch, fill=(r, g, b, 242), font=font)
+
+    return img
+
+
+def render_hybrid_preview(entry: Dict[str, object], src_rgb: Image.Image, phase: float = 0.0) -> Image.Image:
+    ascii_rgba = render_ascii_layer(entry, font_size=13, transparent=True, phase=phase)
+    base_resized = ImageEnhance.Brightness(src_rgb.resize(ascii_rgba.size, Image.Resampling.LANCZOS)).enhance(0.28).convert("RGBA")
+    return Image.alpha_composite(base_resized, ascii_rgba).convert("RGB")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Digitize rpg-tracker backgrounds into living ASCII JSON.")
+    parser = argparse.ArgumentParser(description="Digitize FitRPG backgrounds into aspect-aligned ASCII video/GIF matrices.")
     parser.add_argument(
         "--assets-dir",
         type=Path,
@@ -247,29 +250,46 @@ def main() -> None:
         type=Path,
         default=Path("/Users/ilakazdan/Documents/rpg-fitness/rpg-tracker/rpg-tracker/Helpers/rpg_ascii_backgrounds.json"),
     )
-    parser.add_argument("--cols", type=int, default=52)
-    parser.add_argument("--rows", type=int, default=54)
+    parser.add_argument("--base-rows", type=int, default=52)
     parser.add_argument("--preview-dir", type=Path, default=None)
     args = parser.parse_args()
 
-    scenes: Dict[str, object] = {}
-    for key, rel_path in ASSETS_MAP:
-        src = args.assets_dir / rel_path
-        if not src.exists():
-            raise FileNotFoundError(f"Missing source background: {src}")
-        entry = digitize_image(src, key=key, cols=args.cols, rows=args.rows)
-        scenes[key] = entry
+    scenes: Dict[str, Dict[str, object]] = {}
+    if args.preview_dir is not None:
+        args.preview_dir.mkdir(parents=True, exist_ok=True)
+
+    for name, floor_rgb in ASSETS_SPEC:
+        img_path = find_asset_file(args.assets_dir, name)
+        entry, src_rgb = digitize_image(img_path, base_rows=args.base_rows, floor_rgb=floor_rgb)
+        scenes[name] = entry
+        print(
+            f"Digitized {name:20s} <- {img_path.name:26s} "
+            f"[{entry['cols']}x{entry['rows']} | hotspots={len(entry['hotspots'])}]"
+        )
         if args.preview_dir is not None:
-            render_preview_png(entry, args.preview_dir / f"{key}_ascii.png")
+            gif_frames = [
+                render_hybrid_preview(entry, src_rgb, phase=(2.0 * math.pi * f) / 8.0)
+                for f in range(8)
+            ]
+            gif_frames[0].save(args.preview_dir / f"{name}_hybrid.png")
+            gif_frames[0].save(
+                args.preview_dir / f"{name}.gif",
+                save_all=True,
+                append_images=gif_frames[1:],
+                duration=100,
+                loop=0,
+            )
+            render_ascii_layer(entry, transparent=False).convert("RGB").save(args.preview_dir / f"{name}_digital.png")
 
     payload = {
-        "version": 1,
-        "generator": "ascii-magic-digitizer-glavnyy-dizayner",
+        "version": 4,
+        "generator": "ascii-magic-video-loop-v4",
         "scenes": scenes,
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(payload, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
-    print(f"Generated {len(scenes)} digitized ASCII backgrounds -> {args.output}")
+    args.output.write_text(json.dumps(payload, separators=(",", ":"), ensure_ascii=False))
+    size_kb = args.output.stat().st_size / 1024.0
+    print(f"Wrote {args.output} ({size_kb:.1f} KB)")
 
 
 if __name__ == "__main__":

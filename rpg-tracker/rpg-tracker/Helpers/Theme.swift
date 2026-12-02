@@ -281,10 +281,10 @@ struct ObsidianSurfaceBackground: View {
                     )
             }
 
-            if showMoss || biome == .tavernMoss {
+            if showMoss {
                 TavernMossDrapeOverlay(
                     cornerRadius: cornerRadius,
-                    density: showMoss ? 0.95 : 0.68,
+                    density: 0.92,
                     isPressed: isPressed,
                     shedTrigger: mossShedTrigger
                 )
@@ -443,15 +443,11 @@ private struct TactileButtonBody: View {
                     MossShedBurstLayer(trigger: mossTapTrigger, cornerRadius: 16, density: 0.95)
                 }
             }
+            .contentShape(Rectangle())
             .scaleEffect(!reduceMotion && pressed ? scale : 1.0)
             .brightness(pressed ? 0.04 : 0.0)
             .opacity(isEnabled ? (configuration.isPressed ? 0.92 : 1.0) : 0.55)
             .animation(reduceMotion ? nil : Theme.Motion.press, value: pressed)
-            .simultaneousGesture(
-                TapGesture().onEnded {
-                    fireMossBurst()
-                }
-            )
             .onChange(of: configuration.isPressed) { _, nowPressed in
                 if nowPressed && isEnabled {
                     fireMossBurst()
@@ -603,6 +599,7 @@ private struct RPGPrimaryButtonBody: View {
                     )
                 }
             }
+            .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .shadow(
                 color: isEnabled ? (resolvedColors.first ?? Theme.primary).opacity(pressed ? 0.20 : 0.38) : .clear,
                 radius: pressed ? 5 : 12,
@@ -612,11 +609,6 @@ private struct RPGPrimaryButtonBody: View {
             .scaleEffect(!reduceMotion && pressed ? 0.965 : 1.0)
             .offset(y: !reduceMotion && pressed ? 1.5 : 0)
             .animation(reduceMotion ? nil : Theme.Motion.press, value: pressed)
-            .simultaneousGesture(
-                TapGesture().onEnded {
-                    fireTapEffect()
-                }
-            )
             .onChange(of: configuration.isPressed) { _, isNowPressed in
                 if isNowPressed && isEnabled {
                     fireTapEffect()
@@ -667,12 +659,91 @@ struct KingdomGoldButtonStyle: ButtonStyle {
     }
 }
 
+/// Layered 3D physical keycap button (`dqnamo` Lab / `Chord` style) with recessed well, top specular highlight, and biome particles.
+struct TactileCapButtonStyle: ButtonStyle {
+    var fill: Color = Color(hex: "EFE3D3")
+    var lipColor: Color = Color(hex: "9A8C78")
+    var textColor: Color = Color(hex: "0E0F12")
+    var cornerRadius: CGFloat = 14
+    var biome: RPGBiome = .combatObsidian
+    var verticalPadding: CGFloat = 13
+
+    func makeBody(configuration: Configuration) -> some View {
+        TactileCapButtonBody(
+            configuration: configuration,
+            fill: fill,
+            lipColor: lipColor,
+            textColor: textColor,
+            cornerRadius: cornerRadius,
+            biome: biome,
+            verticalPadding: verticalPadding
+        )
+    }
+}
+
+private struct TactileCapButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    let fill: Color
+    let lipColor: Color
+    let textColor: Color
+    let cornerRadius: CGFloat
+    let biome: RPGBiome
+    let verticalPadding: CGFloat
+
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var burstTrigger: Int = 0
+    @State private var lastBurstAt: TimeInterval = 0
+
+    var body: some View {
+        let pressed = configuration.isPressed && isEnabled
+        configuration.label
+            .font(.system(.subheadline, design: .rounded).weight(.black))
+            .foregroundColor(isEnabled ? textColor : Theme.textMuted)
+            .padding(.horizontal, 18)
+            .padding(.vertical, verticalPadding)
+            .background(
+                ZStack {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill(isEnabled ? lipColor : Color(hex: "1B1F27"))
+                        .offset(y: 4)
+
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill(isEnabled ? fill : Color(hex: "252A34"))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                                .strokeBorder(Color.white.opacity(isEnabled ? 0.34 : 0.08), lineWidth: 1)
+                        )
+                        .offset(y: (!reduceMotion && pressed) ? 3.5 : 0)
+                }
+            )
+            .overlay(alignment: .top) {
+                if !reduceMotion && burstTrigger > 0 {
+                    BiomeBurstLayer(biome: biome, trigger: burstTrigger, cornerRadius: cornerRadius, density: 0.75, accentColor: fill)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .offset(y: (!reduceMotion && pressed) ? 0.5 : 0)
+            .animation(reduceMotion ? nil : .spring(response: 0.20, dampingFraction: 0.84), value: pressed)
+            .onChange(of: configuration.isPressed) { _, nowPressed in
+                guard nowPressed && isEnabled else { return }
+                let now = Date().timeIntervalSinceReferenceDate
+                if now - lastBurstAt > 0.16 {
+                    lastBurstAt = now
+                    burstTrigger += 1
+                }
+                HapticManager.light()
+            }
+    }
+}
+
 /// Weathered stone/iron outline CTA for secondary actions, modal cancels, and auxiliary navigation.
 struct RPGSecondaryButtonStyle: ButtonStyle {
     var accentColor: Color = Theme.textSecondary
     var cornerRadius: CGFloat = 14
     var verticalPadding: CGFloat = 13
     var biome: RPGBiome = .tavernMoss
+    var withMoss: Bool? = nil
 
     func makeBody(configuration: Configuration) -> some View {
         RPGSecondaryButtonBody(
@@ -680,7 +751,8 @@ struct RPGSecondaryButtonStyle: ButtonStyle {
             accentColor: accentColor,
             cornerRadius: cornerRadius,
             verticalPadding: verticalPadding,
-            biome: biome
+            biome: biome,
+            withMoss: withMoss
         )
     }
 }
@@ -691,6 +763,7 @@ private struct RPGSecondaryButtonBody: View {
     let cornerRadius: CGFloat
     let verticalPadding: CGFloat
     let biome: RPGBiome
+    let withMoss: Bool?
 
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -719,7 +792,7 @@ private struct RPGSecondaryButtonBody: View {
                     accentColor: accentColor,
                     opacity: pressed ? 0.96 : 0.82,
                     biome: biome,
-                    showMoss: biome == .tavernMoss,
+                    showMoss: withMoss ?? (biome == .tavernMoss),
                     isPressed: pressed,
                     mossShedTrigger: tapTrigger
                 )
@@ -731,6 +804,7 @@ private struct RPGSecondaryButtonBody: View {
                     ArenaSparkOverlay(cornerRadius: cornerRadius, accentColor: accentColor, trigger: tapTrigger)
                 }
             }
+            .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .opacity(isEnabled ? 1.0 : 0.6)
             .scaleEffect(!reduceMotion && pressed ? 0.97 : 1.0)
             .animation(reduceMotion ? nil : Theme.Motion.press, value: pressed)

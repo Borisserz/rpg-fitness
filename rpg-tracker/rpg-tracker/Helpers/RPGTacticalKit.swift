@@ -127,16 +127,23 @@ private struct MossBurstWave: Identifiable {
     let startTime: TimeInterval
 }
 
-/// Self-halting GPU particle burst of tumbling moss tufts and forest spores falling off pressed tavern buttons.
-struct MossShedBurstLayer: View {
+/// Unified GPU particle burst supporting all 3 RPG biomes:
+/// - `.tavernMoss`: tumbling emerald moss tufts and golden forest spores falling off pressed wood/stone edges.
+/// - `.royalKingdom`: shimmering gold-leaf foil flakes and crown sparkles for Armory purchases & bounty chests.
+/// - `.combatObsidian`: forged-steel ember sparks flaring diagonally outward on Arena/Boss strikes.
+struct BiomeBurstLayer: View {
+    let biome: RPGBiome
     let trigger: Int
     var cornerRadius: CGFloat = 14
     var density: CGFloat = 1.0
+    var accentColor: Color? = nil
 
     @State private var waves: [MossBurstWave] = []
     @State private var isAnimating: Bool = false
 
-    private let particleLifetime: TimeInterval = 0.85
+    private var particleLifetime: TimeInterval {
+        biome == .combatObsidian ? 0.58 : 0.85
+    }
 
     var body: some View {
         Group {
@@ -174,7 +181,7 @@ struct MossShedBurstLayer: View {
     }
 
     private func drawParticles(ctx: inout GraphicsContext, size: CGSize, now: TimeInterval) {
-        let count = max(14, Int(round(18 * density)))
+        let count = max(12, Int(round(18 * density)))
         let leftZone = max(10, cornerRadius * 0.5)
         let rightZoneStart = max(leftZone + 30, size.width - leftZone - min(68, size.width * 0.28))
 
@@ -188,42 +195,79 @@ struct MossShedBurstLayer: View {
                 let hash = ((wave.id &* 73) &+ (i &* 31))
                 let fromLeft = (i % 3 != 2)
                 let frac = CGFloat(abs(hash % 100)) / 100.0
-                let originX: CGFloat = fromLeft
-                    ? leftZone + frac * min(88, size.width * 0.36)
-                    : rightZoneStart + frac * min(64, size.width * 0.26)
-                let originY: CGFloat = 6 + CGFloat(i % 4) * 2.5
 
-                let sway = sin(CGFloat(t) * 6.5 + CGFloat(i) * 1.4) * (6.0 + CGFloat(i % 3) * 2.5)
-                let drift = CGFloat(((abs(hash / 11) % 16) - 8)) * CGFloat(t)
-                let dropDist = CGFloat(42 + (abs(hash / 7) % 42)) * CGFloat(t * (0.45 + 0.55 * t))
-                let px = originX + sway + drift
-                let py = originY + dropDist
-
-                let isSpore = (i % 4 == 3)
-                let leafSize = isSpore ? CGFloat(3.8) : CGFloat(5.6 + CGFloat(i % 3) * 1.8) * CGFloat(max(0.55, 1.0 - t * 0.35))
-
+                let px: CGFloat
+                let py: CGFloat
+                let rect: CGRect
+                let rotAngle: Double
                 let color: Color
-                if isSpore {
-                    color = Theme.kingdomGoldBright.opacity(alpha * 0.95)
-                } else if i % 2 == 0 {
-                    color = Theme.mossBright.opacity(alpha)
-                } else {
-                    color = Theme.mossMid.opacity(alpha)
+
+                switch biome {
+                case .tavernMoss:
+                    let originX = fromLeft ? leftZone + frac * min(88, size.width * 0.36) : rightZoneStart + frac * min(64, size.width * 0.26)
+                    let originY: CGFloat = 6 + CGFloat(i % 4) * 2.5
+                    let sway = sin(CGFloat(t) * 6.5 + CGFloat(i) * 1.4) * (6.0 + CGFloat(i % 3) * 2.5)
+                    let drift = CGFloat(((abs(hash / 11) % 16) - 8)) * CGFloat(t)
+                    let dropDist = CGFloat(42 + (abs(hash / 7) % 42)) * CGFloat(t * (0.45 + 0.55 * t))
+                    px = originX + sway + drift
+                    py = originY + dropDist
+                    let isSpore = (i % 4 == 3)
+                    let sz = isSpore ? CGFloat(3.8) : CGFloat(5.6 + CGFloat(i % 3) * 1.8) * CGFloat(max(0.55, 1.0 - t * 0.35))
+                    rect = CGRect(x: -sz * 0.65, y: -sz * 0.45, width: sz * 1.3, height: sz * 0.90)
+                    rotAngle = Double(t) * Double((i.isMultiple(of: 2) ? 1 : -1)) * 3.2 + Double(i)
+                    color = (isSpore ? Theme.kingdomGoldBright : (i.isMultiple(of: 2) ? Theme.mossBright : Theme.mossMid)).opacity(alpha)
+
+                case .royalKingdom:
+                    let originX = max(12, size.width * (0.12 + frac * 0.76))
+                    let originY: CGFloat = 10 + CGFloat(i % 5) * 4.0
+                    let flutter = sin(CGFloat(t) * 8.0 + CGFloat(i) * 1.7) * 9.0
+                    let dropDist = CGFloat(28 + (abs(hash / 5) % 44)) * CGFloat(t * (0.35 + 0.65 * t))
+                    px = originX + flutter
+                    py = originY + dropDist
+                    let sz = CGFloat(4.2 + CGFloat(i % 3) * 1.6) * CGFloat(max(0.45, 1.0 - t * 0.4))
+                    rect = CGRect(x: -sz * 0.6, y: -sz * 0.35, width: sz * 1.2, height: sz * 0.70)
+                    rotAngle = Double(t) * 5.2 + Double(i) * 0.9
+                    color = (i % 5 == 0 ? Theme.success : (i.isMultiple(of: 2) ? Theme.kingdomGoldBright : Theme.kingdomGold)).opacity(alpha * 0.92)
+
+                case .combatObsidian:
+                    let spreadAngle = (Double(i) / Double(count)) * .pi + Double(abs(hash % 40)) * 0.02 - 0.4
+                    let dist = CGFloat(14 + (abs(hash / 9) % 34)) * CGFloat(sqrt(t))
+                    px = size.width * 0.5 + CGFloat(cos(spreadAngle)) * min(size.width * 0.42, dist * 2.1)
+                    py = 22 - CGFloat(sin(spreadAngle)) * dist + CGFloat(t * t * 18.0)
+                    let sz = CGFloat(3.4 + CGFloat(i % 3) * 1.1) * CGFloat(max(0.35, 1.0 - t * 0.6))
+                    rect = CGRect(x: -sz * 0.85, y: -sz * 0.3, width: sz * 1.7, height: sz * 0.6)
+                    rotAngle = spreadAngle
+                    let baseSpark = accentColor ?? Theme.warning
+                    color = (i.isMultiple(of: 2) ? baseSpark : Theme.goldBright).opacity(alpha)
                 }
 
                 var subCtx = ctx
                 subCtx.translateBy(x: px, y: py)
-                subCtx.rotate(by: .radians(Double(t) * Double((i.isMultiple(of: 2) ? 1 : -1)) * 3.2 + Double(i)))
-
-                let rect = CGRect(x: -leafSize * 0.65, y: -leafSize * 0.45, width: leafSize * 1.3, height: leafSize * 0.90)
-                let path = Path(roundedRect: rect, cornerRadius: leafSize * 0.35)
+                subCtx.rotate(by: .radians(rotAngle))
+                let path = Path(roundedRect: rect, cornerRadius: max(1.0, rect.height * 0.35))
                 subCtx.fill(path, with: .color(color))
             }
         }
     }
 }
 
-/// Diagonal specular gold glint sweep + subtle corner sparkles on tap or hero shimmer for Kingdom elements.
+/// Self-halting GPU particle burst of tumbling moss tufts and forest spores falling off pressed tavern buttons.
+struct MossShedBurstLayer: View {
+    let trigger: Int
+    var cornerRadius: CGFloat = 14
+    var density: CGFloat = 1.0
+
+    var body: some View {
+        BiomeBurstLayer(
+            biome: .tavernMoss,
+            trigger: trigger,
+            cornerRadius: cornerRadius,
+            density: density
+        )
+    }
+}
+
+/// Diagonal specular gold glint sweep + fluttering gold-leaf burst on tap for Royal Kingdom elements.
 struct RoyalSheenOverlay: View {
     var cornerRadius: CGFloat = 16
     var trigger: Int = 0
@@ -258,6 +302,11 @@ struct RoyalSheenOverlay: View {
                     .opacity(flashOpacity * 0.65)
             }
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .overlay(alignment: .top) {
+                if !reduceMotion && trigger > 0 {
+                    BiomeBurstLayer(biome: .royalKingdom, trigger: trigger, cornerRadius: cornerRadius, density: 0.85)
+                }
+            }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -287,7 +336,7 @@ struct RoyalSheenOverlay: View {
     }
 }
 
-/// Shockwave ring + ember/frost shard sparks for Arena (.combatObsidian) and World Boss ice interactions.
+/// Shockwave ring + forged-steel spark burst for Arena (.combatObsidian) and World Boss interactions.
 struct ArenaSparkOverlay: View {
     var cornerRadius: CGFloat = 15
     var accentColor: Color = Theme.warning
@@ -298,21 +347,33 @@ struct ArenaSparkOverlay: View {
     @State private var ringOpacity: Double = 0
 
     var body: some View {
-        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .stroke(accentColor, lineWidth: 2.0)
-            .scaleEffect(ringScale)
-            .opacity(ringOpacity)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            .onChange(of: trigger) { _, _ in
-                guard !reduceMotion else { return }
-                ringScale = 0.96
-                ringOpacity = 0.72
-                withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.28)) {
-                    ringScale = 1.07
-                    ringOpacity = 0.0
-                }
+        ZStack {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .stroke(accentColor, lineWidth: 2.0)
+                .scaleEffect(ringScale)
+                .opacity(ringOpacity)
+
+            if !reduceMotion && trigger > 0 {
+                BiomeBurstLayer(
+                    biome: .combatObsidian,
+                    trigger: trigger,
+                    cornerRadius: cornerRadius,
+                    density: 0.85,
+                    accentColor: accentColor
+                )
             }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onChange(of: trigger) { _, _ in
+            guard !reduceMotion else { return }
+            ringScale = 0.96
+            ringOpacity = 0.72
+            withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.28)) {
+                ringScale = 1.07
+                ringOpacity = 0.0
+            }
+        }
     }
 }
 
@@ -452,6 +513,7 @@ struct CombatHealthBarView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var trailingRatio: Double = 1.0
+    @State private var impactFlashOpacity: Double = 0.0
 
     private var currentRatio: Double {
         let safeMax = max(1, maxHP)
@@ -465,9 +527,9 @@ struct CombatHealthBarView: View {
 
             // Delayed damage drain tail
             Capsule()
-                .fill(Theme.goldBright.opacity(0.75))
+                .fill(Theme.goldBright.opacity(0.82))
                 .scaleEffect(x: max(0.001, trailingRatio), y: 1.0, anchor: .leading)
-                .opacity(trailingRatio > currentRatio ? 0.9 : 0.0)
+                .opacity(trailingRatio > currentRatio ? 0.92 : 0.0)
 
             // Active HP bar
             Capsule()
@@ -479,6 +541,10 @@ struct CombatHealthBarView: View {
                     )
                 )
                 .scaleEffect(x: max(currentRatio > 0 ? 0.01 : 0.0, currentRatio), y: 1.0, anchor: .leading)
+
+            // Instant impact glint on hit
+            Capsule()
+                .fill(Color.white.opacity(impactFlashOpacity))
         }
         .frame(height: height)
         .overlay(
@@ -494,8 +560,12 @@ struct CombatHealthBarView: View {
                 return
             }
             if newVal < oldVal {
+                impactFlashOpacity = 0.45
+                withAnimation(.easeOut(duration: 0.18)) {
+                    impactFlashOpacity = 0.0
+                }
                 // Quick snap foreground, delayed drain tail
-                withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.44).delay(0.16)) {
+                withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.44).delay(0.18)) {
                     trailingRatio = newVal
                 }
             } else {
@@ -1096,5 +1166,271 @@ private struct RPGImpactShakeModifier: ViewModifier {
 extension View {
     func rpgImpactShake(trigger: Int) -> some View {
         modifier(RPGImpactShakeModifier(trigger: trigger))
+    }
+}
+
+// MARK: - Physical Detent Rotary Knob (`dqnamo` Lab Adapter)
+
+/// Tactile machined rotary dial with angular detents, haptic clicks, and monospaced numeric readout.
+struct RPGDetentKnob: View {
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+    var step: Int = 5
+    var accentColor: Color = Theme.mossBright
+    var size: CGFloat = 58
+    var accessibilityLabel: String = "Target Value"
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var dragStartValue: Int? = nil
+
+    private var clampedValue: Int {
+        min(range.upperBound, max(range.lowerBound, value))
+    }
+
+    private var normalizedProgress: Double {
+        let span = max(1, range.upperBound - range.lowerBound)
+        return Double(clampedValue - range.lowerBound) / Double(span)
+    }
+
+    private var dialAngleDegrees: Double {
+        -135.0 + normalizedProgress * 270.0
+    }
+
+    private var tickAngles: [Double] {
+        let totalSteps = max(2, min(18, (range.upperBound - range.lowerBound) / max(1, step) + 1))
+        return (0..<totalSteps).map { idx in
+            let frac = Double(idx) / Double(max(1, totalSteps - 1))
+            return -135.0 + frac * 270.0
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            ForEach(Array(tickAngles.enumerated()), id: \.offset) { idx, deg in
+                let tickProgress = Double(idx) / Double(max(1, tickAngles.count - 1))
+                let isLit = tickProgress <= normalizedProgress + 0.001
+                Capsule()
+                    .fill(isLit ? accentColor : Color.white.opacity(0.18))
+                    .frame(width: 2.0, height: idx == 0 || idx == tickAngles.count - 1 ? 6 : 4)
+                    .offset(y: -(size * 0.56))
+                    .rotationEffect(.degrees(deg))
+            }
+
+            Circle()
+                .fill(Color(hex: "090A0D"))
+                .frame(width: size, height: size)
+                .overlay(
+                    Circle().stroke(Color.white.opacity(0.14), lineWidth: 1)
+                )
+
+            Circle()
+                .fill(
+                    LinearGradient(
+                        colors: [Color(hex: "282C36"), Color(hex: "14171D")],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .frame(width: size * 0.78, height: size * 0.78)
+                .overlay(
+                    Circle().stroke(accentColor.opacity(0.45), lineWidth: 1)
+                )
+                .overlay(alignment: .top) {
+                    Capsule()
+                        .fill(accentColor)
+                        .frame(width: 3, height: size * 0.19)
+                        .padding(.top, 5)
+                }
+                .rotationEffect(.degrees(dialAngleDegrees))
+                .animation(reduceMotion ? nil : .spring(response: 0.20, dampingFraction: 0.85), value: dialAngleDegrees)
+        }
+        .frame(width: size + 16, height: size + 16)
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { drag in
+                    if dragStartValue == nil {
+                        dragStartValue = clampedValue
+                    }
+                    let base = dragStartValue ?? clampedValue
+                    let span = Double(max(1, range.upperBound - range.lowerBound))
+                    let delta = (-drag.translation.height + drag.translation.width * 0.6) / 110.0 * span
+                    let raw = Double(base) + delta
+                    let snapped = Int((raw / Double(max(1, step))).rounded()) * max(1, step)
+                    let clamped = min(range.upperBound, max(range.lowerBound, snapped))
+                    if clamped != value {
+                        value = clamped
+                        HapticManager.selection()
+                    }
+                }
+                .onEnded { _ in
+                    dragStartValue = nil
+                }
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityValue("\(clampedValue)")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment:
+                let next = min(range.upperBound, clampedValue + step)
+                if next != value { value = next; HapticManager.selection() }
+            case .decrement:
+                let prev = max(range.lowerBound, clampedValue - step)
+                if prev != value { value = prev; HapticManager.selection() }
+            @unknown default:
+                break
+            }
+        }
+    }
+}
+
+// MARK: - Hold-to-Confirm Tactile Seal (Zero Scroll Conflict)
+
+/// Press-and-hold confirmation control with perimeter fill progress and midpoint/completion haptics.
+struct HoldToConfirmButton: View {
+    let title: String
+    var holdingTitle: String = "KEEP HOLDING..."
+    var icon: String = "flame.fill"
+    var accentColor: Color = Theme.kingdomGoldBright
+    var textColor: Color = Theme.textPrimary
+    var holdDuration: TimeInterval = 0.9
+    var biome: RPGBiome = .combatObsidian
+    var isDisabled: Bool = false
+    let onConfirm: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isPressing: Bool = false
+    @State private var pressStartDate: Date? = nil
+    @State private var progress: CGFloat = 0.0
+    @State private var lastMilestone: Int = 0
+    @State private var burstTrigger: Int = 0
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isPressing)) { timeline in
+            let liveProgress = currentProgress(at: timeline.date)
+            ZStack {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(isDisabled ? Color.gray.opacity(0.16) : Color(hex: "12151C"))
+
+                GeometryReader { geo in
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(accentColor.opacity(isPressing ? 0.28 : 0.0))
+                        .frame(width: geo.size.width * liveProgress)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                HStack(spacing: 7) {
+                    Image(systemName: icon)
+                        .font(.system(size: 13, weight: .bold))
+                    Text(LocalizedStringKey(isPressing ? holdingTitle : title))
+                        .font(.system(size: 12, weight: .black, design: .monospaced))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                .foregroundStyle(isDisabled ? Theme.textMuted : textColor)
+                .padding(.horizontal, 14)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: 44)
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(isDisabled ? Color.white.opacity(0.08) : accentColor.opacity(isPressing ? 0.95 : 0.42), lineWidth: isPressing ? 1.8 : 1.1)
+            )
+            .overlay(alignment: .top) {
+                if !reduceMotion && burstTrigger > 0 {
+                    BiomeBurstLayer(biome: biome, trigger: burstTrigger, cornerRadius: 14, density: 0.9, accentColor: accentColor)
+                }
+            }
+            .scaleEffect(!reduceMotion && isPressing ? 0.98 : 1.0)
+            .animation(reduceMotion ? nil : Theme.Motion.press, value: isPressing)
+            .onChange(of: liveProgress) { _, val in
+                let bucket = Int(val * 3.0)
+                if isPressing && bucket > lastMilestone && bucket < 3 {
+                    lastMilestone = bucket
+                    HapticManager.light()
+                }
+            }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .onLongPressGesture(
+            minimumDuration: max(0.35, holdDuration),
+            maximumDistance: 24,
+            pressing: { pressing in
+                guard !isDisabled else { return }
+                if pressing {
+                    isPressing = true
+                    pressStartDate = Date()
+                    lastMilestone = 0
+                    HapticManager.light()
+                } else {
+                    isPressing = false
+                    pressStartDate = nil
+                    progress = 0
+                }
+            },
+            perform: {
+                guard !isDisabled else { return }
+                isPressing = false
+                pressStartDate = nil
+                progress = 0
+                burstTrigger += 1
+                HapticManager.heavy()
+                onConfirm()
+            }
+        )
+        .opacity(isDisabled ? 0.6 : 1.0)
+    }
+
+    private func currentProgress(at now: Date) -> CGFloat {
+        guard isPressing, let start = pressStartDate else { return progress }
+        let elapsed = now.timeIntervalSince(start)
+        return max(0, min(1, CGFloat(elapsed / max(0.35, holdDuration))))
+    }
+}
+
+// MARK: - ASCII Scramble Reveal Text (`widgets-cookbook.md` Adapter)
+
+/// Reveals celebratory milestone titles via short left-to-right ASCII glyph decoding.
+struct ASCIIScrambleText: View {
+    let text: String
+    var triggerKey: String = ""
+    var font: Font = .system(size: 14, weight: .black, design: .monospaced)
+    var color: Color = Theme.kingdomGoldBright
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var rendered: String = ""
+
+    private static let scrambleGlyphs: [Swift.Character] = Array(".:+*ox#")
+
+    var body: some View {
+        Text(rendered.isEmpty ? text : rendered)
+            .font(font)
+            .foregroundStyle(color)
+            .task(id: "\(text)_\(triggerKey)") {
+                guard !reduceMotion, !text.isEmpty else {
+                    rendered = text
+                    return
+                }
+                let chars = Array(text)
+                let totalSteps = min(14, max(8, chars.count))
+                for step in 1...totalSteps {
+                    guard !Task.isCancelled else { return }
+                    let locked = Int((Double(step) / Double(totalSteps)) * Double(chars.count))
+                    var buffer = String()
+                    buffer.reserveCapacity(chars.count)
+                    for (idx, ch) in chars.enumerated() {
+                        if ch == " " || idx < locked {
+                            buffer.append(ch)
+                        } else {
+                            let glyphIdx = (idx &* 7 &+ step &* 3) % Self.scrambleGlyphs.count
+                            buffer.append(Self.scrambleGlyphs[glyphIdx])
+                        }
+                    }
+                    rendered = buffer
+                    try? await Task.sleep(for: .milliseconds(26))
+                }
+                rendered = text
+            }
     }
 }

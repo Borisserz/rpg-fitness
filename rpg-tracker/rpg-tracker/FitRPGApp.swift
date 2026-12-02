@@ -59,7 +59,9 @@ final class FitRPGAppCheckProviderFactory: NSObject, AppCheckProviderFactory {
 extension AppDelegate: MessagingDelegate {
     func messaging(_ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?) {
         if let token = fcmToken {
+            #if DEBUG
             print("FCM Token Received: \(token)")
+            #endif
             // Safe to call directly if firebase service is initialized
             FirebaseService.shared.updateFCMToken(token)
         }

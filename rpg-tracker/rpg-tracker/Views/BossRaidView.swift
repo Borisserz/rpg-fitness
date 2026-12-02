@@ -490,6 +490,11 @@ struct BossRaidCameraView: View {
 
     private let playerMaxHP: Int
 
+    /// Level-scaled player raid HP (independent of current arena energy so low energy never cripples raids).
+    static func computePlayerMaxHP(level: Int, clanBonusHP: Int) -> Int {
+        100 + max(1, level) * 15 + max(0, clanBonusHP)
+    }
+
     init(
         boss: RaidBoss,
         characterClass: CharacterClass,
@@ -504,7 +509,8 @@ struct BossRaidCameraView: View {
         self.onExit = onExit
 
         let bonusHP = FirebaseService.shared.userClan?.bonusRaidHP ?? 0
-        let charHP = (FirebaseService.shared.currentCharacter?.energy ?? 100) + 100 + bonusHP
+        let level = FirebaseService.shared.currentCharacter?.level ?? 1
+        let charHP = Self.computePlayerMaxHP(level: level, clanBonusHP: bonusHP)
         self.playerMaxHP = charHP
         self._playerHP = State(initialValue: charHP)
 
@@ -985,18 +991,19 @@ struct BossRaidCameraView: View {
         // Server-authoritative PvE boss settlement via resolvePvEBattle CF
         FirebaseService.shared.resolvePvEBattle(won: true, bossId: boss.id) { result in
             if result.success && result.gold > 0 {
-                DailyQuestStore.shared.recordGoldEarned(result.gold)
+                DailyQuestProgressStore.record(.goldEarned, amount: result.gold)
             }
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(900))
+                // Boss HP reached 0: show Victory with honest 0/server rewards rather than falsely showing DEFEATED on network error.
                 onComplete(BossRaidResult(
-                    victory: result.success,
+                    victory: true,
                     repsCompleted: vm.repCount,
                     damageDealt: damageDealt,
                     bossMaxHP: boss.maxHP,
-                    xpEarned: result.xp,
-                    goldEarned: result.gold,
-                    droppedItemId: result.droppedItemId
+                    xpEarned: result.success ? result.xp : 0,
+                    goldEarned: result.success ? result.gold : 0,
+                    droppedItemId: result.success ? result.droppedItemId : nil
                 ))
             }
         }

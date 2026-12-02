@@ -8,6 +8,7 @@ import Combine
 @MainActor
 final class CameraManager: ObservableObject {
     @Published var joints: [VNHumanBodyPoseObservation.JointName: CGPoint] = [:]
+    @Published var jointConfidences: [VNHumanBodyPoseObservation.JointName: Float] = [:]
     @Published var videoAspectRatio: CGFloat = 720.0 / 1280.0
     @Published var isAuthorized = false
     @Published var authorizationStatus: AVAuthorizationStatus = .notDetermined
@@ -35,7 +36,12 @@ final class CameraManager: ObservableObject {
             object: session,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.isInterrupted = true }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isInterrupted = true
+                self.joints = [:]
+                self.jointConfidences = [:]
+            }
         }
         let resumed = center.addObserver(
             forName: AVCaptureSession.interruptionEndedNotification,
@@ -182,17 +188,19 @@ final class CameraManager: ObservableObject {
     }
 
     private func startOrConfigureSession() {
+        isInterrupted = false
         let desiredPosition: AVCaptureDevice.Position = isFrontCamera ? .front : .back
         let delegate: CameraDelegate
         if let existing = cameraDelegate {
             delegate = existing
         } else {
-            let created = CameraDelegate { [weak self] newJoints, aspect in
+            let created = CameraDelegate { [weak self] newJoints, newConfs, aspect in
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     if abs(self.videoAspectRatio - aspect) > 0.02 {
                         self.videoAspectRatio = aspect
                     }
+                    self.jointConfidences = newConfs
                     self.joints = newJoints
                 }
             }
@@ -270,6 +278,14 @@ final class CameraManager: ObservableObject {
         if device.isExposureModeSupported(.continuousAutoExposure) {
             device.exposureMode = .continuousAutoExposure
         }
+        // Cap sensor frame rate to 20 fps (15 fps under thermal stress) to reduce thermal/battery load.
+        let thermal = ProcessInfo.processInfo.thermalState
+        let targetFps: Double = (thermal == .serious || thermal == .critical) ? 15.0 : 20.0
+        if device.activeFormat.videoSupportedFrameRateRanges.contains(where: { $0.minFrameRate <= targetFps && targetFps <= $0.maxFrameRate }) {
+            let duration = CMTime(value: 1, timescale: CMTimeScale(targetFps))
+            device.activeVideoMinFrameDuration = duration
+            device.activeVideoMaxFrameDuration = duration
+        }
         device.unlockForConfiguration()
     }
 
@@ -315,33 +331,64 @@ nonisolated final class FrameCounter: @unchecked Sendable {
 nonisolated final class VisionProcessor: @unchecked Sendable {
     private let bodyRequest = VNDetectHumanBodyPoseRequest()
 
-    func process(sampleBuffer: CMSampleBuffer) throws -> [VNHumanBodyPoseObservation.JointName: CGPoint] {
+    func process(
+        sampleBuffer: CMSampleBuffer
+    ) throws -> (joints: [VNHumanBodyPoseObservation.JointName: CGPoint], confidences: [VNHumanBodyPoseObservation.JointName: Float]) {
         let handler = VNImageRequestHandler(cmSampleBuffer: sampleBuffer, orientation: .up, options: [:])
         try handler.perform([bodyRequest])
 
-        let bodyObservation = bodyRequest.results?.first
+        let bodyObservation = Self.selectPrimaryBody(from: bodyRequest.results)
         var normalizedJoints: [VNHumanBodyPoseObservation.JointName: CGPoint] = [:]
+        var confidences: [VNHumanBodyPoseObservation.JointName: Float] = [:]
 
         if let body = bodyObservation,
            let recognizedPoints = try? body.recognizedPoints(.all) {
             // Lower threshold to 0.2 to handle movement blur better
             for (key, point) in recognizedPoints where point.confidence > 0.2 {
                 normalizedJoints[key] = CGPoint(x: point.location.x, y: 1.0 - point.location.y)
+                confidences[key] = point.confidence
             }
         }
 
-        return normalizedJoints
+        return (normalizedJoints, confidences)
+    }
+
+    /// Selects the largest, most-centered person in frame so gym bystanders don't hijack pose tracking.
+    private static func selectPrimaryBody(from results: [VNHumanBodyPoseObservation]?) -> VNHumanBodyPoseObservation? {
+        guard let results, !results.isEmpty else { return nil }
+        if results.count == 1 { return results[0] }
+        return results.max { lhs, rhs in
+            observationProminence(lhs) < observationProminence(rhs)
+        }
+    }
+
+    private static func observationProminence(_ obs: VNHumanBodyPoseObservation) -> Double {
+        guard let pts = try? obs.recognizedPoints(.all) else { return 0 }
+        let valid = pts.values.filter { $0.confidence > 0.25 }
+        guard !valid.isEmpty else { return 0 }
+        var minX = 1.0, maxX = 0.0, minY = 1.0, maxY = 0.0
+        for p in valid {
+            minX = min(minX, p.location.x)
+            maxX = max(maxX, p.location.x)
+            minY = min(minY, p.location.y)
+            maxY = max(maxY, p.location.y)
+        }
+        let area = max(0.001, (maxX - minX) * (maxY - minY))
+        let cx = (minX + maxX) * 0.5
+        let cy = (minY + maxY) * 0.5
+        let centerDist = hypot(cx - 0.5, cy - 0.5)
+        return area / (1.0 + centerDist * 2.0)
     }
 }
 
 // MARK: - CameraDelegate
 
 nonisolated final class CameraDelegate: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, Sendable {
-    private let onUpdate: @Sendable ([VNHumanBodyPoseObservation.JointName: CGPoint], CGFloat) -> Void
+    private let onUpdate: @Sendable ([VNHumanBodyPoseObservation.JointName: CGPoint], [VNHumanBodyPoseObservation.JointName: Float], CGFloat) -> Void
     private let bodyFrameCounter = FrameCounter()
     private let visionProcessor = VisionProcessor()
 
-    init(onUpdate: @escaping @Sendable ([VNHumanBodyPoseObservation.JointName: CGPoint], CGFloat) -> Void) {
+    init(onUpdate: @escaping @Sendable ([VNHumanBodyPoseObservation.JointName: CGPoint], [VNHumanBodyPoseObservation.JointName: Float], CGFloat) -> Void) {
         self.onUpdate = onUpdate
         super.init()
     }
@@ -351,8 +398,10 @@ nonisolated final class CameraDelegate: NSObject, AVCaptureVideoDataOutputSample
         didOutput sampleBuffer: CMSampleBuffer,
         from connection: AVCaptureConnection
     ) {
-        // Process body pose every 2 frames for performance
-        guard bodyFrameCounter.incrementAndCheck(stride: 2) else { return }
+        // Adapt frame stride under thermal pressure (20fps / 2 = 10fps normal, / 3 under serious heat)
+        let thermal = ProcessInfo.processInfo.thermalState
+        let stride = (thermal == .serious || thermal == .critical) ? 3 : 2
+        guard bodyFrameCounter.incrementAndCheck(stride: stride) else { return }
 
         var aspect: CGFloat = 720.0 / 1280.0
         if let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) {
@@ -364,8 +413,8 @@ nonisolated final class CameraDelegate: NSObject, AVCaptureVideoDataOutputSample
         }
 
         do {
-            let joints = try visionProcessor.process(sampleBuffer: sampleBuffer)
-            onUpdate(joints, aspect)
+            let result = try visionProcessor.process(sampleBuffer: sampleBuffer)
+            onUpdate(result.joints, result.confidences, aspect)
         } catch {
             if (error as NSError).code != -10810 {
                 print("⚠️ Vision request failed: \(error.localizedDescription)")

@@ -560,3 +560,71 @@ export function capTopAttackersMap(
   }
   return out;
 }
+
+/**
+ * Enforces PvP match energy spend: consumes a matching recent `pendingEnergyCharges` entry
+ * (preventing post-match refund exploits) OR deducts `cost` after passive regen and resets
+ * `lastEnergyRegenAt` so subsequent `regen` cannot refund the energy for free.
+ */
+export function consumeOrDeductMatchEnergy(
+  userData: Record<string, any> | undefined | null,
+  cost: number,
+  nowMs: number,
+  chargeTtlMs = 15 * 60_000,
+  regenIntervalSec = 5 * 60
+):
+  | { ok: true; consumedChargeId: string | null; updates: Record<string, any> }
+  | { ok: false; reason: "insufficient_energy" } {
+  const data = userData || {};
+  const pendingCharges = (data.pendingEnergyCharges || {}) as Record<
+    string,
+    { amount?: number; at?: number }
+  >;
+  let matchedChargeId: string | null = null;
+  for (const [cid, c] of Object.entries(pendingCharges)) {
+    if (
+      c
+      && Number(c.amount) >= cost
+      && Number(c.at) > 0
+      && nowMs - Number(c.at) <= chargeTtlMs
+    ) {
+      matchedChargeId = cid;
+      break;
+    }
+  }
+  if (matchedChargeId) {
+    const remaining = { ...pendingCharges };
+    delete remaining[matchedChargeId];
+    return {
+      ok: true,
+      consumedChargeId: matchedChargeId,
+      updates: { pendingEnergyCharges: remaining },
+    };
+  }
+
+  const maxEnergy = Math.max(1, Math.floor(Number(data.maxEnergy) || 100));
+  const rawEnergy = Math.max(0, Math.floor(Number(data.energy) || 0));
+  const lastRegenMs =
+    typeof data.lastEnergyRegenAt?.toMillis === "function"
+      ? data.lastEnergyRegenAt.toMillis()
+      : Number(data.lastEnergyRegenAt || nowMs);
+  const regened = computePassiveRegen({
+    energy: rawEnergy,
+    maxEnergy,
+    lastRegenAtMs: Number.isFinite(lastRegenMs) && lastRegenMs > 0 ? lastRegenMs : nowMs,
+    nowMs,
+    intervalMs: regenIntervalSec * 1000,
+  });
+  if (regened.energy < cost) {
+    return { ok: false, reason: "insufficient_energy" };
+  }
+  const nextEnergy = regened.energy - cost;
+  return {
+    ok: true,
+    consumedChargeId: null,
+    updates: {
+      energy: nextEnergy,
+      lastEnergyRegenAt: nowMs,
+    },
+  };
+}

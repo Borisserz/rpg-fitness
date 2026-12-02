@@ -1424,9 +1424,13 @@ struct CombatArenaView: View {
             localSecondsRemaining = max(1, battle.secondsRemaining)
             let participantClasses = (battle.localTeam + battle.opponentTeam).map(\.characterClass)
             vfxFeed.warmUp(forClasses: participantClasses.isEmpty ? [cameraVM.selectedClass] : participantClasses)
+            cameraVM.isRepRegistrationPaused = true
             cameraVM.cameraManager.checkPermission()
             BattleEngine.shared.isCombatPaused = true
             startCountdownThenBattleClock()
+        }
+        .onChange(of: showCountdown) { _, countingDown in
+            cameraVM.isRepRegistrationPaused = countingDown
         }
         .onChange(of: battle.secondsRemaining) { _, newVal in
             if !showCountdown && newVal < localSecondsRemaining {
@@ -1922,22 +1926,14 @@ struct DuelResultOverlay: View {
         if case let .settled(_, xp, _) = firebaseService.lastPvPSettlement?.status {
             return xp
         }
-        switch winnerTitle {
-        case "VICTORY!": return 120
-        case "DRAW!": return 60
-        default: return 35
-        }
+        return 0
     }
 
     private var goldNumeric: Int {
         if case let .settled(_, _, gold) = firebaseService.lastPvPSettlement?.status {
             return gold
         }
-        switch winnerTitle {
-        case "VICTORY!": return 60
-        case "DRAW!": return 30
-        default: return 15
-        }
+        return 0
     }
 
     private var xpText: String {
@@ -2112,7 +2108,7 @@ struct BossRaidResultOverlay: View {
                             level: char?.level ?? 1,
                             metricValue: "VICTORY",
                             metricLabel: "RAID STATUS",
-                            funComparison: engine.droppedLoot != nil ? "Secured \(engine.droppedLoot!.name)!" : "Defeated \(engine.activeBoss?.name ?? "Boss")",
+                            funComparison: engine.droppedLoot.map { "Secured \($0.name)!" } ?? "Defeated \(engine.activeBoss?.name ?? "Boss")",
                             xpGained: bossXP,
                             goldGained: bossGold,
                             streakDays: char?.unwrappedStreak ?? 1

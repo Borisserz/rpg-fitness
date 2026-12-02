@@ -35,16 +35,18 @@ rules_version = '2';
 //
 // RPG Fitness (FitRPG) & Stepper:
 //   - users/{userId}:
-//       Shared user doc. Owner read + registered non-anonymous read (FitRPG
+//       Shared user doc (<= 140 keys). Owner read + registered non-anonymous read (FitRPG
 //       friend discovery / duels). FitRPG hero creation is server-authoritative
 //       via `createFitRPGHero` (Admin SDK); client create is restricted to
 //       sibling-app fields only (no gold, energy, or fitrpgProtectedKeys).
 //       Updates cannot introduce or increase gold/energy, cannot touch any
-//       protected keys, and enforce username shape whenever selectedClass is
-//       a FitRPG class and username or selectedClass is modified. Delete is CF-only.
+//       protected keys, validate stats rep counts when modified, and enforce
+//       username shape whenever selectedClass is a FitRPG class and username
+//       or selectedClass is modified. Delete is CF-only.
 //   - users/{userId}/notifications/{notifId}:
 //       Owner read/update(isRead)/delete; any signed-in user may create a
-//       strictly validated unread notification (friend/duel/team invites).
+//       strictly validated unread notification with createdAt within ±5m of
+//       request.time (cross-user restricted to DUEL/CLAN or friendRequest SYSTEM).
 //   - users/{userId}/{subcollection}/{document=**}:
 //       Owner-only for other subcollections (e.g. Stepper workouts), excluding
 //       `blocked` and `notifications` so their validators are never bypassed.
@@ -60,8 +62,9 @@ rules_version = '2';
 //       participant updates while keeping rewardsSettled/winnerId/createdByServer
 //       immutable and preventing surrender overwrite. Delete is denied.
 //   - matchmaking/{ticketId}:
-//       Signed-in read; owner create/update/delete (uid immutable); invited
-//       friend (`targetUid` or in `pendingInvites`) may only update `status`.
+//       Signed-in read; owner create (optional createdAt within ±5m of request.time)/
+//       update (uid and createdAt immutable)/delete; invited friend (`targetUid` or
+//       in `pendingInvites`) may only update `status` to a valid enum value.
 //
 // Yoga:
 //   - yoga_users/{userId}, yoga_leaderboard/{entryId}: owner-scoped.
@@ -382,15 +385,45 @@ service cloud.firestore {
             && fitrpgUsernameShapeOk(request.resource.data.username));
     }
 
+    function isWithinFiveMinutesOfNow(ts) {
+      return ts is timestamp
+        && ts >= request.time - duration.value(5, 'm')
+        && ts <= request.time + duration.value(5, 'm');
+    }
+
+    function isValidStatRepCount(stats, key) {
+      return !(key in stats)
+        || (stats[key] is int
+            && stats[key] >= 0
+            && stats[key] <= 10000000);
+    }
+
+    function fitrpgStatsMapOk(stats) {
+      return stats is map
+        && stats.keys().size() <= 10
+        && isValidStatRepCount(stats, 'totalSquats')
+        && isValidStatRepCount(stats, 'totalPushups')
+        && isValidStatRepCount(stats, 'totalPullups')
+        && isValidStatRepCount(stats, 'totalDips');
+    }
+
+    function fitrpgStatsOnUpdateOk() {
+      let affected = request.resource.data.diff(resource.data).affectedKeys();
+      return !('stats' in affected)
+        || ('stats' in request.resource.data
+            && fitrpgStatsMapOk(request.resource.data.stats));
+    }
+
     // Client-side users/{uid} creation is strictly for sibling apps (FoodTracker,
     // WorkoutTracker, Stepper, Wardrobe). FitRPG hero creation goes through the
     // server-authoritative createFitRPGHero callable (Admin SDK merge: true).
     function isValidUserCreate(data) {
-      return data.keys().size() <= 80
+      return data.keys().size() <= 140
         && !('gold' in data)
         && !('energy' in data)
         && !data.keys().toSet().hasAny(fitrpgProtectedKeys())
         && (!('clanId' in data) || data.clanId == null)
+        && (!('stats' in data) || fitrpgStatsMapOk(data.stats))
         && fitrpgUsernameOnCreateOk(data);
     }
 
@@ -442,11 +475,12 @@ service cloud.firestore {
     // Unified owner update validator supporting both sibling-app partial merges
     // and FitRPG profile/character updates while blocking all economy/protected tampering.
     function isValidUserUpdate() {
-      return request.resource.data.keys().size() <= 80
+      return request.resource.data.keys().size() <= 140
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(fitrpgProtectedKeys())
         && fitrpgEnergyNotIncreased()
         && fitrpgGoldNotIncreased()
         && fitrpgClanIdOk()
+        && fitrpgStatsOnUpdateOk()
         && fitrpgUsernameOnUpdateOk();
     }
 
@@ -463,10 +497,26 @@ service cloud.firestore {
         && validStringLength(data, 'title', 1, 200)
         && validStringLength(data, 'message', 1, 1000)
         && data.type is string
-        && data.type in ['DUEL', 'CLAN', 'SYSTEM', 'REWARD']
+        && (
+          (request.auth.uid == userId
+           && data.type in ['DUEL', 'CLAN', 'SYSTEM', 'REWARD'])
+          || (request.auth.uid != userId
+              && (data.type in ['DUEL', 'CLAN']
+                  // Preserve live v1.0/v2.0 FirebaseService.sendFriendRequest in-app notification
+                  // while still blocking arbitrary SYSTEM and all REWARD spoofing from strangers.
+                  || (data.type == 'SYSTEM'
+                      && data.title == 'New Friend Request!'
+                      && 'actionData' in data
+                      && data.actionData is map
+                      && data.actionData.keys().hasOnly(['type', 'senderUid'])
+                      && 'type' in data.actionData
+                      && data.actionData.type == 'friendRequest'
+                      && 'senderUid' in data.actionData
+                      && data.actionData.senderUid == request.auth.uid)))
+        )
         && data.isRead is bool
         && data.isRead == false
-        && data.createdAt is timestamp
+        && isWithinFiveMinutesOfNow(data.createdAt)
         && (!('actionData' in data)
             || data.actionData == null
             || (data.actionData is map
@@ -526,17 +576,19 @@ service cloud.firestore {
       return data.keys().size() <= 30
         && 'uid' in data
         && data.uid is string
-        && data.uid == request.auth.uid;
+        && data.uid == request.auth.uid
+        && (!('createdAt' in data) || isWithinFiveMinutesOfNow(data.createdAt));
     }
 
     function isValidMatchmakingUpdate() {
       let affected = request.resource.data.diff(resource.data).affectedKeys();
       return (
-        // Owner can update own ticket, but cannot change or remove uid
+        // Owner can update own ticket, but cannot change/remove uid or mutate/delete createdAt
         resource.data.uid == request.auth.uid
         && request.resource.data.keys().size() <= 30
         && 'uid' in request.resource.data
         && request.resource.data.uid == resource.data.uid
+        && !('createdAt' in affected)
       ) || (
         // Invited friend can ONLY update status (accept/decline/joinTeam use Admin SDK CFs)
         (
@@ -548,8 +600,9 @@ service cloud.firestore {
         && affected.hasOnly(['status'])
         && 'status' in request.resource.data
         && request.resource.data.status is string
-        && request.resource.data.status.size() >= 1
-        && request.resource.data.status.size() <= 64
+        && request.resource.data.status in [
+          'matched', 'declined', 'searchingTeammates', 'searchingOpponent', 'waitingForFriend'
+        ]
       );
     }
 

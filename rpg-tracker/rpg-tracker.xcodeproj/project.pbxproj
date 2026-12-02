@@ -11,7 +11,7 @@
 		8E806396EF342D6A3044CC3D /* FitRPGWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6449F96403895101857D41DF /* FitRPGWidget.swift */; };
 		A1B2C3D4E5F60718293A4B5C /* SharedWidgetStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B5D /* SharedWidgetStore.swift */; };
 		A953856BDC8BEFE15358BA9B /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = CDF43D3FED05024E208D9485 /* FirebaseMessaging */; };
-		AC0CD1C52FF7C1FF00165755 /* FirebaseAnalytics in Frameworks */ = {isa = PBXBuildFile; productRef = AC0CD1C42FF7C1FF00165755 /* FirebaseAnalytics */; };
+		AC0CD1C52FF7C1FF00165755 /* FirebaseAnalyticsCore in Frameworks */ = {isa = PBXBuildFile; productRef = AC0CD1C42FF7C1FF00165755 /* FirebaseAnalyticsCore */; };
 		AC0CD1C72FF7C20D00165755 /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = AC0CD1C62FF7C20D00165755 /* FirebaseCrashlytics */; };
 		AC365FCD2FE97A13006D8C07 /* FirebaseAppCheck in Frameworks */ = {isa = PBXBuildFile; productRef = AC365FCC2FE97A13006D8C07 /* FirebaseAppCheck */; };
 		AC7766A12FE736EE0067B7D3 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = 6FE90E3BE538AFF14CF764E5 /* FirebaseAuth */; };
@@ -94,7 +94,7 @@
 			files = (
 				AC7766A62FE736EE0067B7D3 /* GoogleSignInSwift in Frameworks */,
 				AC7766A52FE736EE0067B7D3 /* GoogleSignIn in Frameworks */,
-				AC0CD1C52FF7C1FF00165755 /* FirebaseAnalytics in Frameworks */,
+				AC0CD1C52FF7C1FF00165755 /* FirebaseAnalyticsCore in Frameworks */,
 				AC7766A42FE736EE0067B7D3 /* FirebaseRemoteConfig in Frameworks */,
 				AC7769E92FE73D970067B7D3 /* FirebaseFunctions in Frameworks */,
 				AC365FCD2FE97A13006D8C07 /* FirebaseAppCheck in Frameworks */,
@@ -194,7 +194,7 @@
 				8EB1AEBA9744F78D8CB919FC /* GoogleSignInSwift */,
 				AC7769E82FE73D970067B7D3 /* FirebaseFunctions */,
 				AC365FCC2FE97A13006D8C07 /* FirebaseAppCheck */,
-				AC0CD1C42FF7C1FF00165755 /* FirebaseAnalytics */,
+				AC0CD1C42FF7C1FF00165755 /* FirebaseAnalyticsCore */,
 				AC0CD1C62FF7C20D00165755 /* FirebaseCrashlytics */,
 				CDF43D3FED05024E208D9485 /* FirebaseMessaging */,
 			);
@@ -391,7 +391,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = FitRPGWidget/FitRPGWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEVELOPMENT_TEAM = LSCCP92LMG;
 				GENERATE_INFOPLIST = NO;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -403,12 +403,13 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.borisdev.rpg-tracker.FitRPGWidget";
 				PRODUCT_NAME = FitRPGWidget;
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
 				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
 				VALIDATE_PRODUCT = YES;
 				WRAPPER_EXTENSION = appex;
 			};
@@ -537,7 +538,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = "rpg-tracker/rpg-tracker.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEVELOPMENT_TEAM = LSCCP92LMG;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
@@ -563,7 +564,7 @@
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 2.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",
@@ -591,7 +592,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = "rpg-tracker/rpg-tracker.Release.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEVELOPMENT_TEAM = LSCCP92LMG;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
@@ -617,7 +618,7 @@
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 2.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",
@@ -644,7 +645,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = FitRPGWidget/FitRPGWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEVELOPMENT_TEAM = LSCCP92LMG;
 				GENERATE_INFOPLIST = NO;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -656,12 +657,13 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.borisdev.rpg-tracker.FitRPGWidget";
 				PRODUCT_NAME = FitRPGWidget;
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
 				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
 				WRAPPER_EXTENSION = appex;
 			};
 			name = Debug;
@@ -671,11 +673,11 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 3;
 				DEVELOPMENT_TEAM = LSCCP92LMG;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.borisdev.rpg-trackerTests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -692,11 +694,11 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 3;
 				DEVELOPMENT_TEAM = LSCCP92LMG;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.borisdev.rpg-trackerTests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -789,10 +791,10 @@
 			package = 42F411DD04724776A5C041AF /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseRemoteConfig;
 		};
-		AC0CD1C42FF7C1FF00165755 /* FirebaseAnalytics */ = {
+		AC0CD1C42FF7C1FF00165755 /* FirebaseAnalyticsCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 42F411DD04724776A5C041AF /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
-			productName = FirebaseAnalytics;
+			productName = FirebaseAnalyticsCore;
 		};
 		AC0CD1C62FF7C20D00165755 /* FirebaseCrashlytics */ = {
 			isa = XCSwiftPackageProductDependency;

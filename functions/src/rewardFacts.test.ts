@@ -2,7 +2,10 @@ import { PVE_GOLD_CAP, PVE_XP_CAP } from "./economyHelpers";
 import {
   activityRewardFromFacts,
   claimClanBossChest,
+  dailyQuestIdsForUtcDay,
+  isDailyQuestInRotation,
   pveBossReward,
+  readClanBossClaimedCycles,
   worldBossDamageFromReps,
 } from "./rewardFacts";
 
@@ -50,14 +53,14 @@ const quest = activityRewardFromFacts({
   questId: "q_shop_1",
   clientXp: 200,
   clientGold: 80,
-  todayKey: day,
+  todayKey: "2026-12-02",
 });
 assert(quest.ok === true && quest.xp === 40 && quest.gold === 10, "quest table, not client amounts");
 
 const bigQuest = activityRewardFromFacts({
   reason: "daily_quest",
   questId: "q_dungeon_3",
-  todayKey: day,
+  todayKey: "2026-12-02",
 });
 assert(bigQuest.ok === true && bigQuest.xp === 280 && bigQuest.gold === 80, "verified daily quests pay full table XP without silent 200 XP clip");
 
@@ -194,5 +197,53 @@ const protoQuest = activityRewardFromFacts({
 assert(protoQuest.ok === false && protoQuest.reason === "unknown_quest", "prototype questId rejected");
 const protoBoss = pveBossReward("toString", true);
 assert(protoBoss.ok === false && protoBoss.reason === "unknown_boss", "prototype bossId rejected");
+
+// P1: clan boss claimed cycles are scoped per clanId inside fitrpgRewardBudget
+assert(
+  readClanBossClaimedCycles({ clanBossClaimedByClan: { clan_a: 3 } }, "clan_b", 3) === 0,
+  "switching to a different clan starts claimed cycles at 0 instead of inheriting old clan count"
+);
+assert(
+  readClanBossClaimedCycles({ clanBossClaimedByClan: { clan_a: 3 } }, "clan_a", 1) === 3,
+  "reads per-clan claimed cycles when recorded"
+);
+assert(
+  readClanBossClaimedCycles({}, "clan_legacy", 2) === 2,
+  "falls back to legacy claimedClanBossCycles only when per-clan map is empty"
+);
+
+// P2-4: Daily quest rotation mirrors Swift DailyQuestEngine.dailyQuests(for:)
+const rotQuests = dailyQuestIdsForUtcDay("2026-11-30");
+assert(rotQuests.length === 4 && new Set(rotQuests).size === 4, "returns 4 unique daily quests for UTC day");
+assert(
+  dailyQuestIdsForUtcDay("2026-11-30").join(",") === rotQuests.join(","),
+  "daily quest rotation is deterministic for a given UTC day"
+);
+assert(isDailyQuestInRotation(rotQuests[0], "2026-11-30"), "today's rotated quest is allowed");
+assert(isDailyQuestInRotation("daily_bonus_chest", "2026-11-30"), "daily_bonus_chest is always allowed");
+// Pick a quest guaranteed outside the ±1 day rotation window for 2026-11-30
+const windowSet = new Set([
+  ...dailyQuestIdsForUtcDay("2026-11-29"),
+  ...dailyQuestIdsForUtcDay("2026-11-30"),
+  ...dailyQuestIdsForUtcDay("2026-12-01"),
+]);
+const outsideQuest = [
+  "q_squat_15", "q_squat_30", "q_push_10", "q_push_25", "q_pull_5", "q_pull_12",
+  "q_dips_8", "q_dips_20", "q_dips_30", "q_squat_50", "q_push_50", "q_mix_20",
+  "q_pvp_1", "q_pvp_3", "q_dungeon_1", "q_dungeon_3",
+  "q_steps_5k", "q_steps_10k", "q_cal_200", "q_cal_500",
+  "q_shop_1", "q_equip_1", "q_earn_100g",
+].find((id) => !windowSet.has(id));
+assert(Boolean(outsideQuest), "there are quests outside the 3-day window");
+assert(!isDailyQuestInRotation(outsideQuest!, "2026-11-30"), "quest outside rotation window is rejected");
+const offRotation = activityRewardFromFacts({
+  reason: "daily_quest",
+  questId: outsideQuest!,
+  todayKey: "2026-11-30",
+});
+assert(
+  offRotation.ok === false && offRotation.reason === "quest_not_in_rotation",
+  "off-rotation daily quest claim is rejected"
+);
 
 console.log("rewardFacts.test.ts: OK");

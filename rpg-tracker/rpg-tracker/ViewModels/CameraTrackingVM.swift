@@ -24,7 +24,9 @@ class CameraTrackingVM: ObservableObject {
     @Published var activeCombo: Double = 1.0
     @Published var comboCount: Int = 0
     @Published var floatingComboBadge: String? = nil
-    
+    /// When true (e.g., during PvP 3-2-1 pre-fight countdown), reps are not counted or sent to server.
+    var isRepRegistrationPaused: Bool = false
+
     let selectedClass: CharacterClass
     let targetReps: Int?
     var onComplete: ((Int) -> Void)?
@@ -43,15 +45,15 @@ class CameraTrackingVM: ObservableObject {
     nonisolated(unsafe) private var ownedLiveActivityId: String?
 
     private static let freeTrainingRepsKey = "freeTrainingRepsCount"
-    private static let freeTrainingDateKey = "freeTrainingDate"
+    private static let freeTrainingDateKey = "freeTrainingDateUtc"
     private static let freeTrainingDailyCap = 50
     static let freeTrainingDailyCapPublic = 50
 
     static func freeTrainingRepsUsedToday() -> Int {
         let defaults = UserDefaults.standard
-        let today = Calendar.current.startOfDay(for: Date())
-        let storedDay = defaults.object(forKey: freeTrainingDateKey) as? Date ?? .distantPast
-        if !Calendar.current.isDate(storedDay, inSameDayAs: today) {
+        let today = DailyQuestProgressStore.utcDayKey()
+        let storedDay = defaults.string(forKey: freeTrainingDateKey) ?? ""
+        if storedDay != today {
             return 0
         }
         return defaults.integer(forKey: freeTrainingRepsKey)
@@ -120,8 +122,10 @@ class CameraTrackingVM: ObservableObject {
             .sink { [weak self] joints in
                 guard let self = self else { return }
                 self.rawJoints = joints
+                guard !self.isRepRegistrationPaused else { return }
                 self.engine.processFrame(
                     joints: joints,
+                    confidences: self.cameraManager.jointConfidences,
                     aspectRatio: Double(self.cameraManager.videoAspectRatio)
                 )
             }
@@ -220,24 +224,13 @@ class CameraTrackingVM: ObservableObject {
         updateLiveActivity()
     }
     
-    private func canAwardFreeTrainingReward() -> Bool {
-        let defaults = UserDefaults.standard
-        let today = Calendar.current.startOfDay(for: Date())
-        let storedDay = defaults.object(forKey: Self.freeTrainingDateKey) as? Date ?? .distantPast
-        if !Calendar.current.isDate(storedDay, inSameDayAs: today) {
-            defaults.set(today, forKey: Self.freeTrainingDateKey)
-            defaults.set(0, forKey: Self.freeTrainingRepsKey)
-        }
-        return defaults.integer(forKey: Self.freeTrainingRepsKey) < Self.freeTrainingDailyCap
-    }
-
-    /// Advance daily free-train counter once at FINISH (not mid-session).
+    /// Advance daily free-train counter once at FINISH (aligned to UTC day key matching server budget).
     static func recordFreeTrainingRepsAwarded(_ count: Int) {
         guard count > 0 else { return }
         let defaults = UserDefaults.standard
-        let today = Calendar.current.startOfDay(for: Date())
-        let storedDay = defaults.object(forKey: freeTrainingDateKey) as? Date ?? .distantPast
-        if !Calendar.current.isDate(storedDay, inSameDayAs: today) {
+        let today = DailyQuestProgressStore.utcDayKey()
+        let storedDay = defaults.string(forKey: freeTrainingDateKey) ?? ""
+        if storedDay != today {
             defaults.set(today, forKey: freeTrainingDateKey)
             defaults.set(0, forKey: freeTrainingRepsKey)
         }
@@ -245,8 +238,9 @@ class CameraTrackingVM: ObservableObject {
         defaults.set(min(freeTrainingDailyCap, used + count), forKey: freeTrainingRepsKey)
     }
 
-    private func recordFreeTrainingRep() {
-        Self.recordFreeTrainingRepsAwarded(1)
+    static func resetFreeTrainingForAccountSwitch() {
+        UserDefaults.standard.removeObject(forKey: freeTrainingDateKey)
+        UserDefaults.standard.removeObject(forKey: freeTrainingRepsKey)
     }
 
     func syncLiveActivityBoss(name: String, image: String?, currentHP: Int, maxHP: Int) {

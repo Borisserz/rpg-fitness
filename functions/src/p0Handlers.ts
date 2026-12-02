@@ -118,7 +118,7 @@ export async function handleCreateClan(db: DB, uid: string, data: Record<string,
 }
 
 export async function handleJoinClan(db: DB, uid: string, clanId: string) {
-  if (!clanId || clanId.length > 128) throw httpsError("invalid-argument", "Invalid clan.");
+  if (!isValidDocId(clanId)) throw httpsError("invalid-argument", "Invalid clan.");
   const userRef = db.collection("users").doc(uid);
   const clanRef = db.collection("clans").doc(clanId);
 
@@ -189,6 +189,9 @@ export async function handleLeaveClan(db: DB, uid: string) {
 }
 
 export async function handleKickClanMember(db: DB, uid: string, clanId: string, targetUid: string) {
+  if (!isValidDocId(clanId) || !isValidDocId(targetUid)) {
+    throw httpsError("invalid-argument", "Invalid clan or member id.");
+  }
   const clanRef = db.collection("clans").doc(clanId);
   const targetRef = db.collection("users").doc(targetUid);
   await db.runTransaction(async (tx) => {
@@ -216,6 +219,9 @@ export async function handleSetClanRole(
   targetUid: string,
   role: string
 ) {
+  if (!isValidDocId(clanId) || !isValidDocId(targetUid)) {
+    throw httpsError("invalid-argument", "Invalid clan or member id.");
+  }
   const clanRef = db.collection("clans").doc(clanId);
   await db.runTransaction(async (tx) => {
     const clanSnap = await tx.get(clanRef);
@@ -228,6 +234,9 @@ export async function handleSetClanRole(
 }
 
 export async function handleUpdateClanDescription(db: DB, uid: string, clanId: string, descriptionRaw: unknown) {
+  if (!isValidDocId(clanId)) {
+    throw httpsError("invalid-argument", "Invalid clan.");
+  }
   const description = validateClanDescription(descriptionRaw ?? "");
   if (!description.ok) throw httpsError("invalid-argument", "Clan description is not allowed.");
   const clanRef = db.collection("clans").doc(clanId);

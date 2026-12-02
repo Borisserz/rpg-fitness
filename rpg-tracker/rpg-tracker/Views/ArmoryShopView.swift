@@ -56,7 +56,7 @@ struct ArmoryShopView: View {
             .readableContainer()
             .onAppear {
                 selectedSlot = initialSlot
-                DailyQuestStore.shared.recordShopVisit()
+                DailyQuestProgressStore.record(.visitShop, amount: 1)
             }
 
             if let msg = toastMessage {

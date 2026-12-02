@@ -1,12 +1,15 @@
 import {
   canSettlePvPBattle,
+  CLAN_WAR_BATTLE_TYPE,
   computeServerBotHealth,
   derivePvpWinnerId,
   isAllowedActivityReason,
   isBattleParticipant,
   isBattleWiped,
+  isClanWarBattleType,
   isValidDocId,
   participantUidsFromTeams,
+  pickUnownedLootDrop,
   sanitizeBattlePlayerFromUser,
   stripUserForPublic,
 } from "./battleHelpers";
@@ -186,5 +189,26 @@ assert(!isBattleWiped([{ id: "u1", health: 10 }], [{ id: "u2", health: 10 }]), "
 assert(computeServerBotHealth(1) === 110, "level 1 bot health");
 assert(computeServerBotHealth(5) === 150, "level 5 bot health");
 assert(computeServerBotHealth(999) === 500, "bot health capped at 500");
+
+// P0-2: Clan War battle type matches Swift BattleType.clanWar ("Clan War Battle") and guards legacy string
+assert(CLAN_WAR_BATTLE_TYPE === "Clan War Battle", "Clan War battle type must match Swift BattleType.clanWar");
+assert(isClanWarBattleType("Clan War Battle"), "accepts canonical Clan War Battle");
+assert(isClanWarBattleType("Clan War"), "accepts legacy Clan War string");
+assert(!isClanWarBattleType("1v1 Duel"), "rejects 1v1 Duel");
+
+// P2-1: PvE loot drops never return an already-owned item as a fake new drop
+const sampleLoot = ["arm_com_1", "arm_com_2", "arm_rar_1"];
+assert(
+  pickUnownedLootDrop(sampleLoot, "com", ["arm_com_1"], () => 0) === "arm_com_2",
+  "skips already-owned item in target rarity"
+);
+assert(
+  pickUnownedLootDrop(sampleLoot, "com", ["arm_com_1", "arm_com_2"], () => 0) === "arm_rar_1",
+  "falls back to another unowned item when target rarity is fully owned"
+);
+assert(
+  pickUnownedLootDrop(sampleLoot, "com", ["arm_com_1", "arm_com_2", "arm_rar_1"], () => 0) === null,
+  "returns null when player already owns every item in the loot pool"
+);
 
 console.log("battleHelpers.test.ts: OK");

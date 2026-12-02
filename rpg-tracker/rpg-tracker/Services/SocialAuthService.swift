@@ -242,9 +242,13 @@ final class SocialAuthService {
         // Google does not require token revocation for App Store account deletion.
     }
 
-    func signOut() async throws {
+    func clearLocalProvidersForAccountChange() {
         GIDSignIn.sharedInstance.signOut()
         BlockedUsersStore.clearLocalCache()
+    }
+
+    func signOut() async throws {
+        clearLocalProvidersForAccountChange()
         FirebaseService.shared.resetSessionForSignOut()
         try Auth.auth().signOut()
     }

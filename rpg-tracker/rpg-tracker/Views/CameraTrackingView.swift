@@ -472,7 +472,9 @@ struct CameraTrackingView: View {
                 isCorrectForm: viewModel.isCorrectForm,
                 repCount: viewModel.repCount,
                 movementAmplitude: viewModel.repAmplitude,
-                comboMultiplier: viewModel.activeCombo
+                comboMultiplier: viewModel.activeCombo,
+                showSwitchCameraButton: false,
+                isSessionPausedForOverlay: workoutCompletionRewards != nil
             )
             .ignoresSafeArea()
 
@@ -501,20 +503,20 @@ struct CameraTrackingView: View {
 
                         Spacer()
 
-                        Button(action: {
-                            HapticManager.selection()
-                            viewModel.cameraManager.switchCamera()
-                        }) {
-                            Image(systemName: "arrow.triangle.2.circlepath.camera.fill")
-                                .font(.system(size: 16, weight: .bold))
-                                .foregroundStyle(.white)
-                                .frame(width: 44, height: 44)
-                                .background(Color.black.opacity(0.55))
-                                .clipShape(Circle())
-                                .overlay(Circle().stroke(Theme.kingdomGold.opacity(0.45), lineWidth: 1))
-                        }
-                        .buttonStyle(TactileButtonStyle())
-                        .accessibilityLabel("Switch camera")
+                    Button(action: {
+                        HapticManager.selection()
+                        viewModel.cameraManager.switchCamera()
+                    }) {
+                        Image(systemName: "arrow.triangle.2.circlepath.camera.fill")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 44, height: 44)
+                            .background(Color.black.opacity(0.55))
+                            .clipShape(Circle())
+                            .overlay(Circle().stroke(Theme.kingdomGold.opacity(0.45), lineWidth: 1))
+                    }
+                    .buttonStyle(TactileButtonStyle())
+                    .accessibilityLabel("Switch Camera")
 
                         if viewModel.repCount > 0 {
                             let cappedPreview = min(CameraTrackingVM.freeTrainingDailyCapPublic, viewModel.repCount)

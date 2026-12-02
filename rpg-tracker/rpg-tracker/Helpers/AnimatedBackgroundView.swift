@@ -128,6 +128,8 @@ final class ASCIIBackgroundEventBus: ObservableObject {
     @Published var lastStrikeTimestamp: TimeInterval = 0
     @Published var strikeIntensity: Double = 1.0
     @Published var activeMood: ASCIIBackgroundMood = .idle
+    @Published private(set) var isSuspendedForCamera: Bool = false
+    private var activeCameraCount: Int = 0
 
     nonisolated deinit {}
     private init() {}
@@ -136,17 +138,34 @@ final class ASCIIBackgroundEventBus: ObservableObject {
         lastStrikeTimestamp = Date().timeIntervalSinceReferenceDate
         strikeIntensity = max(0.6, min(2.0, intensity))
     }
+
+    func setCameraActive(_ active: Bool) {
+        if active {
+            activeCameraCount += 1
+        } else {
+            activeCameraCount = max(0, activeCameraCount - 1)
+        }
+        let suspended = activeCameraCount > 0
+        if isSuspendedForCamera != suspended {
+            isSuspendedForCamera = suspended
+        }
+    }
 }
 
-/// Low-overhead CoreMotion gyroscope tilt tracker for 2.5D separation between artwork and ASCII layers.
+/// Shared CoreMotion gyroscope tilt coordinator — Apple recommends a single CMMotionManager app-wide.
 @MainActor
 private final class MotionParallaxTracker: ObservableObject {
+    static let shared = MotionParallaxTracker()
+
     @Published private(set) var offset: CGSize = .zero
 
     #if canImport(CoreMotion)
     nonisolated(unsafe) private let motionManager = CMMotionManager()
     #endif
+    private var activeSubscribers: Int = 0
     private var isRunning = false
+
+    private init() {}
 
     nonisolated deinit {
         #if canImport(CoreMotion)
@@ -154,9 +173,20 @@ private final class MotionParallaxTracker: ObservableObject {
         #endif
     }
 
-    func setActive(_ active: Bool) {
+    func registerActive() {
+        activeSubscribers += 1
+        updateRunningState()
+    }
+
+    func unregisterActive() {
+        activeSubscribers = max(0, activeSubscribers - 1)
+        updateRunningState()
+    }
+
+    private func updateRunningState() {
+        let shouldRun = activeSubscribers > 0
         #if canImport(CoreMotion)
-        guard active else {
+        guard shouldRun else {
             if isRunning {
                 motionManager.stopDeviceMotionUpdates()
                 isRunning = false
@@ -174,8 +204,21 @@ private final class MotionParallaxTracker: ObservableObject {
             self.offset = CGSize(width: dx, height: dy)
         }
         #else
-        if !active { offset = .zero }
+        if !shouldRun { offset = .zero }
         #endif
+    }
+}
+
+/// Memory-bounded render budget for digitized ASCII backgrounds (1 static frame when paused/static).
+struct ASCIIBackgroundRenderSpec: Equatable, Sendable {
+    let frameCount: Int
+    let renderScale: CGFloat
+
+    static func forMode(animated: Bool) -> ASCIIBackgroundRenderSpec {
+        ASCIIBackgroundRenderSpec(
+            frameCount: animated ? 10 : 1,
+            renderScale: 1.0
+        )
     }
 }
 
@@ -256,6 +299,18 @@ private struct StarSeed {
 private struct ASCIITextureKey: Hashable, Sendable {
     let type: BackgroundType
     let look: ASCIIBackgroundLook
+    let animated: Bool
+
+    var cacheKey: NSString {
+        "\(type.rawValue)|\(look.rawValue)|\(animated ? 1 : 0)" as NSString
+    }
+}
+
+private final class ASCIIClipCacheBox: NSObject {
+    let frames: [PlatformImage]
+    init(_ frames: [PlatformImage]) {
+        self.frames = frames
+    }
 }
 
 @MainActor
@@ -277,8 +332,14 @@ private final class BackgroundAssetCache: ObservableObject {
     }()
 
     @Published private(set) var decodedScenes: [String: DecodedASCIIScene] = [:]
-    @Published private(set) var asciiVideoClips: [ASCIITextureKey: [PlatformImage]] = [:]
+    @Published private(set) var clipRevision: Int = 0
 
+    private let asciiClipCache: NSCache<NSString, ASCIIClipCacheBox> = {
+        let cache = NSCache<NSString, ASCIIClipCacheBox>()
+        cache.countLimit = 2
+        cache.totalCostLimit = 32 * 1024 * 1024 // 32 MB ceiling (auto-evicts under memory pressure)
+        return cache
+    }()
     private var particleCache: [BackgroundType: [AmbientSeed]] = [:]
     private let imageCache: NSCache<NSString, PlatformImage> = {
         let cache = NSCache<NSString, PlatformImage>()
@@ -287,7 +348,6 @@ private final class BackgroundAssetCache: ObservableObject {
     }()
     private var isLoadingScenes = false
     private var pendingClips = Set<ASCIITextureKey>()
-    private var recentClipOrder: [ASCIITextureKey] = []
     nonisolated(unsafe) private var memoryWarningObserver: NSObjectProtocol?
 
     private init() {
@@ -299,9 +359,9 @@ private final class BackgroundAssetCache: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                self.asciiVideoClips.removeAll()
-                self.recentClipOrder.removeAll()
+                self.asciiClipCache.removeAllObjects()
                 self.pendingClips.removeAll()
+                self.clipRevision &+= 1
             }
         }
         #endif
@@ -342,13 +402,27 @@ private final class BackgroundAssetCache: ObservableObject {
         return nil
     }
 
-    func asciiFrame(for type: BackgroundType, look: ASCIIBackgroundLook, time: TimeInterval) -> PlatformImage? {
-        let key = ASCIITextureKey(type: type, look: look)
-        if let frames = asciiVideoClips[key], !frames.isEmpty {
-            let idx = abs(Int((time * 10.0).rounded(.down))) % frames.count
+    func asciiFrame(for type: BackgroundType, look: ASCIIBackgroundLook, time: TimeInterval, animated: Bool) -> PlatformImage? {
+        // Prefer an already-cached animated clip for static renders to avoid redundant work.
+        if !animated {
+            let animKey = ASCIITextureKey(type: type, look: look, animated: true)
+            if let animFrames = asciiClipCache.object(forKey: animKey.cacheKey)?.frames, let first = animFrames.first {
+                return first
+            }
+        }
+        let key = ASCIITextureKey(type: type, look: look, animated: animated)
+        if let frames = asciiClipCache.object(forKey: key.cacheKey)?.frames, !frames.isEmpty {
+            let idx = animated ? (abs(Int((time * 10.0).rounded(.down))) % frames.count) : 0
             return frames[idx]
         }
         ensureClipLoaded(for: key)
+        // While animated clip renders, display cached static frame if available.
+        if animated {
+            let staticKey = ASCIITextureKey(type: type, look: look, animated: false)
+            if let first = asciiClipCache.object(forKey: staticKey.cacheKey)?.frames.first {
+                return first
+            }
+        }
         return nil
     }
 
@@ -372,28 +446,27 @@ private final class BackgroundAssetCache: ObservableObject {
     }
 
     private func ensureClipLoaded(for key: ASCIITextureKey) {
-        if asciiVideoClips[key] != nil || pendingClips.contains(key) { return }
+        if asciiClipCache.object(forKey: key.cacheKey) != nil || pendingClips.contains(key) { return }
         guard let scene = decodedScenes[key.type.rawValue] else {
             pendingClips.insert(key)
             ensureScenesLoaded()
             return
         }
         pendingClips.insert(key)
+        let spec = ASCIIBackgroundRenderSpec.forMode(animated: key.animated)
         Task.detached(priority: .userInitiated) {
-            let clip = Self.renderASCIIVideoFrames(scene: scene, type: key.type, look: key.look)
+            let (clip, totalBytes) = Self.renderASCIIVideoFrames(
+                scene: scene,
+                type: key.type,
+                look: key.look,
+                spec: spec
+            )
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.pendingClips.remove(key)
                 if !clip.isEmpty {
-                    self.asciiVideoClips[key] = clip
-                    self.recentClipOrder.removeAll { $0 == key }
-                    self.recentClipOrder.append(key)
-                    while self.recentClipOrder.count > 3 {
-                        let evicted = self.recentClipOrder.removeFirst()
-                        if evicted != key {
-                            self.asciiVideoClips.removeValue(forKey: evicted)
-                        }
-                    }
+                    self.asciiClipCache.setObject(ASCIIClipCacheBox(clip), forKey: key.cacheKey, cost: totalBytes)
+                    self.clipRevision &+= 1
                 }
             }
         }
@@ -520,15 +593,16 @@ private final class BackgroundAssetCache: ObservableObject {
     nonisolated private static func renderASCIIVideoFrames(
         scene: DecodedASCIIScene,
         type: BackgroundType,
-        look: ASCIIBackgroundLook
-    ) -> [PlatformImage] {
+        look: ASCIIBackgroundLook,
+        spec: ASCIIBackgroundRenderSpec
+    ) -> ([PlatformImage], Int) {
         #if canImport(UIKit)
-        let frameCount = 10
+        let frameCount = max(1, spec.frameCount)
         let cellW: CGFloat = 9.0
         let cellH: CGFloat = 15.0
         let canvasSize = CGSize(width: CGFloat(scene.cols) * cellW, height: CGFloat(scene.rows) * cellH)
         let format = UIGraphicsImageRendererFormat()
-        format.scale = 1.4
+        format.scale = spec.renderScale
         format.opaque = false
 
         let renderer = UIGraphicsImageRenderer(size: canvasSize, format: format)
@@ -592,9 +666,10 @@ private final class BackgroundAssetCache: ObservableObject {
             }
             frames.append(frameImage)
         }
-        return frames
+        let bytesPerFrame = Int(canvasSize.width * spec.renderScale) * Int(canvasSize.height * spec.renderScale) * 4
+        return (frames, max(1, bytesPerFrame * frames.count))
         #else
-        return []
+        return ([], 0)
         #endif
     }
 
@@ -718,7 +793,8 @@ struct AnimatedBackgroundView: View {
 
     @ObservedObject private var cache = BackgroundAssetCache.shared
     @ObservedObject private var eventBus = ASCIIBackgroundEventBus.shared
-    @StateObject private var parallaxTracker = MotionParallaxTracker()
+    @ObservedObject private var parallaxTracker = MotionParallaxTracker.shared
+    @State private var isParallaxSubscribed = false
     @AppStorage("rpg_ascii_bg_mode_v4") private var storedModeRaw: String = ASCIIBackgroundMode.hybrid.rawValue
     @AppStorage("rpg_ascii_bg_look_v4") private var storedLookRaw: String = ASCIIBackgroundLook.ascii.rawValue
 
@@ -739,7 +815,7 @@ struct AnimatedBackgroundView: View {
     }
 
     private var shouldRunTimeline: Bool {
-        isAnimated && !reduceMotion && scenePhase == .active
+        isAnimated && !reduceMotion && scenePhase == .active && !eventBus.isSuspendedForCamera
     }
 
     var body: some View {
@@ -754,17 +830,27 @@ struct AnimatedBackgroundView: View {
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: backgroundType)
         .onAppear {
-            parallaxTracker.setActive(shouldRunTimeline)
+            syncParallaxSubscription(shouldRunTimeline)
         }
         .onChange(of: shouldRunTimeline) { _, active in
-            parallaxTracker.setActive(active)
+            syncParallaxSubscription(active)
         }
         .onDisappear {
-            parallaxTracker.setActive(false)
+            syncParallaxSubscription(false)
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    private func syncParallaxSubscription(_ active: Bool) {
+        guard active != isParallaxSubscribed else { return }
+        isParallaxSubscribed = active
+        if active {
+            parallaxTracker.registerActive()
+        } else {
+            parallaxTracker.unregisterActive()
+        }
     }
 
     @ViewBuilder
@@ -850,7 +936,8 @@ struct AnimatedBackgroundView: View {
         let panY: CGFloat = (animateParallax ? CGFloat(cos(time * 0.16) * 5.0) : 0) + parallaxTracker.offset.height * 1.3
         let zoom: CGFloat = animateParallax ? CGFloat(1.06 + 0.012 * sin(time * 0.14)) : 1.03
 
-        if let asciiImage = cache.asciiFrame(for: backgroundType, look: activeLook, time: time) {
+        let _ = cache.clipRevision
+        if let asciiImage = cache.asciiFrame(for: backgroundType, look: activeLook, time: time, animated: shouldRunTimeline) {
             Image(platformImage: asciiImage)
                 .resizable()
                 .aspectRatio(contentMode: .fill)

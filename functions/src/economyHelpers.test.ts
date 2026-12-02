@@ -12,6 +12,7 @@ import {
   computeTrainEnergyGrant,
   computeWorkoutStreakUpdate,
   consumeEnergyChargeForRefund,
+  consumeOrDeductMatchEnergy,
   isItemAllowedForClass,
   isItemCompatibleWithSlot,
   pvpOutcomeForPlayer,
@@ -291,6 +292,41 @@ assert(sBreak.currentStreak === 1 && sBreak.bestStreak === 2, "missed day resets
   assert(keys.length === 50, "caps topAttackers to 50 entries");
   assert(capped["u_75"] === 750 && capped["u_26"] === 260, "keeps top 50 highest damage attackers");
   assert(!("u_1" in capped) && !("u_25" in capped), "evicts lowest damage attackers beyond cap");
+}
+
+// P1: consumeOrDeductMatchEnergy consumes pending charge OR deducts with passive regen + lastEnergyRegenAt reset
+{
+  const tNow = 1_750_000_000_000;
+  const fromPending = consumeOrDeductMatchEnergy(
+    {
+      energy: 90,
+      maxEnergy: 100,
+      pendingEnergyCharges: { c1: { amount: 10, at: tNow - 10_000 } },
+    },
+    10,
+    tNow
+  );
+  assert(
+    fromPending.ok && fromPending.consumedChargeId === "c1" && !("c1" in fromPending.updates.pendingEnergyCharges),
+    "consumes matching pendingEnergyCharge without double-charging"
+  );
+
+  const fromDirect = consumeOrDeductMatchEnergy(
+    {
+      energy: 100,
+      maxEnergy: 100,
+      lastEnergyRegenAt: tNow - 3_600_000, // 1 hr stale timestamp
+    },
+    10,
+    tNow
+  );
+  assert(
+    fromDirect.ok && fromDirect.updates.energy === 90 && fromDirect.updates.lastEnergyRegenAt === tNow,
+    "direct deduction resets lastEnergyRegenAt so next regen cannot refund 10 energy for free"
+  );
+
+  const fromLow = consumeOrDeductMatchEnergy({ energy: 5, maxEnergy: 100, lastEnergyRegenAt: tNow }, 10, tNow);
+  assert(!fromLow.ok, "rejects match when regened energy < cost");
 }
 
 console.log("economyHelpers.test.ts: OK");

@@ -330,4 +330,126 @@ final class FitRPGCoreTests: XCTestCase {
             XCTAssertNotNil(m4a, "Expected compressed AAC .m4a audio for stem \(stem)")
         }
     }
+
+    func testExtractSearchPlayerDictionariesReadsPlayersKey() {
+        let payload: [String: Any] = [
+            "players": [
+                ["id": "u_search_1", "username": "NovaKnight", "selectedClass": "Swordsman"]
+            ]
+        ]
+        let list = FirebaseService.extractSearchPlayerDictionaries(from: payload)
+        XCTAssertEqual(list?.count, 1)
+        XCTAssertEqual(list?.first?["id"] as? String, "u_search_1")
+
+        let legacyPayload: [String: Any] = [
+            "results": [
+                ["id": "u_legacy_1", "username": "OldClient", "selectedClass": "Archer"]
+            ]
+        ]
+        XCTAssertEqual(FirebaseService.extractSearchPlayerDictionaries(from: legacyPayload)?.count, 1)
+    }
+
+    func testServerStampedSurrenderPayloadOmitsStatusAndSkipsClanWarPvPSettle() {
+        var serverBattle = Battle(
+            id: "b_srv_1",
+            type: .duel1v1,
+            status: .active,
+            localTeam: [],
+            opponentTeam: [],
+            createdAt: Date()
+        )
+        serverBattle.createdByServer = true
+        let serverPayload = MultiplayerService.surrenderUpdatePayload(for: serverBattle, uid: "u1")
+        XCTAssertEqual(serverPayload.keys.sorted(), ["surrenderedBy"])
+        XCTAssertEqual(serverPayload["surrenderedBy"] as? String, "u1")
+        XCTAssertTrue(MultiplayerService.shouldSettlePvPOnSurrender(for: serverBattle))
+
+        var legacyBattle = Battle(
+            id: "b_leg_1",
+            type: .duel1v1,
+            status: .active,
+            localTeam: [],
+            opponentTeam: [],
+            createdAt: Date()
+        )
+        legacyBattle.createdByServer = false
+        let legacyPayload = MultiplayerService.surrenderUpdatePayload(for: legacyBattle, uid: "u1")
+        XCTAssertEqual(legacyPayload["status"] as? String, BattleStatus.completed.rawValue)
+        XCTAssertEqual(legacyPayload["surrenderedBy"] as? String, "u1")
+
+        var clanWarBattle = Battle(
+            id: "cwar_1",
+            type: .clanWar,
+            status: .active,
+            localTeam: [],
+            opponentTeam: [],
+            createdAt: Date()
+        )
+        clanWarBattle.createdByServer = true
+        XCTAssertEqual(MultiplayerService.surrenderUpdatePayload(for: clanWarBattle, uid: "u1").keys.sorted(), ["surrenderedBy"])
+        XCTAssertFalse(MultiplayerService.shouldSettlePvPOnSurrender(for: clanWarBattle))
+    }
+
+    func testASCIIBackgroundRenderSpecUsesSingleFrameWhenStatic() {
+        let staticSpec = ASCIIBackgroundRenderSpec.forMode(animated: false)
+        XCTAssertEqual(staticSpec.frameCount, 1, "Static ASCII backgrounds must render only 1 frame to prevent ~46 MB RAM waste")
+        XCTAssertLessThanOrEqual(staticSpec.renderScale, 1.0)
+
+        let animatedSpec = ASCIIBackgroundRenderSpec.forMode(animated: true)
+        XCTAssertEqual(animatedSpec.frameCount, 10)
+        XCTAssertLessThanOrEqual(animatedSpec.renderScale, 1.0)
+    }
+
+    func testORFXAssetStoreBoundsConcurrencyAndAvoidsSyncBodyDecode() {
+        XCTAssertLessThanOrEqual(ORFXAssetStore.maxConcurrentWarmups, 2)
+        XCTAssertGreaterThanOrEqual(ORFXAssetStore.frameCacheCountLimit, 14)
+
+        let store = ORFXAssetStore.shared
+        store.clearTransientCaches()
+        XCTAssertTrue(
+            store.cachedFrames(for: .swordsmanArcSlash).isEmpty,
+            "cachedFrames(for:) must return empty on cache miss without synchronous PNG decode on @MainActor"
+        )
+    }
+
+    func testDailyQuestResetForAccountSwitchClearsLocalProgress() {
+        DailyQuestProgressStore.recordExercise(for: .archer, amount: 12)
+        XCTAssertGreaterThanOrEqual(DailyQuestProgressStore.count(for: .squats), 12)
+
+        DailyQuestProgressStore.resetForAccountSwitch()
+        XCTAssertEqual(DailyQuestProgressStore.count(for: .squats), 0)
+        XCTAssertEqual(DailyQuestStore.shared.todayProgress.squats, 0)
+    }
+
+    func testSyncCharacterPayloadDeletesClanIdWhenNil() {
+        var hero = Character(id: "u_nocl", username: "SoloHero", selectedClass: .archer)
+        hero.clanId = nil
+        let payload = FirebaseService.buildSyncCharacterPayload(for: hero)
+        XCTAssertNotNil(payload?["clanId"], "Nil clanId must emit FieldValue.delete() so merge:true clears stale clanId in Firestore")
+
+        hero.clanId = "clan_123"
+        let withClan = FirebaseService.buildSyncCharacterPayload(for: hero)
+        XCTAssertEqual(withClan?["clanId"] as? String, "clan_123")
+    }
+
+    func testDailyQuestProgressStoreUsesMaxForStepsAndCalories() {
+        DailyQuestProgressStore.resetForAccountSwitch()
+        DailyQuestProgressStore.record(.steps, amount: 3000)
+        DailyQuestProgressStore.record(.steps, amount: 3000)
+        DailyQuestProgressStore.record(.steps, amount: 4200)
+        XCTAssertEqual(DailyQuestProgressStore.count(for: .steps), 4200, "Repeated HealthKit step syncs must take max, not double-add")
+
+        DailyQuestProgressStore.record(.calories, amount: 250)
+        DailyQuestProgressStore.record(.calories, amount: 250)
+        XCTAssertEqual(DailyQuestProgressStore.count(for: .calories), 250, "Repeated HealthKit calorie syncs must take max, not double-add")
+        DailyQuestProgressStore.resetForAccountSwitch()
+    }
+
+    func testBossRaidPlayerMaxHPScalesWithLevelNotEnergy() {
+        let hpLv5 = BossRaidCameraView.computePlayerMaxHP(level: 5, clanBonusHP: 20)
+        let hpLv1 = BossRaidCameraView.computePlayerMaxHP(level: 1, clanBonusHP: 0)
+        XCTAssertGreaterThan(hpLv5, hpLv1)
+        XCTAssertEqual(hpLv5, 195)
+        XCTAssertEqual(hpLv1, 115)
+    }
 }

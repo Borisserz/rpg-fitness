@@ -118,6 +118,13 @@ export function isAllowedActivityReason(reason: unknown): boolean {
 
 export const PVP_MIN_SETTLE_ELAPSED_MS = 55_000;
 
+/** Canonical battle `type` matching Swift `BattleType.clanWar.rawValue`. */
+export const CLAN_WAR_BATTLE_TYPE = "Clan War Battle";
+
+export function isClanWarBattleType(type: unknown): boolean {
+  return type === CLAN_WAR_BATTLE_TYPE || type === "Clan War";
+}
+
 const DOC_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
 export function isValidDocId(raw: unknown): raw is string {
@@ -205,4 +212,25 @@ export function sanitizeBattlePlayerFromUser(
     reps: 0,
     isBot: false,
   };
+}
+
+/**
+ * Picks an unowned PvE loot item matching the rolled rarity filter, falling back to any
+ * remaining unowned item in the pool, or returning null when the player already owns all items.
+ */
+export function pickUnownedLootDrop(
+  possibleLoot: readonly string[],
+  rarityFilter: string,
+  ownedIds: readonly string[] | undefined | null,
+  rng: () => number = Math.random
+): string | null {
+  const owned = new Set((ownedIds || []).filter((id): id is string => typeof id === "string" && id.length > 0));
+  const unownedInRarity = possibleLoot.filter((id) => id.includes(rarityFilter) && !owned.has(id));
+  const candidates = unownedInRarity.length > 0
+    ? unownedInRarity
+    : possibleLoot.filter((id) => !owned.has(id));
+  if (candidates.length === 0) return null;
+  const raw = rng();
+  const normalized = Number.isFinite(raw) ? Math.min(0.999999999, Math.max(0, raw)) : 0;
+  return candidates[Math.floor(normalized * candidates.length)];
 }

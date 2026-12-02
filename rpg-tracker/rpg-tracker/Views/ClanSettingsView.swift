@@ -5,6 +5,10 @@ struct ClanSettingsView: View {
     @ObservedObject var viewModel: ClanVM
     let clan: Clan
 
+    private var liveClan: Clan {
+        viewModel.userClan ?? clan
+    }
+
     @State private var memberToKick: ClanMember? = nil
     @State private var showDisbandConfirm: Bool = false
 
@@ -33,7 +37,7 @@ struct ClanSettingsView: View {
                                 .foregroundStyle(Theme.textSecondary)
                                 .padding(.horizontal)
 
-                            ForEach(clan.members) { member in
+                            ForEach(liveClan.members) { member in
                                 HStack {
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(member.username)

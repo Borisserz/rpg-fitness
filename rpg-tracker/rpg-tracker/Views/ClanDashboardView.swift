@@ -74,6 +74,7 @@ struct ClanDashboardView: View {
 // 1. View when player doesn't belong to any clan
 struct NoClanView: View {
     @ObservedObject var viewModel: ClanVM
+    @ObservedObject private var firebaseService = FirebaseService.shared
     @State private var showCreateClanSheet: Bool = false
     @State private var clanQuery: String = ""
 
@@ -387,6 +388,7 @@ struct CreateClanSheetView: View {
 struct ActiveClanView: View {
     let clan: Clan
     @ObservedObject var viewModel: ClanVM
+    @ObservedObject private var firebaseService = FirebaseService.shared
     @Binding var selectedMemberForDetail: ClanMember?
 
     @State private var isEditingDescription: Bool = false
@@ -831,6 +833,7 @@ struct ActiveClanView: View {
 // 3. Leaderboards View list
 struct LeaderboardListView: View {
     @ObservedObject var viewModel: ClanVM
+    @ObservedObject private var firebaseService = FirebaseService.shared
     @State private var isLoading: Bool = false
     
     var body: some View {
@@ -1537,6 +1540,7 @@ struct ClanRaidBossCard: View {
     let clan: Clan
     @ObservedObject private var firebaseService = FirebaseService.shared
     @State private var claimFeedback: String? = nil
+    @State private var isClaimingChest: Bool = false
 
     private let dailyTargetReps = 500
     private var completedCycles: Int { clan.totalReps / dailyTargetReps }
@@ -1602,7 +1606,10 @@ struct ClanRaidBossCard: View {
 
             if unclaimedCycles > 0 {
                 Button(action: {
+                    guard !isClaimingChest else { return }
+                    isClaimingChest = true
                     firebaseService.claimClanBossCycleReward { claimed in
+                        isClaimingChest = false
                         guard claimed else { return }
                         HapticManager.success()
                         claimFeedback = "+500 XP · +150 Gold Claimed!"
@@ -1615,6 +1622,7 @@ struct ClanRaidBossCard: View {
                             .minimumScaleFactor(0.8)
                     }
                 }
+                .disabled(isClaimingChest)
                 .buttonStyle(KingdomGoldButtonStyle(verticalPadding: 11))
                 .overlay {
                     RoyalSheenOverlay(cornerRadius: 16, ambientPeriodSeconds: 2.6)

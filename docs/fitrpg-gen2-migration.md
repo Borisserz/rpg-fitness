@@ -2,14 +2,14 @@
 
 ## Context
 The shared Firebase project `serzhanovich-ecosystem-ce700` hosts 8 apps (`rpg-tracker`, `FoodTracker2026`, `WorkoutTracker`, `Stepper`, `Yoga`, `Wardrobe`, `Autora`, `CoolAV.by`).
-Currently, FitRPG Cloud Functions live in `functions/src/index.ts` under the default codebase (`"codebase": "default"`) alongside 5 shared ecosystem functions (`vertexProxy`, `imageProxy`, `deleteAccount`, `foodDeleteAccount`, `onReportCreated`). Most FitRPG callables/schedules use Gen 1 (`firebase-functions/v1`).
+Currently, FitRPG Cloud Functions live in `functions/src/index.ts` under the default codebase (`"codebase": "default"`) alongside 5 shared ecosystem functions (`vertexProxy`, `imageProxy`, `deleteAccount`, `moderateSharedWorkout`, `onReportCreated`). Most FitRPG callables/schedules use Gen 1 (`firebase-functions/v1`).
 
 ## Goals
 1. Isolate FitRPG deploys into `"codebase": "fitrpg"` in `firebase.json` so `firebase deploy --only functions:fitrpg` can **never** delete or overwrite sibling app functions.
 2. Migrate FitRPG callables and scheduled jobs from Gen 1 (`functions.https.onCall`, `functions.pubsub.schedule`) to Gen 2 (`firebase-functions/v2/https`, `firebase-functions/v2/scheduler`) for Cloud Run concurrency, lower cold starts, and longer support lifecycle.
 
 ## Pre-Migration Requirements
-1. **Move the 5 shared functions** (`vertexProxy`, `imageProxy`, `deleteAccount`, `foodDeleteAccount`, `onReportCreated`) into a dedicated ecosystem-admin repo or sibling codebase (`"codebase": "ecosystem-core"`) and verify live traffic before removing them from `rpg-fitness/functions/src/index.ts`.
+1. **Move the 5 shared functions** (`vertexProxy`, `imageProxy`, `deleteAccount`, `moderateSharedWorkout`, `onReportCreated`) into a dedicated ecosystem-admin repo or sibling codebase (`"codebase": "ecosystem-core"`) and verify live traffic before removing them from `rpg-fitness/functions/src/index.ts`.
 2. **Audit `scripts/deploy-fitrpg-safe.sh`** — keep using explicit `functions:<name>` targets until the codebase split is complete.
 
 ## Step-by-Step Migration (Zero-Downtime)

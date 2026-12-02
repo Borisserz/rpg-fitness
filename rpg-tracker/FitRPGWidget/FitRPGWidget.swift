@@ -309,6 +309,10 @@ struct FitRPGLiveActivity: Widget {
 struct LiveActivityLockScreenView: View {
     let context: ActivityViewContext<FitRPGLiveActivityAttributes>
 
+    private var isRussian: Bool {
+        Locale.preferredLanguages.first?.lowercased().hasPrefix("ru") == true
+    }
+
     var body: some View {
         VStack(spacing: 12) {
             HStack(alignment: .center) {
@@ -319,7 +323,7 @@ struct LiveActivityLockScreenView: View {
                     Text("\(context.state.repCount)")
                         .font(.system(size: 32, weight: .black, design: .monospaced))
                         .foregroundStyle(.white)
-                    Text("REPS COMPLETED")
+                    Text(isRussian ? "ПОВТОРЕНИЙ" : "REPS COMPLETED")
                         .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(.gray)
                 }
@@ -334,14 +338,14 @@ struct LiveActivityLockScreenView: View {
                         Text("\(context.state.bossCurrentHP) / \(context.state.bossMaxHP)")
                             .font(.system(size: 18, weight: .black, design: .monospaced))
                             .foregroundStyle(.white)
-                        Text("BOSS HEALTH")
+                        Text(isRussian ? "ЗДОРОВЬЕ БОССА" : "BOSS HEALTH")
                             .font(.system(size: 9, weight: .bold))
                             .foregroundStyle(.gray)
                     } else {
-                        Text("TRAINING ACTIVE")
+                        Text(isRussian ? "ТРЕНИРОВКА ИДЁТ" : "TRAINING ACTIVE")
                             .font(.system(size: 10, weight: .bold, design: .monospaced))
                             .foregroundStyle(.green)
-                        Text("FREE MODE")
+                        Text(isRussian ? "СВОБОДНЫЙ РЕЖИМ" : "FREE MODE")
                             .font(.system(size: 18, weight: .black, design: .monospaced))
                             .foregroundStyle(.white)
                     }

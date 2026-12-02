@@ -19,13 +19,23 @@ import {
   removeClanMember,
   setClanRole,
 } from "./clanGuards";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import {
   buildFitRPGHeroInitPayload,
+  FITRPG_DOC_KEYS,
   fitrpgAuthDeleteSafe,
   fitrpgCleanupFieldNames,
   isFitRpgPlayerReport,
+  isSearchableFitRPGPlayer,
   moderationAfterReport,
 } from "./accountSafety";
+import {
+  handleJoinClan,
+  handleKickClanMember,
+  handleSetClanRole,
+  handleUpdateClanDescription,
+} from "./p0Handlers";
 
 function assert(cond: boolean, msg: string) {
   if (!cond) throw new Error(msg);
@@ -153,4 +163,81 @@ assert(!isFitRpgPlayerReport({ workoutId: "w", reporterUid: "a" }), "workout rep
 assert(moderationAfterReport(2).hideProfile, "third report hides profile");
 assert(!moderationAfterReport(0).hideProfile, "first report stays visible");
 
-console.log("p0Guards.test.ts: OK");
+// P0-1: Account deletion MUST stay safe after playing PvP (pvpResolveCount / pvpResolveWindowStart)
+assert(
+  fitrpgAuthDeleteSafe(
+    ["id", "username", "selectedClass", "pvpResolveCount", "pvpResolveWindowStart"],
+    ["notifications", "blocked"],
+    "Swordsman",
+    false
+  ),
+  "solo FitRPG hero after PvP match must still be authDeleteSafe"
+);
+assert(
+  fitrpgCleanupFieldNames(true).includes("pvpResolveCount")
+    && fitrpgCleanupFieldNames(true).includes("pvpResolveWindowStart"),
+  "cleanup strips pvpResolveCount and pvpResolveWindowStart"
+);
+
+// P0-1 parity guard: EVERY key in firestore.rules fitrpgProtectedKeys() MUST exist in FITRPG_DOC_KEYS
+const rulesSource = fs.readFileSync(path.resolve(__dirname, "../../firestore.rules"), "utf8");
+const protectedBlock = rulesSource.match(/function fitrpgProtectedKeys\(\)\s*\{\s*return \[([\s\S]*?)\]\.toSet\(\);/);
+assert(Boolean(protectedBlock), "fitrpgProtectedKeys() block must exist in firestore.rules");
+const protectedKeys = Array.from(protectedBlock![1].matchAll(/'([^']+)'/g)).map((m) => m[1]);
+const missingFromAllowlist = protectedKeys.filter((k) => !FITRPG_DOC_KEYS.has(k));
+assert(
+  missingFromAllowlist.length === 0,
+  `FITRPG_DOC_KEYS missing firestore.rules protected keys: ${missingFromAllowlist.join(", ")}`
+);
+
+// P0-3: searchPlayers visibility guard excludes hidden users and non-FitRPG sibling docs
+assert(
+  isSearchableFitRPGPlayer({ selectedClass: "Archer", username: "Robin" }),
+  "active FitRPG player is searchable"
+);
+assert(
+  !isSearchableFitRPGPlayer({ selectedClass: "Archer", fitrpgModerationStatus: "hidden" }),
+  "moderated hidden player must not appear in searchPlayers"
+);
+assert(
+  !isSearchableFitRPGPlayer({ dailyStepGoal: 10000 }),
+  "non-FitRPG sibling user doc must not appear in searchPlayers"
+);
+
+// P0-4: Clan handlers reject path-traversal & empty doc IDs before touching Firestore
+async function testClanDocIdGuards() {
+  let docTouched = false;
+  const fakeDb = {
+    collection: () => ({
+      doc: () => {
+        docTouched = true;
+        throw new Error("should not touch Firestore on invalid doc id");
+      },
+    }),
+  } as any;
+
+  async function expectInvalidArg(fn: () => Promise<any>, label: string) {
+    docTouched = false;
+    let failed = false;
+    try {
+      await fn();
+    } catch (err: any) {
+      failed = err?.code === "invalid-argument";
+    }
+    assert(failed && !docTouched, `${label} must throw invalid-argument before db.doc()`);
+  }
+
+  await expectInvalidArg(() => handleJoinClan(fakeDb, "u1", "a/b/c"), "handleJoinClan traversal");
+  await expectInvalidArg(() => handleKickClanMember(fakeDb, "u1", "", "u2"), "handleKickClanMember empty clanId");
+  await expectInvalidArg(() => handleKickClanMember(fakeDb, "u1", "clan1", "u2/notifications/x"), "handleKickClanMember traversal targetUid");
+  await expectInvalidArg(() => handleSetClanRole(fakeDb, "u1", "a/b", "u2", "Officer"), "handleSetClanRole traversal clanId");
+  await expectInvalidArg(() => handleSetClanRole(fakeDb, "u1", "clan1", "", "Officer"), "handleSetClanRole empty targetUid");
+  await expectInvalidArg(() => handleUpdateClanDescription(fakeDb, "u1", "../clans", "hi"), "handleUpdateClanDescription traversal");
+}
+
+testClanDocIdGuards().then(() => {
+  console.log("p0Guards.test.ts: OK");
+}).catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

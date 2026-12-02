@@ -822,7 +822,7 @@ struct PlayerProfileView: View {
                 List {
                     ForEach(Array(BlockedUsersStore.blockedUIDs).sorted(), id: \.self) { uid in
                         HStack {
-                            Text(uid)
+                            Text("Player ••••\(String(uid.suffix(6)))")
                                 .font(.system(.caption, design: .monospaced))
                                 .lineLimit(1)
                             Spacer()
@@ -1015,7 +1015,7 @@ private struct AccountSecuritySection: View {
                     Spacer()
                 }
 
-                HStack(spacing: 10) {
+                VStack(spacing: 10) {
                     if linkedProviders.contains("apple.com") {
                         HStack(spacing: 6) {
                             Image(systemName: "checkmark.circle.fill")
@@ -1040,7 +1040,7 @@ private struct AccountSecuritySection: View {
                         } onCompletion: { result in
                             onAppleCompletion(result)
                         }
-                        .signInWithAppleButtonStyle(.black)
+                        .signInWithAppleButtonStyle(.white)
                         .frame(maxWidth: .infinity)
                         .frame(height: 44)
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))

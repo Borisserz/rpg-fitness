@@ -195,44 +195,45 @@ Thanks for playing. Email bugs to borisserzh5@gmail.com.
 
 | Field | Value |
 |-------|-------|
-| Sign-in required? | Yes for full multiplayer sync (guest works for core solo flows) |
-| Demo username | `REVIEW_USER_PLACEHOLDER` ← replace |
-| Demo password | `REVIEW_PASS_PLACEHOLDER` ← replace |
+| Sign-in required? | **No** (automatic anonymous guest account starts immediately on launch; optional Sign in with Apple / Google in Profile for cross-device sync) |
+| Demo username | *(leave unchecked / empty — no email/password login screen exists)* |
+| Demo password | *(leave unchecked / empty)* |
 
-Provide a **pre-leveled Apple/Google-linked or email-capable test account** if guest alone is flaky under App Check. Guest + SIWA + Google are all supported.
+Guest auth works for all core flows (camera tracking, Arena with bots, clans, dungeons, world boss, shop, delete account). Optional Sign in with Apple and Google Sign-In are available in Profile to link/sync across devices.
 
 ### Review Notes (paste)
 
 ```
-FitRPG App Review notes (v1.0)
+FitRPG App Review notes (v2.0)
 
 WHAT THE APP IS
 Fitness RPG: real bodyweight reps (camera pose tracking on-device) and optional Apple Health reads (steps, active energy, workouts) award in-game XP/gold/energy. Combat modes: Arena 1v1/3v3, clans/clan wars, boss raids, world boss, dungeon runs, fitness island map.
 
 HOW TO START
-1) Launch, allow guest auth (Anonymous Firebase) OR Sign in with Apple / Google.
-2) Complete class selection / short onboarding if shown.
-3) Hub: Train (camera) or Health sync from Profile.
+1) Launch — automatic guest sign-in (Anonymous Firebase) starts right away; no email/password form is required. Optional Sign in with Apple / Google is available in Profile.
+2) Complete short onboarding and choose your starting hero class.
+3) Hub: Train (camera) or optional Apple Health sync from Health tab / Profile.
 4) Arena: start matchmaking. If no humans are online, bots fill matches (bot_* ids) so combat is reviewable.
 5) Clans: create/join; clan war attacks do not spend Arena energy.
-6) Account deletion: Profile > Delete Account (FitRPG-scoped cleanup only).
+6) Account deletion: Profile > Delete Account (removes FitRPG data; for FitRPG-only accounts, revokes Sign in with Apple token and deletes Firebase Auth account).
 
 PERMISSIONS
-• Camera: on-device pose / rep counting. Video frames are NOT uploaded as training video.
-• HealthKit: READ only (steps, activeEnergyBurned, workoutType). App does not write Health data. Update usage string exists because HealthKit requires it even for read-only flows.
+• Camera: on-device pose / rep counting. Video frames are NOT saved or uploaded.
+• HealthKit: READ only (steps, activeEnergyBurned, workoutType). App does not write to Apple Health, never stores raw HealthKit samples in cloud storage, and never uses HealthKit data for advertising or marketing.
+• Photo Library (Add Only): used only if the user chooses "Save Image" from the iOS Share sheet for a workout receipt card.
 • Notifications: optional; FCM for invites/events.
-• No App Tracking Transparency prompt. We do not track across apps/sites for ads (NSPrivacyTracking = false).
+• No App Tracking Transparency prompt. We do not track across apps/sites for ads (NSPrivacyTracking = false, FirebaseAnalyticsCore without AdIdSupport).
 
 APP CHECK / FIREBASE
 Release builds use App Attest (DeviceCheck fallback). Callables enforce App Check. If a callable fails in review, retry on a real device with network. Contact: borisserzh5@gmail.com.
 
 CRITICAL FLAGS FOR REVIEW
-• fitrpg_update_required = false; fitrpg_min_version empty or 1.0 (app version, NOT iOS version).
+• fitrpg_update_required = false; fitrpg_min_version = 1.0 (app version, NOT iOS version).
 • No StoreKit / IAP / subscriptions in this binary. Economy uses in-game gold only.
-• UGC: usernames + clan text. Report + block available in Friends and Clan views. Please exercise those if testing social.
+• UGC: usernames + clan text. Report + block available in Friends, Arena, World Boss, and Clan views.
 
-MINIMUM OS
-iOS 17.0+.
+MINIMUM OS & DEVICES
+iOS 17.0+ (iPhone and iPad).
 
 LANGUAGES
 English (EN) and Russian (RU) localized in-app.

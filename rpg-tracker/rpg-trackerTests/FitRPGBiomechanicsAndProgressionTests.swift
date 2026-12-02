@@ -1,4 +1,5 @@
 import XCTest
+import Vision
 @testable import rpg_tracker
 
 @MainActor
@@ -220,6 +221,61 @@ final class FitRPGBiomechanicsAndProgressionTests: XCTestCase {
         XCTAssertEqual(tracker.state.repsCount, 1, "Sub-human 0.16s jitter cycle must be ignored")
     }
 
+    func testSideSelectorUsesConfidenceOverBinaryPresenceForRightSide() {
+        var selector = SideSelector()
+        let pts: [VNHumanBodyPoseObservation.JointName: CGPoint] = [
+            .leftShoulder: CGPoint(x: 0.4, y: 0.3),
+            .leftElbow: CGPoint(x: 0.4, y: 0.45),
+            .leftWrist: CGPoint(x: 0.4, y: 0.6),
+            .rightShoulder: CGPoint(x: 0.6, y: 0.3),
+            .rightElbow: CGPoint(x: 0.6, y: 0.45),
+            .rightWrist: CGPoint(x: 0.6, y: 0.6),
+        ]
+        let confs: [VNHumanBodyPoseObservation.JointName: Float] = [
+            .leftShoulder: 0.25, .leftElbow: 0.25, .leftWrist: 0.25,
+            .rightShoulder: 0.95, .rightElbow: 0.95, .rightWrist: 0.95,
+        ]
+        let pushupMetric = RPGExerciseRegistry.profile(for: .mage).metric
+        for _ in 0..<6 {
+            selector.updateSidePreference(points: pts, confidences: confs, for: pushupMetric)
+        }
+        XCTAssertFalse(selector.preferLeft, "Right side with 0.95 confidence must beat occluded left side with 0.25 confidence")
+    }
+
+    func testStandingAirCurlRejectedForPushupWhenHipVisible() {
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .mage))
+        func standingCurl(deg: Double) -> [AgnosticJointName: CGPoint] {
+            let rad = deg * .pi / 180.0
+            return [
+                .shoulder: CGPoint(x: 0.5, y: 0.25),
+                .hip: CGPoint(x: 0.5, y: 0.58), // Vertical standing torso
+                .elbow: CGPoint(x: 0.5, y: 0.42),
+                .wrist: CGPoint(x: 0.5 + 0.18 * sin(rad), y: 0.42 - 0.18 * cos(rad)),
+            ]
+        }
+        for deg in [170.0, 170.0, 130.0, 85.0, 85.0, 130.0, 170.0, 170.0] {
+            _ = tracker.process(joints: standingCurl(deg: deg))
+        }
+        XCTAssertEqual(tracker.state.repsCount, 0, "Standing air bicep curls must NOT count as push-ups when torso is upright")
+    }
+
+    func testSingleFrameVisionSpikeRejectedByMedianFilter() {
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .archer))
+        for angle in [170.0, 170.0, 170.0, 80.0, 170.0, 170.0] {
+            _ = tracker.process(joints: squatJoints(kneeAngleDeg: angle))
+        }
+        XCTAssertEqual(tracker.state.repsCount, 0)
+        XCTAssertEqual(tracker.state.phase, .relaxed, "Single-frame Vision glitch must be rejected by 3-frame median prefilter")
+    }
+
+    func testWideGripPullupAt075RelaxedCountsRep() {
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .swordsman))
+        for factor in [0.75, 0.75, 0.75, 0.5, 0.25, 0.25, 0.25, 0.5, 0.75, 0.75, 0.75, 0.75] {
+            _ = tracker.process(joints: pullupJoints(wristOffsetFactor: factor))
+        }
+        XCTAssertEqual(tracker.state.repsCount, 1, "Wide-grip pull-up starting at 0.75 torso projection must count 1 rep")
+    }
+
     // MARK: - Character Progression & Combat Power
 
     func testCharacterLevelUpAndEnergyRefill() {
@@ -265,6 +321,17 @@ final class FitRPGBiomechanicsAndProgressionTests: XCTestCase {
         let q2 = DailyQuestEngine.dailyQuests(for: day).map(\.id)
         XCTAssertEqual(q1.count, 4)
         XCTAssertEqual(q1, q2)
+
+        // Exact parity with TypeScript backend dailyQuestIdsForUtcDay("2026-12-02")
+        var comps = DateComponents()
+        comps.year = 2026; comps.month = 12; comps.day = 2; comps.hour = 12
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        let parityDate = cal.date(from: comps)!
+        XCTAssertEqual(
+            DailyQuestEngine.dailyQuests(for: parityDate).map(\.id),
+            ["q_shop_1", "q_push_25", "q_pull_12", "q_dungeon_3"]
+        )
     }
 
     func testEconomyCapsClampBounds() {

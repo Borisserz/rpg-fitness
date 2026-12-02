@@ -41,6 +41,31 @@ struct BiomechanicsProfile: Sendable {
     let thresholds: PhaseThresholds
     let maxOccludedFrames: Int
     let texts: PhaseTexts
+    let postureRule: PostureValidationRule
+
+    init(
+        exerciseName: String,
+        metric: MovementMetric,
+        thresholds: PhaseThresholds,
+        maxOccludedFrames: Int,
+        texts: PhaseTexts,
+        postureRule: PostureValidationRule = .none
+    ) {
+        self.exerciseName = exerciseName
+        self.metric = metric
+        self.thresholds = thresholds
+        self.maxOccludedFrames = maxOccludedFrames
+        self.texts = texts
+        self.postureRule = postureRule
+    }
+}
+
+enum PostureValidationRule: Sendable {
+    case none
+    /// Blocks standing air curls when hip is visible: torso cannot be strictly vertical.
+    case pushupHorizontalTorso
+    /// Blocks overhead/horizontal air curls when hip is visible: torso must be upright and wrist below shoulder.
+    case dipUprightTorso
 }
 
 // MARK: - Side Selector
@@ -181,14 +206,15 @@ enum RPGExerciseRegistry: Sendable {
                 metric: .angle(.shoulder, .elbow, .wrist),
                 thresholds: PhaseThresholds(relaxed: 160.0, contracted: 90.0, hysteresis: 15.0),
                 maxOccludedFrames: 8,
-                texts: PhaseTexts(contracting: "Lower your body...", contracted: "Chest low! Press up", extending: "Lock out", relaxed: "Arms straight"))
+                texts: PhaseTexts(contracting: "Lower your body...", contracted: "Chest low! Press up", extending: "Lock out", relaxed: "Arms straight"),
+                postureRule: .pushupHorizontalTorso)
         case .swordsman:
             // Pull-ups (Vertical Pull)
             // Vision y is normalized, 0 at top, 1 at bottom (since we flipped it in CameraManager: 1 - location.y)
-            // Relaxed=0.95 allows wide-grip pull-ups (~0.80+) while still rejecting arms hanging down (< 0).
+            // Relaxed=0.85 (hysteresis 0.15 => >=0.70) supports wide-grip dead hangs while still rejecting arms down (< 0).
             return BiomechanicsProfile(exerciseName: "Pull-ups",
                 metric: .normalizedProjectionY(.wrist, .shoulder),
-                thresholds: PhaseThresholds(relaxed: 0.95, contracted: 0.25, hysteresis: 0.15),
+                thresholds: PhaseThresholds(relaxed: 0.85, contracted: 0.25, hysteresis: 0.15),
                 maxOccludedFrames: 8,
                 texts: PhaseTexts(contracting: "Pull up!", contracted: "Chin over bar!", extending: "Lower down slowly", relaxed: "Hang straight"))
         case .healer:
@@ -197,7 +223,8 @@ enum RPGExerciseRegistry: Sendable {
                 metric: .angle(.shoulder, .elbow, .wrist),
                 thresholds: PhaseThresholds(relaxed: 160.0, contracted: 90.0, hysteresis: 15.0),
                 maxOccludedFrames: 8,
-                texts: PhaseTexts(contracting: "Lower into the dip...", contracted: "Push back up!", extending: "Extend arms", relaxed: "Ready"))
+                texts: PhaseTexts(contracting: "Lower into the dip...", contracted: "Push back up!", extending: "Extend arms", relaxed: "Ready"),
+                postureRule: .dipUprightTorso)
         }
     }
 }
@@ -216,6 +243,7 @@ struct TrackingState: Sendable {
     fileprivate var missingFramesCount: Int = 0
     fileprivate var lastValidMetricValue: Double? = nil
     fileprivate var smoothedMetricValue: Double? = nil
+    fileprivate var recentRawMetrics: [Double] = []
     fileprivate var lastRepTimestamp: TimeInterval? = nil
     fileprivate var usingSecondaryFallback: Bool = false
 }
@@ -242,24 +270,39 @@ struct RepetitionTracker {
         aspectRatio: Double = 1.0
     ) -> TrackingState {
         var usedFallback = false
-        guard let rawMetricValue = extractMetricValue(profile.metric, from: joints, aspectRatio: aspectRatio, usedSecondary: &usedFallback) else {
+        guard isPostureValid(joints: joints, aspectRatio: aspectRatio),
+              let rawMetricValue = extractMetricValue(profile.metric, from: joints, aspectRatio: aspectRatio, usedSecondary: &usedFallback) else {
             return handleOcclusion()
         }
 
         if usedFallback != state.usingSecondaryFallback {
             state.usingSecondaryFallback = usedFallback
             state.smoothedMetricValue = nil
+            state.recentRawMetrics.removeAll()
+            state.phase = .unknown
         }
 
         state.missingFramesCount = 0
         state.lastValidMetricValue = rawMetricValue
 
+        // 3-frame median pre-filter blocks single-frame Vision spikes before EMA smoothing.
+        state.recentRawMetrics.append(rawMetricValue)
+        if state.recentRawMetrics.count > 3 {
+            state.recentRawMetrics.removeFirst()
+        }
+        let filteredValue: Double
+        if state.recentRawMetrics.count == 3 {
+            filteredValue = state.recentRawMetrics.sorted()[1]
+        } else {
+            filteredValue = rawMetricValue
+        }
+
         let smoothed: Double
         if let prev = state.smoothedMetricValue {
-            let alpha = adaptiveAlpha(current: rawMetricValue, previous: prev)
-            smoothed = alpha * rawMetricValue + (1.0 - alpha) * prev
+            let alpha = adaptiveAlpha(current: filteredValue, previous: prev)
+            smoothed = alpha * filteredValue + (1.0 - alpha) * prev
         } else {
-            smoothed = rawMetricValue
+            smoothed = filteredValue
         }
         state.smoothedMetricValue = smoothed
 
@@ -283,6 +326,32 @@ struct RepetitionTracker {
         return emaAlphaMin + normalizedVelocity * (emaAlphaMax - emaAlphaMin)
     }
 
+    private func isPostureValid(joints: [AgnosticJointName: CGPoint], aspectRatio: Double) -> Bool {
+        let safeAspect = (aspectRatio.isFinite && aspectRatio > 0.1) ? aspectRatio : 1.0
+        switch profile.postureRule {
+        case .none:
+            return true
+        case .pushupHorizontalTorso:
+            // When hip is visible, reject strictly vertical standing torsos (blocks standing air bicep curls)
+            guard let sh = joints[.shoulder], let hip = joints[.hip] else { return true }
+            let dx = abs(sh.x - hip.x) * safeAspect
+            let dy = abs(sh.y - hip.y)
+            let torso = hypot(dx, dy)
+            guard torso > 0.04 else { return true }
+            return !(dy / torso > 0.85 && dx / torso < 0.35)
+        case .dipUprightTorso:
+            // When hip is visible, dips require an upright torso and wrist below shoulder
+            guard let sh = joints[.shoulder], let hip = joints[.hip] else { return true }
+            let dy = hip.y - sh.y
+            let dx = abs(hip.x - sh.x) * safeAspect
+            let torso = hypot(dx, dy)
+            guard torso > 0.04 else { return true }
+            if dy <= 0 || dy / torso < 0.45 { return false }
+            if let wrist = joints[.wrist], wrist.y < sh.y { return false }
+            return true
+        }
+    }
+
     private mutating func handleOcclusion() -> TrackingState {
         state.missingFramesCount += 1
         if state.missingFramesCount > profile.maxOccludedFrames {
@@ -290,6 +359,7 @@ struct RepetitionTracker {
             state.currentAmplitude = 0.0
             state.lastValidMetricValue = nil
             state.smoothedMetricValue = nil
+            state.recentRawMetrics.removeAll()
         }
         return state
     }
@@ -414,6 +484,7 @@ final class AITrackerEngine: ObservableObject {
 
     func setExercise(_ characterClass: CharacterClass) {
         self.profile = RPGExerciseRegistry.profile(for: characterClass)
+        self.sideSelector = SideSelector()
         
         if let profile = self.profile {
             self.repetitionTracker = RepetitionTracker(profile: profile)
@@ -423,6 +494,7 @@ final class AITrackerEngine: ObservableObject {
 
     func processFrame(
         joints rawJoints: [VNHumanBodyPoseObservation.JointName: CGPoint]?,
+        confidences: [VNHumanBodyPoseObservation.JointName: Float] = [:],
         timestamp: TimeInterval? = nil,
         aspectRatio: Double = 1.0
     ) {
@@ -437,9 +509,9 @@ final class AITrackerEngine: ObservableObject {
 
         self.isPersonDetected = true
 
-        // Score side preference over the exercise's required joints only (e.g., arm joints for Push-ups/Dips)
-        // so unrelated leg joints don't pull side selection toward an occluded arm.
-        sideSelector.updateSidePreference(points: rawJoints, for: profile.metric)
+        // Score side preference over the exercise's required joints using real Vision confidences when available
+        // so a near camera-facing right limb beats a dimly guessed occluded left limb.
+        sideSelector.updateSidePreference(points: rawJoints, confidences: confidences, for: profile.metric)
 
         let agnosticJoints = BiomechanicsMath.extractAgnosticJoints(
             from: rawJoints,
@@ -485,17 +557,20 @@ final class AITrackerEngine: ObservableObject {
         }
     }
 
+    #if DEBUG
     func simulateRepetition() {
         self.repsCount += 1
         self.isCorrectForm = true
         self.feedbackMessage = "Perfect form! Rep counted +1"
         self.isPersonDetected = true
     }
+    #endif
 
     func reset() {
         self.repsCount = 0
         self.isPersonDetected = false
         self.movementAmplitude = 0.0
+        self.sideSelector = SideSelector()
         if let profile = self.profile {
             self.repetitionTracker = RepetitionTracker(profile: profile)
             self.feedbackMessage = profile.texts.relaxed
@@ -507,6 +582,7 @@ final class AITrackerEngine: ObservableObject {
 extension SideSelector {
     mutating func updateSidePreference(
         points: [VNHumanBodyPoseObservation.JointName: CGPoint],
+        confidences: [VNHumanBodyPoseObservation.JointName: Float] = [:],
         for metric: MovementMetric? = nil
     ) {
         let pairs: [(VNHumanBodyPoseObservation.JointName, VNHumanBodyPoseObservation.JointName)]
@@ -520,8 +596,19 @@ extension SideSelector {
             ]
         }
 
-        let rawLeft = Float(pairs.filter { points[$0.0] != nil }.count)
-        let rawRight = Float(pairs.filter { points[$0.1] != nil }.count)
+        let rawLeft: Float
+        let rawRight: Float
+        if !confidences.isEmpty {
+            rawLeft = pairs.reduce(0) { sum, pair in
+                sum + (points[pair.0] != nil ? (confidences[pair.0] ?? 0.25) : 0)
+            }
+            rawRight = pairs.reduce(0) { sum, pair in
+                sum + (points[pair.1] != nil ? (confidences[pair.1] ?? 0.25) : 0)
+            }
+        } else {
+            rawLeft = Float(pairs.filter { points[$0.0] != nil }.count)
+            rawRight = Float(pairs.filter { points[$0.1] != nil }.count)
+        }
 
         leftScore  = smoothingAlpha * rawLeft  + (1 - smoothingAlpha) * leftScore
         rightScore = smoothingAlpha * rawRight + (1 - smoothingAlpha) * rightScore

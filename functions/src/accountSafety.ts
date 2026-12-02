@@ -41,6 +41,8 @@ export const FITRPG_DOC_KEYS = new Set<string>([
   "worldBossAttackWindowStart",
   "pveResolveCount",
   "pveResolveWindowStart",
+  "pvpResolveCount",
+  "pvpResolveWindowStart",
   "activityRewardCount",
   "activityRewardWindowStart",
   "lastActivityRewardReason",
@@ -162,6 +164,13 @@ export function buildFitRPGHeroInitPayload(
       },
     },
   };
+}
+
+export function isSearchableFitRPGPlayer(data: Record<string, unknown> | undefined | null): boolean {
+  if (!data) return false;
+  if (!isFitRPGClass(data.selectedClass)) return false;
+  if (data.fitrpgModerationStatus === "hidden") return false;
+  return true;
 }
 
 export const FITRPG_REPORT_HIDE_THRESHOLD = 3;

@@ -21,6 +21,81 @@ const HEALTH_STEPS_PER_CALL = 40000;
 const HEALTH_CALORIES_PER_CALL = 3000;
 const HEALTH_MINUTES_PER_CALL = 300;
 
+/** Exact pool order matching Swift `DailyQuestEngine.allQuests` for deterministic SeededRNG rotation. */
+export const DAILY_QUEST_POOL_ORDER: readonly string[] = [
+  "q_squat_15",
+  "q_squat_30",
+  "q_push_10",
+  "q_push_25",
+  "q_pull_5",
+  "q_pull_12",
+  "q_dips_8",
+  "q_dips_20",
+  "q_dips_30",
+  "q_squat_50",
+  "q_push_50",
+  "q_mix_20",
+  "q_pvp_1",
+  "q_pvp_3",
+  "q_dungeon_1",
+  "q_dungeon_3",
+  "q_steps_5k",
+  "q_steps_10k",
+  "q_cal_200",
+  "q_cal_500",
+  "q_shop_1",
+  "q_equip_1",
+  "q_earn_100g",
+];
+
+function shiftUtcDayKey(dayKey: string, deltaDays: number): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayKey);
+  if (!m) return null;
+  const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) + deltaDays * 86_400_000;
+  const d = new Date(ms);
+  const y = d.getUTCFullYear();
+  const mo = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const da = String(d.getUTCDate()).padStart(2, "0");
+  return `${y}-${mo}-${da}`;
+}
+
+/**
+ * Deterministic 4-quest rotation for a UTC day (`YYYY-MM-DD`), matching Swift `DailyQuestEngine.dailyQuests(for:)`.
+ */
+export function dailyQuestIdsForUtcDay(dayKey: string): string[] {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayKey);
+  const year = m ? Number(m[1]) : 2026;
+  const month = m ? Number(m[2]) : 1;
+  const day = m ? Number(m[3]) : 1;
+  let state = (year * 10000 + month * 100 + day) | 0;
+  const pool = [...DAILY_QUEST_POOL_ORDER];
+  for (let i = pool.length - 1; i >= 1; i -= 1) {
+    state = (Math.imul(state, 1664525) + 1013904223) & 0x7fffffff;
+    const j = state % (i + 1);
+    const tmp = pool[i];
+    pool[i] = pool[j];
+    pool[j] = tmp;
+  }
+  return pool.slice(0, 4);
+}
+
+/**
+ * Checks whether a questId is eligible on `todayKey` (allows `daily_bonus_chest` and ±1 UTC day
+ * grace window around today's 4 quests to tolerate midnight-boundary claims without allowing arbitrary cherry-picking).
+ */
+export function isDailyQuestInRotation(questId: string, todayKey: string): boolean {
+  if (questId === "daily_bonus_chest") return true;
+  const keys = [todayKey];
+  const prev = shiftUtcDayKey(todayKey, -1);
+  const next = shiftUtcDayKey(todayKey, 1);
+  if (prev) keys.push(prev);
+  if (next) keys.push(next);
+  for (const key of keys) {
+    if (dailyQuestIdsForUtcDay(key).includes(questId)) return true;
+  }
+  return false;
+}
+
 /** Same amounts as DailyQuestEngine, then clamped to the activity caps. */
 const DAILY_QUEST_REWARDS: Record<string, { xp: number; gold: number }> = {
   q_squat_15: { xp: 80, gold: 20 },
@@ -73,10 +148,11 @@ export type RewardBudget = {
   healthXp: number;
   healthGold: number;
   chestClaims: number;
+  clanBossClaimedByClan?: Record<string, number>;
 };
 
-export function emptyRewardBudget(day: string): RewardBudget {
-  return {
+export function emptyRewardBudget(day: string, clanBossClaimedByClan?: Record<string, number>): RewardBudget {
+  const base: RewardBudget = {
     day,
     workoutReps: 0,
     workoutXp: 0,
@@ -85,12 +161,28 @@ export function emptyRewardBudget(day: string): RewardBudget {
     healthGold: 0,
     chestClaims: 0,
   };
+  if (clanBossClaimedByClan && Object.keys(clanBossClaimedByClan).length > 0) {
+    base.clanBossClaimedByClan = { ...clanBossClaimedByClan };
+  }
+  return base;
+}
+
+function sanitizeClanClaimedMap(raw: unknown): Record<string, number> | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!k || k === "__proto__" || k === "constructor" || k === "prototype") continue;
+    const n = nonNeg(v);
+    if (n > 0) out[k] = n;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 export function readRewardBudget(raw: unknown, todayKey: string): RewardBudget {
   const src = raw && typeof raw === "object" ? (raw as Partial<RewardBudget>) : {};
-  if (src.day !== todayKey) return emptyRewardBudget(todayKey);
-  return {
+  const perClan = sanitizeClanClaimedMap(src.clanBossClaimedByClan);
+  if (src.day !== todayKey) return emptyRewardBudget(todayKey, perClan);
+  const budget: RewardBudget = {
     day: todayKey,
     workoutReps: nonNeg(src.workoutReps),
     workoutXp: nonNeg(src.workoutXp),
@@ -99,6 +191,22 @@ export function readRewardBudget(raw: unknown, todayKey: string): RewardBudget {
     healthGold: nonNeg(src.healthGold),
     chestClaims: nonNeg(src.chestClaims),
   };
+  if (perClan) budget.clanBossClaimedByClan = perClan;
+  return budget;
+}
+
+export function readClanBossClaimedCycles(
+  rawBudget: unknown,
+  clanId: string,
+  legacyClaimedCycles: unknown
+): number {
+  const perClan = rawBudget && typeof rawBudget === "object"
+    ? sanitizeClanClaimedMap((rawBudget as Partial<RewardBudget>).clanBossClaimedByClan)
+    : undefined;
+  if (perClan && Object.keys(perClan).length > 0) {
+    return Object.prototype.hasOwnProperty.call(perClan, clanId) ? perClan[clanId] : 0;
+  }
+  return nonNeg(legacyClaimedCycles);
 }
 
 function nonNeg(value: unknown): number {
@@ -169,6 +277,9 @@ export function activityRewardFromFacts(input: ActivityFactInput): ActivityFactR
     if (!row) return { ok: false, reason: "unknown_quest" };
     if (questId === "daily_bonus_chest") {
       return { ok: true, xp: row.xp, gold: row.gold, budget, questId };
+    }
+    if (!isDailyQuestInRotation(questId, input.todayKey)) {
+      return { ok: false, reason: "quest_not_in_rotation" };
     }
     // Verified quest rows from DAILY_QUEST_REWARDS pay their full table reward (bounded <= 300 XP / 100 Gold).
     return {

@@ -992,6 +992,8 @@ struct RPGTacticalCameraSurface: View {
     let repCount: Int
     var movementAmplitude: Double = 0.0
     var comboMultiplier: Double = 1.0
+    var showSwitchCameraButton: Bool = true
+    var isSessionPausedForOverlay: Bool = false
 
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
@@ -1087,7 +1089,7 @@ struct RPGTacticalCameraSurface: View {
                 }
             }
 
-            if !cameraManager.isSimulator && cameraManager.isAuthorized {
+            if showSwitchCameraButton && !cameraManager.isSimulator && cameraManager.isAuthorized {
                 VStack {
                     Spacer()
                     HStack {
@@ -1113,18 +1115,20 @@ struct RPGTacticalCameraSurface: View {
             }
         }
         .onAppear {
+            ASCIIBackgroundEventBus.shared.setCameraActive(true)
             #if canImport(UIKit)
             UIApplication.shared.isIdleTimerDisabled = true
             #endif
         }
         .onDisappear {
+            ASCIIBackgroundEventBus.shared.setCameraActive(false)
             #if canImport(UIKit)
             UIApplication.shared.isIdleTimerDisabled = false
             #endif
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
-                if cameraManager.isAuthorized && !cameraManager.isSimulator {
+                if !cameraManager.isSimulator && !isSessionPausedForOverlay {
                     cameraManager.checkPermission()
                 }
             } else {

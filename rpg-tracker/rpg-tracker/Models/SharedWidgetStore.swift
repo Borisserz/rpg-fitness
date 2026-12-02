@@ -41,10 +41,12 @@ public enum SharedWidgetStore {
         UserDefaults(suiteName: appGroupIdentifier) ?? .standard
     }
 
-    public static func save(_ snapshot: WidgetHeroSnapshot) {
+    public static func save(_ snapshot: WidgetHeroSnapshot, reloadTimelines: Bool = false) {
         guard let data = try? JSONEncoder().encode(snapshot) else { return }
         defaults.set(data, forKey: snapshotKey)
-        WidgetCenter.shared.reloadAllTimelines()
+        if reloadTimelines {
+            WidgetCenter.shared.reloadAllTimelines()
+        }
     }
 
     public static func load() -> WidgetHeroSnapshot? {

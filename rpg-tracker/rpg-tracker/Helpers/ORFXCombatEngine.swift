@@ -188,10 +188,15 @@ private final class ORFXFrameCacheBox: NSObject {
 final class ORFXAssetStore {
     static let shared = ORFXAssetStore()
 
+    /// Maximum concurrent 36 MB PNG sprite-sheet decodes during warm-up (prevents 3v3 RAM spikes).
+    static let maxConcurrentWarmups: Int = 2
+    /// Holds a full 3v3 class + element set without eviction thrash (~2–3 MB per downscaled effect).
+    static let frameCacheCountLimit: Int = 16
+
     private let specsByCode: [String: ORFXEffectManifestSpec]
     private let frameCache: NSCache<NSString, ORFXFrameCacheBox> = {
         let cache = NSCache<NSString, ORFXFrameCacheBox>()
-        cache.countLimit = 8
+        cache.countLimit = ORFXAssetStore.frameCacheCountLimit
         cache.totalCostLimit = 48 * 1024 * 1024 // 48 MB ceiling
         return cache
     }()
@@ -201,6 +206,8 @@ final class ORFXAssetStore {
         return cache
     }()
     private var inFlightWarmups: Set<String> = []
+    private var pendingWarmupQueue: [ORFXEffectCode] = []
+    private var activeWarmupCount: Int = 0
     private var activePlayers: [ObjectIdentifier: AVAudioPlayer] = [:]
     private var didConfigureAudioSession = false
     nonisolated(unsafe) private var memoryWarningObserver: NSObjectProtocol?
@@ -235,6 +242,7 @@ final class ORFXAssetStore {
         frameCache.removeAllObjects()
         wavDataCache.removeAllObjects()
         inFlightWarmups.removeAll()
+        pendingWarmupQueue.removeAll()
     }
 
     func spec(for code: ORFXEffectCode) -> ORFXEffectManifestSpec? {
@@ -290,6 +298,11 @@ final class ORFXAssetStore {
         return (result, max(1, totalBytes))
     }
 
+    /// Non-blocking cache-only lookup for SwiftUI `View.body` — never decodes 36 MB PNGs on `@MainActor`.
+    func cachedFrames(for code: ORFXEffectCode) -> [UIImage] {
+        frameCache.object(forKey: code.rawValue as NSString)?.frames ?? []
+    }
+
     func frames(for code: ORFXEffectCode) -> [UIImage] {
         let key = code.rawValue as NSString
         if let cached = frameCache.object(forKey: key) {
@@ -323,16 +336,30 @@ final class ORFXAssetStore {
         return matched
     }
 
-    /// Asynchronously warms up only the requested effects off the main thread so combat entry never hitches.
+    /// Asynchronously warms up requested effects off the main thread with bounded concurrency (`maxConcurrentWarmups`).
     func warmUp(codes: [ORFXEffectCode]) {
-        let uniqueCodes = Array(Set(codes))
-        for code in uniqueCodes {
+        for code in codes {
             let key = code.rawValue
             if frameCache.object(forKey: key as NSString) != nil || inFlightWarmups.contains(key) {
                 continue
             }
-            guard let spec = spec(for: code) else { continue }
+            guard spec(for: code) != nil else { continue }
             inFlightWarmups.insert(key)
+            pendingWarmupQueue.append(code)
+        }
+        drainWarmupQueue()
+    }
+
+    private func drainWarmupQueue() {
+        while activeWarmupCount < Self.maxConcurrentWarmups, !pendingWarmupQueue.isEmpty {
+            let code = pendingWarmupQueue.removeFirst()
+            let key = code.rawValue
+            guard frameCache.object(forKey: key as NSString) == nil,
+                  let spec = spec(for: code) else {
+                inFlightWarmups.remove(key)
+                continue
+            }
+            activeWarmupCount += 1
             Task.detached(priority: .userInitiated) {
                 let (decoded, cost) = Self.decodeDownscaledFrames(spec: spec)
                 var wavPairs: [(String, Data)] = []
@@ -345,6 +372,7 @@ final class ORFXAssetStore {
                 }
                 await MainActor.run { [decoded, cost, wavPairs] in
                     let store = ORFXAssetStore.shared
+                    store.activeWarmupCount = max(0, store.activeWarmupCount - 1)
                     store.inFlightWarmups.remove(key)
                     if !decoded.isEmpty {
                         store.frameCache.setObject(ORFXFrameCacheBox(decoded), forKey: key as NSString, cost: cost)
@@ -352,6 +380,7 @@ final class ORFXAssetStore {
                     for (stem, data) in wavPairs {
                         store.wavDataCache.setObject(data as NSData, forKey: stem as NSString, cost: data.count)
                     }
+                    store.drainWarmupQueue()
                 }
             }
         }
@@ -615,13 +644,13 @@ struct ORFXStrikeView: View {
     }
 
     var body: some View {
-        let frames = ORFXAssetStore.shared.frames(for: effectCode)
         let dx = endPoint.x - startPoint.x
         let dy = endPoint.y - startPoint.y
         let angleDegrees = atan2(dy, dx) * 180 / .pi + 90
         let renderSize = effectCode.baseRenderSize * (isCritical ? 1.24 : 1.0)
 
         TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
+            let frames = ORFXAssetStore.shared.cachedFrames(for: effectCode)
             let elapsedMs = max(0.0, timeline.date.timeIntervalSince(createdAt) * 1000.0)
             let spriteElapsedMs = elapsedMs - flightLeadMs
             let frameIdx = ORFXAssetStore.shared.frameIndex(for: effectCode, elapsedMs: spriteElapsedMs)
@@ -684,6 +713,9 @@ struct ORFXStrikeView: View {
             }
         }
         .onAppear {
+            if ORFXAssetStore.shared.cachedFrames(for: effectCode).isEmpty {
+                ORFXAssetStore.shared.warmUp(codes: [effectCode])
+            }
             if !didPlayAudio {
                 didPlayAudio = true
                 ORFXAssetStore.shared.playAudio(for: effectCode, volumeMultiplier: isCritical ? 1.0 : 0.86)

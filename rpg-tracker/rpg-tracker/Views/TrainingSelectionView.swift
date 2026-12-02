@@ -91,7 +91,9 @@ struct TrainingSelectionView: View {
                                         .foregroundStyle(activeHeroClass.themeColor)
                                 }
 
-                                Text("+\(safeGoal * 6) XP · +\(Int(Double(safeGoal) * 1.5)) G")
+                                let previewXP = min(FitRPGEconomyCaps.activityXP, 10 + safeGoal * 6)
+                                let previewGold = min(FitRPGEconomyCaps.activityGold, 3 + Int(Double(safeGoal) * 1.5))
+                                Text("+\(previewXP) XP · +\(previewGold) G")
                                     .font(.system(size: 11, weight: .bold, design: .monospaced))
                                     .foregroundStyle(Theme.kingdomGoldBright)
                                     .monospacedDigit()

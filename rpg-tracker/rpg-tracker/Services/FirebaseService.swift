@@ -266,15 +266,25 @@ class FirebaseService: ObservableObject {
         "clanId", "stats"
     ]
 
+    /// Builds the client-writable Firestore merge payload, explicitly sending `FieldValue.delete()`
+    /// when `clanId == nil` so `merge: true` clears stale clan membership on kick/disband/leave.
+    static func buildSyncCharacterPayload(for character: Character) -> [String: Any]? {
+        guard var data = try? Firestore.Encoder().encode(character) else { return nil }
+        data["usernameLower"] = character.username.lowercased()
+        data = data.filter { Self.clientWritableUserKeys.contains($0.key) }
+        if character.clanId == nil {
+            data["clanId"] = FieldValue.delete()
+        }
+        return data
+    }
+
     func syncCharacter(_ character: Character) {
         let updated = character
         self.currentCharacter = updated
         saveCharacterToDisk()
         writeWidgetSnapshot(from: updated)
 
-        guard var data = try? Firestore.Encoder().encode(updated) as? [String: Any] else { return }
-        data["usernameLower"] = updated.username.lowercased()
-        data = data.filter { Self.clientWritableUserKeys.contains($0.key) }
+        guard let data = Self.buildSyncCharacterPayload(for: updated) else { return }
         // Merge so we never wipe sibling-app or server-owned economy fields.
         Firestore.firestore().collection("users").document(updated.id).setData(data, merge: true) { error in
             if let error {
@@ -756,6 +766,12 @@ class FirebaseService: ObservableObject {
         }
     }
     
+    /// Parses player dictionaries from the `searchPlayers` callable payload (`players` canonical, `results` legacy fallback).
+    static func extractSearchPlayerDictionaries(from payload: Any?) -> [[String: Any]]? {
+        guard let dict = payload as? [String: Any] else { return nil }
+        return (dict["players"] as? [[String: Any]]) ?? (dict["results"] as? [[String: Any]])
+    }
+
     /// Search players via server `searchPlayers` CF (works for anonymous users too; strips private fields).
     func searchPlayers(query: String) async -> [Character] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -764,8 +780,7 @@ class FirebaseService: ObservableObject {
 
         do {
             let res = try await Functions.functions().httpsCallable("searchPlayers").call(["query": trimmed])
-            if let dict = res.data as? [String: Any],
-               let rawList = dict["results"] as? [[String: Any]] {
+            if let rawList = Self.extractSearchPlayerDictionaries(from: res.data) {
                 let decoded: [Character] = rawList.compactMap { entry in
                     guard let jsonData = try? JSONSerialization.data(withJSONObject: entry),
                           let char = try? JSONDecoder().decode(Character.self, from: jsonData) else {
@@ -1079,6 +1094,11 @@ class FirebaseService: ObservableObject {
             if let data = cfResult.data as? [String: Any] {
                 confirmedXP = Self.intValue(data["xp"])
                 confirmedGold = Self.intValue(data["gold"])
+            }
+            if !result.processedWorkoutUUIDs.isEmpty {
+                await MainActor.run {
+                    HealthKitService.shared.commitProcessedWorkoutUUIDs(result.processedWorkoutUUIDs)
+                }
             }
             if result.steps > 0 {
                 DailyQuestProgressStore.record(.steps, amount: result.steps)
@@ -2155,16 +2175,13 @@ class FirebaseService: ObservableObject {
             do {
                 let result = try await Functions.functions().httpsCallable("claimClanBossCycleReward").call([:])
                 let data = result.data as? [String: Any]
-                let xp = Self.intValue(data?["xp"])
                 let gold = Self.intValue(data?["gold"])
                 let claimed = Self.intValue(data?["claimedCycles"])
                 await MainActor.run {
-                    if var char = self.currentCharacter {
-                        if xp > 0 { _ = char.addXP(xp) }
-                        if gold > 0 { char.gold += gold }
-                        if claimed > 0 { char.claimedClanBossCycles = claimed }
+                    // Firestore listener delivers authoritative XP/Gold — only update claimedCycles locally so we never double-add.
+                    if var char = self.currentCharacter, claimed > 0 {
+                        char.claimedClanBossCycles = claimed
                         self.currentCharacter = char
-                        self.writeWidgetSnapshot(from: char)
                     }
                     if gold > 0 {
                         DailyQuestProgressStore.record(.goldEarned, amount: gold)
@@ -2194,8 +2211,11 @@ class FirebaseService: ObservableObject {
         let authDeleteSafe = try await deleteFitRPGAccountData(uid: uid)
         if authDeleteSafe {
             try await SocialAuthService.shared.revokeAppleTokenIfNeeded(appleAuthCode)
+            await MainActor.run {
+                SocialAuthService.shared.clearLocalProvidersForAccountChange()
+                resetSessionForSignOut()
+            }
             try await AuthManager.shared.deleteCurrentUser()
-            await resetSessionForSignOut()
         } else {
             try await SocialAuthService.shared.signOut()
         }
@@ -2225,7 +2245,9 @@ class FirebaseService: ObservableObject {
         isLoadingCharacter = false
 
         NotificationManager.shared.stopListening()
-        MultiplayerService.shared.leaveMatch()
+        MultiplayerService.shared.stopAllListenersForSignOut()
+        DailyQuestProgressStore.resetForAccountSwitch()
+        CameraTrackingVM.resetFreeTrainingForAccountSwitch()
         SharedWidgetStore.clear()
         UserDefaults.standard.removeObject(forKey: "saved_character")
     }

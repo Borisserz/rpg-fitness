@@ -10,6 +10,25 @@ struct HealthSyncResult {
     let xpGained: Int
     let energyGained: Int
     let goldGained: Int
+    let processedWorkoutUUIDs: [String]
+
+    init(
+        steps: Int,
+        activeCalories: Int,
+        workoutMinutes: Int,
+        xpGained: Int,
+        energyGained: Int,
+        goldGained: Int,
+        processedWorkoutUUIDs: [String] = []
+    ) {
+        self.steps = steps
+        self.activeCalories = activeCalories
+        self.workoutMinutes = workoutMinutes
+        self.xpGained = xpGained
+        self.energyGained = energyGained
+        self.goldGained = goldGained
+        self.processedWorkoutUUIDs = processedWorkoutUUIDs
+    }
 }
 
 @MainActor
@@ -88,11 +107,11 @@ class HealthKitService: ObservableObject {
         
         async let steps = fetchSum(for: .stepCount, unit: .count(), start: startDate, end: endDate)
         async let calories = fetchSum(for: .activeEnergyBurned, unit: .kilocalorie(), start: startDate, end: endDate)
-        async let workoutMins = fetchWorkoutMinutes(start: startDate, end: endDate)
+        async let workoutSummary = fetchWorkoutMinutes(start: startDate, end: endDate)
         
         let totalSteps = try await steps
         let totalCalories = try await calories
-        let totalMins = try await workoutMins
+        let (totalMins, newWorkoutUUIDs) = try await workoutSummary
         
         // Preview capped to match server awardActivityRewards daily cap (server response is authoritative).
         let rawXP = Int(totalSteps / 10.0) + Int(totalCalories * 5.0) + (totalMins * 10)
@@ -104,11 +123,26 @@ class HealthKitService: ObservableObject {
             workoutMinutes: totalMins,
             xpGained: capped.xp,
             energyGained: 0,
-            goldGained: capped.gold
+            goldGained: capped.gold,
+            processedWorkoutUUIDs: newWorkoutUUIDs
         )
     }
     
     private static let processedWorkoutUUIDsKey = "fitrpg_processed_hk_workouts_v1"
+
+    /// Marks workout UUIDs as processed ONLY after server `awardActivityRewards` confirms receipt,
+    /// preventing permanent workout loss on transient network or App Check errors.
+    func commitProcessedWorkoutUUIDs(_ ids: [String]) {
+        guard !ids.isEmpty else { return }
+        var seenIds = UserDefaults.standard.stringArray(forKey: Self.processedWorkoutUUIDsKey) ?? []
+        var seenSet = Set(seenIds)
+        for id in ids where !seenSet.contains(id) {
+            seenSet.insert(id)
+            seenIds.append(id)
+        }
+        let trimmed = Array(seenIds.suffix(200))
+        UserDefaults.standard.set(trimmed, forKey: Self.processedWorkoutUUIDsKey)
+    }
 
     private func fetchSum(for identifier: HKQuantityTypeIdentifier, unit: HKUnit, start: Date, end: Date) async throws -> Double {
         let datePredicate = HKQuery.predicateForSamples(withStart: start, end: end, options: .strictStartDate)
@@ -126,7 +160,7 @@ class HealthKitService: ObservableObject {
         return result?.sumQuantity()?.doubleValue(for: unit) ?? 0.0
     }
     
-    private func fetchWorkoutMinutes(start: Date, end: Date) async throws -> Int {
+    private func fetchWorkoutMinutes(start: Date, end: Date) async throws -> (minutes: Int, newIds: [String]) {
         // Use overlapping sample query (not .strictStartDate) so workouts that started before lastSync
         // and finished afterward are not permanently lost; deduplicate by workout UUID and ignore manual entries.
         let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: [])
@@ -148,10 +182,6 @@ class HealthKitService: ObservableObject {
             newIds.append(idStr)
             intervals.append((w.startDate, w.endDate))
         }
-        if !newIds.isEmpty {
-            let trimmed = Array(seenIds.suffix(200))
-            UserDefaults.standard.set(trimmed, forKey: Self.processedWorkoutUUIDsKey)
-        }
         // Merge overlapping workout intervals (e.g., Apple Watch + Strava) so duration is never double-counted.
         let sorted = intervals.sorted { $0.0 < $1.0 }
         var merged: [(Date, Date)] = []
@@ -163,6 +193,6 @@ class HealthKitService: ObservableObject {
             }
         }
         let totalDuration = merged.reduce(0.0) { $0 + max(0, $1.1.timeIntervalSince($1.0)) }
-        return Int(totalDuration / 60.0)
+        return (Int(totalDuration / 60.0), newIds)
     }
 }

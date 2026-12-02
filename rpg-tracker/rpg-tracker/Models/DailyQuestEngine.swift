@@ -80,6 +80,11 @@ final class DailyQuestStore: ObservableObject {
         }
     }
 
+    func resetForAccountSwitch() {
+        todayProgress = DailyQuestProgress(dateKey: Self.currentDateKey)
+        UserDefaults.standard.removeObject(forKey: storageKey)
+    }
+
     func recordReps(for cls: CharacterClass, count: Int) {
         guard count > 0 else { return }
         ensureToday()
@@ -379,7 +384,13 @@ enum DailyQuestProgressStore {
         guard amount > 0 else { return }
         ensureToday()
         var counts = UserDefaults.standard.dictionary(forKey: countsKey) as? [String: Int] ?? [:]
-        counts[type.rawValue, default: 0] += amount
+        switch type {
+        case .steps, .calories:
+            // Cumulative daily Apple Health totals: take max so repeated syncs never double-count.
+            counts[type.rawValue] = max(counts[type.rawValue] ?? 0, amount)
+        default:
+            counts[type.rawValue, default: 0] += amount
+        }
         UserDefaults.standard.set(counts, forKey: countsKey)
         if Thread.isMainThread {
             MainActor.assumeIsolated {
@@ -408,6 +419,22 @@ enum DailyQuestProgressStore {
         ensureToday()
         let counts = UserDefaults.standard.dictionary(forKey: countsKey) as? [String: Int] ?? [:]
         return counts[type.rawValue] ?? 0
+    }
+
+    static func resetForAccountSwitch() {
+        UserDefaults.standard.removeObject(forKey: dateKey)
+        UserDefaults.standard.removeObject(forKey: countsKey)
+        UserDefaults.standard.removeObject(forKey: claimedKey)
+        if Thread.isMainThread {
+            MainActor.assumeIsolated {
+                DailyQuestStore.shared.resetForAccountSwitch()
+            }
+        } else {
+            Task { @MainActor in
+                DailyQuestStore.shared.resetForAccountSwitch()
+            }
+        }
+        notifyChange()
     }
 
     static func utcDayKey(for date: Date = Date()) -> String {

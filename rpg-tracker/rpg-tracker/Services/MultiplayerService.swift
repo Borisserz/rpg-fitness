@@ -1532,9 +1532,8 @@ class MultiplayerService: ObservableObject {
     }
     
     func leaveMatch() {
-        // Don't cancel if a battle is in the process of starting (race condition guard)
-        guard !isBattleStarting || activeBattle == nil else {
-            // Already starting a battle — only clear searching state
+        // Don't cancel while transitioning into a match that hasn't attached `activeBattle` yet.
+        guard !(isBattleStarting && activeBattle == nil) else {
             isSearching = false
             return
         }
@@ -1550,6 +1549,8 @@ class MultiplayerService: ObservableObject {
         self.isBattleStarting = false
         self.isInTeamLobby = false
         self.matchmakingError = nil
+        self.transitionTimer?.invalidate()
+        self.transitionTimer = nil
         self.teammateFallbackTimer?.invalidate()
         self.teammateFallbackTimer = nil
         self.opponentFallbackTimer?.invalidate()
@@ -1575,6 +1576,37 @@ class MultiplayerService: ObservableObject {
         
         self.activeBattle = nil
     }
+
+    /// Tears down every Firestore listener and timer on sign-out / account switch.
+    func stopAllListenersForSignOut() {
+        incomingDuelListener?.remove()
+        incomingDuelListener = nil
+        teamInviteListener?.remove()
+        teamInviteListener = nil
+        incomingDuel = nil
+        incomingTeamInvite = nil
+        transitionTimer?.invalidate()
+        transitionTimer = nil
+        isBattleStarting = false
+        leaveMatch()
+    }
+
+    /// Builds the Firestore surrender update compliant with `firestore.rules`:
+    /// server-stamped battles allow ONLY `surrenderedBy` (Cloud Functions finalize `status: "Finished"`).
+    static func surrenderUpdatePayload(for battle: Battle, uid: String) -> [String: Any] {
+        if battle.createdByServer == true {
+            return ["surrenderedBy": uid]
+        }
+        return [
+            "status": BattleStatus.completed.rawValue,
+            "surrenderedBy": uid
+        ]
+    }
+
+    /// Clan War skirmishes settle exclusively via `recordClanWarAttack`, never `resolvePvPBattle`.
+    static func shouldSettlePvPOnSurrender(for battle: Battle) -> Bool {
+        battle.type != .clanWar
+    }
     
     func surrenderMatch() {
         guard var battle = activeBattle, battle.status == .active else { return }
@@ -1587,20 +1619,19 @@ class MultiplayerService: ObservableObject {
         }
         
         let battleId = battle.id
+        let payload = Self.surrenderUpdatePayload(for: battle, uid: myUid)
+        let shouldSettlePvP = Self.shouldSettlePvPOnSurrender(for: battle)
         stopBotCombat()
         battle.applyLocalSurrender(by: myUid)
         activeBattle = battle
         
         Task {
             do {
-                try await db.collection("battles").document(battleId).updateData([
-                    "status": BattleStatus.completed.rawValue,
-                    "surrenderedBy": myUid
-                ])
+                try await db.collection("battles").document(battleId).updateData(payload)
             } catch {
                 print("surrenderMatch Firestore update failed: \(error)")
             }
-            if !self.rewardsAwardedBattleIds.contains(battleId) {
+            if shouldSettlePvP && !self.rewardsAwardedBattleIds.contains(battleId) {
                 self.rewardsAwardedBattleIds.insert(battleId)
                 FirebaseService.shared.resolvePvPBattle(battleId: battleId)
             }

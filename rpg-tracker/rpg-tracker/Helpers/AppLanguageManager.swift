@@ -25,7 +25,7 @@ enum AppLanguageOption: String, CaseIterable, Identifiable {
         }
     }
 
-    var languageCode: String {
+    nonisolated var languageCode: String {
         switch self {
         case .system:
             return Locale.preferredLanguages.first?.hasPrefix("ru") == true ? "ru" : "en"
@@ -46,26 +46,36 @@ final class AppLanguageManager: ObservableObject {
     @Published var selectedOption: AppLanguageOption {
         didSet {
             UserDefaults.standard.set(selectedOption.rawValue, forKey: storageKey)
+            SharedWidgetStore.saveLanguageCode(selectedOption.languageCode, reloadTimelines: true)
         }
     }
 
     private init() {
         let saved = UserDefaults.standard.string(forKey: storageKey)
-        self.selectedOption = AppLanguageOption(rawValue: saved ?? "") ?? .system
+        let option = AppLanguageOption(rawValue: saved ?? "") ?? .system
+        self.selectedOption = option
+        SharedWidgetStore.saveLanguageCode(option.languageCode, reloadTimelines: false)
     }
 
     var currentLocale: Locale {
         selectedOption.locale
     }
 
-    /// Resolves localized strings inside imperative code (ViewModels/Services) respecting the active in-app language.
-    func localized(_ key: String) -> String {
-        let lang = selectedOption.languageCode
+    /// Thread-safe helper for nonisolated callers (e.g., `LocalizedError.errorDescription`).
+    nonisolated static func localizedString(_ key: String) -> String {
+        let saved = UserDefaults.standard.string(forKey: "fitrpg_app_language_option")
+        let option = AppLanguageOption(rawValue: saved ?? "") ?? .system
+        let lang = option.languageCode
         if let path = Bundle.main.path(forResource: lang, ofType: "lproj"),
            let bundle = Bundle(path: path) {
             return NSLocalizedString(key, tableName: nil, bundle: bundle, value: key, comment: "")
         }
         return NSLocalizedString(key, comment: "")
+    }
+
+    /// Resolves localized strings inside imperative code (ViewModels/Services) respecting the active in-app language.
+    func localized(_ key: String) -> String {
+        Self.localizedString(key)
     }
 
     /// Formats a localized template string using the active in-app locale.

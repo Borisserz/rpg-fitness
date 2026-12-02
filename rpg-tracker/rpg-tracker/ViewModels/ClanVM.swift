@@ -171,13 +171,18 @@ class ClanVM: ObservableObject {
     private func scheduleBotClaimIfNeeded(for clan: Clan?) {
         searchClaimTask?.cancel()
         searchClaimTask = nil
-        guard let war = clan?.activeWar, war.phase == .searching else { return }
+        guard let clan,
+              clan.leaderId == firebaseService.currentCharacter?.id,
+              let war = clan.activeWar,
+              war.phase == .searching else { return }
         let delay = max(0.5, war.phaseEndsAt.timeIntervalSinceNow + 0.5)
         searchClaimTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
             guard !Task.isCancelled else { return }
             guard let self,
-                  let current = self.userClan?.activeWar,
+                  let liveClan = self.userClan,
+                  liveClan.leaderId == self.firebaseService.currentCharacter?.id,
+                  let current = liveClan.activeWar,
                   current.phase == .searching else { return }
             self.claimBotOpponentNow()
         }

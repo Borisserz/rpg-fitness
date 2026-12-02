@@ -36,6 +36,7 @@ public struct WidgetHeroSnapshot: Codable, Sendable {
 public enum SharedWidgetStore {
     public static let appGroupIdentifier = "group.com.borisdev.rpg-tracker"
     private static let snapshotKey = "fitrpg_widget_hero_snapshot_v1"
+    private static let languageCodeKey = "fitrpg_widget_language_code_v1"
 
     private static var defaults: UserDefaults {
         UserDefaults(suiteName: appGroupIdentifier) ?? .standard
@@ -52,6 +53,17 @@ public enum SharedWidgetStore {
     public static func load() -> WidgetHeroSnapshot? {
         guard let data = defaults.data(forKey: snapshotKey) else { return nil }
         return try? JSONDecoder().decode(WidgetHeroSnapshot.self, from: data)
+    }
+
+    public static func saveLanguageCode(_ code: String, reloadTimelines: Bool = false) {
+        defaults.set(code, forKey: languageCodeKey)
+        if reloadTimelines {
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+    }
+
+    public static func loadLanguageCode() -> String? {
+        defaults.string(forKey: languageCodeKey)
     }
 
     public static func clear() {

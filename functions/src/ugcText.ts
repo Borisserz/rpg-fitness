@@ -36,10 +36,28 @@ export function normalizeUgc(input: unknown): string {
   return String(input ?? "").replace(/\s+/g, " ").trim();
 }
 
+function normalizeForProfanityCheck(text: string): string {
+  const leet: Record<string, string> = {
+    "0": "o",
+    "1": "i",
+    "3": "e",
+    "4": "a",
+    "5": "s",
+    "7": "t",
+    "@": "a",
+    "$": "s",
+  };
+  return text
+    .toLowerCase()
+    .replace(/[013457@$]/g, (ch) => leet[ch] || ch)
+    .replace(/[\s._-]+/g, "");
+}
+
 export function findBlockedTerm(text: string): string | null {
   const lower = text.toLowerCase();
+  const compact = normalizeForProfanityCheck(text);
   for (const term of BLOCKED_TERMS) {
-    if (lower.includes(term)) return term;
+    if (lower.includes(term) || compact.includes(term)) return term;
   }
   return null;
 }

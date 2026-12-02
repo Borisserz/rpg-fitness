@@ -1,4 +1,6 @@
 import SwiftUI
+import DeviceCheck
+import UserNotifications
 import FirebaseCore
 import FirebaseAuth
 import FirebaseFirestore
@@ -21,6 +23,10 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         #endif
         
         FirebaseApp.configure()
+
+        // Assign notification center delegate before didFinishLaunchingWithOptions returns
+        // so cold-launch push notification deep links are never dropped by iOS.
+        UNUserNotificationCenter.current().delegate = NotificationManager.shared
         
         #if canImport(FirebaseMessaging)
         Messaging.messaging().delegate = self
@@ -48,7 +54,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 
 final class FitRPGAppCheckProviderFactory: NSObject, AppCheckProviderFactory {
     func createProvider(with app: FirebaseApp) -> (any AppCheckProvider)? {
-        if #available(iOS 14.0, *) {
+        if DCAppAttestService.shared.isSupported {
             return AppAttestProvider(app: app)
         }
         return DeviceCheckProvider(app: app)
@@ -79,6 +85,7 @@ struct FitRPGApp: App {
     @StateObject private var languageManager = AppLanguageManager.shared
     
     @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding: Bool = false
+    @State private var pendingFriendInviteUid: String? = nil
 
     #if DEBUG
     private var previewRoute: String? {
@@ -118,6 +125,12 @@ struct FitRPGApp: App {
                 #endif
                 guard hasCompletedOnboarding, firebaseService.currentCharacter != nil else { return }
 
+                // Flush cold-launch friend invite deep link once the hero is loaded.
+                if let inviteUid = pendingFriendInviteUid {
+                    pendingFriendInviteUid = nil
+                    await firebaseService.sendFriendRequest(to: inviteUid)
+                }
+
                 // Refresh already-granted permissions silently — never auto-prompt HealthKit or Push on launch.
                 NotificationManager.shared.refreshAuthorizationAndScheduleIfGranted()
 
@@ -133,13 +146,25 @@ struct FitRPGApp: App {
                     }
                 }
             }
+            .onChange(of: networkMonitor.isConnected) { _, connected in
+                guard connected else { return }
+                Task {
+                    await RemoteConfigManager.shared.fetchCloudValues()
+                    await versionManager.checkVersion()
+                }
+            }
             .onOpenURL { url in
                 if GIDSignIn.sharedInstance.handle(url) { return }
                 if url.scheme == "rpgfitness", url.host == "friend" {
                     if let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-                       let uid = components.queryItems?.first(where: { $0.name == "uid" })?.value {
-                        Task {
-                            await firebaseService.sendFriendRequest(to: uid)
+                       let uid = components.queryItems?.first(where: { $0.name == "uid" })?.value,
+                       !uid.isEmpty {
+                        if firebaseService.currentCharacter != nil {
+                            Task {
+                                await firebaseService.sendFriendRequest(to: uid)
+                            }
+                        } else {
+                            pendingFriendInviteUid = uid
                         }
                     }
                 }

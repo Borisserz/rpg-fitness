@@ -54,21 +54,38 @@ enum UGCText {
         return lower.contains("http:") || lower.contains("https:") || lower.contains("www.") || value.contains("@")
     }
 
+    private static func compactProfanityKey(_ value: String) -> String {
+        let leetMap: [Swift.Character: Swift.Character] = [
+            "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s"
+        ]
+        var out = ""
+        out.reserveCapacity(value.count)
+        for ch in value.lowercased() {
+            if ch.isWhitespace || ch == "." || ch == "_" || ch == "-" { continue }
+            out.append(leetMap[ch] ?? ch)
+        }
+        return out
+    }
+
     private static func isBlocked(_ value: String) -> Bool {
         let lower = value.lowercased()
-        return blockedTerms.contains { lower.contains($0) }
+        let compact = compactProfanityKey(value)
+        return blockedTerms.contains { lower.contains($0) || compact.contains($0) }
     }
 }
 
-/// Reusable Guideline 1.2 UGC Safety menu (Report + Block) for Friends, Clans, Leaderboards, and World Boss.
+/// Reusable Guideline 1.2 UGC Safety menu (Report + Block) for Friends, Clans, Arena, Leaderboards, and World Boss.
 struct PlayerSafetyMenu: View {
     let targetUid: String
     let displayName: String
     var contextLabel: String = "Player"
+    var targetType: String = "player"
+    var targetClanId: String? = nil
 
     var body: some View {
         let myUid = FirebaseService.shared.currentCharacter?.id
-        if !targetUid.isEmpty && targetUid != myUid {
+        let isClanReport = targetType == "clan" && (targetClanId?.isEmpty == false)
+        if isClanReport || (!targetUid.isEmpty && targetUid != myUid) {
             Menu {
                 Button {
                     submitReport(reason: "Inappropriate \(contextLabel.lowercased()) name or content (\(displayName))")
@@ -82,14 +99,19 @@ struct PlayerSafetyMenu: View {
                     Label("Report Harassment", systemImage: "exclamationmark.bubble.fill")
                 }
 
-                Divider()
+                if !targetUid.isEmpty && targetUid != myUid {
+                    Divider()
 
-                Button(role: .destructive) {
-                    HapticManager.warning()
-                    FirebaseService.shared.blockUser(uid: targetUid)
-                    FirebaseService.shared.lastActionError = "Blocked \(displayName)."
-                } label: {
-                    Label("Block Player", systemImage: "nosign")
+                    Button(role: .destructive) {
+                        HapticManager.warning()
+                        FirebaseService.shared.blockUser(uid: targetUid)
+                        FirebaseService.shared.lastActionError = String(
+                            format: AppLanguageManager.shared.localized("Blocked %@."),
+                            displayName
+                        )
+                    } label: {
+                        Label("Block Player", systemImage: "nosign")
+                    }
                 }
             } label: {
                 Image(systemName: "ellipsis.circle")
@@ -104,12 +126,17 @@ struct PlayerSafetyMenu: View {
 
     private func submitReport(reason: String) {
         HapticManager.medium()
-        FirebaseService.shared.submitUserReport(targetUid: targetUid, reason: reason) { ok, err in
+        let reportTargetId = (targetType == "clan" ? targetClanId : nil) ?? targetUid
+        FirebaseService.shared.submitUserReport(
+            targetUid: reportTargetId,
+            reason: reason,
+            targetType: targetType
+        ) { ok, err in
             DispatchQueue.main.async {
                 if ok {
-                    FirebaseService.shared.lastActionError = "Report submitted. Thank you."
+                    FirebaseService.shared.lastActionError = err ?? AppLanguageManager.shared.localized("Report submitted. Thank you.")
                 } else {
-                    FirebaseService.shared.lastActionError = err ?? "Could not submit report."
+                    FirebaseService.shared.lastActionError = err ?? AppLanguageManager.shared.localized("Could not submit report.")
                 }
             }
         }

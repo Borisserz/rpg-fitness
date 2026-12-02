@@ -625,6 +625,11 @@ struct ReportUserSheet: View {
                 Section("Details (optional)") {
                     TextField("What happened?", text: $details, axis: .vertical)
                         .lineLimit(3...6)
+                        .onChange(of: details) { _, newValue in
+                            if newValue.count > 170 {
+                                details = String(newValue.prefix(170))
+                            }
+                        }
                 }
             }
             .navigationTitle("Report Player")
@@ -640,7 +645,7 @@ struct ReportUserSheet: View {
                         if !trimmed.isEmpty {
                             reason += ": \(trimmed)"
                         }
-                        onSubmit(reason)
+                        onSubmit(String(reason.prefix(200)))
                         dismiss()
                     }
                 }

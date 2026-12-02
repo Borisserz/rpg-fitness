@@ -1202,8 +1202,12 @@ private struct HomeHealthSyncStrip: View {
                 let res = try await healthService.syncHealthData(since: char.lastHealthSyncDate)
                 let confirmed = await FirebaseService.shared.handleHealthSync(result: res)
                 await MainActor.run {
-                    recentResult = confirmed
-                    HapticManager.success()
+                    if confirmed.didFailServerSync {
+                        HapticManager.warning()
+                    } else {
+                        recentResult = confirmed
+                        HapticManager.success()
+                    }
                 }
             } catch {
                 HapticManager.warning()

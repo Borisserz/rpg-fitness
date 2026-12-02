@@ -66,8 +66,13 @@ class NotificationManager: NSObject, ObservableObject, UNUserNotificationCenterD
                 return
             }
             
+            let blocked = BlockedUsersStore.blockedUIDs
             self.inAppNotifications = snapshot.documents.compactMap { doc -> InAppNotification? in
-                try? doc.data(as: InAppNotification.self)
+                guard let note = try? doc.data(as: InAppNotification.self) else { return nil }
+                if let senderUid = note.actionData?["senderUid"], blocked.contains(senderUid) {
+                    return nil
+                }
+                return note
             }
             self.syncBadgeCount()
             
@@ -77,6 +82,9 @@ class NotificationManager: NSObject, ObservableObject, UNUserNotificationCenterD
             }
             for change in snapshot.documentChanges where change.type == .added {
                 if let note = try? change.document.data(as: InAppNotification.self), !note.isRead {
+                    if let senderUid = note.actionData?["senderUid"], blocked.contains(senderUid) {
+                        continue
+                    }
                     self.presentLocalInviteBanner(for: note)
                 }
             }
@@ -134,25 +142,39 @@ class NotificationManager: NSObject, ObservableObject, UNUserNotificationCenterD
     
     func stopListening() {
         listenerRegistration?.remove()
+        listenerRegistration = nil
         notificationsWarm = false
         inAppNotifications = []
     }
+
+    func clearAllLocalNotificationsAndBadge() {
+        let center = UNUserNotificationCenter.current()
+        center.removeAllPendingNotificationRequests()
+        center.removeAllDeliveredNotifications()
+        if #available(iOS 16.0, *) {
+            center.setBadgeCount(0) { _ in }
+        }
+    }
     
-    // Sends a notification to another user's in-app center
+    // Sends a notification to another user's in-app center using serverTimestamp (immune to client clock skew).
     static func sendInAppNotification(to targetUserId: String, title: String, message: String, type: NotificationType, actionData: [String: String]? = nil) {
-        let note = InAppNotification(
-            userId: targetUserId,
-            title: title,
-            message: message,
-            type: type,
-            isRead: false,
-            createdAt: Date(),
-            actionData: actionData
-        )
-        do {
-            try Firestore.firestore().collection("users").document(targetUserId).collection("notifications").addDocument(from: note)
-        } catch {
-            print("Error sending in-app notification: \(error)")
+        var payload: [String: Any] = [
+            "userId": targetUserId,
+            "title": title,
+            "message": message,
+            "type": type.rawValue,
+            "isRead": false,
+            "createdAt": FieldValue.serverTimestamp()
+        ]
+        if let actionData {
+            payload["actionData"] = actionData
+        }
+        Firestore.firestore().collection("users").document(targetUserId).collection("notifications").addDocument(data: payload) { error in
+            if let error {
+                #if DEBUG
+                print("Error sending in-app notification: \(error)")
+                #endif
+            }
         }
     }
     
@@ -160,10 +182,10 @@ class NotificationManager: NSObject, ObservableObject, UNUserNotificationCenterD
     
     func scheduleDailyReminder() {
         guard isAuthorized else { return }
-        
+        let loc = AppLanguageManager.shared
         let content = UNMutableNotificationContent()
-        content.title = "Heroes don't skip leg day!"
-        content.body = "Your clan needs you. Complete your daily workout to earn gold and XP!"
+        content.title = loc.localized("Heroes don't skip leg day!")
+        content.body = loc.localized("Your clan needs you. Complete your daily workout to earn gold and XP!")
         content.sound = .default
         
         // Everyday at 9:00 AM
@@ -278,8 +300,7 @@ class NotificationManager: NSObject, ObservableObject, UNUserNotificationCenterD
             } else if identifier.starts(with: "clan_war") {
                 self.pendingDeepLink = "clanwar"
             }
+            completionHandler()
         }
-        
-        completionHandler()
     }
 }

@@ -22,7 +22,9 @@ import {
 import * as fs from "node:fs";
 import * as path from "node:path";
 import {
+  buildFitRPGClassSwitchPayload,
   buildFitRPGHeroInitPayload,
+  canDeclineFriendDuelBattle,
   FITRPG_DOC_KEYS,
   fitrpgAuthDeleteSafe,
   fitrpgCleanupFieldNames,
@@ -167,16 +169,100 @@ assert(!moderationAfterReport(0).hideProfile, "first report stays visible");
 assert(
   fitrpgAuthDeleteSafe(
     ["id", "username", "selectedClass", "pvpResolveCount", "pvpResolveWindowStart"],
-    ["notifications", "blocked"],
+    ["notifications", "fitrpg_blocked"],
     "Swordsman",
     false
   ),
-  "solo FitRPG hero after PvP match must still be authDeleteSafe"
+  "solo FitRPG hero after PvP match with fitrpg_blocked must still be authDeleteSafe"
+);
+assert(
+  !fitrpgAuthDeleteSafe(
+    ["id", "username", "selectedClass"],
+    ["blocked"],
+    "Swordsman",
+    false
+  ),
+  "shared WorkoutTracker/legacy blocked subcollection must preserve shared Firebase Auth"
 );
 assert(
   fitrpgCleanupFieldNames(true).includes("pvpResolveCount")
     && fitrpgCleanupFieldNames(true).includes("pvpResolveWindowStart"),
   "cleanup strips pvpResolveCount and pvpResolveWindowStart"
+);
+
+// Phase 0 P0-2: Existing hero with ownedEquipmentIds/fitrpgHeroInitializedAt cannot re-init for free 100 gold
+assert(
+  !buildFitRPGHeroInitPayload("u1", "NovaKnight", "Archer", {
+    ownedEquipmentIds: ["w_arch_1"],
+  }).ok,
+  "existing hero missing selectedClass but having ownedEquipmentIds must not re-init"
+);
+
+// Phase 0 P0-2: Leader cannot self-demote via setClanRole
+assert(
+  !setClanRole(clan, "lead", "lead", "Member").ok,
+  "clan leader must not be able to demote themselves"
+);
+assert(
+  !setClanRole(clan, "lead", "lead", "Officer").ok,
+  "clan leader must not be able to self-demote to Officer"
+);
+
+// Phase 0 P1: Profanity filter catches separator and leetspeak bypasses without false positives
+assert(findBlockedTerm("f.u.c.k") !== null, "dot-separated slur caught");
+assert(findBlockedTerm("f_u_c_k") !== null, "underscore-separated slur caught");
+assert(findBlockedTerm("sh1t") !== null, "leetspeak sh1t caught");
+assert(findBlockedTerm("n1gger") !== null, "leetspeak n1gger caught");
+assert(findBlockedTerm("ShadowKnight") === null, "normal hero name allowed");
+assert(findBlockedTerm("Iron_Titan") === null, "normal underscore name allowed");
+
+// Phase 0 P0-2: Atomic class switch swaps incompatible weapon/armor cleanly
+{
+  const switched = buildFitRPGClassSwitchPayload("Mage", {
+    selectedClass: "Swordsman",
+    equippedWeaponId: "wpn_myt_1",
+    equippedArmorId: "arm_myt_2",
+    ownedEquipmentIds: ["w_mage_1", "a_mage_1", "wpn_myt_1", "arm_myt_2"],
+    classTrophies: { Swordsman: 420, Mage: 120 },
+    progressions: { Swordsman: { level: 5, xp: 40, totalReps: 100, storyStage: 3 } },
+  });
+  assert(switched.ok, "valid class switch succeeds");
+  if (switched.ok) {
+    assert(switched.selectedClass === "Mage", "switches to Mage");
+    assert(switched.equippedWeaponId === "w_mage_1", "swaps incompatible Swordsman weapon to Mage starter");
+    assert(switched.equippedArmorId === "a_mage_1", "swaps incompatible Swordsman armor to Mage starter");
+    assert(switched.pvpTrophies === 120, "switches pvpTrophies to Mage classTrophies");
+    assert(switched.progressions.Mage.level === 1, "initializes Mage progression");
+    assert(switched.progressions.Swordsman.level === 5, "preserves Swordsman progression");
+  }
+  assert(!buildFitRPGClassSwitchPayload("Paladin", { selectedClass: "Swordsman" }).ok, "invalid class rejected");
+  assert(!buildFitRPGClassSwitchPayload("Mage", {}).ok, "non-hero cannot switch class");
+}
+
+// Phase 0 P0-4: declineFriendDuel must NEVER close active server-stamped PvP battles
+assert(
+  canDeclineFriendDuelBattle(
+    { status: "waitingForFriend" },
+    { status: "Searching...", createdByServer: false },
+    true
+  ),
+  "pending unstarted friend duel battle can be closed"
+);
+assert(
+  !canDeclineFriendDuelBattle(
+    { status: "waitingForFriend" },
+    { status: "Active Combat", createdByServer: true },
+    true
+  ),
+  "active server-stamped ranked PvP battle must NEVER be closed by declineFriendDuel"
+);
+assert(
+  !canDeclineFriendDuelBattle(
+    { status: "searching" },
+    { status: "Searching...", createdByServer: false },
+    true
+  ),
+  "non-waitingForFriend ticket must not close battle"
 );
 
 // P0-1 parity guard: EVERY key in firestore.rules fitrpgProtectedKeys() MUST exist in FITRPG_DOC_KEYS

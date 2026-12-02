@@ -23,8 +23,10 @@ final class VersionManager: ObservableObject {
         let force = rc.forceUpdateRequired
 
         let currentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
+        #if DEBUG
         print("📱 App Version: \(currentVersion)")
         print("☁️ Min: \(minVersion), Latest: \(latestVersion), force=\(force)")
+        #endif
 
         #if DEBUG
         // Allow local debugging even if RC force flag is on; still honor version gates when set.

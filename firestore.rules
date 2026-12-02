@@ -20,11 +20,16 @@ rules_version = '2';
 //       creatorUid == auth.uid, bounded exercises list (1..100). Update server-only.
 //   - reports/{reportId}:
 //       Shared by WorkoutTracker (id == "{workoutId}_{uid}", approved workout,
-//       serverTimestamp createdAt, strict allowlist) and FitRPG (app == "fitrpg",
-//       id == "fitrpg_{targetUid}_{uid}", targetUid != auth.uid,
-//       serverTimestamp createdAt, strict allowlist).
+//       serverTimestamp createdAt, strict allowlist) and legacy FitRPG (non-anonymous
+//       auth required, app == "fitrpg", id == "fitrpg_{targetUid}_{uid}",
+//       targetUid != auth.uid, serverTimestamp createdAt, strict allowlist).
+//   - fitrpg_reports/{reportId}:
+//       FitRPG UGC reports; server-only (written exclusively via submitFitRPGReport CF).
 //   - users/{userId}/blocked/{blockedUid}:
-//       Shared by WorkoutTracker & FitRPG; owner-only, cannot block self,
+//       WorkoutTracker & legacy FitRPG UGC block list; owner-only, cannot block self,
+//       strict allowlist ["blockedAt"] with serverTimestamp.
+//   - users/{userId}/fitrpg_blocked/{blockedUid}:
+//       FitRPG-isolated UGC block list; owner-only, cannot block self,
 //       strict allowlist ["blockedAt"] with serverTimestamp.
 //
 // FoodTracker:
@@ -35,21 +40,24 @@ rules_version = '2';
 //
 // RPG Fitness (FitRPG) & Stepper:
 //   - users/{userId}:
-//       Shared user doc (<= 140 keys). Owner read + registered non-anonymous read (FitRPG
-//       friend discovery / duels). FitRPG hero creation is server-authoritative
-//       via `createFitRPGHero` (Admin SDK); client create is restricted to
-//       sibling-app fields only (no gold, energy, or fitrpgProtectedKeys).
-//       Updates cannot introduce or increase gold/energy, cannot touch any
-//       protected keys, validate stats rep counts when modified, and enforce
-//       username shape whenever selectedClass is a FitRPG class and username
-//       or selectedClass is modified. Delete is CF-only.
+//       Shared user doc (<= 140 keys). Owner-only read (FitRPG public profile
+//       lookups use getPublicProfiles / searchPlayers / getLeaderboards CFs;
+//       zero cross-app PII/fcmToken exposure). FitRPG hero creation is
+//       server-authoritative via `createFitRPGHero` (Admin SDK); client create
+//       is restricted to sibling-app fields only (no gold, energy, selectedClass,
+//       or fitrpgProtectedKeys). Updates cannot introduce or increase gold/energy,
+//       cannot touch any protected keys, lock selectedClass (switchFitRPGClass CF
+//       only; non-FitRPG docs cannot introduce selectedClass), validate stats rep
+//       counts when modified, and enforce Unicode-safe username shape when
+//       username or usernameLower is modified. Delete is CF-only.
 //   - users/{userId}/notifications/{notifId}:
 //       Owner read/update(isRead)/delete; any signed-in user may create a
 //       strictly validated unread notification with createdAt within ±5m of
 //       request.time (cross-user restricted to DUEL/CLAN or friendRequest SYSTEM).
 //   - users/{userId}/{subcollection}/{document=**}:
 //       Owner-only for other subcollections (e.g. Stepper workouts), excluding
-//       `blocked` and `notifications` so their validators are never bypassed.
+//       `blocked`, `fitrpg_blocked`, and `notifications` so their validators
+//       are never bypassed.
 //   - clans/{clanId}:
 //       Signed-in read; all create/update/delete mutations are Cloud Functions
 //       only (Admin SDK).
@@ -57,14 +65,15 @@ rules_version = '2';
 //       Signed-in read; Cloud Functions (Admin SDK) write only.
 //   - battles/{battleId}:
 //       FitRPG multiplayer battles. Server-stamped battles (`createdByServer == true`)
-//       only allow participants to update `status` (to "Finished") and/or
-//       `surrenderedBy` (once, to own uid). Legacy unstamped battles allow
-//       participant updates while keeping rewardsSettled/winnerId/createdByServer
-//       immutable and preventing surrender overwrite. Delete is denied.
+//       only allow participants to update `surrenderedBy` (once, to own uid).
+//       Legacy unstamped battles allow participant updates while keeping
+//       rewardsSettled/winnerId/createdByServer immutable and preventing surrender
+//       overwrite. Delete is denied.
 //   - matchmaking/{ticketId}:
-//       Signed-in read; owner create (optional createdAt within ±5m of request.time)/
-//       update (uid and createdAt immutable)/delete; invited friend (`targetUid` or
-//       in `pendingInvites`) may only update `status` to a valid enum value.
+//       Signed-in read; owner create (required timestamp createdAt within ±5m of
+//       request.time)/update (uid and createdAt immutable)/delete; invited friend
+//       (`targetUid` or in `pendingInvites`) may only update `status` to a valid
+//       enum value.
 //
 // Yoga:
 //   - yoga_users/{userId}, yoga_leaderboard/{entryId}: owner-scoped.
@@ -285,7 +294,8 @@ service cloud.firestore {
       allow create: if isAuthenticated()
                     && (
                       isValidWorkoutReportCreate(request.resource.data, reportId)
-                      || isValidFitRPGReportCreate(request.resource.data, reportId)
+                      || (isNonAnonymousUser()
+                          && isValidFitRPGReportCreate(request.resource.data, reportId))
                     );
       allow read, update, delete: if false;
     }
@@ -353,36 +363,55 @@ service cloud.firestore {
         'worldBossAttackCount', 'worldBossAttackWindowStart',
         'activityRewardCount', 'activityRewardWindowStart',
         'clanRepsCount', 'clanRepsWindowStart',
-        'pendingWorldBossXp', 'fitrpgDeletedAt', 'lastActivityRewardReason'
+        'pendingWorldBossXp', 'fitrpgDeletedAt', 'lastActivityRewardReason',
+        'fitrpgHeroInitializedAt'
       ].toSet();
     }
 
-    function isFitRPGClass(cls) {
-      return cls in ['Archer', 'Mage', 'Swordsman', 'Healer'];
+    function isFitRPGClassValue(v) {
+      return v is string && v in ['Archer', 'Mage', 'Swordsman', 'Healer'];
     }
 
+    // Unicode-safe hero name validator (matches createFitRPGHero / updateFitRPGUsername
+    // without rejecting non-EN/RU Unicode letters such as José, Müller, Ukrainian і/є/ї).
     function fitrpgUsernameShapeOk(name) {
       return name is string
         && name.size() >= 2
         && name.size() <= 18
-        && name.matches('^[A-Za-zА-Яа-яЁё0-9][A-Za-zА-Яа-яЁё0-9 ._-]{1,17}$');
+        && !name.matches('(?is).*(https?:|www\\.|@).*')
+        && !name.matches('(?s).*[\\r\\n\\t].*');
     }
 
-    function fitrpgUsernameOnCreateOk(data) {
-      return !('selectedClass' in data)
-        || !isFitRPGClass(data.selectedClass)
-        || ('username' in data && fitrpgUsernameShapeOk(data.username));
-    }
-
-    // Whenever selectedClass is a FitRPG class, modifying either username OR selectedClass
-    // requires a valid username shape (blocks toggling selectedClass to bypass shape check).
+    // Enforce username shape only when username or usernameLower is modified on a
+    // FitRPG hero (so avatar/fcmToken/stats syncs are never blocked by legacy names).
     function fitrpgUsernameOnUpdateOk() {
       let affected = request.resource.data.diff(resource.data).affectedKeys();
       return !('selectedClass' in request.resource.data)
-        || !isFitRPGClass(request.resource.data.selectedClass)
-        || (!('username' in affected) && !('selectedClass' in affected))
-        || ('username' in request.resource.data
-            && fitrpgUsernameShapeOk(request.resource.data.username));
+        || !isFitRPGClassValue(request.resource.data.selectedClass)
+        || !affected.hasAny(['username', 'usernameLower'])
+        || (
+          'username' in request.resource.data
+          && fitrpgUsernameShapeOk(request.resource.data.username)
+          && (
+            !('usernameLower' in request.resource.data)
+            || fitrpgUsernameShapeOk(request.resource.data.usernameLower)
+          )
+        );
+    }
+
+    // selectedClass is strictly server-managed via createFitRPGHero / switchFitRPGClass CFs:
+    // - Existing FitRPG hero docs must keep selectedClass unchanged (cannot switch or delete).
+    // - Non-FitRPG sibling user docs cannot introduce selectedClass from the client.
+    function fitrpgSelectedClassLocked() {
+      return (
+        'selectedClass' in resource.data
+        && isFitRPGClassValue(resource.data.selectedClass)
+      ) ? (
+        'selectedClass' in request.resource.data
+        && request.resource.data.selectedClass == resource.data.selectedClass
+      ) : (
+        !('selectedClass' in request.resource.data)
+      );
     }
 
     function isWithinFiveMinutesOfNow(ts) {
@@ -421,10 +450,10 @@ service cloud.firestore {
       return data.keys().size() <= 140
         && !('gold' in data)
         && !('energy' in data)
+        && !('selectedClass' in data)
         && !data.keys().toSet().hasAny(fitrpgProtectedKeys())
         && (!('clanId' in data) || data.clanId == null)
-        && (!('stats' in data) || fitrpgStatsMapOk(data.stats))
-        && fitrpgUsernameOnCreateOk(data);
+        && (!('stats' in data) || fitrpgStatsMapOk(data.stats));
     }
 
     // Energy never increases via client and can NEVER be introduced by client.
@@ -477,6 +506,7 @@ service cloud.firestore {
     function isValidUserUpdate() {
       return request.resource.data.keys().size() <= 140
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(fitrpgProtectedKeys())
+        && fitrpgSelectedClassLocked()
         && fitrpgEnergyNotIncreased()
         && fitrpgGoldNotIncreased()
         && fitrpgClanIdOk()
@@ -577,7 +607,9 @@ service cloud.firestore {
         && 'uid' in data
         && data.uid is string
         && data.uid == request.auth.uid
-        && (!('createdAt' in data) || isWithinFiveMinutesOfNow(data.createdAt));
+        && 'createdAt' in data
+        && data.createdAt is timestamp
+        && isWithinFiveMinutesOfNow(data.createdAt);
     }
 
     function isValidMatchmakingUpdate() {
@@ -608,17 +640,18 @@ service cloud.firestore {
 
     // Users Collection (and all its subcollections like notifications)
     match /users/{userId} {
-      // Owner can always read their own doc, including anonymous sibling-app users.
-      // Other anonymous users cannot enumerate profiles. Registered users can still
-      // read profiles because FitRPG friend discovery and duels load users/{uid}.
-      allow read: if isUser(userId) || isNonAnonymousUser();
+      // Strictly owner-only read (including anonymous sibling-app users).
+      // FitRPG public profile lookups use getPublicProfiles / searchPlayers / getLeaderboards
+      // Cloud Functions so zero cross-app PII or fcmToken data is exposed to other clients.
+      allow read: if isUser(userId);
 
       // Create user doc for sibling apps only (FitRPG hero creation uses createFitRPGHero CF).
       allow create: if isUser(userId)
                     && isValidUserCreate(request.resource.data);
 
       // Owner may update profile / sibling-app fields — cannot introduce/increase gold or
-      // energy, cannot touch protected keys, and must satisfy FitRPG username shape rules.
+      // energy, cannot touch protected keys, cannot mutate/delete/bootstrap selectedClass,
+      // and must satisfy Unicode-safe FitRPG username shape rules when changing username.
       allow update: if isUser(userId)
                     && isValidUserUpdate();
 
@@ -634,18 +667,26 @@ service cloud.firestore {
         allow create: if isSignedIn() && isValidNotificationCreate(request.resource.data, userId);
       }
 
-      // FitRPG & WorkoutTracker UGC block list — owner only; cannot block self; serverTimestamp required.
+      // WorkoutTracker & legacy FitRPG UGC block list — owner only; cannot block self; serverTimestamp required.
       match /blocked/{blockedUid} {
         allow read, delete: if isUser(userId);
         allow create, update: if isUser(userId)
                               && isValidBlockedEntry(request.resource.data, userId, blockedUid);
       }
 
+      // FitRPG-isolated UGC block list — owner only; cannot block self; serverTimestamp required.
+      match /fitrpg_blocked/{blockedUid} {
+        allow read, delete: if isUser(userId);
+        allow create, update: if isUser(userId)
+                              && isValidBlockedEntry(request.resource.data, userId, blockedUid);
+      }
+
       // All other subcollections: owner only (Stepper workouts, etc.).
-      // Explicitly exclude `blocked` and `notifications` so wildcard cannot bypass their validators.
+      // Explicitly exclude `blocked`, `fitrpg_blocked`, and `notifications` so wildcard cannot bypass their validators.
       match /{subcollection}/{document=**} {
         allow read, write: if isUser(userId)
                            && subcollection != 'blocked'
+                           && subcollection != 'fitrpg_blocked'
                            && subcollection != 'notifications';
       }
     }
@@ -665,7 +706,7 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Battles — participants only; server-stamped battles allow only status/surrenderedBy;
+    // Battles — participants only; server-stamped battles allow only surrenderedBy;
     // winnerId/rewardsSettled/participantUids/createdByServer immutable; surrender cannot be overwritten.
     match /battles/{battleId} {
       allow read: if isSignedIn();
@@ -676,7 +717,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Matchmaking — owner create/update/delete (uid immutable); invited friend may only update status
+    // Matchmaking — owner create/update/delete (uid and createdAt immutable); invited friend may only update status
     match /matchmaking/{ticketId} {
       allow read: if isSignedIn();
       allow create: if isSignedIn()
@@ -687,7 +728,11 @@ service cloud.firestore {
                     && resource.data.uid == request.auth.uid;
     }
 
-    // FitRPG UGC reports are merged into the shared /reports rule above (Workout + FitRPG).
+    // FitRPG UGC reports — written exclusively via submitFitRPGReport Cloud Function (Admin SDK).
+    // Legacy FitRPG reports in shared /reports are also gated by isNonAnonymousUser() above.
+    match /fitrpg_reports/{reportId} {
+      allow read, write: if false;
+    }
 
     // =====================================================
     // YOGA (client collections; CF yogaDeleteUserData uses Admin SDK)

@@ -88,7 +88,6 @@ class ClassSelectionVM: ObservableObject {
                         clanId: nil,
                         avatarName: self.selectedClass.defaultAvatarName
                     )
-                    FirebaseService.shared.saveCharacterToDisk()
                 }
                 FirebaseService.shared.isLoadingCharacter = false
                 FirebaseService.shared.startListeningToCharacter(uid: uid)
@@ -109,7 +108,9 @@ class ClassSelectionVM: ObservableObject {
                 }
                 self.showError = true
                 completion(false)
+                #if DEBUG
                 print("Error creating character via createFitRPGHero: \(error)")
+                #endif
             }
         }
     }

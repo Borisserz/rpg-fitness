@@ -534,6 +534,7 @@ struct BossRaidCameraView: View {
 
     var body: some View {
         GeometryReader { geo in
+            let splitHeight = max(0, geo.size.height - 3)
             ZStack {
                 Color.black.ignoresSafeArea()
 
@@ -709,7 +710,7 @@ struct BossRaidCameraView: View {
                             .padding(.bottom, 12)
                         }
                     }
-                    .frame(height: geo.size.height * 0.48)
+                    .frame(height: splitHeight * 0.48)
 
                     // Hammered Gold Divider
                     Rectangle()
@@ -809,7 +810,7 @@ struct BossRaidCameraView: View {
                             )
                         }
                     }
-                    .frame(height: geo.size.height * 0.52)
+                    .frame(height: splitHeight * 0.52)
                     .clipped()
                 }
 
@@ -988,6 +989,14 @@ struct BossRaidCameraView: View {
             return
         }
 
+        // Credit completed solo Boss Raid reps to daily quests and guild reps.
+        if vm.repCount > 0 {
+            DailyQuestProgressStore.recordExercise(for: characterClass, amount: vm.repCount)
+            if FirebaseService.shared.currentCharacter?.clanId != nil {
+                FirebaseService.shared.addClanReps(vm.repCount)
+            }
+        }
+
         // Server-authoritative PvE boss settlement via resolvePvEBattle CF
         FirebaseService.shared.resolvePvEBattle(won: true, bossId: boss.id) { result in
             if result.success && result.gold > 0 {
@@ -995,6 +1004,7 @@ struct BossRaidCameraView: View {
             }
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(900))
+                AppReviewManager.shared.recordPositiveMilestone()
                 // Boss HP reached 0: show Victory with honest 0/server rewards rather than falsely showing DEFEATED on network error.
                 onComplete(BossRaidResult(
                     victory: true,
@@ -1012,6 +1022,13 @@ struct BossRaidCameraView: View {
     private func triggerDefeat() {
         let damageDealt = max(0, boss.maxHP - max(0, vm.bossCurrentHP))
         HapticManager.warning()
+
+        if !isWorldBoss && vm.repCount > 0 {
+            DailyQuestProgressStore.recordExercise(for: characterClass, amount: vm.repCount)
+            if FirebaseService.shared.currentCharacter?.clanId != nil {
+                FirebaseService.shared.addClanReps(vm.repCount)
+            }
+        }
 
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(900))
@@ -1035,6 +1052,7 @@ struct BossRaidResultScreen: View {
     let result: BossRaidResult
     let boss: RaidBoss
     let characterClass: CharacterClass
+    var isWorldBoss: Bool = false
     let onPlayAgain: () -> Void
     let onExit: () -> Void
 
@@ -1050,14 +1068,25 @@ struct BossRaidResultScreen: View {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 22) {
                     VStack(spacing: 8) {
-                        Text(LocalizedStringKey(result.victory ? "BOSS DEFEATED!" : "DEFEATED!"))
-                            .font(.system(size: 28, weight: .black, design: .monospaced))
-                            .foregroundStyle(result.victory ? Theme.kingdomGoldBright : Theme.danger)
+                        if isWorldBoss {
+                            Text(LocalizedStringKey(result.repsCompleted > 0 ? "STRIKE RECORDED!" : "RAID ENDED"))
+                                .font(.system(size: 28, weight: .black, design: .monospaced))
+                                .foregroundStyle(result.repsCompleted > 0 ? Theme.kingdomGoldBright : Theme.warning)
 
-                        Text(result.victory ? boss.name.uppercased() + " HAS FALLEN" : "YOU WERE SLAIN BY " + boss.name.uppercased())
-                            .font(.system(size: 12, design: .monospaced))
-                            .foregroundStyle(Theme.textSecondary)
-                            .multilineTextAlignment(.center)
+                            Text(LocalizedStringKey(result.repsCompleted > 0 ? "YOUR DAMAGE WAS LOGGED ON THE GLOBAL LEADERBOARD" : "COMPLETE REPS TO STRIKE THE WORLD TITAN"))
+                                .font(.system(size: 12, design: .monospaced))
+                                .foregroundStyle(Theme.textSecondary)
+                                .multilineTextAlignment(.center)
+                        } else {
+                            Text(LocalizedStringKey(result.victory ? "BOSS DEFEATED!" : "DEFEATED!"))
+                                .font(.system(size: 28, weight: .black, design: .monospaced))
+                                .foregroundStyle(result.victory ? Theme.kingdomGoldBright : Theme.danger)
+
+                            Text(result.victory ? boss.name.uppercased() + " HAS FALLEN" : "YOU WERE SLAIN BY " + boss.name.uppercased())
+                                .font(.system(size: 12, design: .monospaced))
+                                .foregroundStyle(Theme.textSecondary)
+                                .multilineTextAlignment(.center)
+                        }
                     }
                     .padding(.top, 26)
                     .opacity(appear ? 1 : 0)
@@ -1066,13 +1095,16 @@ struct BossRaidResultScreen: View {
                         .resizable()
                         .scaledToFit()
                         .frame(height: 150)
-                        .saturation(result.victory ? 0.35 : 1.0)
-                        .opacity(result.victory ? 0.7 : 1.0)
+                        .saturation(result.victory && !isWorldBoss ? 0.35 : 1.0)
+                        .opacity(result.victory && !isWorldBoss ? 0.7 : 1.0)
 
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                         ResultStatCard(title: "REPS DONE", value: "\(result.repsCompleted)", icon: "bolt.fill", color: characterClass.themeColor)
                         ResultStatCard(title: "DAMAGE DEALT", value: "\(result.damageDealt)", icon: "flame.fill", color: boss.element.color)
-                        if result.victory {
+                        if isWorldBoss {
+                            ResultStatCard(title: "REWARDS", value: AppLanguageManager.shared.localized("ON KILL"), icon: "crown.fill", color: Theme.kingdomGoldBright)
+                            ResultStatCard(title: "BOSS HP", value: "\(max(0, result.bossMaxHP - result.damageDealt))", icon: "heart.fill", color: Theme.danger)
+                        } else if result.victory {
                             ResultStatCard(title: "XP EARNED", value: "+\(result.xpEarned)", icon: "star.fill", color: Theme.success)
                             ResultStatCard(title: "GOLD EARNED", value: "+\(result.goldEarned)", icon: Theme.goldCoinIcon, color: Theme.kingdomGoldBright)
                         } else {

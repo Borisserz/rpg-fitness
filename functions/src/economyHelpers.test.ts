@@ -329,4 +329,44 @@ assert(sBreak.currentStreak === 1 && sBreak.bestStreak === 2, "missed day resets
   assert(!fromLow.ok, "rejects match when regened energy < cost");
 }
 
+// Phase 0 P0-1: Prototype keys ("toString", "constructor", "__proto__") must NEVER cause NaN energy refunds
+{
+  const tNow = 1_750_000_000_000;
+  for (const protoKey of ["toString", "constructor", "__proto__", "valueOf", "hasOwnProperty"]) {
+    const res = consumeEnergyChargeForRefund({}, protoKey, 10, tNow);
+    assert(!res.ok, `consumeEnergyChargeForRefund must reject prototype key ${protoKey}`);
+    const reg = registerEnergySpend({}, protoKey, 10, tNow);
+    assert(
+      !Object.prototype.hasOwnProperty.call(reg, protoKey),
+      `registerEnergySpend must ignore prototype key ${protoKey}`
+    );
+  }
+}
+
+// Phase 0 P0-2: computeEffectiveCombatPower must ignore class-incompatible equipped weapon/armor
+{
+  const mageBase = computeEffectiveCombatPower({
+    selectedClass: "Mage",
+    basePower: 100,
+    baseStrength: 10,
+    baseDexterity: 10,
+    baseIntelligence: 10,
+    baseVitality: 10,
+  });
+  const mageWithSwordsmanWeapon = computeEffectiveCombatPower({
+    selectedClass: "Mage",
+    basePower: 100,
+    baseStrength: 10,
+    baseDexterity: 10,
+    baseIntelligence: 10,
+    baseVitality: 10,
+    equippedWeaponId: "wpn_myt_1", // Swordsman-only mythical weapon
+    equippedArmorId: "arm_myt_2",  // Swordsman-only mythical armor
+  });
+  assert(
+    mageWithSwordsmanWeapon === mageBase,
+    `Mage wearing Swordsman gear must not get Swordsman gear power (${mageWithSwordsmanWeapon} vs ${mageBase})`
+  );
+}
+
 console.log("economyHelpers.test.ts: OK");

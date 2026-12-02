@@ -192,6 +192,22 @@ export const ENERGY_REFUND_TTL_MS = 15 * 60 * 1000;
 
 export type EnergyCharge = { amount: number; at: number };
 
+const FORBIDDEN_RECORD_KEYS = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+  "toString",
+  "valueOf",
+  "hasOwnProperty",
+]);
+
+export function isSafeChargeId(chargeId: unknown): chargeId is string {
+  return typeof chargeId === "string"
+    && chargeId.length > 0
+    && chargeId.length <= 64
+    && !FORBIDDEN_RECORD_KEYS.has(chargeId);
+}
+
 export function pruneEnergyCharges(
   charges: Record<string, EnergyCharge> | undefined | null,
   nowMs: number,
@@ -199,8 +215,9 @@ export function pruneEnergyCharges(
 ): Record<string, EnergyCharge> {
   const next: Record<string, EnergyCharge> = {};
   for (const [id, c] of Object.entries(charges || {})) {
-    if (!c || typeof c.amount !== "number" || typeof c.at !== "number") continue;
-    if (nowMs - c.at <= ttlMs && c.amount > 0) next[id] = c;
+    if (!isSafeChargeId(id)) continue;
+    if (!c || !Number.isFinite(c.amount) || !Number.isFinite(c.at)) continue;
+    if (nowMs - c.at <= ttlMs && c.amount > 0) next[id] = { amount: c.amount, at: c.at };
   }
   return next;
 }
@@ -212,7 +229,10 @@ export function registerEnergySpend(
   nowMs: number
 ): Record<string, EnergyCharge> {
   const next = pruneEnergyCharges(charges, nowMs);
-  next[chargeId] = { amount, at: nowMs };
+  if (!isSafeChargeId(chargeId) || !Number.isFinite(amount) || amount <= 0 || !Number.isFinite(nowMs)) {
+    return next;
+  }
+  next[chargeId] = { amount: Math.floor(amount), at: nowMs };
   return next;
 }
 
@@ -223,15 +243,24 @@ export function consumeEnergyChargeForRefund(
   nowMs: number,
   ttlMs: number = ENERGY_REFUND_TTL_MS
 ): { ok: true; refundAmount: number; remaining: Record<string, EnergyCharge> } | { ok: false; reason: string } {
+  if (!isSafeChargeId(chargeId)) return { ok: false, reason: "invalid_charge_id" };
   const next = pruneEnergyCharges(charges, nowMs, ttlMs);
+  if (!Object.prototype.hasOwnProperty.call(next, chargeId)) {
+    return { ok: false, reason: "no_charge" };
+  }
   const charge = next[chargeId];
-  if (!charge) return { ok: false, reason: "no_charge" };
+  if (!charge || !Number.isFinite(charge.amount) || !Number.isFinite(charge.at)) {
+    delete next[chargeId];
+    return { ok: false, reason: "no_charge" };
+  }
   if (nowMs - charge.at > ttlMs) {
     delete next[chargeId];
     return { ok: false, reason: "expired" };
   }
-  const refundAmount = Math.min(Math.max(0, Math.floor(requestedAmount)), charge.amount);
-  if (refundAmount <= 0) return { ok: false, reason: "bad_amount" };
+  const req = Math.floor(Number(requestedAmount));
+  if (!Number.isFinite(req) || req <= 0) return { ok: false, reason: "bad_amount" };
+  const refundAmount = Math.min(req, Math.floor(charge.amount));
+  if (!Number.isFinite(refundAmount) || refundAmount <= 0) return { ok: false, reason: "bad_amount" };
   delete next[chargeId];
   return { ok: true, refundAmount, remaining: next };
 }
@@ -454,21 +483,26 @@ export function computeClanBuffActivation(opts: {
 
 export function computeClanBuffMultipliers(
   activeBuffs: Record<string, unknown> | undefined | null,
-  nowMs: number
+  nowMs: number,
+  clanLevel = 0
 ): { xpMultiplier: number; goldMultiplier: number; warPowerBonus: number } {
   const isActive = (key: ClanBuffId): boolean => {
     const exp = Number(activeBuffs?.[key]);
     return Number.isFinite(exp) && exp > nowMs;
   };
+  // Passive Lv. 1+ Tavern's Blessing (+10% XP) stacks additively with active XP Surge (+20% XP)
+  const passiveXpBonus = Number(clanLevel) >= 1 ? 0.1 : 0.0;
+  const activeXpBonus = isActive("xp_surge") ? 0.2 : 0.0;
   return {
-    xpMultiplier: isActive("xp_surge") ? 1.2 : 1.0,
+    xpMultiplier: Math.round((1.0 + passiveXpBonus + activeXpBonus) * 100) / 100,
     goldMultiplier: isActive("gold_rush") ? 1.2 : 1.0,
     warPowerBonus: isActive("war_valor") ? 0.15 : 0.0,
   };
 }
 
-function itemPowerBonus(itemId: unknown): number {
+function itemPowerBonus(itemId: unknown, selectedClass?: unknown): number {
   if (typeof itemId !== "string" || !itemId) return 0;
+  if (selectedClass && !isItemAllowedForClass(itemId, selectedClass)) return 0;
   return Object.prototype.hasOwnProperty.call(SHOP_ITEM_POWERS, itemId)
     ? SHOP_ITEM_POWERS[itemId]
     : 0;
@@ -476,20 +510,22 @@ function itemPowerBonus(itemId: unknown): number {
 
 /**
  * Computes server-authoritative combat power including basePower, allocated STR/DEX/INT/VIT,
- * and equipped weapon/armor/ring/amulet bonuses so gear & stat points genuinely boost damage.
+ * and equipped weapon/armor/ring/amulet bonuses (enforcing class restrictions) so gear & stat
+ * points genuinely boost damage without cross-class gear exploits.
  */
 export function computeEffectiveCombatPower(userData: Record<string, any> | undefined | null): number {
   if (!userData) return 100;
+  const cls = userData.selectedClass;
   const basePower = Math.max(50, Math.floor(Number(userData.basePower) || 100));
   const strBonus = Math.max(0, Math.floor(Number(userData.baseStrength) || 10) - 10) * 4;
   const dexBonus = Math.max(0, Math.floor(Number(userData.baseDexterity) || 10) - 10) * 4;
   const intBonus = Math.max(0, Math.floor(Number(userData.baseIntelligence) || 10) - 10) * 4;
   const vitBonus = Math.max(0, Math.floor(Number(userData.baseVitality) || 10) - 10) * 2;
   const gearBonus =
-    itemPowerBonus(userData.equippedWeaponId) +
-    itemPowerBonus(userData.equippedArmorId) +
-    itemPowerBonus(userData.equippedRingId) +
-    itemPowerBonus(userData.equippedAmuletId);
+    itemPowerBonus(userData.equippedWeaponId, cls) +
+    itemPowerBonus(userData.equippedArmorId, cls) +
+    itemPowerBonus(userData.equippedRingId, cls) +
+    itemPowerBonus(userData.equippedAmuletId, cls);
   return Math.min(2500, basePower + strBonus + dexBonus + intBonus + vitBonus + gearBonus);
 }
 

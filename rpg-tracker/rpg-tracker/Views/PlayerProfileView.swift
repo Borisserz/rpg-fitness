@@ -766,6 +766,15 @@ struct PlayerProfileView: View {
                         .padding(12)
                         .background(Theme.tavernWoodDark.opacity(0.6))
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                        // App Version & Build footer (FoodTracker approved pattern)
+                        let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0"
+                        let appBuild = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "3"
+                        Text("FitRPG v\(appVersion) (\(appBuild))")
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(Theme.textMuted.opacity(0.75))
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(.top, 4)
                     }
                     .padding(.horizontal)
                     .padding(.bottom, 40)
@@ -895,16 +904,26 @@ struct PlayerProfileView: View {
 
     private func saveEditedUsername() {
         guard let cleanName = UGCText.heroName(usernameInput) else {
-            usernameError = "Use 2–18 letters or numbers. No links or profanity."
+            usernameError = AppLanguageManager.shared.localized("Use 2–18 letters or numbers. No links or profanity.")
             HapticManager.warning()
             return
         }
-        var updated = character
-        updated.username = cleanName
-        firebaseService.syncCharacter(updated)
+        guard cleanName != character.username else {
+            usernameError = nil
+            isEditingUsername = false
+            return
+        }
         usernameError = nil
-        isEditingUsername = false
-        HapticManager.success()
+        firebaseService.updateUsername(cleanName) { ok, err in
+            if ok {
+                usernameError = nil
+                isEditingUsername = false
+                HapticManager.success()
+            } else {
+                usernameError = err ?? AppLanguageManager.shared.localized("Could not update hero name.")
+                HapticManager.warning()
+            }
+        }
     }
 
     private func performSocialLink(_ action: @escaping () async throws -> Void) {
@@ -915,7 +934,7 @@ struct PlayerProfileView: View {
             do {
                 try await action()
                 HapticManager.success()
-                showProfileToast("Account linked securely!")
+                showProfileToast(AppLanguageManager.shared.localized("Account linked securely!"))
             } catch AuthError.accountAlreadyExists(let provider, let wasAnonymous) {
                 HapticManager.warning()
                 if wasAnonymous {
@@ -925,6 +944,7 @@ struct PlayerProfileView: View {
                     authErrorMessage = AuthError.accountAlreadyExists(provider: provider, wasAnonymous: false).localizedDescription
                 }
             } catch {
+                if SocialAuthService.isCancellationError(error) { return }
                 HapticManager.warning()
                 authErrorMessage = error.localizedDescription
             }
@@ -937,10 +957,14 @@ struct PlayerProfileView: View {
         Task {
             defer { isAuthBusy = false }
             do {
-                try await firebaseService.deleteAccountAndData()
+                let warning = try await firebaseService.deleteAccountAndData()
                 HapticManager.success()
+                if let warning, !warning.isEmpty {
+                    firebaseService.lastActionError = warning
+                }
                 dismiss()
             } catch {
+                if SocialAuthService.isCancellationError(error) { return }
                 HapticManager.warning()
                 authErrorMessage = error.localizedDescription
             }
@@ -1104,17 +1128,17 @@ private struct AccountSecuritySection: View {
                             .disabled(isBusy)
                     }
 
-                    HoldToConfirmButton(
-                        title: "Hold to Delete",
-                        holdingTitle: "DELETING...",
-                        icon: "trash.fill",
-                        accentColor: Theme.danger,
-                        textColor: Theme.danger,
-                        holdDuration: 1.0,
-                        biome: .combatObsidian,
-                        isDisabled: isBusy,
-                        onConfirm: onDeleteAccount
-                    )
+                    Button(role: .destructive, action: onDeleteAccount) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "trash.fill")
+                            Text("Delete Account")
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                        }
+                    }
+                    .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger, verticalPadding: 11, biome: .combatObsidian, withMoss: false))
+                    .accessibilityIdentifier("profile_delete_account_button")
+                    .disabled(isBusy)
                 }
             }
             .royalCard(cornerRadius: 18, padding: 16, accentColor: Theme.kingdomGold)

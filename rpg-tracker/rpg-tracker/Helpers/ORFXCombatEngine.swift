@@ -276,24 +276,26 @@ final class ORFXAssetStore {
         format.opaque = false
 
         for frame in spec.frames {
-            let cropRect = CGRect(x: frame.x, y: frame.y, width: frame.w, height: frame.h)
-            guard let cropped = cgSheet.cropping(to: cropRect) else { continue }
-            let srcW = CGFloat(cropped.width)
-            let srcH = CGFloat(cropped.height)
-            guard srcW > 0, srcH > 0 else { continue }
-            let ratio = min(1.0, maxDim / max(srcW, srcH))
-            let dstSize = CGSize(
-                width: max(1, (srcW * ratio).rounded()),
-                height: max(1, (srcH * ratio).rounded())
-            )
-            // Re-render into an independent small bitmap so the 36 MB backing sprite sheet is freed immediately.
-            let renderer = UIGraphicsImageRenderer(size: dstSize, format: format)
-            let owned = renderer.image { ctx in
-                ctx.cgContext.interpolationQuality = .none
-                UIImage(cgImage: cropped).draw(in: CGRect(origin: .zero, size: dstSize))
+            autoreleasepool {
+                let cropRect = CGRect(x: frame.x, y: frame.y, width: frame.w, height: frame.h)
+                guard let cropped = cgSheet.cropping(to: cropRect) else { return }
+                let srcW = CGFloat(cropped.width)
+                let srcH = CGFloat(cropped.height)
+                guard srcW > 0, srcH > 0 else { return }
+                let ratio = min(1.0, maxDim / max(srcW, srcH))
+                let dstSize = CGSize(
+                    width: max(1, (srcW * ratio).rounded()),
+                    height: max(1, (srcH * ratio).rounded())
+                )
+                // Re-render into an independent small bitmap so the backing sprite sheet is freed immediately.
+                let renderer = UIGraphicsImageRenderer(size: dstSize, format: format)
+                let owned = renderer.image { ctx in
+                    ctx.cgContext.interpolationQuality = .none
+                    UIImage(cgImage: cropped).draw(in: CGRect(origin: .zero, size: dstSize))
+                }
+                result.append(owned)
+                totalBytes += Int(dstSize.width) * Int(dstSize.height) * 4
             }
-            result.append(owned)
-            totalBytes += Int(dstSize.width) * Int(dstSize.height) * 4
         }
         return (result, max(1, totalBytes))
     }
@@ -398,6 +400,27 @@ final class ORFXAssetStore {
                 options: [.mixWithOthers]
             )
             try? AVAudioSession.sharedInstance().setActive(true)
+            NotificationCenter.default.addObserver(
+                forName: AVAudioSession.mediaServicesWereResetNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.didConfigureAudioSession = false
+                }
+            }
+            NotificationCenter.default.addObserver(
+                forName: AVAudioSession.interruptionNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] note in
+                guard let typeVal = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                      let type = AVAudioSession.InterruptionType(rawValue: typeVal),
+                      type == .ended else { return }
+                Task { @MainActor [weak self] in
+                    self?.didConfigureAudioSession = false
+                }
+            }
         }
 
         for route in spec.audioRoutes {

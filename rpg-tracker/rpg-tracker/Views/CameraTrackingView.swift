@@ -127,6 +127,7 @@ struct CameraTrackingView: View {
             hitOverlayTask?.cancel()
             viewModel.cameraManager.stopSession()
             BattleEngine.shared.isCombatPaused = false
+            ORFXAssetStore.shared.clearTransientCaches()
         }
         .onChange(of: viewModel.repCount) { oldVal, newVal in
             guard newVal > oldVal else { return }
@@ -153,13 +154,25 @@ struct CameraTrackingView: View {
             }
 
             let isCrit = (newVal % 5) == 0 || viewModel.activeCombo >= 1.5
-            vfxFeed.firePlayerAttack(
-                characterClass: viewModel.selectedClass,
-                isCritical: isCrit,
-                seed: newVal
-            )
+            if isInCombatSession {
+                vfxFeed.firePlayerAttack(
+                    characterClass: viewModel.selectedClass,
+                    isCritical: isCrit,
+                    seed: newVal
+                )
+            } else {
+                // Free Training has no ORFXCombatOverlay mounted — play lightweight audio cue directly.
+                ORFXAssetStore.shared.playAudio(
+                    for: ORFXEffectCode.forClass(viewModel.selectedClass, isCritical: isCrit, variation: newVal),
+                    volumeMultiplier: isCrit ? 0.85 : 0.65
+                )
+                // Auto-complete Free Training when the user reaches their chosen TrainingSelection targetReps goal.
+                if let target = viewModel.targetReps, target > 0, newVal >= target,
+                   workoutCompletionRewards == nil, !isSubmittingWorkout {
+                    finishFreeWorkout()
+                }
+            }
         }
-        .sensoryFeedback(.increase, trigger: viewModel.repCount)
         .sheet(item: $sharePayload) { payload in
             RPGShareReceiptSheet(payload: payload)
         }
@@ -272,6 +285,7 @@ struct CameraTrackingView: View {
 
     private func combatLayout(geo: GeometryProxy) -> some View {
         let battle = MultiplayerService.shared.activeBattle ?? BattleEngine.shared.activeBattle
+        let splitHeight = max(0, geo.size.height - 3)
 
         return VStack(spacing: 0) {
                 // Top Half: Boss / Opponent
@@ -420,7 +434,7 @@ struct CameraTrackingView: View {
                         Spacer()
                     }
                 }
-                .frame(height: geo.size.height * 0.44)
+                .frame(height: splitHeight * 0.44)
                 .rpgImpactShake(trigger: hitShakeTrigger)
 
                 // Hammered Gold Divider
@@ -455,7 +469,7 @@ struct CameraTrackingView: View {
                             .padding(.bottom, max(geo.safeAreaInsets.bottom + 10, 18))
                     }
                 }
-                .frame(height: geo.size.height * 0.56)
+                .frame(height: splitHeight * 0.56)
                 .clipped()
             }
     }
@@ -796,6 +810,7 @@ struct CameraTrackingView: View {
             exerciseClass: viewModel.selectedClass
         ) { xp, gold, _ in
             isSubmittingWorkout = false
+            AppReviewManager.shared.recordPositiveMilestone()
             withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
                 workoutCompletionRewards = (xp: xp, gold: gold)
             }
@@ -905,13 +920,19 @@ struct SlashEffectShape: Shape {
 
 struct BossDebuffOverlay: View {
     let debuff: CharacterClass?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var isPaused: Bool {
+        reduceMotion || scenePhase != .active
+    }
 
     var body: some View {
         ZStack {
             if let debuff = debuff {
                 switch debuff {
                 case .mage:
-                    TimelineView(.animation) { timeline in
+                    TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: isPaused)) { timeline in
                         Canvas { context, size in
                             let t = timeline.date.timeIntervalSinceReferenceDate
                             for i in 0..<6 {
@@ -933,7 +954,7 @@ struct BossDebuffOverlay: View {
                     .transition(.opacity)
 
                 case .archer:
-                    TimelineView(.animation) { timeline in
+                    TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: isPaused)) { timeline in
                         Canvas { context, size in
                             let t = timeline.date.timeIntervalSinceReferenceDate
                             for i in 0..<6 {
@@ -955,7 +976,7 @@ struct BossDebuffOverlay: View {
                     .transition(.opacity)
 
                 case .healer:
-                    TimelineView(.animation) { timeline in
+                    TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: isPaused)) { timeline in
                         ZStack {
                             ForEach(0..<4, id: \.self) { i in
                                 let angle = Double(i) * (.pi / 2.0) + timeline.date.timeIntervalSinceReferenceDate * 3.0

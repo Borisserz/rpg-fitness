@@ -52,7 +52,33 @@ struct WorldBossDashboardView: View {
                         } else {
                             defeatedBossView(boss: boss)
                         }
-                    } else if timedOutLoadingBoss {
+                    } else if case .empty = firebaseService.worldBossStatus {
+                        VStack(spacing: 14) {
+                            Image(systemName: "hourglass")
+                                .font(.system(size: 36))
+                                .foregroundStyle(Theme.kingdomGoldBright)
+                            Text("Awaiting Next World Titan")
+                                .font(.headline)
+                                .foregroundStyle(Theme.textPrimary)
+                            Text("The realm is between global raid cycles. A new World Boss spawns shortly.")
+                                .font(.caption)
+                                .foregroundStyle(Theme.textSecondary)
+                                .multilineTextAlignment(.center)
+                            Button("REFRESH") {
+                                timedOutLoadingBoss = false
+                                firebaseService.retryWorldBossListener()
+                                scheduleBossLoadTimeout()
+                            }
+                            .buttonStyle(KingdomGoldButtonStyle(verticalPadding: 11))
+                            .frame(maxWidth: 180)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .tavernCard(cornerRadius: 22, padding: 24, accentColor: Theme.kingdomGold, showMoss: true)
+                        .padding(.horizontal, 20)
+                    } else if timedOutLoadingBoss || {
+                        if case .error = firebaseService.worldBossStatus { return true }
+                        return false
+                    }() {
                         VStack(spacing: 14) {
                             Image(systemName: "wifi.exclamationmark")
                                 .font(.system(size: 36))

@@ -94,6 +94,12 @@ export function stripUserForPublic(data: Record<string, any> | undefined | null)
     if (key in data) out[key] = data[key];
   }
   if (data.id) out.id = data.id;
+  const lastActiveMs = typeof data.lastActive?.toMillis === "function"
+    ? data.lastActive.toMillis()
+    : (typeof data.lastActive === "number" && Number.isFinite(data.lastActive) ? data.lastActive : null);
+  if (lastActiveMs && lastActiveMs > 0) {
+    out.lastActiveMs = lastActiveMs;
+  }
   return out;
 }
 

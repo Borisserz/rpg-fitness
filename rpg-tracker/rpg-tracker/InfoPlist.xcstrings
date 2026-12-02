@@ -1,0 +1,57 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSCameraUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FitRPG uses the camera to count reps from your pose. Video stays on this device and is not saved or uploaded."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FitRPG использует камеру для подсчёта повторений по позе тела. Видео обрабатывается локально на устройстве и никуда не сохраняется и не отправляется."
+          }
+        }
+      }
+    },
+    "NSHealthShareUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FitRPG reads your steps, active energy, and workouts (with your permission) to award XP, gold, and in-game power. We do not write data to Apple Health."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FitRPG с вашего разрешения читает шаги, активные калории и тренировки из Apple Health, чтобы начислять опыт, золото и силу героя. Приложение не записывает данные в Apple Health."
+          }
+        }
+      }
+    },
+    "NSPhotoLibraryAddUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FitRPG saves your workout receipt cards to your Photo Library when you choose Save Image."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FitRPG сохраняет карточки с результатами тренировок в вашу Фотоплёнку, только когда вы нажимаете «Сохранить изображение»."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

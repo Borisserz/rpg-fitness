@@ -219,6 +219,12 @@ final class CameraManager: ObservableObject {
                 if !sessionRef.isRunning {
                     sessionRef.startRunning()
                 }
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    if self.rotationCoordinator == nil, self.activeDevice != nil {
+                        self.setupRotationCoordinator()
+                    }
+                }
                 return
             }
 
@@ -262,6 +268,8 @@ final class CameraManager: ObservableObject {
     func stopSession() {
         let sessionRef = session
         let outputRef = videoOutput
+        if !joints.isEmpty { joints = [:] }
+        if !jointConfidences.isEmpty { jointConfidences = [:] }
         sessionQueue.async {
             outputRef.setSampleBufferDelegate(nil, queue: nil)
             if sessionRef.isRunning {

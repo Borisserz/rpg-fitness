@@ -14,6 +14,8 @@ import json, pathlib, sys
 
 rules = pathlib.Path("firestore.rules").read_text()
 required_rule_markers = [
+    "match /users/",
+    "match /reports/",
     "match /shared_workouts/",
     "match /premium_recipes/",
     "match /yoga_users/",
@@ -21,8 +23,12 @@ required_rule_markers = [
     "match /garments/",
     "match /autora_listings/",
     "match /autora_messages/",
+    "match /autora_chats/",
     "match /clans/",
     "match /battles/",
+    "match /world_bosses/",
+    "match /matchmaking/",
+    "match /fitrpg_reports/",
 ]
 missing_rules = [m for m in required_rule_markers if m not in rules]
 if missing_rules:
@@ -93,6 +99,9 @@ exports = [
     "moderateFitRPGProfile",
     "moderateFitRPGClan",
     "createFitRPGHero",
+    "switchFitRPGClass",
+    "updateFitRPGUsername",
+    "submitFitRPGReport",
     "cleanupFitRPGAccount",
     "getLeaderboards",
     "getPublicProfiles",

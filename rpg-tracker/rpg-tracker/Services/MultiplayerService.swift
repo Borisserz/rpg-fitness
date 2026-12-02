@@ -87,6 +87,10 @@ class MultiplayerService: ObservableObject {
     private var isBattleStarting: Bool = false
     /// Prevents duplicate XP/gold grants when battle snapshots keep firing after completion.
     private var rewardsAwardedBattleIds = Set<String>()
+    /// Local monotonic start timestamp per battleId so device clock skew never truncates or freezes PvP timers.
+    private var battleLocalStartAt: [String: Date] = [:]
+    /// True while a 3v3 invite guest is waiting for the host to launch the match.
+    @Published var isWaitingForTeamHost: Bool = false
     
     private init() {}
     
@@ -225,7 +229,7 @@ class MultiplayerService: ObservableObject {
         do {
             try db.collection("battles").document(battleId).setData(from: lobbyBattle)
             
-            var ticketData = (try? Firestore.Encoder().encode(ticket) as? [String: Any]) ?? [:]
+            var ticketData: [String: Any] = (try? Firestore.Encoder().encode(ticket)) ?? [:]
             ticketData["battleId"] = battleId
             let docRef = db.collection("matchmaking").addDocument(data: ticketData)
             
@@ -252,28 +256,49 @@ class MultiplayerService: ObservableObject {
         }
     }
     
-    /// Sends an invite to a specific friend from the open team lobby.
+    /// Sends an invite to a specific friend from the open team lobby via server `inviteToTeam3v3` CF.
     func sendTeamInvite(uid: String, friendName: String? = nil) {
         guard let ticketId = currentTicketId, let char = FirebaseService.shared.currentCharacter else { return }
+        guard !BlockedUsersStore.isBlocked(uid) else { return }
 
-        // Find first bot slot and replace with invited
-        if let idx = teamLobbySlots.firstIndex(where: { if case .bot = $0.state { return true } else { return false } }) {
-            teamLobbySlots[idx] = TeamSlot(id: uid, state: .invited(uid: uid, name: friendName ?? "Inviting..."))
+        // Enforce 3-slot cap locally before calling CF
+        guard let idx = teamLobbySlots.firstIndex(where: { if case .bot = $0.state { return true } else { return false } }) else {
+            return
         }
-        
-        // Update ticket in Firestore
-        db.collection("matchmaking").document(ticketId).updateData([
-            "pendingInvites": FieldValue.arrayUnion([uid])
-        ])
-        
-        // Send notification
-        NotificationManager.sendInAppNotification(
-            to: uid,
-            title: "3v3 Team Invite! ⚔️",
-            message: "\(char.username) wants you on their 3v3 team! Tap to join.",
-            type: .duel,
-            actionData: ["type": "teamInvite", "ticketId": ticketId]
-        )
+        let previousSlot = teamLobbySlots[idx]
+        teamLobbySlots[idx] = TeamSlot(id: uid, state: .invited(uid: uid, name: friendName ?? "Inviting..."))
+
+        Task {
+            do {
+                let res = try await Functions.functions().httpsCallable("inviteToTeam3v3").call([
+                    "ticketId": ticketId,
+                    "targetUid": uid
+                ])
+                let ok = (res.data as? [String: Any])?["success"] as? Bool ?? false
+                if !ok {
+                    await MainActor.run {
+                        if idx < self.teamLobbySlots.count, self.teamLobbySlots[idx].id == uid {
+                            self.teamLobbySlots[idx] = previousSlot
+                        }
+                    }
+                    return
+                }
+                // Send in-app notification with senderUid so blocked-user filter can hide it.
+                NotificationManager.sendInAppNotification(
+                    to: uid,
+                    title: "3v3 Team Invite! ⚔️",
+                    message: "\(char.username) wants you on their 3v3 team! Tap to join.",
+                    type: .duel,
+                    actionData: ["type": "teamInvite", "ticketId": ticketId, "senderUid": char.id]
+                )
+            } catch {
+                await MainActor.run {
+                    if idx < self.teamLobbySlots.count, self.teamLobbySlots[idx].id == uid {
+                        self.teamLobbySlots[idx] = previousSlot
+                    }
+                }
+            }
+        }
     }
     
     private func listenToTeamLobby(docRef: DocumentReference, battleId: String, hostPlayer: BattlePlayer) {
@@ -287,7 +312,7 @@ class MultiplayerService: ObservableObject {
                 let joinedIds = Set(battle.localTeam.map { $0.id })
                 self.teamLobbySlots = self.teamLobbySlots.map { slot in
                     var updated = slot
-                    if case .invited(let uid, let name) = slot.state, joinedIds.contains(uid) {
+                    if case .invited(let uid, _) = slot.state, joinedIds.contains(uid) {
                         if let player = battle.localTeam.first(where: { $0.id == uid }) {
                             updated.state = .joined(uid: uid, name: player.name, cls: player.characterClass)
                         }
@@ -325,7 +350,8 @@ class MultiplayerService: ObservableObject {
                   let battle = try? battleDoc.data(as: Battle.self) else { return }
 
             // Sync human teammates from the battle doc into the matchmaking ticket before bot fill.
-            if let teamData = try? Firestore.Encoder().encode(battle.localTeam) {
+            let teamData = battle.localTeam.compactMap { try? Firestore.Encoder().encode($0) }
+            if !teamData.isEmpty {
                 try? await db.collection("matchmaking").document(ticketId).updateData([
                     "team": teamData
                 ])
@@ -339,9 +365,12 @@ class MultiplayerService: ObservableObject {
             if let ticketDoc = try? await db.collection("matchmaking").document(ticketId).getDocument(),
                let ticket = try? ticketDoc.data(as: MatchmakingTicket.self),
                let team = ticket.team {
-                try? await db.collection("battles").document(battleId).updateData([
-                    "localTeam": try Firestore.Encoder().encode(team)
-                ])
+                let encodedTeam = team.compactMap { try? Firestore.Encoder().encode($0) }
+                if !encodedTeam.isEmpty {
+                    try? await db.collection("battles").document(battleId).updateData([
+                        "localTeam": encodedTeam
+                    ])
+                }
             }
 
             let docRef = db.collection("matchmaking").document(ticketId)
@@ -384,25 +413,34 @@ class MultiplayerService: ObservableObject {
                 ])
                 guard let data = result.data as? [String: Any],
                       data["success"] as? Bool == true,
-                      let battleId = (data["battleId"] as? String) ?? ticket.battleId else {
+                      ((data["battleId"] as? String) ?? ticket.battleId) != nil else {
                     await MainActor.run {
                         self.matchmakingError = "Could not join team. The invite may have expired."
                     }
                     return
                 }
                 
-                // Listen for battle to become active (host will trigger startTeamBattle)
+                // Listen on the host's matchmaking ticket so if the host matches against another
+                // 3v3 lobby (switching to `opponentTicket.battleId`), guests follow the authoritative battleId.
+                await MainActor.run {
+                    self.isWaitingForTeamHost = true
+                    self.isSearching = true
+                    self.currentSearchType = .team3v3
+                }
                 self.matchmakingListener?.remove()
-                self.matchmakingListener = db.collection("battles").document(battleId)
+                self.matchmakingListener = db.collection("matchmaking").document(ticketId)
                     .addSnapshotListener { [weak self] snapshot, _ in
                         guard let self = self, let snap = snapshot, snap.exists else { return }
-                        guard let battle = try? snap.data(as: Battle.self) else { return }
-                        guard battle.status == .active, !battle.opponentTeam.isEmpty else { return }
-                        
+                        guard let updatedTicket = try? snap.data(as: MatchmakingTicket.self) else { return }
+                        guard updatedTicket.status == .matched,
+                              let matchedBattleId = updatedTicket.battleId,
+                              !matchedBattleId.isEmpty else { return }
+
                         self.matchmakingListener?.remove()
+                        self.isWaitingForTeamHost = false
                         self.isSearching = false
-                        
-                        self.startFriendBattleCountdown(battle: battle)
+                        self.isBattleStarting = true
+                        self.listenToBattle(battleId: matchedBattleId)
                     }
                 
                 // Host may linger in lobby then wait ~20s for opponent bot fallback — keep listening.
@@ -410,6 +448,7 @@ class MultiplayerService: ObservableObject {
                     guard let self = self else { return }
                     guard self.activeBattle == nil, self.pendingFriendBattle == nil else { return }
                     self.matchmakingListener?.remove()
+                    self.isWaitingForTeamHost = false
                     self.isSearching = false
                 }
             } catch {
@@ -490,7 +529,7 @@ class MultiplayerService: ObservableObject {
             try db.collection("battles").document(battleId).setData(from: duelPlaceholder)
             
             // Write matchmaking ticket so acceptor can find it
-            var ticketData = (try? Firestore.Encoder().encode(ticket) as? [String: Any]) ?? [:]
+            var ticketData: [String: Any] = (try? Firestore.Encoder().encode(ticket)) ?? [:]
             ticketData["battleId"] = battleId
             let docRef = db.collection("matchmaking").addDocument(data: ticketData)
             self.currentTicketId = docRef.documentID
@@ -638,8 +677,9 @@ class MultiplayerService: ObservableObject {
                 let functions = Functions.functions()
                 _ = try await functions.httpsCallable("declineFriendDuel").call(["ticketId": id])
             } catch {
-                // Fallback: delete ticket if CF unavailable
-                try? await db.collection("matchmaking").document(id).delete()
+                #if DEBUG
+                print("declineFriendDuel failed: \(error.localizedDescription)")
+                #endif
             }
         }
     }
@@ -664,20 +704,21 @@ class MultiplayerService: ObservableObject {
             return
         }
         
-        // PVP costs 10 energy — block matchmaking when insufficient
-        guard FirebaseService.shared.consumeEnergy(amount: 10) else {
-            matchmakingError = "Not enough energy (need 10)."
+        // PVP costs 10 energy — pre-check locally, then await server spend before calling matchmaking CFs
+        // so `pendingEnergyCharges` is guaranteed committed before `matchWithOpponent` runs (prevents 20-energy double spend).
+        FirebaseService.shared.applyEnergyRegenIfNeeded()
+        guard (FirebaseService.shared.currentCharacter?.energy ?? 0) >= 10 else {
+            matchmakingError = AppLanguageManager.shared.localized("Not enough energy (need 10).")
             return
         }
-        pendingMatchEnergyCharge = 10
-        
+
         self.currentSearchType = type
         isSearching = true
         matchmakingError = nil
-        
+
         var localTeam: [BattlePlayer] = []
         localTeam.append(BattlePlayer(id: char.id, name: char.username, characterClass: characterClass, health: 100 + char.level * 10, maxHealth: 100 + char.level * 10, avatarName: char.avatarName))
-        
+
         if type == .team3v3 {
             for friend in invitedFriends {
                 if localTeam.count < 3 {
@@ -685,19 +726,30 @@ class MultiplayerService: ObservableObject {
                 }
             }
         }
-        
+
         let initialStatus: MatchmakingStatus = (type == .team3v3 && localTeam.count < 3) ? .searchingTeammates : .searchingOpponent
-        
+
         Task {
+            let spent = await FirebaseService.shared.consumeEnergyAsync(amount: 10)
+            guard spent, self.isSearching else {
+                self.isSearching = false
+                if !spent {
+                    self.matchmakingError = AppLanguageManager.shared.localized("Not enough energy (need 10).")
+                }
+                return
+            }
+            self.pendingMatchEnergyCharge = 10
+
             if initialStatus == .searchingTeammates {
                 let snapshot = try? await db.collection("matchmaking")
                     .whereField("status", isEqualTo: MatchmakingStatus.searchingTeammates.rawValue)
                     .whereField("teamType", isEqualTo: type.rawValue)
                     .limit(to: 5)
                     .getDocuments()
-                
+
+                let blocked = BlockedUsersStore.blockedUIDs
                 let potentialMatches = snapshot?.documents.compactMap { try? $0.data(as: MatchmakingTicket.self) }
-                    .filter { $0.uid != char.id && ($0.team?.count ?? 1) + localTeam.count <= 3 } ?? []
+                    .filter { $0.uid != char.id && !blocked.contains($0.uid) && ($0.team?.count ?? 1) + localTeam.count <= 3 } ?? []
                 
                 if let opponentTicket = potentialMatches.first, let opponentTicketId = opponentTicket.id {
                     let success = try? await joinTeam(ticketId: opponentTicketId, guests: localTeam)
@@ -884,8 +936,9 @@ class MultiplayerService: ObservableObject {
                         guard let myCurrentTicket = try? myTicketDoc?.data(as: MatchmakingTicket.self),
                               myCurrentTicket.status == .searchingOpponent else { return }
                         
+                        let blocked = BlockedUsersStore.blockedUIDs
                         let potentialMatches = snapshot?.documents.compactMap { try? $0.data(as: MatchmakingTicket.self) }
-                            .filter { $0.uid != char.id } ?? []
+                            .filter { $0.uid != char.id && !blocked.contains($0.uid) } ?? []
                         
                         if let opponentTicket = potentialMatches.first, let opponentTicketId = opponentTicket.id {
                             // Build local team from current ticket
@@ -968,8 +1021,9 @@ class MultiplayerService: ObservableObject {
                     allyIndex += 1
                 }
                 
+                let encodedTeam = team.compactMap { try? Firestore.Encoder().encode($0) }
                 try await db.collection("matchmaking").document(ticketId).updateData([
-                    "team": try Firestore.Encoder().encode(team),
+                    "team": encodedTeam,
                     "status": MatchmakingStatus.searchingOpponent.rawValue
                 ])
                 print("Successfully filled teammates locally.")
@@ -1100,11 +1154,13 @@ class MultiplayerService: ObservableObject {
                 let existing = try await battleRef.getDocument()
                 if existing.exists {
                     // Keep participantUids unchanged (rules); only fill opponents + activate.
+                    let encodedLocal = myTeam.compactMap { try? Firestore.Encoder().encode($0) }
+                    let encodedOpp = opponentBots.compactMap { try? Firestore.Encoder().encode($0) }
                     try await battleRef.updateData([
                         "type": type.rawValue,
                         "status": BattleStatus.active.rawValue,
-                        "localTeam": try Firestore.Encoder().encode(myTeam),
-                        "opponentTeam": try Firestore.Encoder().encode(opponentBots),
+                        "localTeam": encodedLocal,
+                        "opponentTeam": encodedOpp,
                         "secondsRemaining": 60
                     ])
                 } else {
@@ -1245,7 +1301,17 @@ class MultiplayerService: ObservableObject {
                     clientBattle.localTeam = updatedBattle.opponentTeam
                 }
                 
-                let elapsed = Int(Date().timeIntervalSince(updatedBattle.createdAt))
+                // Anchor match timer to local clock on first snapshot so device clock skew against
+                // server timestamps never prematurely ends or freezes a 60s battle.
+                let now = Date()
+                if self.battleLocalStartAt[battleId] == nil {
+                    let rawDrift = now.timeIntervalSince(updatedBattle.createdAt)
+                    // Honor genuine mid-match rejoins (5s..55s), clamp out-of-range skew to 0s.
+                    let initialOffset = (rawDrift >= 3 && rawDrift <= 55) ? rawDrift : 0
+                    self.battleLocalStartAt[battleId] = now.addingTimeInterval(-initialOffset)
+                }
+                let localStart = self.battleLocalStartAt[battleId] ?? now
+                let elapsed = max(0, Int(now.timeIntervalSince(localStart)))
                 let remaining = max(0, 60 - elapsed)
                 clientBattle.secondsRemaining = remaining
                 
@@ -1317,9 +1383,10 @@ class MultiplayerService: ObservableObject {
     
     func forceEndBattleTimeout() {
         guard var clientBattle = activeBattle, clientBattle.status == .active else { return }
-        
-        let elapsed = Int(Date().timeIntervalSince(clientBattle.createdAt))
-        if elapsed < 58 { return } // Prevent accidental early triggers, allow slight margin
+
+        let localStart = battleLocalStartAt[clientBattle.id] ?? clientBattle.createdAt
+        let elapsed = Int(Date().timeIntervalSince(localStart))
+        if elapsed < 57 { return } // Prevent accidental early triggers while immune to server/device clock skew
         
         stopBotCombat()
         
@@ -1448,15 +1515,19 @@ class MultiplayerService: ObservableObject {
             return
         }
         guard botCombatTimer == nil else { return }
-        // ~2.8s cadence: meaningful HP pressure over a 60s match without melting the player instantly.
+        // Start bot attacks ONLY after the 3.6s "3-2-1-FIGHT!" pre-fight countdown finishes
+        // so players never lose HP while input is paused.
+        let scheduledBattleId = battle.id
         botCombatTimer = Timer.scheduledTimer(withTimeInterval: 2.8, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                self?.tickBotCombat()
+                guard let self, let start = self.battleLocalStartAt[scheduledBattleId],
+                      Date().timeIntervalSince(start) >= 4.0 else { return }
+                self.tickBotCombat()
             }
         }
-        // First pulse shortly after countdown so bots are not idle for 3s+.
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 1_200_000_000)
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 4_200_000_000)
+            guard let self, self.activeBattle?.id == scheduledBattleId else { return }
             self.tickBotCombat()
         }
     }
@@ -1548,7 +1619,9 @@ class MultiplayerService: ObservableObject {
         self.isSearching = false
         self.isBattleStarting = false
         self.isInTeamLobby = false
+        self.isWaitingForTeamHost = false
         self.matchmakingError = nil
+        self.battleLocalStartAt.removeAll()
         self.transitionTimer?.invalidate()
         self.transitionTimer = nil
         self.teammateFallbackTimer?.invalidate()
@@ -1619,6 +1692,7 @@ class MultiplayerService: ObservableObject {
         }
         
         let battleId = battle.id
+        let isClanWar = battle.type == .clanWar
         let payload = Self.surrenderUpdatePayload(for: battle, uid: myUid)
         let shouldSettlePvP = Self.shouldSettlePvPOnSurrender(for: battle)
         stopBotCombat()
@@ -1629,11 +1703,18 @@ class MultiplayerService: ObservableObject {
             do {
                 try await db.collection("battles").document(battleId).updateData(payload)
             } catch {
+                #if DEBUG
                 print("surrenderMatch Firestore update failed: \(error)")
+                #endif
             }
             if shouldSettlePvP && !self.rewardsAwardedBattleIds.contains(battleId) {
                 self.rewardsAwardedBattleIds.insert(battleId)
                 FirebaseService.shared.resolvePvPBattle(battleId: battleId)
+            } else if isClanWar && !self.rewardsAwardedBattleIds.contains(battleId) {
+                // Close Clan War forfeit free-retry exploit: record the surrendered war attack immediately
+                // even if the user leaves the combat view right after tapping Forfeit.
+                self.rewardsAwardedBattleIds.insert(battleId)
+                FirebaseService.shared.recordClanWarAttack(won: false, battleId: battleId)
             }
         }
     }

@@ -2,10 +2,12 @@ import Foundation
 import FirebaseAuth
 import FirebaseFirestore
 
-/// UGC block list (Guideline 1.2). Local cache + Firestore `users/{uid}/blocked/{targetUid}`.
-/// UIDs hidden from friends search/list; duel/message entry points refuse blocked peers.
+/// FitRPG-isolated UGC block list (Guideline 1.2). Local cache + Firestore `users/{uid}/fitrpg_blocked/{targetUid}`.
+/// Kept strictly separate from shared WorkoutTracker `users/{uid}/blocked` so deleting a FitRPG
+/// account never touches sibling apps, while solo FitRPG accounts remain 100% cleanly deletable.
 enum BlockedUsersStore {
     private static let keyPrefix = "fitrpg_blocked_uids"
+    private static let remoteCollection = "fitrpg_blocked"
 
     private static func storageKey(for uid: String? = Auth.auth().currentUser?.uid) -> String {
         guard let uid, !uid.isEmpty else { return keyPrefix }
@@ -46,7 +48,7 @@ enum BlockedUsersStore {
         guard !ownerUid.isEmpty else { return }
         let ref = Firestore.firestore()
             .collection("users").document(ownerUid)
-            .collection("blocked")
+            .collection(remoteCollection)
         do {
             let snap = try await ref.getDocuments()
             let remote = Set(snap.documents.map(\.documentID).filter { !$0.isEmpty && $0 != ownerUid })
@@ -62,7 +64,9 @@ enum BlockedUsersStore {
                 ], merge: true)
             }
         } catch {
+            #if DEBUG
             print("BlockedUsersStore sync failed: \(error)")
+            #endif
         }
     }
 
@@ -74,7 +78,7 @@ enum BlockedUsersStore {
         guard let owner = Auth.auth().currentUser?.uid, owner != uid else { return }
         Firestore.firestore()
             .collection("users").document(owner)
-            .collection("blocked").document(uid)
+            .collection(remoteCollection).document(uid)
             .setData(["blockedAt": FieldValue.serverTimestamp()], merge: true)
     }
 
@@ -82,7 +86,7 @@ enum BlockedUsersStore {
         guard let owner = Auth.auth().currentUser?.uid else { return }
         Firestore.firestore()
             .collection("users").document(owner)
-            .collection("blocked").document(uid)
+            .collection(remoteCollection).document(uid)
             .delete()
     }
 }

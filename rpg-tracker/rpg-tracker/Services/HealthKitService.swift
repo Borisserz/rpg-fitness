@@ -6,28 +6,38 @@ struct HealthSyncResult {
     let steps: Int
     let activeCalories: Int
     let workoutMinutes: Int
+    /// Cumulative daily totals from local startOfDay..now so daily step/calorie quests accumulate accurately across multiple syncs.
+    let dailyTotalSteps: Int
+    let dailyTotalCalories: Int
     
     let xpGained: Int
     let energyGained: Int
     let goldGained: Int
     let processedWorkoutUUIDs: [String]
+    let didFailServerSync: Bool
 
     init(
         steps: Int,
         activeCalories: Int,
         workoutMinutes: Int,
+        dailyTotalSteps: Int? = nil,
+        dailyTotalCalories: Int? = nil,
         xpGained: Int,
         energyGained: Int,
         goldGained: Int,
-        processedWorkoutUUIDs: [String] = []
+        processedWorkoutUUIDs: [String] = [],
+        didFailServerSync: Bool = false
     ) {
         self.steps = steps
         self.activeCalories = activeCalories
         self.workoutMinutes = workoutMinutes
+        self.dailyTotalSteps = dailyTotalSteps ?? steps
+        self.dailyTotalCalories = dailyTotalCalories ?? activeCalories
         self.xpGained = xpGained
         self.energyGained = energyGained
         self.goldGained = goldGained
         self.processedWorkoutUUIDs = processedWorkoutUUIDs
+        self.didFailServerSync = didFailServerSync
     }
 }
 
@@ -107,10 +117,14 @@ class HealthKitService: ObservableObject {
         
         async let steps = fetchSum(for: .stepCount, unit: .count(), start: startDate, end: endDate)
         async let calories = fetchSum(for: .activeEnergyBurned, unit: .kilocalorie(), start: startDate, end: endDate)
+        async let daySteps = fetchSum(for: .stepCount, unit: .count(), start: defaultStart, end: endDate)
+        async let dayCalories = fetchSum(for: .activeEnergyBurned, unit: .kilocalorie(), start: defaultStart, end: endDate)
         async let workoutSummary = fetchWorkoutMinutes(start: startDate, end: endDate)
         
         let totalSteps = try await steps
         let totalCalories = try await calories
+        let cumulativeDaySteps = max(totalSteps, (try? await daySteps) ?? totalSteps)
+        let cumulativeDayCalories = max(totalCalories, (try? await dayCalories) ?? totalCalories)
         let (totalMins, newWorkoutUUIDs) = try await workoutSummary
         
         // Preview capped to match server awardActivityRewards daily cap (server response is authoritative).
@@ -121,6 +135,8 @@ class HealthKitService: ObservableObject {
             steps: Int(totalSteps),
             activeCalories: Int(totalCalories),
             workoutMinutes: totalMins,
+            dailyTotalSteps: Int(cumulativeDaySteps),
+            dailyTotalCalories: Int(cumulativeDayCalories),
             xpGained: capped.xp,
             energyGained: 0,
             goldGained: capped.gold,

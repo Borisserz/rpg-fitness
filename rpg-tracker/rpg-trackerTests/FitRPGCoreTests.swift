@@ -231,7 +231,7 @@ final class FitRPGCoreTests: XCTestCase {
         XCTAssertTrue(keys.contains("id"))
         XCTAssertTrue(keys.contains("username"))
         XCTAssertTrue(keys.contains("usernameLower"))
-        XCTAssertTrue(keys.contains("selectedClass"))
+        XCTAssertFalse(keys.contains("selectedClass"), "selectedClass is server-authoritative via switchFitRPGClass CF")
         XCTAssertTrue(keys.contains("avatarName"))
         XCTAssertFalse(keys.contains("gold"))
         XCTAssertFalse(keys.contains("currentLevel"))
@@ -451,5 +451,69 @@ final class FitRPGCoreTests: XCTestCase {
         XCTAssertGreaterThan(hpLv5, hpLv1)
         XCTAssertEqual(hpLv5, 195)
         XCTAssertEqual(hpLv1, 115)
+    }
+
+    func testUGCTextBlocksSeparatorAndLeetspeakProfanityBypasses() {
+        XCTAssertNil(UGCText.heroName("f.u.c.k"))
+        XCTAssertNil(UGCText.heroName("b1tchHero"))
+        XCTAssertNil(UGCText.clanName("n1gg3r squad"))
+        XCTAssertEqual(UGCText.heroName("ShadowKnight"), "ShadowKnight")
+        XCTAssertEqual(UGCText.heroName("ВоинСвета"), "ВоинСвета")
+    }
+
+    func testSocialAuthDetectsAppleAndGoogleCancellationErrors() {
+        let appleCancel = NSError(domain: "com.apple.AuthenticationServices.AuthorizationError", code: 1001)
+        let googleCancel = NSError(domain: "com.google.GIDSignIn", code: -5)
+        let networkFail = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)
+
+        XCTAssertTrue(SocialAuthService.isCancellationError(appleCancel))
+        XCTAssertTrue(SocialAuthService.isCancellationError(googleCancel))
+        XCTAssertFalse(SocialAuthService.isCancellationError(networkFail))
+    }
+
+    func testCharacterDecodesLastActiveMsFromPublicProfile() throws {
+        let expectedMs: Double = 1_765_000_000_000
+        let json = """
+        {
+            "id": "u_online_1",
+            "username": "FrostMage",
+            "selectedClass": "Mage",
+            "lastActiveMs": \(expectedMs)
+        }
+        """.data(using: .utf8)!
+
+        let decoded = try JSONDecoder().decode(Character.self, from: json)
+        let lastActive = try XCTUnwrap(decoded.lastActive)
+        XCTAssertEqual(lastActive.timeIntervalSince1970, expectedMs / 1000.0, accuracy: 0.01)
+    }
+
+    func testHealthSyncResultTracksDailyTotalsAndFailureFlag() {
+        let res = HealthSyncResult(
+            steps: 500,
+            activeCalories: 40,
+            workoutMinutes: 10,
+            dailyTotalSteps: 6200,
+            dailyTotalCalories: 320,
+            xpGained: 0,
+            energyGained: 0,
+            goldGained: 0,
+            didFailServerSync: true
+        )
+        XCTAssertEqual(res.dailyTotalSteps, 6200)
+        XCTAssertEqual(res.dailyTotalCalories, 320)
+        XCTAssertTrue(res.didFailServerSync)
+    }
+
+    func testSharedWidgetStorePersistsLanguageCode() {
+        let previous = SharedWidgetStore.loadLanguageCode()
+        defer {
+            if let previous {
+                SharedWidgetStore.saveLanguageCode(previous, reloadTimelines: false)
+            }
+        }
+        SharedWidgetStore.saveLanguageCode("ru", reloadTimelines: false)
+        XCTAssertEqual(SharedWidgetStore.loadLanguageCode(), "ru")
+        SharedWidgetStore.saveLanguageCode("en", reloadTimelines: false)
+        XCTAssertEqual(SharedWidgetStore.loadLanguageCode(), "en")
     }
 }

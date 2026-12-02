@@ -90,6 +90,7 @@ export function setClanRole(
   | { ok: false; reason: "not_leader" | "not_target" | "bad_role" } {
   if (clan.leaderId !== leaderUid) return { ok: false, reason: "not_leader" };
   if (!["Leader", "Officer", "Member"].includes(role)) return { ok: false, reason: "bad_role" };
+  if (targetUid === leaderUid && role !== "Leader") return { ok: false, reason: "bad_role" };
   const index = clan.members.findIndex((member) => member.id === targetUid);
   if (index < 0) return { ok: false, reason: "not_target" };
   const members = clan.members.map((member) => ({ ...member }));

@@ -359,9 +359,11 @@ private final class BackgroundAssetCache: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                // Evict cached animated ASCII bitmaps without bumping clipRevision:
+                // bumping clipRevision during a memory warning forces SwiftUI to immediately
+                // re-allocate 23-27 MB of bitmaps, creating an OOM feedback loop.
                 self.asciiClipCache.removeAllObjects()
                 self.pendingClips.removeAll()
-                self.clipRevision &+= 1
             }
         }
         #endif

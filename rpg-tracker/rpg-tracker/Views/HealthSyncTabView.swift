@@ -173,9 +173,13 @@ struct HealthSyncTabView: View {
 
                 let res = try await healthService.syncHealthData(since: char.lastHealthSyncDate)
                 let confirmed = await firebaseService.handleHealthSync(result: res)
-                recentResult = confirmed
-                showRewards = true
-                HapticManager.success()
+                if confirmed.didFailServerSync {
+                    HapticManager.warning()
+                } else {
+                    recentResult = confirmed
+                    showRewards = true
+                    HapticManager.success()
+                }
             } catch {
                 HapticManager.warning()
                 showPermissionHelp = true

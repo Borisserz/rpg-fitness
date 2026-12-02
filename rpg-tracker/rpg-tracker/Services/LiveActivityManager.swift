@@ -37,7 +37,9 @@ public final class LiveActivityManager {
         }
         
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+            #if DEBUG
             print("Live Activities are not enabled.")
+            #endif
             return nil
         }
         
@@ -56,7 +58,7 @@ public final class LiveActivityManager {
         
         let activityContent = ActivityContent(
             state: initialContentState,
-            staleDate: nil,
+            staleDate: Date().addingTimeInterval(3600),
             relevanceScore: 100
         )
         
@@ -66,10 +68,14 @@ public final class LiveActivityManager {
                 content: activityContent,
                 pushType: nil
             )
+            #if DEBUG
             print("Successfully requested Live Activity: \(activeActivity?.id ?? "nil")")
+            #endif
             return activeActivity?.id
         } catch {
+            #if DEBUG
             print("Error requesting Live Activity: \(error.localizedDescription)")
+            #endif
             return nil
         }
     }
@@ -91,7 +97,7 @@ public final class LiveActivityManager {
         
         let activityContent = ActivityContent(
             state: updatedContentState,
-            staleDate: nil,
+            staleDate: Date().addingTimeInterval(3600),
             relevanceScore: 100
         )
         
@@ -107,11 +113,15 @@ public final class LiveActivityManager {
                 activeActivity = nil
                 let finalContent = ActivityContent(state: current.content.state, staleDate: nil)
                 await current.end(finalContent, dismissalPolicy: .immediate)
+                #if DEBUG
                 print("Live Activity ended (\(targetId)).")
+                #endif
             } else if let orphan = Activity<FitRPGLiveActivityAttributes>.activities.first(where: { $0.id == targetId }) {
                 let finalContent = ActivityContent(state: orphan.content.state, staleDate: nil)
                 await orphan.end(finalContent, dismissalPolicy: .immediate)
+                #if DEBUG
                 print("Orphaned Live Activity ended (\(targetId)).")
+                #endif
             }
             return
         }
@@ -128,8 +138,10 @@ public final class LiveActivityManager {
             let finalContent = ActivityContent(state: item.content.state, staleDate: nil)
             await item.end(finalContent, dismissalPolicy: .immediate)
         }
+        #if DEBUG
         if activity != nil || !allToEnd.isEmpty {
             print("Live Activity ended.")
         }
+        #endif
     }
 }

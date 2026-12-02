@@ -141,7 +141,11 @@ struct BattleArenaView: View {
                                     closeAction: viewModel.endMatch
                                 )
                             } else {
-                                DuelResultOverlay(winnerTitle: viewModel.winnerName, closeAction: viewModel.endMatch)
+                                DuelResultOverlay(
+                                    winnerTitle: viewModel.winnerName,
+                                    battle: viewModel.activeBattle,
+                                    closeAction: viewModel.endMatch
+                                )
                             }
                         }
                         if showStoryWinOverlay {
@@ -158,8 +162,12 @@ struct BattleArenaView: View {
                 )
             }
             
-            // Header Segment Control (Hidden during active combat/searching/story mode/setup step)
-            if viewModel.activeBattle == nil && !viewModel.isSearching && !isStoryModeActive && storySetupStep == nil {
+            // Header Segment Control (Hidden during active combat/searching/team lobby/story mode/setup step)
+            if viewModel.activeBattle == nil
+                && !viewModel.isSearching
+                && !MultiplayerService.shared.isInTeamLobby
+                && !isStoryModeActive
+                && storySetupStep == nil {
                 VStack {
                     PillSegmentPicker(
                         selection: $selectedTab,
@@ -237,11 +245,15 @@ struct BattleArenaView: View {
         .sheet(isPresented: $showMatchmakingClassPicker) {
             MatchmakingClassPickerSheet(onSelected: { chosenClass in
                 showMatchmakingClassPicker = false
-                if var char = FirebaseService.shared.currentCharacter {
-                    char.selectedClass = chosenClass
-                    FirebaseService.shared.syncCharacter(char)
+                if FirebaseService.shared.currentCharacter?.selectedClass != chosenClass {
+                    FirebaseService.shared.switchPrimaryClass(chosenClass) { ok, _ in
+                        if ok {
+                            viewModel.startQueue()
+                        }
+                    }
+                } else {
+                    viewModel.startQueue()
                 }
-                viewModel.startQueue()
             }, accentColor: viewModel.currentClass.themeColor)
         }
         .onChange(of: viewModel.showCameraTracker) { _, newValue in
@@ -870,6 +882,7 @@ struct InviteFriendsSheet: View {
 // 4. Radar matchmaking screen (with .forest background)
 struct MatchmakingQueueView: View {
     let cancelAction: () -> Void
+    @ObservedObject private var multiplayerService = MultiplayerService.shared
     @State private var pulseScale: CGFloat = 1.0
     
     var body: some View {
@@ -901,7 +914,7 @@ struct MatchmakingQueueView: View {
                         .fill(Theme.cardBackground)
                         .frame(width: 100, height: 100)
                         .overlay(
-                            Image(systemName: "person.fill.viewfinder")
+                            Image(systemName: multiplayerService.isWaitingForTeamHost ? "person.3.fill" : "person.fill.viewfinder")
                                 .font(.largeTitle)
                                 .foregroundColor(Theme.primary)
                         )
@@ -913,25 +926,28 @@ struct MatchmakingQueueView: View {
                 }
                 
                 VStack(spacing: 12) {
-                    Text("Searching for Opponents...")
+                    Text(LocalizedStringKey(multiplayerService.isWaitingForTeamHost ? "JOINED TEAM — WAITING FOR HOST..." : "Searching for Opponents..."))
                         .font(.headline)
                         .foregroundColor(Theme.textPrimary)
                         .tracking(1)
+                        .multilineTextAlignment(.center)
                     
-                    Text("Estimated wait time: ~30s")
+                    Text(LocalizedStringKey(multiplayerService.isWaitingForTeamHost ? "Your squad leader will launch the 3v3 battle shortly." : "Estimated wait time: ~30s"))
                         .font(.subheadline)
                         .foregroundColor(Theme.textSecondary)
+                        .multilineTextAlignment(.center)
                         .padding(.top, 4)
                         
-                    Text("Securing low latency server sync...")
+                    Text(LocalizedStringKey(multiplayerService.isWaitingForTeamHost ? "Stay ready with your camera positioned." : "Securing low latency server sync..."))
                         .font(.caption)
                         .foregroundColor(Theme.textMuted)
                 }
+                .padding(.horizontal, 24)
                 
                 Spacer()
                 
                 Button(action: cancelAction) {
-                    Text("CANCEL MATCHMAKING")
+                    Text(LocalizedStringKey(multiplayerService.isWaitingForTeamHost ? "LEAVE TEAM" : "CANCEL MATCHMAKING"))
                         .font(.subheadline)
                         .fontWeight(.bold)
                         .foregroundColor(Theme.danger)
@@ -1116,9 +1132,18 @@ struct CombatArenaView: View {
                             } else if battle.type == .duel1v1 || battle.type == .clanWar {
                                 if let opponent = battle.opponentTeam.first {
                                     VStack(spacing: 10) {
-                                        Text(opponent.name.uppercased())
-                                            .font(.system(size: 15, weight: .black, design: .monospaced))
-                                            .foregroundStyle(.white)
+                                        HStack(spacing: 6) {
+                                            Text(opponent.name.uppercased())
+                                                .font(.system(size: 15, weight: .black, design: .monospaced))
+                                                .foregroundStyle(.white)
+                                            if !opponent.id.hasPrefix("bot_") && !opponent.id.contains("_bot_") {
+                                                PlayerSafetyMenu(
+                                                    targetUid: opponent.id,
+                                                    displayName: opponent.name,
+                                                    contextLabel: "Player"
+                                                )
+                                            }
+                                        }
 
                                         Text(LocalizedStringKey(opponent.characterClass.rawValue.uppercased()))
                                             .font(.system(size: 11, weight: .bold, design: .monospaced))
@@ -1190,7 +1215,7 @@ struct CombatArenaView: View {
                             Spacer(minLength: 8)
                         }
                     }
-                    .frame(height: geo.size.height * 0.48)
+                    .frame(height: max(0, geo.size.height - 3) * 0.48)
 
                     // Hammered Gold Divider
                     Rectangle()
@@ -1323,7 +1348,7 @@ struct CombatArenaView: View {
                             )
                         }
                     }
-                    .frame(height: geo.size.height * 0.52)
+                    .frame(height: max(0, geo.size.height - 3) * 0.52)
                     .clipped()
                 }
                 .rpgImpactShake(trigger: shakeTrigger)
@@ -1345,69 +1370,69 @@ struct CombatArenaView: View {
             }
             .allowsHitTesting(false)
         }
-        .onChange(of: battle.combatLog.count) { _, newCount in
-            if newCount > combatLogCount {
-                combatLogCount = newCount
-                if let lastEvent = battle.combatLog.last {
-                    if lastEvent.actionType == .skill {
-                        shakeTrigger += 1
-                    }
-                    let localName = FirebaseService.shared.currentCharacter?.username
-                    let isPlayerTarget = lastEvent.targetName == localName
-                    let isCrit = (lastEvent.isCritical ?? false) || lastEvent.actionType == .skill
-                    spawnDamageNumber(amount: lastEvent.value, isCritical: isCrit, isPlayerTarget: isPlayerTarget)
+        .onChange(of: battle.combatLog.last?.id) { _, lastId in
+            guard lastId != nil else { return }
+            let newCount = battle.combatLog.count
+            combatLogCount = newCount
+            if let lastEvent = battle.combatLog.last {
+                if lastEvent.actionType == .skill {
+                    shakeTrigger += 1
+                }
+                let localName = FirebaseService.shared.currentCharacter?.username
+                let isPlayerTarget = lastEvent.targetName == localName
+                let isCrit = (lastEvent.isCritical ?? false) || lastEvent.actionType == .skill
+                spawnDamageNumber(amount: lastEvent.value, isCritical: isCrit, isPlayerTarget: isPlayerTarget)
 
-                    let actorPlayer = (battle.localTeam + battle.opponentTeam).first { $0.name == lastEvent.actorName }
-                    let isActorLocalTeam = battle.localTeam.contains { $0.name == lastEvent.actorName } || lastEvent.actorName == localName
+                let actorPlayer = (battle.localTeam + battle.opponentTeam).first { $0.name == lastEvent.actorName }
+                let isActorLocalTeam = battle.localTeam.contains { $0.name == lastEvent.actorName } || lastEvent.actorName == localName
 
-                    if battle.type == .bossRaid && actorPlayer == nil {
-                        let bossPool: [RaidBoss.BossElement] = [.fire, .ice, .shadow, .volcanic, .earth]
-                        vfxFeed.fireBossAttack(
-                            element: bossPool[newCount % bossPool.count],
-                            startUnit: UnitPoint(x: 0.5, y: 0.21),
-                            endUnit: UnitPoint(x: 0.5, y: 0.74)
-                        )
-                    } else {
-                        let cls = actorPlayer?.characterClass ?? viewModel.currentClass
-                        let startPoint: UnitPoint
-                        let endPoint: UnitPoint
-                        if battle.type == .team3v3 {
-                            if isActorLocalTeam {
-                                startPoint = lastEvent.actorName == localName
-                                    ? UnitPoint(x: 0.5, y: 0.75)
-                                    : UnitPoint(x: 0.26, y: 0.27)
-                                endPoint = UnitPoint(x: 0.74, y: 0.27)
-                            } else {
-                                startPoint = UnitPoint(x: 0.74, y: 0.27)
-                                endPoint = isPlayerTarget
-                                    ? UnitPoint(x: 0.5, y: 0.74)
-                                    : UnitPoint(x: 0.26, y: 0.27)
-                            }
+                if battle.type == .bossRaid && actorPlayer == nil {
+                    let bossPool: [RaidBoss.BossElement] = [.fire, .ice, .shadow, .volcanic, .earth]
+                    vfxFeed.fireBossAttack(
+                        element: bossPool[newCount % bossPool.count],
+                        startUnit: UnitPoint(x: 0.5, y: 0.21),
+                        endUnit: UnitPoint(x: 0.5, y: 0.74)
+                    )
+                } else {
+                    let cls = actorPlayer?.characterClass ?? viewModel.currentClass
+                    let startPoint: UnitPoint
+                    let endPoint: UnitPoint
+                    if battle.type == .team3v3 {
+                        if isActorLocalTeam {
+                            startPoint = lastEvent.actorName == localName
+                                ? UnitPoint(x: 0.5, y: 0.75)
+                                : UnitPoint(x: 0.26, y: 0.27)
+                            endPoint = UnitPoint(x: 0.74, y: 0.27)
                         } else {
-                            startPoint = isPlayerTarget ? UnitPoint(x: 0.5, y: 0.21) : UnitPoint(x: 0.5, y: 0.75)
-                            endPoint = isPlayerTarget ? UnitPoint(x: 0.5, y: 0.74) : UnitPoint(x: 0.5, y: 0.21)
+                            startPoint = UnitPoint(x: 0.74, y: 0.27)
+                            endPoint = isPlayerTarget
+                                ? UnitPoint(x: 0.5, y: 0.74)
+                                : UnitPoint(x: 0.26, y: 0.27)
                         }
-                        vfxFeed.fire(ORFXCombatStrike(
-                            effectCode: ORFXEffectCode.forClass(cls, isCritical: isCrit, variation: newCount),
-                            actorClass: cls,
-                            startUnit: startPoint,
-                            endUnit: endPoint,
-                            isCritical: isCrit,
-                            isIncomingToPlayer: isPlayerTarget
-                        ))
+                    } else {
+                        startPoint = isPlayerTarget ? UnitPoint(x: 0.5, y: 0.21) : UnitPoint(x: 0.5, y: 0.75)
+                        endPoint = isPlayerTarget ? UnitPoint(x: 0.5, y: 0.74) : UnitPoint(x: 0.5, y: 0.21)
                     }
+                    vfxFeed.fire(ORFXCombatStrike(
+                        effectCode: ORFXEffectCode.forClass(cls, isCritical: isCrit, variation: newCount),
+                        actorClass: cls,
+                        startUnit: startPoint,
+                        endUnit: endPoint,
+                        isCritical: isCrit,
+                        isIncomingToPlayer: isPlayerTarget
+                    ))
+                }
 
-                    if !isPlayerTarget {
-                        withAnimation(.easeInOut(duration: 0.1)) {
-                            showHitOverlay = true
-                        }
-                        hitOverlayTask?.cancel()
-                        hitOverlayTask = Task { @MainActor in
-                            try? await Task.sleep(for: .milliseconds(250))
-                            guard !Task.isCancelled else { return }
-                            withAnimation {
-                                showHitOverlay = false
-                            }
+                if !isPlayerTarget {
+                    withAnimation(.easeInOut(duration: 0.1)) {
+                        showHitOverlay = true
+                    }
+                    hitOverlayTask?.cancel()
+                    hitOverlayTask = Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(250))
+                        guard !Task.isCancelled else { return }
+                        withAnimation {
+                            showHitOverlay = false
                         }
                     }
                 }
@@ -1918,11 +1943,26 @@ struct LogRowView: View {
 // 6. Overlaid stats summary card
 struct DuelResultOverlay: View {
     let winnerTitle: String
+    var battle: Battle? = nil
     let closeAction: () -> Void
     @ObservedObject private var firebaseService = FirebaseService.shared
     @State private var sharePayload: RPGShareCardPayload? = nil
 
+    private var isClanWar: Bool {
+        battle?.type == .clanWar
+    }
+
+    private var humanOpponent: BattlePlayer? {
+        battle?.opponentTeam.first { !$0.id.hasPrefix("bot_") && !$0.id.contains("_bot_") }
+    }
+
     private var xpNumeric: Int {
+        if isClanWar {
+            if let war = firebaseService.lastClanWarSettlement, war.battleId == (battle?.id ?? "") {
+                return war.xp
+            }
+            return 0
+        }
         if case let .settled(_, xp, _) = firebaseService.lastPvPSettlement?.status {
             return xp
         }
@@ -1930,6 +1970,12 @@ struct DuelResultOverlay: View {
     }
 
     private var goldNumeric: Int {
+        if isClanWar {
+            if let war = firebaseService.lastClanWarSettlement, war.battleId == (battle?.id ?? "") {
+                return war.gold
+            }
+            return 0
+        }
         if case let .settled(_, _, gold) = firebaseService.lastPvPSettlement?.status {
             return gold
         }
@@ -1937,6 +1983,12 @@ struct DuelResultOverlay: View {
     }
 
     private var xpText: String {
+        if isClanWar {
+            if firebaseService.lastClanWarSettlement?.battleId != (battle?.id ?? "") {
+                return "..."
+            }
+            return "+\(xpNumeric) XP"
+        }
         if case .settling = firebaseService.lastPvPSettlement?.status {
             return "..."
         }
@@ -1944,6 +1996,12 @@ struct DuelResultOverlay: View {
     }
 
     private var goldText: String {
+        if isClanWar {
+            if firebaseService.lastClanWarSettlement?.battleId != (battle?.id ?? "") {
+                return "..."
+            }
+            return "+\(goldNumeric) Gold"
+        }
         if case .settling = firebaseService.lastPvPSettlement?.status {
             return "..."
         }
@@ -1964,9 +2022,22 @@ struct DuelResultOverlay: View {
                 .ignoresSafeArea()
 
             VStack(spacing: 22) {
-                Text(LocalizedStringKey(winnerTitle))
-                    .font(.system(size: 34, weight: .black, design: .monospaced))
-                    .foregroundStyle(accentColor)
+                HStack {
+                    Spacer()
+                    Text(LocalizedStringKey(winnerTitle))
+                        .font(.system(size: 34, weight: .black, design: .monospaced))
+                        .foregroundStyle(accentColor)
+                    Spacer()
+                }
+                .overlay(alignment: .trailing) {
+                    if let opponent = humanOpponent {
+                        PlayerSafetyMenu(
+                            targetUid: opponent.id,
+                            displayName: opponent.name,
+                            contextLabel: "Player"
+                        )
+                    }
+                }
 
                 VStack(spacing: 12) {
                     Text("REWARDS GAINED")

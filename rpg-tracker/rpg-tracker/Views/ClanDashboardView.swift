@@ -178,7 +178,9 @@ struct NoClanView: View {
                             PlayerSafetyMenu(
                                 targetUid: clan.leaderId,
                                 displayName: clan.name,
-                                contextLabel: "Clan"
+                                contextLabel: "Clan",
+                                targetType: "clan",
+                                targetClanId: clan.id
                             )
 
                             Button(action: {
@@ -431,7 +433,7 @@ struct ActiveClanView: View {
                                 .foregroundStyle(Color(hex: "1B1206"))
                                 .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
 
-                            Text("\(clan.xp) / \(clan.level * 2000) XP")
+                            Text("\(clan.xp) / \(clan.level * 2500) XP")
                                 .font(.system(size: 11, design: .monospaced))
                                 .foregroundStyle(Theme.textSecondary)
                                 .monospacedDigit()
@@ -493,14 +495,12 @@ struct ActiveClanView: View {
                         HStack(spacing: 8) {
                             Button("SAVE") {
                                 let clean = editedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
-                                if !clean.isEmpty {
-                                    guard let safe = UGCText.clanDescription(clean) else {
-                                        descriptionError = "Description must be under 200 characters with no links or offensive words."
-                                        return
-                                    }
-                                    descriptionError = nil
-                                    viewModel.updateClanDescription(description: safe)
+                                guard let safe = UGCText.clanDescription(clean) else {
+                                    descriptionError = "Description must be under 200 characters with no links or offensive words."
+                                    return
                                 }
+                                descriptionError = nil
+                                viewModel.updateClanDescription(description: safe)
                                 isEditingDescription = false
                             }
                             .buttonStyle(TavernMossButtonStyle(colors: [Theme.mossBright, Theme.mossDark], verticalPadding: 9))
@@ -697,6 +697,8 @@ struct ActiveClanView: View {
                             if clan.leaderId == FirebaseService.shared.currentCharacter?.id {
                                 Button("CANCEL SEARCH", action: viewModel.cancelWarSearch)
                                     .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger, verticalPadding: 10, biome: .tavernMoss))
+                                    .disabled(viewModel.isWarActionInFlight)
+                                    .opacity(viewModel.isWarActionInFlight ? 0.55 : 1.0)
                             }
                         } else if war.phase == .preparation {
                             HStack {
@@ -749,11 +751,12 @@ struct ActiveClanView: View {
                             }
 
                             if let mvp = clan.members.max(by: { $0.warScoreContributed < $1.warScoreContributed }), mvp.warScoreContributed > 0 {
+                                let mvpName = BlockedUsersStore.isBlocked(mvp.id) ? AppLanguageManager.shared.localized("Hidden Player") : mvp.username
                                 HStack {
                                     Image(systemName: "star.fill")
                                         .foregroundStyle(Theme.kingdomGoldBright)
                                         .font(.caption)
-                                    Text("MVP: \(mvp.username) (\(mvp.warScoreContributed) pts)")
+                                    Text("MVP: \(mvpName) (\(mvp.warScoreContributed) pts)")
                                         .font(.system(size: 11, design: .monospaced))
                                         .foregroundStyle(Theme.textSecondary)
                                     Spacer()
@@ -797,6 +800,8 @@ struct ActiveClanView: View {
                         if clan.leaderId == FirebaseService.shared.currentCharacter?.id {
                             Button("INITIATE CLAN WAR", action: viewModel.startWar)
                                 .buttonStyle(KingdomGoldButtonStyle())
+                                .disabled(viewModel.isWarActionInFlight)
+                                .opacity(viewModel.isWarActionInFlight ? 0.55 : 1.0)
                         } else {
                             Text("Only the Clan Leader can initiate wars.")
                                 .font(.caption)
@@ -980,7 +985,9 @@ struct LeaderboardListView: View {
                                     PlayerSafetyMenu(
                                         targetUid: clan.leaderId,
                                         displayName: clan.name,
-                                        contextLabel: "Clan"
+                                        contextLabel: "Clan",
+                                        targetType: "clan",
+                                        targetClanId: clan.id
                                     )
                                 }
                             }
@@ -1543,9 +1550,14 @@ struct ClanRaidBossCard: View {
     @State private var isClaimingChest: Bool = false
 
     private let dailyTargetReps = 500
+    private let minContributionReps = 10
     private var completedCycles: Int { clan.totalReps / dailyTargetReps }
     private var claimedCycles: Int { firebaseService.currentCharacter?.unwrappedClaimedClanCycles ?? 0 }
     private var unclaimedCycles: Int { max(0, completedCycles - claimedCycles) }
+    private var myRepsContributed: Int {
+        guard let uid = firebaseService.currentCharacter?.id else { return 0 }
+        return clan.members.first(where: { $0.id == uid })?.repsContributed ?? 0
+    }
     private var cycleReps: Int { clan.totalReps % dailyTargetReps }
     private var bossMaxHP: Int { dailyTargetReps * 400 }
     private var bossRemainingHP: Int { max(0, bossMaxHP - (cycleReps * 400)) }
@@ -1605,27 +1617,38 @@ struct ClanRaidBossCard: View {
             }
 
             if unclaimedCycles > 0 {
-                Button(action: {
-                    guard !isClaimingChest else { return }
-                    isClaimingChest = true
-                    firebaseService.claimClanBossCycleReward { claimed in
-                        isClaimingChest = false
-                        guard claimed else { return }
-                        HapticManager.success()
-                        claimFeedback = "+500 XP · +150 Gold Claimed!"
-                    }
-                }) {
+                if myRepsContributed < minContributionReps {
                     HStack(spacing: 8) {
-                        Image(systemName: "shippingbox.fill")
-                        Text("CLAIM BOSS CHEST (\(unclaimedCycles)) · +500 XP +150g")
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
+                        Image(systemName: "lock.fill")
+                            .foregroundStyle(Theme.warning)
+                        Text("Contribute \(minContributionReps)+ guild reps to unlock (\(myRepsContributed)/\(minContributionReps))")
+                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                            .foregroundStyle(Theme.warning)
                     }
-                }
-                .disabled(isClaimingChest)
-                .buttonStyle(KingdomGoldButtonStyle(verticalPadding: 11))
-                .overlay {
-                    RoyalSheenOverlay(cornerRadius: 16, ambientPeriodSeconds: 2.6)
+                    .padding(.vertical, 6)
+                } else {
+                    Button(action: {
+                        guard !isClaimingChest else { return }
+                        isClaimingChest = true
+                        firebaseService.claimClanBossCycleReward { claimed in
+                            isClaimingChest = false
+                            guard claimed else { return }
+                            HapticManager.success()
+                            claimFeedback = "+500 XP · +150 Gold Claimed!"
+                        }
+                    }) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "shippingbox.fill")
+                            Text("CLAIM BOSS CHEST (\(unclaimedCycles)) · +500 XP +150g")
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                        }
+                    }
+                    .disabled(isClaimingChest)
+                    .buttonStyle(KingdomGoldButtonStyle(verticalPadding: 11))
+                    .overlay {
+                        RoyalSheenOverlay(cornerRadius: 16, ambientPeriodSeconds: 2.6)
+                    }
                 }
             } else {
                 Text("Next Boss Chest in \(dailyTargetReps - cycleReps) guild reps (+500 XP · +150g)")
@@ -1815,7 +1838,7 @@ struct ClanTavernSceneCard: View {
                                     .background(Circle().fill(Color.black))
                             }
                             
-                            Text(member.username)
+                            Text(BlockedUsersStore.isBlocked(member.id) ? "Blocked Player" : member.username)
                                 .font(.system(size: 7, weight: .bold))
                                 .foregroundColor(Theme.textPrimary)
                                 .lineLimit(1)
@@ -1844,7 +1867,7 @@ struct ClanTavernSceneCard: View {
                                     .offset(x: 4, y: -4)
                             }
                             
-                            Text(member.username)
+                            Text(BlockedUsersStore.isBlocked(member.id) ? "Blocked Player" : member.username)
                                 .font(.system(size: 7))
                                 .foregroundColor(Theme.textSecondary)
                                 .lineLimit(1)

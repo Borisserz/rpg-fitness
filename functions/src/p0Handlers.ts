@@ -2,8 +2,10 @@ import * as admin from "firebase-admin";
 import { randomUUID } from "crypto";
 import * as functions from "firebase-functions";
 import {
+  buildFitRPGClassSwitchPayload,
   buildFitRPGHeroInitPayload,
   fitrpgAuthDeleteSafe,
+  isFitRpgPlayerReport,
   moderationAfterReport,
 } from "./accountSafety";
 import {
@@ -25,6 +27,7 @@ import {
 import {
   addClanMember,
   addMemberReps,
+  CLAN_REP_INCREMENT_MAX,
   ClanMemberRecord,
   ClanMembership,
   kickClanMember,
@@ -130,7 +133,7 @@ export async function handleJoinClan(db: DB, uid: string, clanId: string) {
     const clanSnap = await tx.get(clanRef);
     if (!clanSnap.exists) throw httpsError("not-found", "Clan not found.");
     const oldId = typeof user.clanId === "string" ? user.clanId : "";
-    const oldRef = oldId && oldId !== clanId ? db.collection("clans").doc(oldId) : null;
+    const oldRef = oldId && oldId !== clanId && isValidDocId(oldId) ? db.collection("clans").doc(oldId) : null;
     const oldSnap = oldRef ? await tx.get(oldRef) : null;
 
     if (oldSnap?.exists && oldRef) {
@@ -164,7 +167,7 @@ export async function handleLeaveClan(db: DB, uid: string) {
     const userSnap = await tx.get(userRef);
     if (!userSnap.exists) return;
     const clanId = userSnap.data()?.clanId;
-    if (!clanId || typeof clanId !== "string") {
+    if (!clanId || typeof clanId !== "string" || !isValidDocId(clanId)) {
       tx.update(userRef, { clanId: admin.firestore.FieldValue.delete() });
       return;
     }
@@ -259,14 +262,14 @@ export async function handleAddClanReps(db: DB, uid: string, reps: unknown) {
     const userSnap = await tx.get(userRef);
     const userData = userSnap.data() || {};
     const clanId = userData.clanId;
-    if (!clanId || typeof clanId !== "string") return;
+    if (!clanId || typeof clanId !== "string" || !isValidDocId(clanId)) return;
 
     const repsNum = Math.floor(Number(reps) || 0);
     if (repsNum <= 0) return;
 
     const windowStartMs = Number(userData.clanRepsWindowStart || 0);
     const prevCount = nowMs - windowStartMs < CLAN_REPS_WINDOW_MS ? Math.floor(Number(userData.clanRepsCount) || 0) : 0;
-    const allowed = Math.max(0, Math.min(repsNum, MAX_CLAN_REPS_PER_HOUR - prevCount));
+    const allowed = Math.max(0, Math.min(repsNum, CLAN_REP_INCREMENT_MAX, MAX_CLAN_REPS_PER_HOUR - prevCount));
     if (allowed <= 0) {
       throw httpsError("resource-exhausted", "Hourly clan rep contribution limit reached.");
     }
@@ -298,7 +301,7 @@ export async function handleDisbandClan(db: DB, uid: string) {
   await db.runTransaction(async (tx) => {
     const userSnap = await tx.get(userRef);
     const clanId = userSnap.data()?.clanId;
-    if (!clanId || typeof clanId !== "string") return;
+    if (!clanId || typeof clanId !== "string" || !isValidDocId(clanId)) return;
     const clanRef = db.collection("clans").doc(clanId);
     const clanSnap = await tx.get(clanRef);
     if (!clanSnap.exists) {
@@ -455,6 +458,10 @@ export async function handleFitRpgReport(db: DB, targetUid: string) {
     if (!snap.exists) return;
     const data = snap.data() || {};
     if (!isFitRPGClass(data.selectedClass)) return;
+    const clanId = typeof data.clanId === "string" && isValidDocId(data.clanId) ? data.clanId : null;
+    const clanRef = clanId ? db.collection("clans").doc(clanId) : null;
+    const clanSnap = clanRef ? await tx.get(clanRef) : null;
+
     const next = moderationAfterReport(data.fitrpgReportCount);
     const updates: Record<string, admin.firestore.FieldValue | string | number> = {
       fitrpgReportCount: next.fitrpgReportCount,
@@ -464,9 +471,226 @@ export async function handleFitRpgReport(db: DB, targetUid: string) {
       updates.fitrpgModerationStatus = "hidden";
       updates.username = held;
       updates.usernameLower = held.toLowerCase();
+      if (clanRef && clanSnap?.exists) {
+        const clanData = clanSnap.data() || {};
+        const members = Array.isArray(clanData.members) ? clanData.members : [];
+        const updatedMembers = members.map((m: ClanMemberRecord) =>
+          m?.id === targetUid ? { ...m, username: held } : m
+        );
+        tx.update(clanRef, { members: updatedMembers });
+      }
     }
     tx.update(userRef, updates);
   });
+}
+
+export async function handleSwitchFitRPGClass(db: DB, uid: string, rawClass: unknown) {
+  const userRef = db.collection("users").doc(uid);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(userRef);
+    if (!snap.exists) throw httpsError("not-found", "User not found.");
+    const data = snap.data() || {};
+    const built = buildFitRPGClassSwitchPayload(rawClass, data);
+    if (!built.ok) {
+      if (built.reason === "no_hero") {
+        throw httpsError("failed-precondition", "Create a hero first.");
+      }
+      throw httpsError("invalid-argument", "Invalid character class.");
+    }
+    const clanId = typeof data.clanId === "string" && isValidDocId(data.clanId) ? data.clanId : null;
+    const clanRef = clanId ? db.collection("clans").doc(clanId) : null;
+    const clanSnap = clanRef ? await tx.get(clanRef) : null;
+
+    const updates: admin.firestore.UpdateData<admin.firestore.DocumentData> = {
+      selectedClass: built.selectedClass,
+      progressions: built.progressions,
+      pvpTrophies: built.pvpTrophies,
+      equippedWeaponId: built.equippedWeaponId ?? admin.firestore.FieldValue.delete(),
+      equippedArmorId: built.equippedArmorId ?? admin.firestore.FieldValue.delete(),
+      lastActive: admin.firestore.FieldValue.serverTimestamp(),
+    };
+    tx.update(userRef, updates);
+
+    if (clanRef && clanSnap?.exists) {
+      const clanData = clanSnap.data() || {};
+      const members = Array.isArray(clanData.members) ? clanData.members : [];
+      const updatedMembers = members.map((m: ClanMemberRecord) =>
+        m?.id === uid ? { ...m, characterClass: built.selectedClass } : m
+      );
+      tx.update(clanRef, { members: updatedMembers });
+    }
+
+    return {
+      success: true,
+      selectedClass: built.selectedClass,
+      equippedWeaponId: built.equippedWeaponId,
+      equippedArmorId: built.equippedArmorId,
+    };
+  });
+}
+
+export async function handleUpdateFitRPGUsername(db: DB, uid: string, rawUsername: unknown) {
+  const nameVerdict = validateHeroName(rawUsername);
+  if (!nameVerdict.ok) {
+    throw httpsError("invalid-argument", "Use 2–18 letters or numbers. No links or slurs.");
+  }
+  const lower = nameVerdict.value.toLowerCase();
+  const [byLower, byExact] = await Promise.all([
+    db.collection("users").where("usernameLower", "==", lower).limit(2).get(),
+    db.collection("users").where("username", "==", nameVerdict.value).limit(2).get(),
+  ]);
+  const taken = [...byLower.docs, ...byExact.docs].some((doc) => doc.id !== uid);
+  if (taken) {
+    throw httpsError("already-exists", "This name is already taken. Please choose another.");
+  }
+
+  const userRef = db.collection("users").doc(uid);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(userRef);
+    if (!snap.exists) throw httpsError("not-found", "User not found.");
+    const data = snap.data() || {};
+    if (!isFitRPGClass(data.selectedClass)) {
+      throw httpsError("failed-precondition", "Create a hero first.");
+    }
+    const clanId = typeof data.clanId === "string" && isValidDocId(data.clanId) ? data.clanId : null;
+    const clanRef = clanId ? db.collection("clans").doc(clanId) : null;
+    const clanSnap = clanRef ? await tx.get(clanRef) : null;
+
+    tx.update(userRef, {
+      username: nameVerdict.value,
+      usernameLower: lower,
+      lastActive: admin.firestore.FieldValue.serverTimestamp(),
+    });
+    if (clanRef && clanSnap?.exists) {
+      const clanData = clanSnap.data() || {};
+      const members = Array.isArray(clanData.members) ? clanData.members : [];
+      const updatedMembers = members.map((m: ClanMemberRecord) =>
+        m?.id === uid ? { ...m, username: nameVerdict.value } : m
+      );
+      tx.update(clanRef, { members: updatedMembers });
+    }
+  });
+
+  return { success: true, username: nameVerdict.value };
+}
+
+export async function handleSubmitFitRPGReport(
+  db: DB,
+  reporterUid: string,
+  data: Record<string, unknown>
+) {
+  const targetType = String(data?.targetType || "player").toLowerCase();
+  if (targetType !== "player" && targetType !== "clan") {
+    throw httpsError("invalid-argument", "Invalid report target type.");
+  }
+  const targetId = String(data?.targetId || data?.targetUid || "").trim();
+  if (!isValidDocId(targetId)) {
+    throw httpsError("invalid-argument", "Invalid target id.");
+  }
+  if (targetType === "player" && targetId === reporterUid) {
+    throw httpsError("invalid-argument", "Cannot report yourself.");
+  }
+  const cleanReason = String(data?.reason || "Inappropriate content").trim().slice(0, 200);
+  if (!cleanReason) {
+    throw httpsError("invalid-argument", "Report reason required.");
+  }
+
+  const reportDocId = targetType === "clan"
+    ? `fitrpg_clan_${targetId}_${reporterUid}`
+    : `fitrpg_${targetId}_${reporterUid}`;
+  const reportRef = db.collection("fitrpg_reports").doc(reportDocId);
+  const reporterRef = db.collection("users").doc(reporterUid);
+
+  const outcome = await db.runTransaction(async (tx) => {
+    const [reporterSnap, existingReport] = await Promise.all([
+      tx.get(reporterRef),
+      tx.get(reportRef),
+    ]);
+    const reporterData = reporterSnap.data() || {};
+    if (!isFitRPGClass(reporterData.selectedClass)) {
+      throw httpsError("failed-precondition", "Create a hero before submitting reports.");
+    }
+    if (existingReport.exists) {
+      return { alreadyReported: true };
+    }
+
+    if (targetType === "clan") {
+      const clanRef = db.collection("clans").doc(targetId);
+      const clanSnap = await tx.get(clanRef);
+      if (!clanSnap.exists) {
+        throw httpsError("not-found", "Clan not found.");
+      }
+      const clanData = clanSnap.data() || {};
+      const next = moderationAfterReport(clanData.fitrpgReportCount);
+      const clanUpdates: admin.firestore.UpdateData<admin.firestore.DocumentData> = {
+        fitrpgReportCount: next.fitrpgReportCount,
+      };
+      if (next.hideProfile) {
+        clanUpdates.fitrpgModerationStatus = "hidden";
+        clanUpdates.name = `Guild ${targetId.slice(-4)}`;
+        clanUpdates.description = "";
+      }
+      tx.update(clanRef, clanUpdates);
+      tx.set(reportRef, {
+        app: "fitrpg",
+        targetType: "clan",
+        targetClanId: targetId,
+        targetUid: String(clanData.leaderId || targetId),
+        reporterUid,
+        reason: cleanReason,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        handledByCallable: true,
+      });
+      return { alreadyReported: false };
+    }
+
+    const targetRef = db.collection("users").doc(targetId);
+    const targetSnap = await tx.get(targetRef);
+    if (!targetSnap.exists) {
+      throw httpsError("not-found", "Player not found.");
+    }
+    const targetData = targetSnap.data() || {};
+    if (!isFitRPGClass(targetData.selectedClass)) {
+      throw httpsError("not-found", "Player not found.");
+    }
+    const clanId = typeof targetData.clanId === "string" && isValidDocId(targetData.clanId)
+      ? targetData.clanId
+      : null;
+    const clanRef = clanId ? db.collection("clans").doc(clanId) : null;
+    const clanSnap = clanRef ? await tx.get(clanRef) : null;
+
+    const next = moderationAfterReport(targetData.fitrpgReportCount);
+    const userUpdates: admin.firestore.UpdateData<admin.firestore.DocumentData> = {
+      fitrpgReportCount: next.fitrpgReportCount,
+    };
+    if (next.hideProfile) {
+      const held = `Held${targetId.slice(0, 4)}`;
+      userUpdates.fitrpgModerationStatus = "hidden";
+      userUpdates.username = held;
+      userUpdates.usernameLower = held.toLowerCase();
+      if (clanRef && clanSnap?.exists) {
+        const clanData = clanSnap.data() || {};
+        const members = Array.isArray(clanData.members) ? clanData.members : [];
+        const updatedMembers = members.map((m: ClanMemberRecord) =>
+          m?.id === targetId ? { ...m, username: held } : m
+        );
+        tx.update(clanRef, { members: updatedMembers });
+      }
+    }
+    tx.update(targetRef, userUpdates);
+    tx.set(reportRef, {
+      app: "fitrpg",
+      targetType: "player",
+      targetUid: targetId,
+      reporterUid,
+      reason: cleanReason,
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      handledByCallable: true,
+    });
+    return { alreadyReported: false };
+  });
+
+  return { success: true, alreadyReported: outcome.alreadyReported };
 }
 
 export async function handleCreateFitRPGHero(
@@ -509,6 +733,7 @@ export async function handleCreateFitRPGHero(
       {
         ...built.payload,
         lastActive: now,
+        fitrpgHeroInitializedAt: now,
         lastEnergyRegenAt: admin.firestore.Timestamp.now(),
         fitrpgDeletedAt: admin.firestore.FieldValue.delete(),
       },
@@ -531,6 +756,10 @@ async function hasExternalSiblingCollectionData(db: DB, uid: string): Promise<bo
       db.collection("yoga_users").doc(uid).get(),
       db.collection("yoga_leaderboard").doc(uid).get(),
       db.collection("autora_users").doc(uid).get(),
+      db.collection("autora_favorites").doc(uid).get(),
+      db.collection("autora_blocks").doc(uid).get(),
+      db.collection("autora_deferred").doc(uid).get(),
+      db.collection("autora_owned").doc(uid).get(),
       db.collection("ai_usage").doc(uid).get(),
       db.collection("food_ai_usage").doc(uid).get(),
       db.collection("food_search_usage").doc(uid).get(),
@@ -540,12 +769,21 @@ async function hasExternalSiblingCollectionData(db: DB, uid: string): Promise<bo
     const queryChecks = await Promise.all([
       db.collection("shared_workouts").where("creatorUid", "==", uid).limit(1).get(),
       db.collection("autora_listings").where("sellerId", "==", uid).limit(1).get(),
+      db.collection("autora_saved_searches").where("userId", "==", uid).limit(1).get(),
+      db.collection("autora_chats").where("participantIds", "array-contains", uid).limit(1).get(),
+      db.collection("autora_messages").where("senderId", "==", uid).limit(1).get(),
+      db.collection("autora_reports").where("reporterId", "==", uid).limit(1).get(),
+      db.collection("autora_search_hits").where("userId", "==", uid).limit(1).get(),
       db.collection("garments").where("userId", "==", uid).limit(1).get(),
       db.collection("garments").where("ownerUid", "==", uid).limit(1).get(),
       db.collection("tryon_jobs").where("userId", "==", uid).limit(1).get(),
       db.collection("tryon_jobs").where("uid", "==", uid).limit(1).get(),
     ]);
     if (queryChecks.some((snap) => !snap.empty)) return true;
+
+    // Check non-FitRPG reports (e.g. WorkoutTracker) so shared Auth isn't deleted
+    const reportsSnap = await db.collection("reports").where("reporterUid", "==", uid).limit(5).get();
+    if (reportsSnap.docs.some((doc) => !isFitRpgPlayerReport(doc.data()))) return true;
 
     return false;
   } catch (err) {

@@ -356,6 +356,7 @@ private struct DungeonCombatView: View {
 
     var body: some View {
         GeometryReader { geo in
+            let splitHeight = max(0, geo.size.height - 3)
             ZStack {
                 Color.black.ignoresSafeArea()
 
@@ -501,7 +502,7 @@ private struct DungeonCombatView: View {
                             }
                         }
                     }
-                    .frame(height: geo.size.height * 0.48)
+                    .frame(height: splitHeight * 0.48)
 
                     // Hammered Gold Divider
                     Rectangle()
@@ -605,7 +606,7 @@ private struct DungeonCombatView: View {
                             )
                         }
                     }
-                    .frame(height: geo.size.height * 0.52)
+                    .frame(height: splitHeight * 0.52)
                     .clipped()
                 }
             }

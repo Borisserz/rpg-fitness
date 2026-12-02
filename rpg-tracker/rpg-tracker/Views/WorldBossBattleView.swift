@@ -40,15 +40,33 @@ struct WorldBossBattleView: View {
                     characterClass: selectedClass,
                     isWorldBoss: true,
                     onComplete: { result in
-                        FirebaseService.shared.attackWorldBoss(reps: result.repsCompleted)
+                        let initialResult = BossRaidResult(
+                            victory: result.repsCompleted > 0,
+                            repsCompleted: result.repsCompleted,
+                            damageDealt: result.damageDealt,
+                            bossMaxHP: result.bossMaxHP,
+                            xpEarned: 0,
+                            goldEarned: 0
+                        )
                         withAnimation(.easeInOut(duration: 0.45)) {
-                            raidResult = result
+                            raidResult = initialResult
                             phase = .result
                         }
+                        FirebaseService.shared.attackWorldBoss(reps: result.repsCompleted) { serverDamage in
+                            guard let serverDamage, serverDamage > 0 else { return }
+                            raidResult = BossRaidResult(
+                                victory: result.repsCompleted > 0,
+                                repsCompleted: result.repsCompleted,
+                                damageDealt: serverDamage,
+                                bossMaxHP: result.bossMaxHP,
+                                xpEarned: 0,
+                                goldEarned: 0
+                            )
+                        }
                     },
-                    onExit: { partialDamage in
-                        if partialDamage > 0 {
-                            FirebaseService.shared.attackWorldBoss(reps: partialDamage)
+                    onExit: { partialReps in
+                        if partialReps > 0 {
+                            FirebaseService.shared.attackWorldBoss(reps: partialReps)
                         }
                         dismiss()
                     }
@@ -62,6 +80,7 @@ struct WorldBossBattleView: View {
                         result: result,
                         boss: raidBoss,
                         characterClass: selectedClass,
+                        isWorldBoss: true,
                         onPlayAgain: {
                             dismiss()
                         },

@@ -12,28 +12,56 @@ final class SocialAuthService {
     private init() {}
 
     private var currentNonce: String?
+    private var lastNonceGeneratedAt: Date?
+
+    /// Returns true when the user intentionally dismissed the Apple or Google sign-in sheet.
+    /// Approved sibling pattern (FoodTracker / WorkoutTracker): never display raw `error 1001`.
+    static func isCancellationError(_ error: Error) -> Bool {
+        if let asError = error as? ASAuthorizationError, asError.code == .canceled {
+            return true
+        }
+        let nsError = error as NSError
+        if nsError.domain == ASAuthorizationError.errorDomain,
+           nsError.code == ASAuthorizationError.canceled.rawValue {
+            return true
+        }
+        if nsError.domain == "com.google.GIDSignIn", nsError.code == -5 {
+            return true
+        }
+        return false
+    }
 
     // MARK: - Apple Sign In
     func signInWithApple(forceExistingSignIn: Bool = false) async throws {
         let nonce = Self.randomNonce()
         currentNonce = nonce
-        defer { currentNonce = nil }
+        lastNonceGeneratedAt = Date()
+        defer { currentNonce = nil; lastNonceGeneratedAt = nil }
 
         let credential = try await performAppleAuthorization(nonce: nonce)
         try await finishAppleCredential(credential, nonce: nonce, forceExistingSignIn: forceExistingSignIn)
     }
 
     /// Configures an official `SignInWithAppleButton` request with a fresh SHA-256 nonce.
+    /// Reuses a <2s nonce if SwiftUI invokes `onRequest` twice back-to-back (FoodTracker pattern).
     func configureAppleButtonRequest(_ request: ASAuthorizationAppleIDRequest) {
-        let nonce = Self.randomNonce()
-        currentNonce = nonce
+        let nonce: String
+        if let existing = currentNonce,
+           let generatedAt = lastNonceGeneratedAt,
+           Date().timeIntervalSince(generatedAt) < 2.0 {
+            nonce = existing
+        } else {
+            nonce = Self.randomNonce()
+            currentNonce = nonce
+            lastNonceGeneratedAt = Date()
+        }
         request.requestedScopes = [.fullName, .email]
         request.nonce = Self.sha256(nonce)
     }
 
     /// Handles completion from an official `SignInWithAppleButton`.
     func handleAppleButtonCompletion(_ result: Result<ASAuthorization, Error>, forceExistingSignIn: Bool = false) async throws {
-        defer { currentNonce = nil }
+        defer { currentNonce = nil; lastNonceGeneratedAt = nil }
         switch result {
         case .failure(let error):
             throw error
@@ -94,7 +122,13 @@ final class SocialAuthService {
         forceExistingSignIn: Bool
     ) async throws {
         if forceExistingSignIn {
-            _ = try await Auth.auth().signIn(with: credential)
+            // Reset current local/listener state BEFORE switching directly from UID_A -> UID_B
+            // so guest quests, HealthKit UUIDs, clan state, and listeners never leak across accounts.
+            let prevUid = Auth.auth().currentUser?.uid
+            FirebaseService.shared.resetSessionForSignOut(preserveLoadingState: true)
+            clearLocalProvidersForAccountChange(for: prevUid)
+            let authResult = try await Auth.auth().signIn(with: credential)
+            _ = try? await authResult.user.getIDTokenResult(forcingRefresh: true)
             AuthManager.shared.refreshCurrentUserState()
             return
         }
@@ -102,12 +136,14 @@ final class SocialAuthService {
         if let user = Auth.auth().currentUser {
             // Link both anonymous guest upgrades AND non-anonymous users adding a second provider.
             do {
-                _ = try await user.link(with: credential)
-                try? await user.reload()
+                let authResult = try await user.link(with: credential)
+                try? await authResult.user.reload()
+                _ = try? await authResult.user.getIDTokenResult(forcingRefresh: true)
                 AuthManager.shared.refreshCurrentUserState()
             } catch let error as NSError {
                 let code = AuthErrorCode(rawValue: error.code)
                 if code == .providerAlreadyLinked {
+                    _ = try? await user.getIDTokenResult(forcingRefresh: true)
                     AuthManager.shared.refreshCurrentUserState()
                 } else if code == .credentialAlreadyInUse || code == .emailAlreadyInUse {
                     // Never silently discard guest progress or sign out a linked user — ask explicit confirmation first.
@@ -117,7 +153,8 @@ final class SocialAuthService {
                 }
             }
         } else {
-            _ = try await Auth.auth().signIn(with: credential)
+            let authResult = try await Auth.auth().signIn(with: credential)
+            _ = try? await authResult.user.getIDTokenResult(forcingRefresh: true)
             AuthManager.shared.refreshCurrentUserState()
         }
     }
@@ -184,6 +221,27 @@ final class SocialAuthService {
         return nil
     }
 
+    /// Retries Apple token revocation twice while `currentUser` is still active (FoodTracker pattern).
+    /// Returns a non-fatal warning message if Apple's revocation endpoint fails so account deletion
+    /// still completes cleanly instead of stranding a half-deleted session.
+    func revokeAppleTokenBestEffort(_ authCode: String?) async -> String? {
+        guard let authCode, !authCode.isEmpty else { return nil }
+        for attempt in 1...2 {
+            do {
+                try await Auth.auth().revokeToken(withAuthorizationCode: authCode)
+                return nil
+            } catch {
+                if attempt == 2 {
+                    return AppLanguageManager.shared.localized(
+                        "Your FitRPG data was deleted, but Apple Sign-In revocation could not be verified. You can also remove FitRPG under iOS Settings → Apple Account → Sign in with Apple."
+                    )
+                }
+                try? await Task.sleep(nanoseconds: 400_000_000)
+            }
+        }
+        return nil
+    }
+
     func revokeAppleTokenIfNeeded(_ authCode: String?) async throws {
         guard let authCode, !authCode.isEmpty else { return }
         try await Auth.auth().revokeToken(withAuthorizationCode: authCode)
@@ -242,13 +300,15 @@ final class SocialAuthService {
         // Google does not require token revocation for App Store account deletion.
     }
 
-    func clearLocalProvidersForAccountChange() {
+    func clearLocalProvidersForAccountChange(for uid: String? = Auth.auth().currentUser?.uid) {
         GIDSignIn.sharedInstance.signOut()
-        BlockedUsersStore.clearLocalCache()
+        BlockedUsersStore.clearLocalCache(for: uid)
     }
 
     func signOut() async throws {
-        clearLocalProvidersForAccountChange()
+        let prevUid = Auth.auth().currentUser?.uid
+        await FirebaseService.shared.clearFCMTokenForSignOut()
+        clearLocalProvidersForAccountChange(for: prevUid)
         FirebaseService.shared.resetSessionForSignOut()
         try Auth.auth().signOut()
     }
@@ -264,16 +324,22 @@ enum AuthError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidAppleCredential:  return "Unable to retrieve Apple ID information."
-        case .invalidGoogleCredential: return "Failed to obtain Google token."
-        case .missingGoogleClientID:   return "Google sign-in is not configured."
-        case .noPresentingController:  return "Failed to open login window."
-        case .notSignedIn:             return "You are not signed in."
+        case .invalidAppleCredential:  return AppLanguageManager.localizedString("Unable to retrieve Apple ID information.")
+        case .invalidGoogleCredential: return AppLanguageManager.localizedString("Failed to obtain Google token.")
+        case .missingGoogleClientID:   return AppLanguageManager.localizedString("Google sign-in is not configured.")
+        case .noPresentingController:  return AppLanguageManager.localizedString("Failed to open login window.")
+        case .notSignedIn:             return AppLanguageManager.localizedString("You are not signed in.")
         case .accountAlreadyExists(let provider, let wasAnonymous):
             if wasAnonymous {
-                return "This \(provider) account already exists. Confirm to switch to it (your current guest hero will be replaced)."
+                return String(
+                    format: AppLanguageManager.localizedString("This %@ account already exists. Confirm to switch to it (your current guest hero will be replaced)."),
+                    provider
+                )
             }
-            return "This \(provider) account is already linked to another profile."
+            return String(
+                format: AppLanguageManager.localizedString("This %@ account is already linked to another profile."),
+                provider
+            )
         }
     }
 }
@@ -305,8 +371,12 @@ private final class AppleAuthorizationDelegate: NSObject, ASAuthorizationControl
     }
 
     func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
-        let scene = UIApplication.shared.connectedScenes
-            .first { $0.activationState == .foregroundActive } as? UIWindowScene
-        return scene?.keyWindow ?? ASPresentationAnchor()
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first { $0.activationState == .foregroundActive }
+            ?? scenes.first { $0.activationState == .foregroundInactive }
+            ?? scenes.first
+        return scene?.windows.first(where: \.isKeyWindow)
+            ?? scene?.windows.first
+            ?? ASPresentationAnchor()
     }
 }

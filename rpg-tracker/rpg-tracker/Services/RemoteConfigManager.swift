@@ -46,10 +46,14 @@ final class RemoteConfigManager: ObservableObject {
         do {
             let status = try await remoteConfig.fetchAndActivate()
             if status == .successFetchedFromRemote || status == .successUsingPreFetchedData {
+                #if DEBUG
                 print("RemoteConfig successfully fetched and activated.")
+                #endif
             }
         } catch {
+            #if DEBUG
             print("RemoteConfig fetch failed: \(error)")
+            #endif
         }
     }
 

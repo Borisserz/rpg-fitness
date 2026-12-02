@@ -192,6 +192,10 @@ struct Character: Codable, Identifiable {
         case progressions, claimedDailyQuests, claimedClanBossCycles
     }
 
+    private enum PublicMetadataKeys: String, CodingKey {
+        case lastActiveMs
+    }
+
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -221,7 +225,15 @@ struct Character: Codable, Identifiable {
         currentLevel = try c.decodeIfPresent(Int.self, forKey: .currentLevel)
         classTrophies = try c.decodeIfPresent([String: Int].self, forKey: .classTrophies)
         fcmToken = try c.decodeIfPresent(String.self, forKey: .fcmToken)
-        lastActive = try c.decodeIfPresent(Date.self, forKey: .lastActive)
+        if let decodedDate = try c.decodeIfPresent(Date.self, forKey: .lastActive) {
+            lastActive = decodedDate
+        } else if let pubContainer = try? decoder.container(keyedBy: PublicMetadataKeys.self),
+                  let ms = try? pubContainer.decodeIfPresent(Double.self, forKey: .lastActiveMs),
+                  ms > 0 {
+            lastActive = Date(timeIntervalSince1970: ms / 1000.0)
+        } else {
+            lastActive = nil
+        }
         lastHealthSyncDate = try c.decodeIfPresent(Date.self, forKey: .lastHealthSyncDate)
         unlockedConstellationIds = try c.decodeIfPresent([String].self, forKey: .unlockedConstellationIds) ?? []
         currentStreak = try c.decodeIfPresent(Int.self, forKey: .currentStreak) ?? 0

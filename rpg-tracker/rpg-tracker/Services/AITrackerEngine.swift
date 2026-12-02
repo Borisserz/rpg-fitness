@@ -500,14 +500,18 @@ final class AITrackerEngine: ObservableObject {
     ) {
         guard var tracker = repetitionTracker, let profile = self.profile else { return }
         guard let rawJoints = rawJoints, !rawJoints.isEmpty else {
-            self.isPersonDetected = false
+            if self.isPersonDetected {
+                self.isPersonDetected = false
+            }
             let state = tracker.process(joints: [:], timestamp: timestamp, aspectRatio: aspectRatio)
             repetitionTracker = tracker
             syncStateToUI(state: state, profile: profile)
             return
         }
 
-        self.isPersonDetected = true
+        if !self.isPersonDetected {
+            self.isPersonDetected = true
+        }
 
         // Score side preference over the exercise's required joints using real Vision confidences when available
         // so a near camera-facing right limb beats a dimly guessed occluded left limb.
@@ -534,24 +538,28 @@ final class AITrackerEngine: ObservableObject {
         }
 
         let newFeedback: String
+        let nextCorrectForm: Bool
         switch state.phase {
-        case .relaxed:     
+        case .relaxed:
             newFeedback = profile.texts.relaxed
-            self.isCorrectForm = true
-        case .contracting: 
+            nextCorrectForm = true
+        case .contracting:
             newFeedback = profile.texts.contracting
-            self.isCorrectForm = true
-        case .contracted:  
+            nextCorrectForm = true
+        case .contracted:
             newFeedback = profile.texts.contracted
-            self.isCorrectForm = true
-        case .extending:   
+            nextCorrectForm = true
+        case .extending:
             newFeedback = profile.texts.extending
-            self.isCorrectForm = true
-        case .unknown:     
+            nextCorrectForm = true
+        case .unknown:
             newFeedback = "Body parts occluded. Adjust camera!"
-            self.isCorrectForm = false
+            nextCorrectForm = false
         }
 
+        if self.isCorrectForm != nextCorrectForm {
+            self.isCorrectForm = nextCorrectForm
+        }
         if self.feedbackMessage != newFeedback {
             self.feedbackMessage = newFeedback
         }

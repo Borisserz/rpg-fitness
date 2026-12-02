@@ -43,11 +43,15 @@ final class AuthManager: ObservableObject {
         Auth.auth().signInAnonymously { [weak self] authResult, error in
             guard let self = self else { return }
             if let error = error {
+                #if DEBUG
                 print("Error signing in anonymously: \(error.localizedDescription)")
+                #endif
                 self.isConnecting = false
                 self.authError = error.localizedDescription
             } else {
+                #if DEBUG
                 print("Signed in anonymously with uid: \(authResult?.user.uid ?? "")")
+                #endif
                 self.isConnecting = false
                 self.authError = nil
             }

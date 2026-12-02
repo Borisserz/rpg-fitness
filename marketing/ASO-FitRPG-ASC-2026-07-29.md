@@ -1,10 +1,10 @@
 # FitRPG — App Store Connect ASO package (EN-US)
 
-**Date:** 2026-07-29  
+**Date:** 2026-12-03 (updated from 2026-07-29)  
 **Bundle:** `com.borisdev.rpg-tracker` · **Apple ID:** `6785639478`  
 **Current ASC name:** `rpg-tracker` → **replace immediately**  
-**Version:** 1.0 · **Brand maturity:** Challenger (metadata must work hard)  
-**Verified against:** repo audits (`KI-audit-FINAL-DROP-2026-07-29`), PrivacyInfo, `fitrpg-legal/`, Xcode Info keys  
+**Version:** 2.0 (Build 3) · **Min iOS:** 17.0 · **Brand maturity:** Challenger (metadata must work hard)  
+**Verified against:** deep pre-release audit (Dec 2026), PrivacyInfo, `fitrpg-legal/`, Xcode Info keys  
 **Honest caveat:** Strong metadata improves discoverability and conversion. It does **not** guarantee top charts. Rankings also need ratings volume, retention, downloads, and update velocity.
 
 ---
@@ -18,7 +18,7 @@ Paste these five fields first (≈5 minutes). Full blocks further below.
 | **Name** (27/30) | `FitRPG: Fitness Workout RPG` |
 | **Subtitle** (25/30) | `Camera Reps · Arena Clans` |
 | **Keywords** (99/100) | `gamify,exercise,tracker,train,pushup,squat,pullup,dungeon,boss,raid,pvp,guild,hiit,gym,quest,battle` |
-| **Promotional Text** (142/170) | `Real squats and push-ups power your hero. Camera counts reps. Fight in Arena, raid bosses with your clan, clear fitness islands. Free. No IAP.` |
+| **Promotional Text** (129/170) | `Real squats and push-ups power your hero. Camera counts reps. Fight in Arena, raid bosses with your clan, clear fitness islands.` |
 | **Primary category** | Health & Fitness |
 | **Secondary category** | Games → Role Playing |
 
@@ -31,7 +31,7 @@ Store-facing paste blocks below are humanizer-cleaned (no em dashes in Descripti
 | **Marketing URL** | `https://borisserz.github.io/fitrpg-legal/index.html` |
 | **Copyright** | `2026 Boris Serzhanovich` |
 
-**Also flip before Submit:** Version Release → **Manually release this version** · Replace `REVIEW_USER_PLACEHOLDER` / `REVIEW_PASS_PLACEHOLDER` with real demo credentials · Re-shoot App Store screenshots to match the updated Tavern/Kingdom UI (10 iPhone 6.9" + 13" iPad if `TARGETED_DEVICE_FAMILY = 1,2`) · Rotate previously committed FatSecret/Pexels keys in provider consoles. *(Already completed in binary: `CFBundleDisplayName = FitRPG`, `MinimumOSVersion = 17.0`, `FirebaseMessaging` linked, `fillScreenshotWallet` backdoor removed.)*
+**Also flip before Submit:** Version Release → **Manually release this version** · Leave Sign-In unchecked in App Review (automatic guest mode starts immediately; optional Apple/Google Sign-In in Profile) · Re-shoot App Store screenshots on the updated Tavern/Kingdom UI and strip alpha channel (`hasAlpha: no` PNG/JPEG — ASC rejects transparent PNGs!) for 6.9" iPhone + 13" iPad · Check **Other Diagnostic Data** (Crashlytics) in App Privacy Labels · Verify App Attest is enrolled in Firebase Console. *(Already completed in binary: `CFBundleDisplayName = FitRPG`, `MinimumOSVersion = 17.0`, Portrait-only iPhone, `InfoPlist.xcstrings` EN+RU, `AppReviewManager`, `FirebaseMessaging` linked, `fillScreenshotWallet` removed.)*
 
 ---
 
@@ -79,15 +79,15 @@ If any asset is third-party licensed, switch to **Yes** and keep license docs re
 ### Promotional Text (≤170) — updatable anytime
 
 ```
-Real squats and push-ups power your hero. Camera counts reps. Fight in Arena, raid bosses with your clan, clear fitness islands. Free. No IAP.
+Real squats and push-ups power your hero. Camera counts reps. Fight in Arena, raid bosses with your clan, clear fitness islands.
 ```
 
-**(142/170)**
+**(129/170)**
 
 Optional A/B later (still ≤170):
 
 ```
-Turn bodyweight training into combat. Camera-tracked reps fuel Arena fights, clan wars, and boss raids. Free FitRPG. No subscriptions.
+Turn bodyweight training into combat. Camera-tracked reps fuel Arena fights, clan wars, and boss raids. Train with your guild today.
 ```
 
 ### Description (≤4000) — conversion only (Apple does not index this)
@@ -275,6 +275,7 @@ For each type below: **Collected = Yes**. Set **Linked to User** and **Tracking*
 | **Other User Content** | Yes | No | App Functionality | Clan descriptions / UGC text visible to others |
 | **Product Interaction** | Yes | No | Analytics, App Functionality | Firebase Analytics + gameplay interaction signals (per PrivacyInfo) |
 | **Crash Data** | **No** | No | App Functionality | Crashlytics (PrivacyInfo: not linked) |
+| **Other Diagnostic Data** | **No** | No | App Functionality | FirebaseCrashlytics SDK manifest declares Other Diagnostic Data |
 
 ### Do **not** tick (unless behavior changes)
 

@@ -508,25 +508,65 @@ function itemPowerBonus(itemId: unknown, selectedClass?: unknown): number {
     : 0;
 }
 
+const CLASS_BASE_COMBAT_POWER: Record<string, number> = {
+  Archer: 120,
+  Mage: 140,
+  Swordsman: 150,
+  Healer: 100,
+};
+
 /**
- * Computes server-authoritative combat power including basePower, allocated STR/DEX/INT/VIT,
- * and equipped weapon/armor/ring/amulet bonuses (enforcing class restrictions) so gear & stat
- * points genuinely boost damage without cross-class gear exploits.
+ * Computes server-authoritative combat power matching Swift `Character.combatPower`:
+ *   floor((basePower + classBasePower + statBonus + gearBonus) * (1 + (level - 1) * 0.1))
+ * Class-specific primary (2x), secondary (1x), and off-stat (0.5x) weights match the client 1:1
+ * while enforcing class restrictions on equipped gear and a safety ceiling.
  */
 export function computeEffectiveCombatPower(userData: Record<string, any> | undefined | null): number {
   if (!userData) return 100;
-  const cls = userData.selectedClass;
+  const cls = typeof userData.selectedClass === "string" ? userData.selectedClass : "";
   const basePower = Math.max(50, Math.floor(Number(userData.basePower) || 100));
-  const strBonus = Math.max(0, Math.floor(Number(userData.baseStrength) || 10) - 10) * 4;
-  const dexBonus = Math.max(0, Math.floor(Number(userData.baseDexterity) || 10) - 10) * 4;
-  const intBonus = Math.max(0, Math.floor(Number(userData.baseIntelligence) || 10) - 10) * 4;
-  const vitBonus = Math.max(0, Math.floor(Number(userData.baseVitality) || 10) - 10) * 2;
+  const classBasePower = Object.prototype.hasOwnProperty.call(CLASS_BASE_COMBAT_POWER, cls)
+    ? CLASS_BASE_COMBAT_POWER[cls]
+    : 100;
+
+  const str = Math.max(1, Math.floor(Number(userData.baseStrength) || 10));
+  const dex = Math.max(1, Math.floor(Number(userData.baseDexterity) || 10));
+  const intel = Math.max(1, Math.floor(Number(userData.baseIntelligence) || 10));
+  const vit = Math.max(1, Math.floor(Number(userData.baseVitality) || 10));
+
+  let statBonus: number;
+  switch (cls) {
+    case "Swordsman":
+      statBonus = str * 2 + vit + Math.floor((dex + intel) / 2);
+      break;
+    case "Archer":
+      statBonus = dex * 2 + str + Math.floor((vit + intel) / 2);
+      break;
+    case "Mage":
+      statBonus = intel * 2 + vit + Math.floor((dex + str) / 2);
+      break;
+    case "Healer":
+      statBonus = vit * 2 + intel + Math.floor((str + dex) / 2);
+      break;
+    default:
+      statBonus = str * 2 + vit + Math.floor((dex + intel) / 2);
+      break;
+  }
+
+  const progLevel = cls && userData.progressions?.[cls]?.level != null
+    ? Number(userData.progressions[cls].level)
+    : Number(userData.currentLevel);
+  const level = Math.max(1, Math.min(999, Math.floor(Number.isFinite(progLevel) ? progLevel : 1)));
+  const levelMultiplier = 1.0 + (level - 1) * 0.1;
+
   const gearBonus =
-    itemPowerBonus(userData.equippedWeaponId, cls) +
-    itemPowerBonus(userData.equippedArmorId, cls) +
-    itemPowerBonus(userData.equippedRingId, cls) +
-    itemPowerBonus(userData.equippedAmuletId, cls);
-  return Math.min(2500, basePower + strBonus + dexBonus + intBonus + vitBonus + gearBonus);
+    itemPowerBonus(userData.equippedWeaponId, cls || undefined) +
+    itemPowerBonus(userData.equippedArmorId, cls || undefined) +
+    itemPowerBonus(userData.equippedRingId, cls || undefined) +
+    itemPowerBonus(userData.equippedAmuletId, cls || undefined);
+
+  const raw = Math.floor((basePower + classBasePower + statBonus + gearBonus) * levelMultiplier);
+  return Math.min(10_000, Math.max(50, raw));
 }
 
 /** Validates whether an item can be equipped by the given class. */
@@ -663,4 +703,38 @@ export function consumeOrDeductMatchEnergy(
       lastEnergyRegenAt: nowMs,
     },
   };
+}
+
+export const PVE_RESOLVE_COOLDOWN_MS = 20_000;
+
+/**
+ * Enforces a minimum cooldown between PvE battle resolutions per user so scripted
+ * rapid-fire calls cannot farm 30 bosses in 3 seconds.
+ */
+export function canResolvePvEWithCooldown(
+  lastResolveMs: number | null | undefined,
+  nowMs: number,
+  cooldownMs = PVE_RESOLVE_COOLDOWN_MS
+): boolean {
+  if (lastResolveMs == null || !Number.isFinite(lastResolveMs) || lastResolveMs <= 0) {
+    return true;
+  }
+  const elapsed = nowMs - lastResolveMs;
+  if (!Number.isFinite(elapsed)) return true;
+  return elapsed >= cooldownMs;
+}
+
+/**
+ * Identifies terminal FCM token errors where the stored `fcmToken` should be pruned.
+ */
+export function isInvalidFcmTokenError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const anyErr = err as { code?: unknown; errorInfo?: { code?: unknown } };
+  const code = typeof anyErr.code === "string"
+    ? anyErr.code
+    : (typeof anyErr.errorInfo?.code === "string" ? anyErr.errorInfo.code : "");
+  return (
+    code === "messaging/registration-token-not-registered"
+    || code === "messaging/invalid-registration-token"
+  );
 }

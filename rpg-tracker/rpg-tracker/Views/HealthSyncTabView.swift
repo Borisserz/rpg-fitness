@@ -15,9 +15,10 @@ struct HealthSyncTabView: View {
 
     private var lastSyncText: String {
         guard let date = firebaseService.currentCharacter?.lastHealthSyncDate else {
-            return "Never synced"
+            return AppLanguageManager.shared.localized("Never synced")
         }
         let formatter = RelativeDateTimeFormatter()
+        formatter.locale = AppLanguageManager.shared.currentLocale
         formatter.unitsStyle = .full
         return formatter.localizedString(for: date, relativeTo: Date())
     }
@@ -122,7 +123,7 @@ struct HealthSyncTabView: View {
                     HStack(spacing: 8) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(Theme.warning)
-                        Text(err)
+                        Text(LocalizedStringKey(err))
                             .font(.system(.caption, design: .rounded))
                             .foregroundStyle(Theme.textSecondary)
                         Spacer()

@@ -13,6 +13,7 @@ import {
     ACTIVITY_REWARDS_PER_HOUR,
     allocateStatPointUpdate,
     applyXpToProgression,
+    canResolvePvEWithCooldown,
     capTopAttackersMap,
     computeClanBuffActivation,
     computeClanBuffMultipliers,
@@ -24,6 +25,7 @@ import {
     computeWorkoutStreakUpdate,
     consumeEnergyChargeForRefund,
     consumeOrDeductMatchEnergy,
+    isInvalidFcmTokenError,
     isItemAllowedForClass,
     isItemCompatibleWithSlot,
     pvpOutcomeForPlayer,
@@ -44,6 +46,7 @@ import {
     isValidDocId,
     participantUidsFromTeams,
     pickUnownedLootDrop,
+    resolveLockedPvpWinnerId,
     sanitizeBattlePlayerFromUser,
     stripUserForPublic,
     teamPlayerIds,
@@ -52,6 +55,7 @@ import {
     canMatchTickets,
     mergeTeamGuests,
     requireMyTicketId,
+    sanitizeMatchmakingTeamEntries,
 } from "./matchmakingHelpers";
 import { isFitRPGClass, validateHeroName, validateClanName, validateClanDescription } from "./ugcText";
 import {
@@ -82,9 +86,11 @@ import {
 import {
     activityRewardFromFacts,
     claimClanBossChest,
+    computeWorldBossMaxHealth,
     pveBossReward,
     readClanBossClaimedCycles,
     readRewardBudget,
+    resolveActivityTargetClass,
     worldBossDamageFromReps,
 } from "./rewardFacts";
 import {
@@ -92,6 +98,8 @@ import {
     buildActiveWarVsBot,
     buildActiveWarVsOpponent,
     buildSearchingWar,
+    canReuseActiveClanWarBattle,
+    canUpdateOpponentClanWarScore,
     clampClanTrophiesAfterWar,
     clanWarToFirestoreFields,
     computeBotWarScoreIncrement,
@@ -178,19 +186,24 @@ function streakFieldsForUser(userData: Record<string, any>, nowMs: number): Reco
 
 async function sanitizeTeamInTransaction(
     transaction: admin.firestore.Transaction,
-    team: any[] = []
+    team: any[] = [],
+    ownerUid?: string,
+    teamType?: unknown
 ): Promise<any[]> {
+    const boundedTeam = ownerUid
+        ? sanitizeMatchmakingTeamEntries(team, ownerUid, teamType)
+        : (Array.isArray(team) ? team.slice(0, 3) : []);
     const out: any[] = [];
     const humanLevels: number[] = [];
     const pendingBots: any[] = [];
 
-    for (const member of team) {
+    for (const member of boundedTeam) {
         if (!member || typeof member.id !== "string" || member.id.length === 0) continue;
         if (member.id.startsWith("bot_")) {
             pendingBots.push(member);
             continue;
         }
-        if (!isValidDocId(member.id)) continue;
+        if (member.id.startsWith("friend_") || !isValidDocId(member.id)) continue;
         const userSnap = await transaction.get(db.collection("users").doc(member.id));
         const userData = userSnap.exists ? userSnap.data() : null;
         const rawLv = Number(userData?.currentLevel);
@@ -220,20 +233,62 @@ async function sanitizeTeamInTransaction(
 // -------------------------------------------------------------------
 // Helper: Send Push Notification
 // -------------------------------------------------------------------
-async function sendPushNotification(uid: string, title: string, body: string, data?: any) {
+async function sendPushNotification(
+    uid: string,
+    title: string,
+    body: string,
+    data?: Record<string, string>
+) {
     try {
-        const userDoc = await db.collection("users").doc(uid).get();
+        const userRef = db.collection("users").doc(uid);
+        const userDoc = await userRef.get();
         const userData = userDoc.data();
-        if (userData && userData.fcmToken) {
+        if (userData && typeof userData.fcmToken === "string" && userData.fcmToken.length > 0) {
+            const stringData: Record<string, string> = {};
+            if (data) {
+                for (const [k, v] of Object.entries(data)) {
+                    if (v != null) stringData[k] = String(v);
+                }
+            }
             await admin.messaging().send({
                 token: userData.fcmToken,
                 notification: { title, body },
-                data: data || {}
+                apns: {
+                    payload: {
+                        aps: {
+                            sound: "default",
+                        },
+                    },
+                },
+                data: stringData,
             });
             console.log(`Push sent to ${uid}: ${title}`);
         }
     } catch (e) {
-        console.error(`Failed to send push to ${uid}`, e);
+        if (isInvalidFcmTokenError(e)) {
+            try {
+                await db.collection("users").doc(uid).update({
+                    fcmToken: admin.firestore.FieldValue.delete(),
+                });
+                console.log(`Cleared stale fcmToken for ${uid}`);
+            } catch (cleanupErr) {
+                console.warn(`Failed to clear stale fcmToken for ${uid}`, cleanupErr);
+            }
+        } else {
+            console.error(`Failed to send push to ${uid}`, e);
+        }
+    }
+}
+
+async function sendPushBatch(
+    items: Array<{ uid: string; title: string; body: string; data?: Record<string, string> }>,
+    chunkSize = 20
+) {
+    for (let i = 0; i < items.length; i += chunkSize) {
+        const slice = items.slice(i, i + chunkSize);
+        await Promise.allSettled(
+            slice.map((item) => sendPushNotification(item.uid, item.title, item.body, item.data))
+        );
     }
 }
 
@@ -443,12 +498,14 @@ export const cancelClanWarSearch = fitRpgOnCall(async (data, context) => {
 // 2. PubSub Cron: Process Clan War Phases
 // -------------------------------------------------------------------
 // Runs every 5 minutes
-export const processClanWarPhases = functions.runWith({ timeoutSeconds: 300 }).pubsub.schedule("*/5 * * * *").onRun(async () => {
+export const processClanWarPhases = functions.runWith({ timeoutSeconds: 300, memory: "512MB" }).pubsub.schedule("*/5 * * * *").onRun(async () => {
     const now = admin.firestore.Timestamp.now();
+    const clansToNotify: Array<{ members?: any[]; opponentName: string }> = [];
 
     // 0a. Pair searching clans with each other → active immediately (per-pair transaction prevents overwriting cancellations)
     const allSearching = await db.collection("clans")
         .where("activeWar.phase", "==", "searching")
+        .limit(200)
         .get();
 
     const searchingDocs = allSearching.docs.slice();
@@ -481,10 +538,20 @@ export const processClanWarPhases = functions.runWith({ timeoutSeconds: 300 }).p
                     ),
                     members: resetMembersWarCounters(bData.members || []),
                 });
-                return { paired: true as const, aSearching: false, bSearching: false };
+                return {
+                    paired: true as const,
+                    aSearching: false,
+                    bSearching: false,
+                    aMembers: aData.members || [],
+                    bMembers: bData.members || [],
+                    aName,
+                    bName,
+                };
             });
             if (pairOutcome.paired) {
                 pairedCount += 2;
+                clansToNotify.push({ members: pairOutcome.aMembers, opponentName: pairOutcome.bName });
+                clansToNotify.push({ members: pairOutcome.bMembers, opponentName: pairOutcome.aName });
             } else {
                 if (pairOutcome.aSearching) unpaired.push(a);
                 if (pairOutcome.bSearching) unpaired.push(b);
@@ -504,21 +571,25 @@ export const processClanWarPhases = functions.runWith({ timeoutSeconds: 300 }).p
         try {
             const assigned = await db.runTransaction(async (tx) => {
                 const fresh = await tx.get(doc.ref);
-                if (!fresh.exists) return false;
+                if (!fresh.exists) return null;
                 const data = fresh.data()!;
                 const war = data.activeWar;
                 const endsAt = war?.phaseEndsAt;
                 const endsMs = endsAt && typeof endsAt.toMillis === "function" ? endsAt.toMillis() : null;
                 if (!shouldAssignBotAfterSearch({ phase: war?.phase, phaseEndsAtMs: endsMs }, now.toMillis())) {
-                    return false;
+                    return null;
                 }
+                const botWar = buildActiveWarVsBot(now.seconds);
                 tx.update(doc.ref, {
-                    activeWar: firestoreWarFromState(buildActiveWarVsBot(now.seconds)),
+                    activeWar: firestoreWarFromState(botWar),
                     members: resetMembersWarCounters(data.members || []),
                 });
-                return true;
+                return { members: data.members || [], opponentName: botWar.opponentClanName || "Rival Clan" };
             });
-            if (assigned) botAssignedCount += 1;
+            if (assigned) {
+                botAssignedCount += 1;
+                clansToNotify.push(assigned);
+            }
         } catch (err) {
             console.warn(`Clan war bot assignment failed for ${doc.id}:`, err);
         }
@@ -531,9 +602,10 @@ export const processClanWarPhases = functions.runWith({ timeoutSeconds: 300 }).p
     const prepSnapshot = await db.collection("clans")
         .where("activeWar.phase", "==", "preparation")
         .where("activeWar.phaseEndsAt", "<=", now)
+        .limit(200)
         .get();
 
-    const clansToNotify: any[] = [];
+    let prepTransitionedCount = 0;
     for (const doc of prepSnapshot.docs) {
         try {
             const notifiedClan = await db.runTransaction(async (tx) => {
@@ -556,21 +628,25 @@ export const processClanWarPhases = functions.runWith({ timeoutSeconds: 300 }).p
                 (activeWar as any).myClanScore = war.myClanScore || 0;
                 (activeWar as any).opponentClanScore = war.opponentClanScore || 0;
                 tx.update(doc.ref, { activeWar });
-                return data;
+                return { members: data.members || [], opponentName: oppName };
             });
-            if (notifiedClan) clansToNotify.push(notifiedClan);
+            if (notifiedClan) {
+                prepTransitionedCount += 1;
+                clansToNotify.push(notifiedClan);
+            }
         } catch (err) {
             console.warn(`Clan war prep transition failed for ${doc.id}:`, err);
         }
     }
-    if (clansToNotify.length > 0) {
-        console.log(`Transitioned ${clansToNotify.length} clans from preparation to active.`);
+    if (prepTransitionedCount > 0) {
+        console.log(`Transitioned ${prepTransitionedCount} clans from preparation to active.`);
     }
 
     // 2. End active wars past phaseEndsAt (per-clan transaction reads fresh war scores)
     const activeEndingSnapshot = await db.collection("clans")
         .where("activeWar.phase", "==", "active")
         .where("activeWar.phaseEndsAt", "<=", now)
+        .limit(200)
         .get();
 
     const endingIds = new Set(activeEndingSnapshot.docs.map((d) => d.id));
@@ -611,6 +687,7 @@ export const processClanWarPhases = functions.runWith({ timeoutSeconds: 300 }).p
     // 3. Bot score simulation — never write the same doc as an ending war (Firestore batch rule)
     const activeOngoingSnapshot = await db.collection("clans")
         .where("activeWar.phase", "==", "active")
+        .limit(200)
         .get();
 
     const botOps: Array<{ ref: admin.firestore.DocumentReference; data: admin.firestore.UpdateData<any> }> = [];
@@ -635,18 +712,23 @@ export const processClanWarPhases = functions.runWith({ timeoutSeconds: 300 }).p
         console.log(`Updated bot scores in ${botOps.length} active wars.`);
     }
 
-    for (const clan of clansToNotify) {
-        const members = clan.members || [];
-        const opponentName = clan.activeWar?.opponentClanName || "an enemy";
-        for (const member of members) {
-            if (member.id) {
-                await sendPushNotification(
-                    member.id,
-                    "Clan War Started!",
-                    `Your clan is now at war with ${opponentName}! Attack now!`
-                );
+    if (clansToNotify.length > 0) {
+        const pushItems: Array<{ uid: string; title: string; body: string; data: Record<string, string> }> = [];
+        for (const clan of clansToNotify) {
+            const members = clan.members || [];
+            const opponentName = clan.opponentName || "an enemy";
+            for (const member of members) {
+                if (member?.id) {
+                    pushItems.push({
+                        uid: String(member.id),
+                        title: "Clan War Started!",
+                        body: `Your clan is now at war with ${opponentName}! Attack now!`,
+                        data: { type: "clanWar" },
+                    });
+                }
             }
         }
+        await sendPushBatch(pushItems);
     }
 
     if (
@@ -679,6 +761,9 @@ export const startClanWarBattle = fitRpgOnCall(async (_data, context) => {
         if (!userDoc.exists || !userData || !isValidDocId(userData.clanId)) {
             throw new functions.https.HttpsError("failed-precondition", "User is not in a clan.");
         }
+        if (!isFitRPGClass(userData.selectedClass)) {
+            throw new functions.https.HttpsError("failed-precondition", "Create a hero first.");
+        }
 
         const clanId = userData.clanId;
         const clanRef = db.collection("clans").doc(clanId);
@@ -692,8 +777,9 @@ export const startClanWarBattle = fitRpgOnCall(async (_data, context) => {
         if (!activeWar || activeWar.phase !== "active") {
             throw new functions.https.HttpsError("failed-precondition", "Clan is not currently in an active war.");
         }
+        const nowMs = Date.now();
         const phaseEndsMs = activeWar.phaseEndsAt?.toMillis ? activeWar.phaseEndsAt.toMillis() : null;
-        if (phaseEndsMs !== null && Date.now() >= phaseEndsMs) {
+        if (phaseEndsMs !== null && nowMs >= phaseEndsMs) {
             throw new functions.https.HttpsError("failed-precondition", "Clan war battle phase has ended.");
         }
 
@@ -710,11 +796,30 @@ export const startClanWarBattle = fitRpgOnCall(async (_data, context) => {
             throw new functions.https.HttpsError("resource-exhausted", "Attack limit reached for this war.");
         }
 
+        const activeBattleByUid = (activeWar.activeBattleByUid && typeof activeWar.activeBattleByUid === "object")
+            ? { ...(activeWar.activeBattleByUid as Record<string, string>) }
+            : {};
+        const existingBattleId = typeof activeBattleByUid[uid] === "string" ? activeBattleByUid[uid] : "";
+        if (isValidDocId(existingBattleId)) {
+            const existingSnap = await transaction.get(db.collection("battles").doc(existingBattleId));
+            if (existingSnap.exists) {
+                const existingData = existingSnap.data() || {};
+                const createdMs = existingData.createdAt?.toMillis ? existingData.createdAt.toMillis() : null;
+                if (canReuseActiveClanWarBattle(existingData, uid, clanId, createdMs, nowMs)) {
+                    return {
+                        battleId: existingBattleId,
+                        ...existingData,
+                        createdAt: createdMs ? new Date(createdMs).toISOString() : new Date(nowMs).toISOString(),
+                    };
+                }
+            }
+        }
+
         const localPlayer = sanitizeBattlePlayerFromUser(uid, userData);
         const opponentHp = computeServerBotHealth(userData.currentLevel);
         const oppClanName = String(activeWar.opponentClanName || "Rival Clan").trim().slice(0, 22);
         const oppBot = {
-            id: `bot_cwar_${Date.now()}`,
+            id: `bot_cwar_${nowMs}`,
             name: `${oppClanName} Guard`,
             characterClass: "Swordsman",
             health: opponentHp,
@@ -741,8 +846,10 @@ export const startClanWarBattle = fitRpgOnCall(async (_data, context) => {
             clanId,
             createdAt: admin.firestore.FieldValue.serverTimestamp(),
         };
+        activeBattleByUid[uid] = battleId;
         transaction.set(battleRef, battleDoc);
-        return { battleId, ...battleDoc, createdAt: new Date().toISOString() };
+        transaction.update(clanRef, { "activeWar.activeBattleByUid": activeBattleByUid });
+        return { battleId, ...battleDoc, createdAt: new Date(nowMs).toISOString() };
     });
 
     return { success: true, battleId: battleData.battleId, battleData };
@@ -885,7 +992,12 @@ export const recordClanWarAttack = fitRpgOnCall(async (data, context) => {
             members: members
         });
 
-        if (oppRef && oppDoc && oppDoc.exists && scoreToAdd > 0) {
+        if (
+            oppRef
+            && oppDoc
+            && oppDoc.exists
+            && canUpdateOpponentClanWarScore(oppDoc.data()?.activeWar, clanId, scoreToAdd)
+        ) {
             transaction.update(oppRef, {
                 "activeWar.opponentClanScore": admin.firestore.FieldValue.increment(scoreToAdd)
             });
@@ -1095,18 +1207,19 @@ export const attackWorldBoss = fitRpgOnCall(async (data, context) => {
 // -------------------------------------------------------------------
 // 4b. PubSub Cron: Process World Boss Cycle
 // -------------------------------------------------------------------
-export const processWorldBossCycle = functions.runWith({ timeoutSeconds: 300 }).pubsub.schedule("0 * * * *").onRun(async (_context) => {
+export const processWorldBossCycle = functions.runWith({ timeoutSeconds: 300, memory: "512MB" }).pubsub.schedule("0 * * * *").onRun(async (_context) => {
     const bossRef = db.collection("world_bosses").doc("current");
 
     // Settlement lock via transaction to prevent double rewards from overlapping cron runs.
     const settlement = await db.runTransaction(async (transaction) => {
         const bossDoc = await transaction.get(bossRef);
         if (!bossDoc.exists) {
+            const initialHp = computeWorldBossMaxHealth("boss_dragon", 1);
             const defaultBoss = {
                 id: "current",
                 bossTemplateId: "boss_dragon",
-                maxHealth: 10000000,
-                currentHealth: 10000000,
+                maxHealth: initialHp,
+                currentHealth: initialHp,
                 isActive: true,
                 startedAt: admin.firestore.Timestamp.now(),
                 topAttackers: {},
@@ -1134,19 +1247,17 @@ export const processWorldBossCycle = functions.runWith({ timeoutSeconds: 300 }).
             };
         }
 
-        // Spawn replacement (defeated+settled, expired, or inactive)
-        const templates = [
-            { id: "boss_goblin", health: 5000000 },
-            { id: "boss_orc", health: 15000000 },
-            { id: "boss_dragon", health: 30000000 },
-        ];
-        const randomTemplate = templates[Math.floor(Math.random() * templates.length)];
+        // Spawn replacement (defeated+settled, expired, or inactive) with dynamic HP scaling
+        const priorAttackers = Object.keys(bossData.topAttackers || {}).length;
+        const templateIds = ["boss_goblin", "boss_orc", "boss_dragon"] as const;
+        const randomTemplateId = templateIds[Math.floor(Math.random() * templateIds.length)];
+        const dynamicHealth = computeWorldBossMaxHealth(randomTemplateId, priorAttackers);
         const spawnedAt = admin.firestore.Timestamp.now();
         transaction.set(bossRef, {
             id: "current",
-            bossTemplateId: randomTemplate.id,
-            maxHealth: randomTemplate.health,
-            currentHealth: randomTemplate.health,
+            bossTemplateId: randomTemplateId,
+            maxHealth: dynamicHealth,
+            currentHealth: dynamicHealth,
             isActive: true,
             startedAt: spawnedAt,
             topAttackers: {},
@@ -1154,27 +1265,41 @@ export const processWorldBossCycle = functions.runWith({ timeoutSeconds: 300 }).
         });
         return {
             action: "spawned" as const,
-            templateId: randomTemplate.id,
+            templateId: randomTemplateId,
             newBossStartedAtMs: spawnedAt.toMillis(),
         };
     });
 
     const pruneStaleWorldBossAttackers = async (activeBossStartedAtMs: number): Promise<void> => {
         try {
-            const snap = await bossRef.collection("attackers").get();
-            if (snap.empty) return;
-            const staleRefs = snap.docs
-                .filter((d) => Number(d.data()?.bossStartedAtMs || 0) !== activeBossStartedAtMs)
-                .map((d) => d.ref);
-            for (let i = 0; i < staleRefs.length; i += 400) {
-                const batch = db.batch();
-                for (const ref of staleRefs.slice(i, i + 400)) {
-                    batch.delete(ref);
+            let totalPruned = 0;
+            let lastDoc: FirebaseFirestore.QueryDocumentSnapshot | null = null;
+            for (let page = 0; page < 50; page++) {
+                let query = bossRef
+                    .collection("attackers")
+                    .orderBy(admin.firestore.FieldPath.documentId())
+                    .limit(400);
+                if (lastDoc) {
+                    query = query.startAfter(lastDoc);
                 }
-                await batch.commit();
+                const snap = await query.get();
+                if (snap.empty) break;
+                lastDoc = snap.docs[snap.docs.length - 1];
+                const staleRefs = snap.docs
+                    .filter((d) => Number(d.data()?.bossStartedAtMs || 0) !== activeBossStartedAtMs)
+                    .map((d) => d.ref);
+                if (staleRefs.length > 0) {
+                    const batch = db.batch();
+                    for (const ref of staleRefs) {
+                        batch.delete(ref);
+                    }
+                    await batch.commit();
+                    totalPruned += staleRefs.length;
+                }
+                if (snap.size < 400) break;
             }
-            if (staleRefs.length > 0) {
-                console.log(`Pruned ${staleRefs.length} stale world boss attacker records.`);
+            if (totalPruned > 0) {
+                console.log(`Pruned ${totalPruned} stale world boss attacker records.`);
             }
         } catch (err) {
             console.warn("Failed to prune stale world boss attackers:", err);
@@ -1255,26 +1380,23 @@ export const processWorldBossCycle = functions.runWith({ timeoutSeconds: 300 }).
             console.log(`Distributed gold+XP rewards to ${rewardedCount} players for defeating world boss.`);
         }
 
-        // Spawn next boss after settlement and prune previous boss's attacker records
-        const templates = [
-            { id: "boss_goblin", health: 5000000 },
-            { id: "boss_orc", health: 15000000 },
-            { id: "boss_dragon", health: 30000000 },
-        ];
-        const randomTemplate = templates[Math.floor(Math.random() * templates.length)];
+        // Spawn next boss after settlement with dynamic HP scaled to participating attackers
+        const templateIds = ["boss_goblin", "boss_orc", "boss_dragon"] as const;
+        const randomTemplateId = templateIds[Math.floor(Math.random() * templateIds.length)];
+        const dynamicHealth = computeWorldBossMaxHealth(randomTemplateId, sortedAttackers.length);
         const nextStartedAt = admin.firestore.Timestamp.now();
         await pruneStaleWorldBossAttackers(nextStartedAt.toMillis());
         await bossRef.set({
             id: "current",
-            bossTemplateId: randomTemplate.id,
-            maxHealth: randomTemplate.health,
-            currentHealth: randomTemplate.health,
+            bossTemplateId: randomTemplateId,
+            maxHealth: dynamicHealth,
+            currentHealth: dynamicHealth,
             isActive: true,
             startedAt: nextStartedAt,
             topAttackers: {},
             rewardsSettled: false,
         });
-        console.log(`Spawned new world boss: ${randomTemplate.id}`);
+        console.log(`Spawned new world boss: ${randomTemplateId} (${dynamicHealth} HP)`);
     } else if (settlement.action === "spawned") {
         await pruneStaleWorldBossAttackers(settlement.newBossStartedAtMs);
         console.log(`Spawned new world boss: ${settlement.templateId}`);
@@ -1299,16 +1421,34 @@ export const sendFriendRequest = fitRpgOnCall(async (data, context) => {
     }
 
     const targetRef = db.collection("users").doc(targetUid);
-    const targetBlockedMeRef = targetRef.collection("blocked").doc(myUid);
+    const myRef = db.collection("users").doc(myUid);
+    const targetBlockedMeFitRpgRef = targetRef.collection("fitrpg_blocked").doc(myUid);
+    const targetBlockedMeLegacyRef = targetRef.collection("blocked").doc(myUid);
+    const iBlockedTargetFitRpgRef = myRef.collection("fitrpg_blocked").doc(targetUid);
+    const iBlockedTargetLegacyRef = myRef.collection("blocked").doc(targetUid);
     
     let sentRequest = false;
     await db.runTransaction(async (transaction) => {
-        const [targetDoc, blockedSnap] = await Promise.all([
+        const [
+            targetDoc,
+            blockedFitRpgSnap,
+            blockedLegacySnap,
+            iBlockedFitRpgSnap,
+            iBlockedLegacySnap,
+        ] = await Promise.all([
             transaction.get(targetRef),
-            transaction.get(targetBlockedMeRef),
+            transaction.get(targetBlockedMeFitRpgRef),
+            transaction.get(targetBlockedMeLegacyRef),
+            transaction.get(iBlockedTargetFitRpgRef),
+            transaction.get(iBlockedTargetLegacyRef),
         ]);
         if (!targetDoc.exists) throw new functions.https.HttpsError("not-found", "Target not found.");
-        if (blockedSnap.exists) {
+        if (
+            blockedFitRpgSnap.exists
+            || blockedLegacySnap.exists
+            || iBlockedFitRpgSnap.exists
+            || iBlockedLegacySnap.exists
+        ) {
             throw new functions.https.HttpsError("permission-denied", "Cannot send friend request to this user.");
         }
         
@@ -1330,7 +1470,12 @@ export const sendFriendRequest = fitRpgOnCall(async (data, context) => {
     if (sentRequest) {
         const myDoc = await db.collection("users").doc(myUid).get();
         const myName = myDoc.data()?.username || myDoc.data()?.name || "Someone";
-        await sendPushNotification(targetUid, "Friend Request", `${myName} sent you a friend request!`);
+        await sendPushNotification(
+            targetUid,
+            "Friend Request",
+            `${myName} sent you a friend request!`,
+            { type: "friendRequest", senderUid: myUid }
+        );
     }
     
     return { success: true };
@@ -1448,7 +1593,12 @@ export const inviteToTeam3v3 = fitRpgOnCall(async (data, context) => {
     if (inviteOutcome.newlyInvited) {
         const myDoc = await db.collection("users").doc(myUid).get();
         const myName = myDoc.data()?.username || myDoc.data()?.name || "Someone";
-        await sendPushNotification(targetUid, "3v3 Team Invite!", `${myName} invited you to join their 3v3 team!`);
+        await sendPushNotification(
+            targetUid,
+            "3v3 Team Invite!",
+            `${myName} invited you to join their 3v3 team!`,
+            { type: "arena", ticketId }
+        );
     }
     return { success: true };
 });
@@ -1625,11 +1775,33 @@ export const acceptFriendDuel = fitRpgOnCall(async (data, context) => {
         }
 
         const battleRef = db.collection("battles").doc(battleId);
-        const [battleDoc, acceptorUserDoc, challengerUserDoc] = await Promise.all([
+        const acceptorUserRef = db.collection("users").doc(uid);
+        const challengerUserRef = db.collection("users").doc(ticket.uid);
+        const [
+            battleDoc,
+            acceptorUserDoc,
+            challengerUserDoc,
+            challengerBlockedSnap,
+            challengerBlockedLegacySnap,
+            acceptorBlockedSnap,
+            acceptorBlockedLegacySnap,
+        ] = await Promise.all([
             transaction.get(battleRef),
-            transaction.get(db.collection("users").doc(uid)),
-            transaction.get(db.collection("users").doc(ticket.uid)),
+            transaction.get(acceptorUserRef),
+            transaction.get(challengerUserRef),
+            transaction.get(challengerUserRef.collection("fitrpg_blocked").doc(uid)),
+            transaction.get(challengerUserRef.collection("blocked").doc(uid)),
+            transaction.get(acceptorUserRef.collection("fitrpg_blocked").doc(ticket.uid)),
+            transaction.get(acceptorUserRef.collection("blocked").doc(ticket.uid)),
         ]);
+        if (
+            challengerBlockedSnap.exists
+            || challengerBlockedLegacySnap.exists
+            || acceptorBlockedSnap.exists
+            || acceptorBlockedLegacySnap.exists
+        ) {
+            throw new functions.https.HttpsError("permission-denied", "Cannot duel a blocked user.");
+        }
         if (!battleDoc.exists) {
             throw new functions.https.HttpsError("not-found", "Battle not found.");
         }
@@ -1881,10 +2053,30 @@ export const matchWithOpponent = fitRpgOnCall(async (data, context) => {
             : (isValidDocId(myTicket.battleId) ? myTicket.battleId : randomUUID());
         let battleRef = db.collection("battles").doc(candidateBattleId);
         const myUserRef = db.collection("users").doc(uid);
-        const [existingBattleDoc, myUserDoc] = await Promise.all([
+        const oppUserRef = db.collection("users").doc(currentOpp.uid);
+        const [
+            existingBattleDoc,
+            myUserDoc,
+            myBlockedOppFitRpg,
+            myBlockedOppLegacy,
+            oppBlockedMeFitRpg,
+            oppBlockedMeLegacy,
+        ] = await Promise.all([
             transaction.get(battleRef),
             transaction.get(myUserRef),
+            transaction.get(myUserRef.collection("fitrpg_blocked").doc(currentOpp.uid)),
+            transaction.get(myUserRef.collection("blocked").doc(currentOpp.uid)),
+            transaction.get(oppUserRef.collection("fitrpg_blocked").doc(uid)),
+            transaction.get(oppUserRef.collection("blocked").doc(uid)),
         ]);
+        if (
+            myBlockedOppFitRpg.exists
+            || myBlockedOppLegacy.exists
+            || oppBlockedMeFitRpg.exists
+            || oppBlockedMeLegacy.exists
+        ) {
+            return;
+        }
         if (existingBattleDoc.exists) {
             const existingData = existingBattleDoc.data() || {};
             // Never merge over an already server-stamped battle (prevents stale rewardsSettled/winnerId reuse)
@@ -1905,8 +2097,9 @@ export const matchWithOpponent = fitRpgOnCall(async (data, context) => {
             throw new functions.https.HttpsError("failed-precondition", "Not enough energy (need 10).");
         }
 
-        const localTeam = await sanitizeTeamInTransaction(transaction, myTicket.team || []);
-        const opponentTeam = await sanitizeTeamInTransaction(transaction, currentOpp.team || []);
+        const resolvedTeamType = myTicket.teamType || currentOpp.teamType || "1v1 Duel";
+        const localTeam = await sanitizeTeamInTransaction(transaction, myTicket.team || [], myTicket.uid, resolvedTeamType);
+        const opponentTeam = await sanitizeTeamInTransaction(transaction, currentOpp.team || [], currentOpp.uid, resolvedTeamType);
         
         if (myUserDoc.exists) {
             transaction.update(myUserRef, energyCheck.updates);
@@ -1962,6 +2155,9 @@ export const purchaseItem = fitRpgOnCall(async (data, context) => {
         const userDoc = await transaction.get(userRef);
         if (!userDoc.exists) throw new functions.https.HttpsError("not-found", "User not found.");
         const userData = userDoc.data() || {};
+        if (!isFitRPGClass(userData.selectedClass)) {
+            throw new functions.https.HttpsError("failed-precondition", "Create a hero first.");
+        }
         const owned: string[] = userData.ownedEquipmentIds || [];
         if (owned.includes(itemId)) {
             return { success: true, alreadyOwned: true, gold: userData.gold || 0 };
@@ -2025,6 +2221,9 @@ export const equipItem = fitRpgOnCall(async (data, context) => {
         
         const userData = userDoc.data();
         if (!userData) return;
+        if (!isFitRPGClass(userData.selectedClass)) {
+            throw new functions.https.HttpsError("failed-precondition", "Create a hero first.");
+        }
 
         if (unequip) {
             transaction.update(userRef, { [slotKey]: admin.firestore.FieldValue.delete() });
@@ -2065,6 +2264,9 @@ export const allocateStatPoint = fitRpgOnCall(async (data, context) => {
         const userDoc = await transaction.get(userRef);
         if (!userDoc.exists) throw new functions.https.HttpsError("not-found", "User not found.");
         const userData = userDoc.data() || {};
+        if (!isFitRPGClass(userData.selectedClass)) {
+            throw new functions.https.HttpsError("failed-precondition", "Create a hero first.");
+        }
 
         const allocation = allocateStatPointUpdate(stat, userData);
         if (!allocation.ok) {
@@ -2254,8 +2456,14 @@ export const resolvePvEBattle = fitRpgOnCall(async (data, context) => {
             }
         }
 
-        // Rate limit: max 30 PvE resolves / hour
+        // Rate limit: 20s minimum cooldown + max 30 PvE resolves / hour
         const nowMs = Date.now();
+        const lastResolveMs = userData.lastPvEResolveAt?.toMillis
+            ? userData.lastPvEResolveAt.toMillis()
+            : Number(userData.lastPvEResolveAt || 0);
+        if (!canResolvePvEWithCooldown(lastResolveMs, nowMs)) {
+            throw new functions.https.HttpsError("resource-exhausted", "Please wait a moment before resolving another PvE battle.");
+        }
         const windowStart = userData.pveResolveWindowStart?.toMillis
             ? userData.pveResolveWindowStart.toMillis()
             : Number(userData.pveResolveWindowStart || 0);
@@ -2272,6 +2480,7 @@ export const resolvePvEBattle = fitRpgOnCall(async (data, context) => {
             pveResolveWindowStart: resolveCount === 0
                 ? admin.firestore.Timestamp.now()
                 : (userData.pveResolveWindowStart || admin.firestore.Timestamp.now()),
+            lastPvEResolveAt: admin.firestore.Timestamp.now(),
         };
         
         if (won) {
@@ -2396,8 +2605,8 @@ export const resolvePvPBattle = fitRpgOnCall(async (data, context) => {
             throw new functions.https.HttpsError("failed-precondition", "Battle not completed yet.");
         }
 
-        // Ignore client winnerId — derive from HP/reps/surrender
-        const winnerId = derivePvpWinnerId(battle);
+        // Lock winnerId on first settlement so post-finish surrender writes cannot flip the winner
+        const winnerId = resolveLockedPvpWinnerId(battle, settled);
         const outcome = pvpOutcomeForPlayer(
             winnerId,
             uid,
@@ -2470,6 +2679,9 @@ export const adjustEnergy = fitRpgOnCall(async (data, context) => {
         const userDoc = await transaction.get(userRef);
         if (!userDoc.exists) throw new functions.https.HttpsError("not-found", "User not found.");
         const userData = userDoc.data()!;
+        if (!isFitRPGClass(userData.selectedClass)) {
+            throw new functions.https.HttpsError("failed-precondition", "Create a hero first.");
+        }
         const maxEnergy = Number(userData.maxEnergy) || 100;
         let energy = Number(userData.energy);
         if (!Number.isFinite(energy)) energy = maxEnergy;
@@ -2621,7 +2833,7 @@ export const claimClanBossCycleReward = fitRpgOnCall(async (_data, context) => {
         }
 
         let clanBuffs = { xpMultiplier: 1.0, goldMultiplier: 1.0, warPowerBonus: 0.0 };
-        clanBuffs = computeClanBuffMultipliers(clan.activeBuffs, nowMs);
+        clanBuffs = computeClanBuffMultipliers(clan.activeBuffs, nowMs, Number(clan.level) || 1);
         const xp = Math.round(claim.xp * clanBuffs.xpMultiplier);
         const gold = Math.round(claim.gold * clanBuffs.goldMultiplier);
         const selectedClass = userData.selectedClass || "Archer";
@@ -2668,6 +2880,8 @@ export const awardActivityRewards = fitRpgOnCall(async (data, context) => {
     let finalGold = 0;
     let claimedDayKey: string | undefined;
     let softZero = false;
+    let softCapped = false;
+    let targetClassOut: string | undefined;
     await db.runTransaction(async (transaction) => {
         const userDoc = await transaction.get(userRef);
         if (!userDoc.exists) throw new functions.https.HttpsError("not-found", "User not found.");
@@ -2677,6 +2891,8 @@ export const awardActivityRewards = fitRpgOnCall(async (data, context) => {
         }
         const nowMs = Date.now();
         const selectedClass = String(userData.selectedClass);
+        const targetClass = resolveActivityTargetClass(selectedClass, reason, payload.exerciseClass);
+        targetClassOut = targetClass;
         const grant = activityRewardFromFacts({
             reason,
             reps: payload.reps,
@@ -2700,6 +2916,15 @@ export const awardActivityRewards = fitRpgOnCall(async (data, context) => {
                 ? "failed-precondition"
                 : "invalid-argument";
             throw new functions.https.HttpsError(code, grant.reason);
+        }
+        if (grant.capped === true && (reason === "health" || reason === "health_sync")) {
+            softCapped = true;
+            transaction.update(userRef, {
+                lastHealthSyncDate: admin.firestore.Timestamp.now(),
+                fitrpgRewardBudget: grant.budget,
+                lastActive: admin.firestore.FieldValue.serverTimestamp(),
+            });
+            return;
         }
 
         let clanBuffs = { xpMultiplier: 1.0, goldMultiplier: 1.0, warPowerBonus: 0.0 };
@@ -2775,10 +3000,14 @@ export const awardActivityRewards = fitRpgOnCall(async (data, context) => {
         if (finalXp > 0) {
             const { updates: progUpdates } = applyXpToProgression(
                 progressions,
-                selectedClass,
+                targetClass,
                 finalXp,
                 userData
             );
+            // Keep top-level currentLevel synced to active selectedClass when solo-training an off-class
+            if (targetClass !== selectedClass && progUpdates.progressions) {
+                progUpdates.currentLevel = Number(progUpdates.progressions?.[selectedClass]?.level || userData.currentLevel || 1);
+            }
             Object.assign(updates, progUpdates);
             progressions = progUpdates.progressions || progressions;
         }
@@ -2791,9 +3020,9 @@ export const awardActivityRewards = fitRpgOnCall(async (data, context) => {
         }
         const creditedReps = Math.min(200, Math.max(0, Math.floor(Number(payload.reps) || 0)));
         if (creditedReps > 0) {
-            const classProg = { ...(progressions[selectedClass] || { level: 1, xp: 0, totalReps: 0, storyStage: 1 }) };
+            const classProg = { ...(progressions[targetClass] || { level: 1, xp: 0, totalReps: 0, storyStage: 1 }) };
             classProg.totalReps = Math.max(0, Math.floor(Number(classProg.totalReps) || 0)) + creditedReps;
-            progressions[selectedClass] = classProg;
+            progressions[targetClass] = classProg;
             updates.progressions = progressions;
         }
         updates.lastActive = admin.firestore.FieldValue.serverTimestamp();
@@ -2801,7 +3030,8 @@ export const awardActivityRewards = fitRpgOnCall(async (data, context) => {
     });
 
     if (softZero) return { success: true, xp: 0, gold: 0 };
-    return { success: true, xp: finalXp, gold: finalGold, storyStage: storyStageOut, claimedDayKey };
+    if (softCapped) return { success: true, xp: 0, gold: 0, capped: true };
+    return { success: true, xp: finalXp, gold: finalGold, storyStage: storyStageOut, claimedDayKey, targetClass: targetClassOut };
 });
 
 // -------------------------------------------------------------------
@@ -2926,18 +3156,34 @@ export const onMatchmakingTicketCreated = functions.firestore
     .onCreate(async (snap, _context) => {
         const ticket = snap.data();
         if (ticket.status === "waitingForFriend" && ticket.targetUid && ticket.uid) {
-            const senderDoc = await db.collection("users").doc(ticket.uid).get();
+            const targetRef = db.collection("users").doc(ticket.targetUid);
+            const senderRef = db.collection("users").doc(ticket.uid);
+            const [senderDoc, targetDoc, targetBlockedFitRpg, targetBlockedLegacy] = await Promise.all([
+                senderRef.get(),
+                targetRef.get(),
+                targetRef.collection("fitrpg_blocked").doc(ticket.uid).get(),
+                targetRef.collection("blocked").doc(ticket.uid).get(),
+            ]);
+            // Never push-spam non-FitRPG sibling app users or users who blocked the sender
+            if (!targetDoc.exists || !isFitRPGClass(targetDoc.data()?.selectedClass)) {
+                return null;
+            }
+            if (targetBlockedFitRpg.exists || targetBlockedLegacy.exists) {
+                return null;
+            }
             const senderName = senderDoc.data()?.username || senderDoc.data()?.name || "A friend";
             
             await sendPushNotification(
-                ticket.targetUid, 
-                "Duel Request! ⚔️", 
-                `${senderName} challenged you to a duel! Open the app to accept.`
+                ticket.targetUid,
+                "Duel Request! ⚔️",
+                `${senderName} challenged you to a duel! Open the app to accept.`,
+                { type: "duel", ticketId: snap.id, senderUid: String(ticket.uid) }
             );
         } else if (
             (ticket.teamType === "3v3 Team Battle" || ticket.teamType === "team3v3")
             && ticket.status === "searchingTeammates"
             && ticket.uid
+            && !ticket.battleId
         ) {
             const senderDoc = await db.collection("users").doc(ticket.uid).get();
             const userData = senderDoc.data();
@@ -2947,12 +3193,16 @@ export const onMatchmakingTicketCreated = functions.firestore
                 const clanDoc = await db.collection("clans").doc(userData.clanId).get();
                 if (clanDoc.exists) {
                     const clan = clanDoc.data();
-                    if (clan && clan.members) {
-                        for (const member of clan.members) {
-                            if (member.id && member.id !== ticket.uid) {
-                                await sendPushNotification(member.id, "3v3 Team Up! 🛡️", `${senderName} is looking for teammates for 3v3 Arena!`);
-                            }
-                        }
+                    if (clan && Array.isArray(clan.members)) {
+                        const pushItems = clan.members
+                            .filter((member: any) => member?.id && member.id !== ticket.uid)
+                            .map((member: any) => ({
+                                uid: String(member.id),
+                                title: "3v3 Team Up! 🛡️",
+                                body: `${senderName} is looking for teammates for 3v3 Arena!`,
+                                data: { type: "arena", ticketId: snap.id },
+                            }));
+                        await sendPushBatch(pushItems);
                     }
                 }
             }
@@ -3094,7 +3344,12 @@ export const triggerOpponentBotFallback = fitRpgOnCall(async (data, context) => 
             }
         }
 
-        const localTeam = await sanitizeTeamInTransaction(transaction, ticket.team || []);
+        const localTeam = await sanitizeTeamInTransaction(
+            transaction,
+            ticket.team || [],
+            uid,
+            ticket.teamType || type
+        );
         const opponentTeam: any[] = [];
         
         // Client sends BattleType.rawValue ("3v3 Team Battle"); accept legacy "team3v3" too.
@@ -3190,6 +3445,26 @@ export const getLeaderboards = fitRpgOnCall(async (data, context) => {
         return raw?.fitrpgModerationStatus !== "hidden";
     };
 
+    // Single shared currentLevel scan reused across "global" and all 4 class leaderboards (cuts login reads from ~900 to ~250).
+    const needsClassScan = requestedTypes.some((t) => allowedClasses.includes(t));
+    const needsGlobalOrClassScan = needsClassScan || requestedTypes.includes("global");
+    let sharedLevelPlayers: Array<Record<string, any>> | null = null;
+    if (needsGlobalOrClassScan) {
+        try {
+            const scanLimit = needsClassScan ? 200 : 60;
+            const snap = await db.collection("users")
+                .orderBy("currentLevel", "desc")
+                .limit(scanLimit)
+                .get();
+            sharedLevelPlayers = snap.docs
+                .map((d) => ({ id: d.id, ...d.data() } as Record<string, any>))
+                .filter(isVisiblePlayer);
+        } catch (err) {
+            console.error("Failed to fetch shared currentLevel leaderboard scan:", err);
+            sharedLevelPlayers = [];
+        }
+    }
+
     for (const type of requestedTypes) {
         try {
             if (type === "pvp_1v1") {
@@ -3202,14 +3477,10 @@ export const getLeaderboards = fitRpgOnCall(async (data, context) => {
                     .filter(isVisiblePlayer)
                     .map(d => stripUserForPublic({ id: d.id, ...d.data() }));
             } else if (type === "global") {
-                // Global leaderboard: sort by currentLevel (stored field, synced every login)
-                const snap = await db.collection("users")
-                    .orderBy("currentLevel", "desc")
-                    .limit(50)
-                    .get();
-                result[type] = snap.docs
-                    .filter(isVisiblePlayer)
-                    .map(d => stripUserForPublic({ id: d.id, ...d.data() }));
+                // Global leaderboard: reuse shared top-by-currentLevel scan
+                result[type] = (sharedLevelPlayers || [])
+                    .slice(0, 50)
+                    .map((p) => stripUserForPublic(p));
             } else if (type === "clans") {
                 const snap = await db.collection("clans")
                     .orderBy("trophies", "desc")
@@ -3239,31 +3510,19 @@ export const getLeaderboards = fitRpgOnCall(async (data, context) => {
                     };
                 });
             } else if (allowedClasses.includes(type)) {
-                // Per-class leaderboard: rank by classTrophies[type].
-                // We fetch top 200 by currentLevel then sort in memory by the class-specific trophies.
-                // This avoids composite index requirements and is accurate for typical player counts.
-                const snap = await db.collection("users")
-                    .orderBy("currentLevel", "desc")
-                    .limit(200)
-                    .get();
-
-                const allPlayers = snap.docs.map(d => ({ id: d.id, ...d.data() } as any));
-
-                // Sort by classTrophies[type] descending
-                allPlayers.sort((a: any, b: any) => {
-                    const aTrophies = (a.classTrophies && a.classTrophies[type]) ? a.classTrophies[type] : 0;
-                    const bTrophies = (b.classTrophies && b.classTrophies[type]) ? b.classTrophies[type] : 0;
-                    return bTrophies - aTrophies;
-                });
-
-                // Only include players who have played as this class (level > 1 or has trophies)
-                const filtered = allPlayers.filter((p: any) => {
-                    if (p.fitrpgModerationStatus === "hidden") return false;
+                // Per-class leaderboard: derive from shared top-200 scan sorted by classTrophies[type].
+                const filtered = (sharedLevelPlayers || []).filter((p: any) => {
                     const progressions = p.progressions || {};
                     const classProg = progressions[type] || {};
                     const classLevel = classProg.level || 1;
                     const trophies = (p.classTrophies && p.classTrophies[type]) ? p.classTrophies[type] : 0;
                     return classLevel > 1 || trophies > 0 || p.selectedClass === type;
+                });
+
+                filtered.sort((a: any, b: any) => {
+                    const aTrophies = (a.classTrophies && a.classTrophies[type]) ? a.classTrophies[type] : 0;
+                    const bTrophies = (b.classTrophies && b.classTrophies[type]) ? b.classTrophies[type] : 0;
+                    return bTrophies - aTrophies;
                 });
 
                 result[type] = filtered.slice(0, 30).map((p: any) => stripUserForPublic(p));

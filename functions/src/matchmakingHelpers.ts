@@ -88,3 +88,38 @@ export function canMatchTickets(
   }
   return { ok: true };
 }
+
+const VALID_MEMBER_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+
+/**
+ * Enforces team-size caps and membership rules on raw matchmaking ticket `team` arrays:
+ * - 1v1 tickets are strictly capped to the ticket owner (1 entry; no foreign UIDs or extra bots)
+ * - 3v3 tickets always place `ownerUid` first, drop synthetic `friend_*` stubs, deduplicate, and cap at 3
+ */
+export function sanitizeMatchmakingTeamEntries(
+  rawTeam: unknown,
+  ownerUid: string,
+  teamType: unknown
+): TeamPlayer[] {
+  const typeStr = String(teamType || "1v1 Duel").toLowerCase();
+  const is3v3 = typeStr.includes("3v3");
+  const maxSize = is3v3 ? 3 : 1;
+  const entries = Array.isArray(rawTeam) ? (rawTeam as TeamPlayer[]) : [];
+
+  const ownerEntry = entries.find((m) => m && m.id === ownerUid) || { id: ownerUid };
+  if (!is3v3) {
+    return [ownerEntry];
+  }
+
+  const out: TeamPlayer[] = [ownerEntry];
+  const seen = new Set<string>([ownerUid]);
+  for (const member of entries) {
+    if (out.length >= maxSize) break;
+    if (!member || typeof member.id !== "string") continue;
+    const id = member.id;
+    if (seen.has(id) || id.startsWith("friend_") || !VALID_MEMBER_ID_RE.test(id)) continue;
+    seen.add(id);
+    out.push(member);
+  }
+  return out;
+}

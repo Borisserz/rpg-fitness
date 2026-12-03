@@ -28,10 +28,13 @@ struct DungeonBoss {
     var maxHP: Int
     var currentHP: Int
 
-    static func wave(_ wave: Int, charLevel: Int) -> DungeonBoss {
+    static func wave(_ wave: Int, charLevel: Int, combatPower: Int = 100) -> DungeonBoss {
+        let powerMult = max(1.0, Double(max(100, combatPower)) / 100.0)
         switch wave {
         case 1:
-            let hp = 180 + charLevel * 8
+            let baseRepDmg = 15
+            let expectedRepDmg = max(12.0, Double(baseRepDmg) * powerMult)
+            let hp = max(180 + charLevel * 8, Int((expectedRepDmg * 10.0).rounded()))
             return DungeonBoss(
                 id: "goblin_brute",
                 name: "Goblin Brute",
@@ -40,12 +43,14 @@ struct DungeonBoss {
                 color: Color(hex: "34D399"),
                 attackInterval: 3.0,
                 attackDamage: 8 + charLevel,
-                repDamage: max(12, 200 / max(1, hp / 15)),
+                repDamage: baseRepDmg,
                 maxHP: hp,
                 currentHP: hp
             )
         case 2:
-            let hp = 420 + charLevel * 14
+            let baseRepDmg = 20
+            let expectedRepDmg = max(18.0, Double(baseRepDmg) * powerMult)
+            let hp = max(420 + charLevel * 14, Int((expectedRepDmg * 16.0).rounded()))
             return DungeonBoss(
                 id: "shadow_reaper",
                 name: "Shadow Reaper",
@@ -54,12 +59,14 @@ struct DungeonBoss {
                 color: Color(hex: "A78BFA"),
                 attackInterval: 2.5,
                 attackDamage: 15 + charLevel,
-                repDamage: max(20, 350 / max(1, hp / 15)),
+                repDamage: baseRepDmg,
                 maxHP: hp,
                 currentHP: hp
             )
         default:
-            let hp = 900 + charLevel * 20
+            let baseRepDmg = 25
+            let expectedRepDmg = max(25.0, Double(baseRepDmg) * powerMult)
+            let hp = max(900 + charLevel * 20, Int((expectedRepDmg * 24.0).rounded()))
             return DungeonBoss(
                 id: "ancient_dragon",
                 name: "Ancient Dragon",
@@ -68,7 +75,7 @@ struct DungeonBoss {
                 color: Color(hex: "F97316"),
                 attackInterval: 2.0,
                 attackDamage: 25 + charLevel * 2,
-                repDamage: max(30, 600 / max(1, hp / 15)),
+                repDamage: baseRepDmg,
                 maxHP: hp,
                 currentHP: hp
             )
@@ -212,7 +219,7 @@ class DungeonVM: ObservableObject {
         guard let char = FirebaseService.shared.currentCharacter else { return }
         repCount = 0
         hasDetectedPlayerInWave = false
-        let b = DungeonBoss.wave(wave, charLevel: char.level)
+        let b = DungeonBoss.wave(wave, charLevel: char.level, combatPower: char.combatPower)
         boss = b
         bossHPPercent = 1.0
         lastRepTime = .distantPast

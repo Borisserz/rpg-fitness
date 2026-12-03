@@ -259,6 +259,86 @@ final class FitRPGBiomechanicsAndProgressionTests: XCTestCase {
         XCTAssertEqual(tracker.state.repsCount, 0, "Standing air bicep curls must NOT count as push-ups when torso is upright")
     }
 
+    func testSquatBriefAnkleDropDoesNotWipeInProgressRep() {
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .archer))
+        // Stand relaxed -> descend to bottom -> lose ankle for 2 frames at bottom -> ascend back to standing
+        for angle in [170.0, 170.0, 130.0, 88.0, 88.0] {
+            _ = tracker.process(joints: squatJoints(kneeAngleDeg: angle))
+        }
+        for _ in 0..<2 {
+            var noAnkle = squatJoints(kneeAngleDeg: 88.0)
+            noAnkle.removeValue(forKey: .ankle)
+            _ = tracker.process(joints: noAnkle)
+        }
+        for angle in [115.0, 145.0, 170.0, 170.0] {
+            _ = tracker.process(joints: squatJoints(kneeAngleDeg: angle))
+        }
+        XCTAssertEqual(tracker.state.repsCount, 1, "A 2-frame ankle flicker mid-squat must preserve phase and count the rep")
+    }
+
+    func testHeadOnForeshortenedPushupCountsRep() {
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .mage))
+        func headOnPushup(deg: Double) -> [AgnosticJointName: CGPoint] {
+            let rad = deg * .pi / 180.0
+            return [
+                .shoulder: CGPoint(x: 0.5, y: 0.45),
+                .hip: CGPoint(x: 0.5, y: 0.36), // Facing camera: hips project above/near shoulders
+                .elbow: CGPoint(x: 0.5, y: 0.55),
+                .wrist: CGPoint(x: 0.5 + 0.16 * sin(rad), y: 0.55 - 0.16 * cos(rad)),
+            ]
+        }
+        for deg in [170.0, 170.0, 130.0, 88.0, 88.0, 130.0, 170.0, 170.0] {
+            _ = tracker.process(joints: headOnPushup(deg: deg))
+        }
+        XCTAssertEqual(tracker.state.repsCount, 1, "Head-on foreshortened push-ups must count reps")
+    }
+
+    func testDeepChestDipCountsRep() {
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .healer))
+        func deepDip(deg: Double) -> [AgnosticJointName: CGPoint] {
+            let rad = deg * .pi / 180.0
+            return [
+                .shoulder: CGPoint(x: 0.5, y: 0.42),
+                .hip: CGPoint(x: 0.5, y: 0.72), // Upright torso (0.30)
+                .elbow: CGPoint(x: 0.5, y: 0.52),
+                // Deep bottom: wrist slightly above shoulder within 0.08 * torso tolerance
+                .wrist: CGPoint(x: 0.5 + 0.12 * sin(rad), y: 0.52 - 0.12 * cos(rad)),
+            ]
+        }
+        for deg in [170.0, 170.0, 130.0, 88.0, 88.0, 130.0, 170.0, 170.0] {
+            _ = tracker.process(joints: deepDip(deg: deg))
+        }
+        XCTAssertEqual(tracker.state.repsCount, 1, "Deep chest dips within tolerance must count reps")
+    }
+
+    func testCombatPowerParityWithServerFormula() {
+        // Must match functions/src/economyHelpers.test.ts 1:1
+        var swordsman = Character(id: "u1", username: "Knight", selectedClass: .swordsman)
+        swordsman.basePower = 235
+        swordsman.baseStrength = 25
+        swordsman.baseDexterity = 10
+        swordsman.baseIntelligence = 10
+        swordsman.baseVitality = 15
+        swordsman.equippedWeaponId = "w_swor_1"
+        swordsman.equippedArmorId = "a_swor_1"
+        swordsman.progressions[CharacterClass.swordsman.rawValue] = ClassProgression(level: 10, xp: 0, totalReps: 0, storyStage: 1)
+        XCTAssertEqual(swordsman.combatPower, 944)
+
+        var healer = Character(id: "u2", username: "Cleric", selectedClass: .healer)
+        healer.basePower = 235
+        healer.baseStrength = 10
+        healer.baseDexterity = 10
+        healer.baseIntelligence = 15
+        healer.baseVitality = 25
+        healer.equippedWeaponId = "w_heal_1"
+        healer.equippedArmorId = "a_heal_1"
+        healer.progressions[CharacterClass.healer.rawValue] = ClassProgression(level: 10, xp: 0, totalReps: 0, storyStage: 1)
+        XCTAssertEqual(healer.combatPower, 824)
+
+        let archer = Character(id: "u3", username: "Ranger", selectedClass: .archer)
+        XCTAssertEqual(archer.combatPower, 260)
+    }
+
     func testSingleFrameVisionSpikeRejectedByMedianFilter() {
         var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .archer))
         for angle in [170.0, 170.0, 170.0, 80.0, 170.0, 170.0] {

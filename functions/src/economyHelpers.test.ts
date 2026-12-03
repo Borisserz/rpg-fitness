@@ -1,6 +1,7 @@
 import {
   allocateStatPointUpdate,
   applyXpToProgression,
+  canResolvePvEWithCooldown,
   capTopAttackersMap,
   clampPvERewards,
   computeClanBuffActivation,
@@ -13,8 +14,10 @@ import {
   computeWorkoutStreakUpdate,
   consumeEnergyChargeForRefund,
   consumeOrDeductMatchEnergy,
+  isInvalidFcmTokenError,
   isItemAllowedForClass,
   isItemCompatibleWithSlot,
+  PVE_RESOLVE_COOLDOWN_MS,
   pvpOutcomeForPlayer,
   registerEnergySpend,
   rewardsForPvpOutcome,
@@ -367,6 +370,66 @@ assert(sBreak.currentStreak === 1 && sBreak.bestStreak === 2, "missed day resets
     mageWithSwordsmanWeapon === mageBase,
     `Mage wearing Swordsman gear must not get Swordsman gear power (${mageWithSwordsmanWeapon} vs ${mageBase})`
   );
+}
+
+// Sprint 1: computeEffectiveCombatPower matches Swift Character.combatPower formula 1:1
+{
+  const lv10Swordsman = computeEffectiveCombatPower({
+    selectedClass: "Swordsman",
+    currentLevel: 10,
+    basePower: 235,
+    baseStrength: 25,
+    baseDexterity: 10,
+    baseIntelligence: 10,
+    baseVitality: 15,
+    equippedWeaponId: "w_swor_1", // +22
+    equippedArmorId: "a_swor_1",  // +15
+  });
+  // (235 + 150 + (25*2 + 15 + (10+10)/2) + 37) * (1 + 9*0.1) = 497 * 1.9 = 944.3 -> 944
+  assert(lv10Swordsman === 944, `expected Lv10 Swordsman CP 944, got ${lv10Swordsman}`);
+
+  const lv10Healer = computeEffectiveCombatPower({
+    selectedClass: "Healer",
+    currentLevel: 10,
+    basePower: 235,
+    baseStrength: 10,
+    baseDexterity: 10,
+    baseIntelligence: 15,
+    baseVitality: 25,
+    equippedWeaponId: "w_heal_1", // +12
+    equippedArmorId: "a_heal_1",  // +12
+  });
+  // (235 + 100 + (25*2 + 15 + (10+10)/2) + 24) * 1.9 = 434 * 1.9 = 824.6 -> 824
+  assert(lv10Healer === 824, `expected Lv10 Healer CP 824, got ${lv10Healer}`);
+
+  const lv1Archer = computeEffectiveCombatPower({
+    selectedClass: "Archer",
+    currentLevel: 1,
+    basePower: 100,
+    baseStrength: 10,
+    baseDexterity: 10,
+    baseIntelligence: 10,
+    baseVitality: 10,
+  });
+  // (100 + 120 + (20 + 10 + 10) + 0) * 1.0 = 260
+  assert(lv1Archer === 260, `expected Lv1 Archer CP 260, got ${lv1Archer}`);
+}
+
+// Sprint 2: PvE resolve cooldown & stale FCM token detection
+{
+  const now = 1_700_000_000_000;
+  assert(PVE_RESOLVE_COOLDOWN_MS === 20_000, "20s PvE resolve cooldown");
+  assert(canResolvePvEWithCooldown(null, now) === true, "first PvE resolve allowed");
+  assert(canResolvePvEWithCooldown(0, now) === true, "zero timestamp allowed");
+  assert(canResolvePvEWithCooldown(now - 5_000, now) === false, "blocked within 20s cooldown");
+  assert(canResolvePvEWithCooldown(now - 19_999, now) === false, "blocked at 19.999s");
+  assert(canResolvePvEWithCooldown(now - 20_000, now) === true, "allowed at exact 20s");
+  assert(canResolvePvEWithCooldown(now + 10_000, now) === false, "future timestamp blocked");
+
+  assert(isInvalidFcmTokenError({ code: "messaging/registration-token-not-registered" }) === true, "unregistered token");
+  assert(isInvalidFcmTokenError({ errorInfo: { code: "messaging/invalid-registration-token" } }) === true, "invalid token");
+  assert(isInvalidFcmTokenError({ code: "messaging/internal-error" }) === false, "transient error does not prune token");
+  assert(isInvalidFcmTokenError(null) === false, "null error safe");
 }
 
 console.log("economyHelpers.test.ts: OK");

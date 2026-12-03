@@ -341,15 +341,15 @@ service cloud.firestore {
     // Sibling apps may still create/merge non-FitRPG fields on users/{uid}.
     // =====================================================
 
-    // FitRPG economy, progression, social graph, streak, and moderation fields —
+    // FitRPG economy, progression, social graph, streak, clan, and moderation fields —
     // never client-authoritative on create or update (Cloud Functions Admin SDK only).
     // Gold and energy may only decrease client-side; neither may be introduced or raised.
-    // clanId: unchanged, cleared, or set to a clan that already lists auth.uid.
+    // clanId: server-managed via Cloud Functions (createClan/joinClan/leaveClan/kick/disband).
     function fitrpgProtectedKeys() {
       return [
         'progressions', 'ownedEquipmentIds', 'classTrophies',
         'pvpWins', 'pvpTrophies', 'statPoints', 'basePower', 'maxEnergy',
-        'friends', 'friendRequests',
+        'friends', 'friendRequests', 'clanId',
         'baseStrength', 'baseDexterity', 'baseIntelligence', 'baseVitality',
         'equippedWeaponId', 'equippedArmorId', 'equippedRingId', 'equippedAmuletId',
         'lastEnergyRegenAt', 'pendingEnergyCharges',
@@ -372,31 +372,14 @@ service cloud.firestore {
       return v is string && v in ['Archer', 'Mage', 'Swordsman', 'Healer'];
     }
 
-    // Unicode-safe hero name validator (matches createFitRPGHero / updateFitRPGUsername
-    // without rejecting non-EN/RU Unicode letters such as José, Müller, Ukrainian і/є/ї).
-    function fitrpgUsernameShapeOk(name) {
-      return name is string
-        && name.size() >= 2
-        && name.size() <= 18
-        && !name.matches('(?is).*(https?:|www\\.|@).*')
-        && !name.matches('(?s).*[\\r\\n\\t].*');
-    }
-
-    // Enforce username shape only when username or usernameLower is modified on a
-    // FitRPG hero (so avatar/fcmToken/stats syncs are never blocked by legacy names).
+    // On existing FitRPG heroes (resource.data.selectedClass is a FitRPG class),
+    // username and usernameLower are server-managed via updateFitRPGUsername CF
+    // (preserves sibling-app users/{uid} writes and unchanged merges).
     function fitrpgUsernameOnUpdateOk() {
       let affected = request.resource.data.diff(resource.data).affectedKeys();
-      return !('selectedClass' in request.resource.data)
-        || !isFitRPGClassValue(request.resource.data.selectedClass)
-        || !affected.hasAny(['username', 'usernameLower'])
-        || (
-          'username' in request.resource.data
-          && fitrpgUsernameShapeOk(request.resource.data.username)
-          && (
-            !('usernameLower' in request.resource.data)
-            || fitrpgUsernameShapeOk(request.resource.data.usernameLower)
-          )
-        );
+      return !('selectedClass' in resource.data)
+        || !isFitRPGClassValue(resource.data.selectedClass)
+        || !affected.hasAny(['username', 'usernameLower']);
     }
 
     // selectedClass is strictly server-managed via createFitRPGHero / switchFitRPGClass CFs:
@@ -488,19 +471,6 @@ service cloud.firestore {
       );
     }
 
-    // clanId: unchanged, cleared (leave), or set to a clan that already lists this uid.
-    function fitrpgClanIdOk() {
-      return !('clanId' in request.resource.data.diff(resource.data).affectedKeys())
-        || !('clanId' in request.resource.data)
-        || request.resource.data.clanId == null
-        || (
-          request.resource.data.clanId is string
-          && exists(/databases/$(database)/documents/clans/$(request.resource.data.clanId))
-          && get(/databases/$(database)/documents/clans/$(request.resource.data.clanId)).data.memberIds is list
-          && request.auth.uid in get(/databases/$(database)/documents/clans/$(request.resource.data.clanId)).data.memberIds
-        );
-    }
-
     // Unified owner update validator supporting both sibling-app partial merges
     // and FitRPG profile/character updates while blocking all economy/protected tampering.
     function isValidUserUpdate() {
@@ -509,7 +479,6 @@ service cloud.firestore {
         && fitrpgSelectedClassLocked()
         && fitrpgEnergyNotIncreased()
         && fitrpgGoldNotIncreased()
-        && fitrpgClanIdOk()
         && fitrpgStatsOnUpdateOk()
         && fitrpgUsernameOnUpdateOk();
     }
@@ -531,6 +500,8 @@ service cloud.firestore {
           (request.auth.uid == userId
            && data.type in ['DUEL', 'CLAN', 'SYSTEM', 'REWARD'])
           || (request.auth.uid != userId
+              && !exists(/databases/$(database)/documents/users/$(userId)/fitrpg_blocked/$(request.auth.uid))
+              && !exists(/databases/$(database)/documents/users/$(userId)/blocked/$(request.auth.uid))
               && (data.type in ['DUEL', 'CLAN']
                   // Preserve live v1.0/v2.0 FirebaseService.sendFriendRequest in-app notification
                   // while still blocking arbitrary SYSTEM and all REWARD spoofing from strangers.
@@ -583,11 +554,15 @@ service cloud.firestore {
         && !('rewardsSettled' in affected)
         && !('winnerId' in affected)
         && !('createdByServer' in affected)
-        // Surrender: may only be set once (when absent) and only to self
+        // Surrender: may only be set once during Active Combat (no winner/settlement yet) and only to self
         && (
           !('surrenderedBy' in affected)
           || (
-            !('surrenderedBy' in resource.data)
+            'status' in resource.data
+            && resource.data.status == 'Active Combat'
+            && !('winnerId' in resource.data)
+            && !('rewardsSettled' in resource.data)
+            && !('surrenderedBy' in resource.data)
             && 'surrenderedBy' in request.resource.data
             && request.resource.data.surrenderedBy is string
             && request.resource.data.surrenderedBy == request.auth.uid
@@ -609,33 +584,26 @@ service cloud.firestore {
         && data.uid == request.auth.uid
         && 'createdAt' in data
         && data.createdAt is timestamp
-        && isWithinFiveMinutesOfNow(data.createdAt);
+        && isWithinFiveMinutesOfNow(data.createdAt)
+        && (!('team' in data)
+            || (data.team is list
+                && data.team.size() >= 1
+                && data.team.size() <= 3));
     }
 
     function isValidMatchmakingUpdate() {
       let affected = request.resource.data.diff(resource.data).affectedKeys();
-      return (
-        // Owner can update own ticket, but cannot change/remove uid or mutate/delete createdAt
-        resource.data.uid == request.auth.uid
+      // Owner only (accept/decline/join actions use Admin SDK CFs);
+      // uid and createdAt are immutable and team size stays bounded to 1..3.
+      return resource.data.uid == request.auth.uid
         && request.resource.data.keys().size() <= 30
         && 'uid' in request.resource.data
         && request.resource.data.uid == resource.data.uid
         && !('createdAt' in affected)
-      ) || (
-        // Invited friend can ONLY update status (accept/decline/joinTeam use Admin SDK CFs)
-        (
-          ('targetUid' in resource.data && resource.data.targetUid == request.auth.uid)
-          || ('pendingInvites' in resource.data
-              && resource.data.pendingInvites is list
-              && request.auth.uid in resource.data.pendingInvites)
-        )
-        && affected.hasOnly(['status'])
-        && 'status' in request.resource.data
-        && request.resource.data.status is string
-        && request.resource.data.status in [
-          'matched', 'declined', 'searchingTeammates', 'searchingOpponent', 'waitingForFriend'
-        ]
-      );
+        && (!('team' in request.resource.data)
+            || (request.resource.data.team is list
+                && request.resource.data.team.size() >= 1
+                && request.resource.data.team.size() <= 3));
     }
 
     // Users Collection (and all its subcollections like notifications)
@@ -650,8 +618,8 @@ service cloud.firestore {
                     && isValidUserCreate(request.resource.data);
 
       // Owner may update profile / sibling-app fields — cannot introduce/increase gold or
-      // energy, cannot touch protected keys, cannot mutate/delete/bootstrap selectedClass,
-      // and must satisfy Unicode-safe FitRPG username shape rules when changing username.
+      // energy, cannot touch protected keys (including clanId), cannot mutate/delete/bootstrap
+      // selectedClass, and cannot mutate username/usernameLower on existing FitRPG heroes.
       allow update: if isUser(userId)
                     && isValidUserUpdate();
 
@@ -717,7 +685,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Matchmaking — owner create/update/delete (uid and createdAt immutable); invited friend may only update status
+    // Matchmaking — owner create/update/delete (uid and createdAt immutable; team size 1..3; invites via CFs)
     match /matchmaking/{ticketId} {
       allow read: if isSignedIn();
       allow create: if isSignedIn()
@@ -911,7 +879,8 @@ service cloud.firestore {
       allow update: if isSignedIn()
                     && request.auth.uid in resource.data.participantIds
                     && request.resource.data.participantIds is list
-                    && request.auth.uid in request.resource.data.participantIds;
+                    && request.auth.uid in request.resource.data.participantIds
+                    && request.resource.data.participantIds == resource.data.participantIds;
     }
 
     match /autora_messages/{id} {
@@ -919,13 +888,22 @@ service cloud.firestore {
                   && request.auth.uid in resource.data.participantIds;
       allow create: if isSignedIn()
                     && request.resource.data.participantIds is list
-                    && request.auth.uid in request.resource.data.participantIds;
+                    && request.auth.uid in request.resource.data.participantIds
+                    && (!('senderId' in request.resource.data)
+                        || request.resource.data.senderId == request.auth.uid);
       allow update: if isSignedIn()
                     && request.auth.uid in resource.data.participantIds
                     && request.resource.data.participantIds is list
-                    && request.auth.uid in request.resource.data.participantIds;
+                    && request.auth.uid in request.resource.data.participantIds
+                    && request.resource.data.participantIds == resource.data.participantIds
+                    && (!('senderId' in resource.data)
+                        || resource.data.senderId == request.auth.uid)
+                    && (!('senderId' in request.resource.data)
+                        || request.resource.data.senderId == request.auth.uid);
       allow delete: if isSignedIn()
-                    && request.auth.uid in resource.data.participantIds;
+                    && request.auth.uid in resource.data.participantIds
+                    && (!('senderId' in resource.data)
+                        || resource.data.senderId == request.auth.uid);
     }
 
     match /autora_reports/{id} {

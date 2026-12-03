@@ -67,9 +67,12 @@ class BattleVM: ObservableObject {
                 // would never be cleared → battle screen would stay visible forever.
                 // Handle nil explicitly first.
                 if battle == nil {
-                    self.activeBattle = nil
-                    self.duelFinished = false
-                    self.showCameraTracker = false
+                    // Never clobber a solo Boss Raid driven by BattleEngine.shared.
+                    if self.activeBattle?.type != .bossRaid {
+                        self.activeBattle = nil
+                        self.duelFinished = false
+                        self.showCameraTracker = false
+                    }
                     return
                 }
                 
@@ -115,23 +118,31 @@ class BattleVM: ObservableObject {
                                 }()
                                 if winnerId == "draw" {
                                     self.winnerName = "DRAW!"
-                                    if battle.type == .clanWar && self.recordedClanWarBattleIds.insert(battle.id).inserted {
+                                    if battle.type == .clanWar
+                                        && !MultiplayerService.shared.hasSettledBattle(battle.id)
+                                        && self.recordedClanWarBattleIds.insert(battle.id).inserted {
                                         self.firebaseService.recordClanWarBattle(won: false, battleId: battle.id)
                                     }
                                 } else if won {
                                     self.winnerName = "VICTORY!"
-                                    if battle.type == .clanWar && self.recordedClanWarBattleIds.insert(battle.id).inserted {
+                                    if battle.type == .clanWar
+                                        && !MultiplayerService.shared.hasSettledBattle(battle.id)
+                                        && self.recordedClanWarBattleIds.insert(battle.id).inserted {
                                         self.firebaseService.recordClanWarBattle(won: true, battleId: battle.id)
                                     }
                                 } else {
                                     self.winnerName = "DEFEAT!"
-                                    if battle.type == .clanWar && self.recordedClanWarBattleIds.insert(battle.id).inserted {
+                                    if battle.type == .clanWar
+                                        && !MultiplayerService.shared.hasSettledBattle(battle.id)
+                                        && self.recordedClanWarBattleIds.insert(battle.id).inserted {
                                         self.firebaseService.recordClanWarBattle(won: false, battleId: battle.id)
                                     }
                                 }
                             } else {
                                 self.winnerName = "DRAW!"
-                                if battle.type == .clanWar && self.recordedClanWarBattleIds.insert(battle.id).inserted {
+                                if battle.type == .clanWar
+                                    && !MultiplayerService.shared.hasSettledBattle(battle.id)
+                                    && self.recordedClanWarBattleIds.insert(battle.id).inserted {
                                     self.firebaseService.recordClanWarBattle(won: false, battleId: battle.id)
                                 }
                             }

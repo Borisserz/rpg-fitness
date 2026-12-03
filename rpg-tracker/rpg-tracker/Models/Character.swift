@@ -97,6 +97,11 @@ struct ClassProgression: Codable {
     var storyStage: Int = 1
 }
 
+/// Subset of server-managed `fitrpgRewardBudget` decoded on the client for per-clan boss chest tracking.
+struct FitRPGRewardBudget: Codable {
+    var clanBossClaimedByClan: [String: Int]? = nil
+}
+
 struct Character: Codable, Identifiable {
     var id: String // Matches FirebaseAuth UID
     var username: String
@@ -140,6 +145,8 @@ struct Character: Codable, Identifiable {
     var bestStreak: Int? = 0
     var lastWorkoutDate: Date? = nil
     var claimedClanBossCycles: Int? = 0
+    /// Server-managed reward budget containing per-clan boss chest claim counts.
+    var fitrpgRewardBudget: FitRPGRewardBudget? = nil
     /// Server-managed UTC day map of claimed daily quest IDs.
     var claimedDailyQuests: [String: [String]]? = nil
     
@@ -151,6 +158,14 @@ struct Character: Codable, Identifiable {
     var unwrappedStreak: Int { currentStreak ?? 0 }
     var unwrappedBestStreak: Int { max(bestStreak ?? 0, unwrappedStreak) }
     var unwrappedClaimedClanCycles: Int { claimedClanBossCycles ?? 0 }
+
+    /// Matches server `readClanBossClaimedCycles`: uses per-clan claim counts when present so switching clans stays accurate.
+    func claimedClanBossCycles(for clanId: String) -> Int {
+        if let perClan = fitrpgRewardBudget?.clanBossClaimedByClan, !perClan.isEmpty {
+            return max(0, perClan[clanId] ?? 0)
+        }
+        return max(0, claimedClanBossCycles ?? 0)
+    }
     
     /// Returns trophies for the specified class. Falls back to the single pvpTrophies
     /// value if the per-class dict hasn't been populated yet (migration).
@@ -189,7 +204,7 @@ struct Character: Codable, Identifiable {
         case ownedEquipmentIds, clanId, pvpWins, pvpTrophies, friends, friendRequests
         case currentLevel, classTrophies, fcmToken, lastActive, lastHealthSyncDate
         case unlockedConstellationIds, currentStreak, bestStreak, lastWorkoutDate
-        case progressions, claimedDailyQuests, claimedClanBossCycles
+        case progressions, claimedDailyQuests, claimedClanBossCycles, fitrpgRewardBudget
     }
 
     private enum PublicMetadataKeys: String, CodingKey {
@@ -241,6 +256,7 @@ struct Character: Codable, Identifiable {
         lastWorkoutDate = try c.decodeIfPresent(Date.self, forKey: .lastWorkoutDate)
         claimedDailyQuests = try c.decodeIfPresent([String: [String]].self, forKey: .claimedDailyQuests)
         claimedClanBossCycles = try c.decodeIfPresent(Int.self, forKey: .claimedClanBossCycles) ?? 0
+        fitrpgRewardBudget = try? c.decodeIfPresent(FitRPGRewardBudget.self, forKey: .fitrpgRewardBudget)
 
         let rawDecodedProg = try c.decodeIfPresent([String: ClassProgression].self, forKey: .progressions) ?? [:]
         var decodedProg = rawDecodedProg

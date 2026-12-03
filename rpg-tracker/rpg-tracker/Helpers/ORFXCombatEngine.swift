@@ -188,10 +188,12 @@ private final class ORFXFrameCacheBox: NSObject {
 final class ORFXAssetStore {
     static let shared = ORFXAssetStore()
 
-    /// Maximum concurrent 36 MB PNG sprite-sheet decodes during warm-up (prevents 3v3 RAM spikes).
+    /// Maximum concurrent PNG sprite-sheet decodes during warm-up (prevents 3v3 RAM spikes).
     static let maxConcurrentWarmups: Int = 2
-    /// Holds a full 3v3 class + element set without eviction thrash (~2–3 MB per downscaled effect).
+    /// Holds a full 3v3 class + element set without eviction thrash (~2–3 MB per effect).
     static let frameCacheCountLimit: Int = 16
+    /// Maximum simultaneous AVAudioPlayer instances during intense 3v3 / raid bursts.
+    static let maxConcurrentAudioPlayers: Int = 8
 
     private let specsByCode: [String: ORFXEffectManifestSpec]
     private let frameCache: NSCache<NSString, ORFXFrameCacheBox> = {
@@ -208,9 +210,13 @@ final class ORFXAssetStore {
     private var inFlightWarmups: Set<String> = []
     private var pendingWarmupQueue: [ORFXEffectCode] = []
     private var activeWarmupCount: Int = 0
+    private var cacheGeneration: UInt64 = 0
     private var activePlayers: [ObjectIdentifier: AVAudioPlayer] = [:]
+    private var activePlayerOrder: [ObjectIdentifier] = []
     private var didConfigureAudioSession = false
     nonisolated(unsafe) private var memoryWarningObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var audioResetObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var audioInterruptionObserver: NSObjectProtocol?
 
     private init() {
         if let url = Bundle.main.url(forResource: "orfx_manifest", withExtension: "json"),
@@ -230,15 +236,43 @@ final class ORFXAssetStore {
                 self?.clearTransientCaches()
             }
         }
+        audioResetObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.mediaServicesWereResetNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.didConfigureAudioSession = false
+            }
+        }
+        audioInterruptionObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let typeVal = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  let type = AVAudioSession.InterruptionType(rawValue: typeVal),
+                  type == .ended else { return }
+            Task { @MainActor [weak self] in
+                self?.didConfigureAudioSession = false
+            }
+        }
     }
 
     nonisolated deinit {
         if let obs = memoryWarningObserver {
             NotificationCenter.default.removeObserver(obs)
         }
+        if let obs = audioResetObserver {
+            NotificationCenter.default.removeObserver(obs)
+        }
+        if let obs = audioInterruptionObserver {
+            NotificationCenter.default.removeObserver(obs)
+        }
     }
 
     func clearTransientCaches() {
+        cacheGeneration &+= 1
         frameCache.removeAllObjects()
         wavDataCache.removeAllObjects()
         inFlightWarmups.removeAll()
@@ -362,6 +396,7 @@ final class ORFXAssetStore {
                 continue
             }
             activeWarmupCount += 1
+            let generation = cacheGeneration
             Task.detached(priority: .userInitiated) {
                 let (decoded, cost) = Self.decodeDownscaledFrames(spec: spec)
                 var wavPairs: [(String, Data)] = []
@@ -376,6 +411,11 @@ final class ORFXAssetStore {
                     let store = ORFXAssetStore.shared
                     store.activeWarmupCount = max(0, store.activeWarmupCount - 1)
                     store.inFlightWarmups.remove(key)
+                    // Discard stale decodes that finished after a memory warning / cache clear.
+                    guard store.cacheGeneration == generation else {
+                        store.drainWarmupQueue()
+                        return
+                    }
                     if !decoded.isEmpty {
                         store.frameCache.setObject(ORFXFrameCacheBox(decoded), forKey: key as NSString, cost: cost)
                     }
@@ -400,27 +440,6 @@ final class ORFXAssetStore {
                 options: [.mixWithOthers]
             )
             try? AVAudioSession.sharedInstance().setActive(true)
-            NotificationCenter.default.addObserver(
-                forName: AVAudioSession.mediaServicesWereResetNotification,
-                object: nil,
-                queue: .main
-            ) { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    self?.didConfigureAudioSession = false
-                }
-            }
-            NotificationCenter.default.addObserver(
-                forName: AVAudioSession.interruptionNotification,
-                object: nil,
-                queue: .main
-            ) { [weak self] note in
-                guard let typeVal = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-                      let type = AVAudioSession.InterruptionType(rawValue: typeVal),
-                      type == .ended else { return }
-                Task { @MainActor [weak self] in
-                    self?.didConfigureAudioSession = false
-                }
-            }
         }
 
         for route in spec.audioRoutes {
@@ -454,15 +473,26 @@ final class ORFXAssetStore {
         guard let player = try? AVAudioPlayer(data: data) else { return }
         player.volume = volume
         player.prepareToPlay()
+
+        // Evict oldest active player if we hit the simultaneous cap to prevent clipping / channel exhaustion.
+        while activePlayers.count >= Self.maxConcurrentAudioPlayers, !activePlayerOrder.isEmpty {
+            let oldestKey = activePlayerOrder.removeFirst()
+            if let oldest = activePlayers.removeValue(forKey: oldestKey) {
+                oldest.stop()
+            }
+        }
+
         guard player.play() else { return }
 
         let key = ObjectIdentifier(player)
         activePlayers[key] = player
+        activePlayerOrder.append(key)
 
         let releaseMs = Int((player.duration * 1000.0) + 180.0)
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(max(250, releaseMs)))
             self?.activePlayers.removeValue(forKey: key)
+            self?.activePlayerOrder.removeAll { $0 == key }
         }
     }
 }

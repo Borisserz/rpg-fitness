@@ -85,7 +85,7 @@ struct HealthRewardsView: View {
                 .font(.system(size: 17, weight: .bold, design: .monospaced))
                 .foregroundStyle(Theme.textPrimary)
                 .contentTransition(.numericText())
-            Text(title)
+            Text(LocalizedStringKey(title))
                 .font(.system(size: 11, weight: .bold, design: .monospaced))
                 .foregroundStyle(Theme.textMuted)
         }

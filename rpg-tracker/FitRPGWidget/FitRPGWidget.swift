@@ -231,7 +231,10 @@ struct CharacterProgressWidget: Widget {
 
 struct FitRPGLiveActivity: Widget {
     private var isRussian: Bool {
-        Locale.preferredLanguages.first?.hasPrefix("ru") == true
+        if let code = SharedWidgetStore.loadLanguageCode()?.lowercased() {
+            return code.hasPrefix("ru")
+        }
+        return Locale.preferredLanguages.first?.lowercased().hasPrefix("ru") == true
     }
 
     var body: some WidgetConfiguration {
@@ -337,7 +340,10 @@ struct LiveActivityLockScreenView: View {
     let context: ActivityViewContext<FitRPGLiveActivityAttributes>
 
     private var isRussian: Bool {
-        Locale.preferredLanguages.first?.lowercased().hasPrefix("ru") == true
+        if let code = SharedWidgetStore.loadLanguageCode()?.lowercased() {
+            return code.hasPrefix("ru")
+        }
+        return Locale.preferredLanguages.first?.lowercased().hasPrefix("ru") == true
     }
 
     var body: some View {

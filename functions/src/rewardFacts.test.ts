@@ -2,10 +2,12 @@ import { PVE_GOLD_CAP, PVE_XP_CAP } from "./economyHelpers";
 import {
   activityRewardFromFacts,
   claimClanBossChest,
+  computeWorldBossMaxHealth,
   dailyQuestIdsForUtcDay,
   isDailyQuestInRotation,
   pveBossReward,
   readClanBossClaimedCycles,
+  resolveActivityTargetClass,
   worldBossDamageFromReps,
 } from "./rewardFacts";
 
@@ -244,6 +246,48 @@ const offRotation = activityRewardFromFacts({
 assert(
   offRotation.ok === false && offRotation.reason === "quest_not_in_rotation",
   "off-rotation daily quest claim is rejected"
+);
+
+// Sprint 1: HealthKit daily_cap returns soft capped=true so client advances lastHealthSyncDate without errors or double-claiming
+const healthCapped = activityRewardFromFacts({
+  reason: "health_sync",
+  steps: 4000,
+  calories: 200,
+  minutes: 20,
+  todayKey: day,
+  budget: { day, workoutReps: 0, workoutXp: 0, workoutGold: 0, healthXp: 200, healthGold: 80, chestClaims: 0 },
+});
+assert(
+  healthCapped.ok === true && healthCapped.capped === true && healthCapped.xp === 0 && healthCapped.gold === 0,
+  "health_sync at daily cap succeeds softly with capped=true and 0 rewards"
+);
+
+// Sprint 1: Solo training routes rewards to optional valid exerciseClass
+assert(
+  resolveActivityTargetClass("Swordsman", "workout", "Archer") === "Archer",
+  "solo workout credits XP/reps to the trained exercise class"
+);
+assert(
+  resolveActivityTargetClass("Swordsman", "story", "Archer") === "Swordsman",
+  "story stays on selectedClass"
+);
+assert(
+  resolveActivityTargetClass("Swordsman", "workout", "InvalidClass") === "Swordsman",
+  "invalid exerciseClass falls back to selectedClass"
+);
+
+// Sprint 1: World Boss HP scales dynamically with active attackers instead of static 30M HP
+assert(
+  computeWorldBossMaxHealth("boss_dragon", 1) >= 75_000 && computeWorldBossMaxHealth("boss_dragon", 1) <= 250_000,
+  "solo/small playerbase world boss has achievable HP"
+);
+assert(
+  computeWorldBossMaxHealth("boss_dragon", 5000) === 30_000_000,
+  "large playerbase world boss caps at 30M HP"
+);
+assert(
+  computeWorldBossMaxHealth("boss_goblin", 1) < computeWorldBossMaxHealth("boss_dragon", 1),
+  "goblin scales lighter than dragon"
 );
 
 console.log("rewardFacts.test.ts: OK");

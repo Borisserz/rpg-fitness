@@ -486,6 +486,7 @@ struct BossRaidCameraView: View {
     @State private var hasLockedPlayerOnce: Bool = false
     @State private var showFleeConfirm: Bool = false
     @State private var bossAttackTelegraph: Bool = false
+    @State private var worldBossSecondsRemaining: Int = 60
     @StateObject private var vfxFeed = ORFXStrikeFeed()
 
     private let playerMaxHP: Int
@@ -522,6 +523,8 @@ struct BossRaidCameraView: View {
             selectedClass: characterClass,
             bossMaxHP: boss.maxHP,
             damagePerRep: dmgPerRep,
+            bossName: boss.name,
+            bossImage: boss.imageName,
             isDungeonMode: true,
             onComplete: nil
         ))
@@ -588,10 +591,17 @@ struct BossRaidCameraView: View {
                                             .foregroundStyle(boss.element.color)
                                             .tracking(1.2)
                                     }
-                                    Text(LocalizedStringKey(hasLockedPlayerOnce ? "BOSS RAID" : "POSITION IN RETICLE"))
-                                        .font(.system(size: 10, weight: .black, design: .monospaced))
-                                        .foregroundStyle(hasLockedPlayerOnce ? .white.opacity(0.7) : Theme.warning)
-                                        .tracking(1.5)
+                                    if isWorldBoss {
+                                        Text("\(worldBossSecondsRemaining)s")
+                                            .font(.system(size: 11, weight: .black, design: .monospaced))
+                                            .foregroundStyle(worldBossSecondsRemaining <= 10 ? Theme.danger : Theme.kingdomGoldBright)
+                                            .monospacedDigit()
+                                    } else {
+                                        Text(LocalizedStringKey(hasLockedPlayerOnce ? "BOSS RAID" : "POSITION IN RETICLE"))
+                                            .font(.system(size: 10, weight: .black, design: .monospaced))
+                                            .foregroundStyle(hasLockedPlayerOnce ? .white.opacity(0.7) : Theme.warning)
+                                            .tracking(1.5)
+                                    }
                                 }
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 7)
@@ -733,7 +743,8 @@ struct BossRaidCameraView: View {
                             isCorrectForm: vm.isCorrectForm,
                             repCount: vm.repCount,
                             movementAmplitude: vm.repAmplitude,
-                            comboMultiplier: vm.activeCombo
+                            comboMultiplier: vm.activeCombo,
+                            isSessionPausedForOverlay: bossDefeated || playerDefeated
                         )
 
                         if playerDamageFlash {
@@ -845,11 +856,25 @@ struct BossRaidCameraView: View {
         }
         .ignoresSafeArea()
         .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = true
             vfxFeed.warmUp(for: characterClass, extra: [ORFXEffectCode.forBossElement(boss.element)])
             vm.cameraManager.checkPermission()
         }
         .task(id: hasLockedPlayerOnce) {
             guard hasLockedPlayerOnce else { return }
+            if isWorldBoss {
+                // World Boss raids run a crisp 60-second timed strike window and auto-submit on finish.
+                while !Task.isCancelled && !bossDefeated && !playerDefeated && worldBossSecondsRemaining > 0 {
+                    try? await Task.sleep(for: .seconds(1))
+                    guard !Task.isCancelled && !bossDefeated && !playerDefeated else { break }
+                    worldBossSecondsRemaining = max(0, worldBossSecondsRemaining - 1)
+                }
+                if !Task.isCancelled && !bossDefeated && !playerDefeated && worldBossSecondsRemaining == 0 {
+                    bossDefeated = true
+                    triggerVictory()
+                }
+                return
+            }
             let leadTime: TimeInterval = 0.92
             let waitBeforeTelegraph = max(0.6, boss.attackInterval - leadTime)
             while !Task.isCancelled && !bossDefeated && !playerDefeated {
@@ -865,9 +890,11 @@ struct BossRaidCameraView: View {
             }
         }
         .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
             bossAttackTimer?.invalidate()
             bossAttackTimer = nil
             vm.cameraManager.stopSession()
+            ORFXAssetStore.shared.clearTransientCaches()
         }
         .onChange(of: vm.isPersonDetected) { _, detected in
             if detected {
@@ -899,25 +926,34 @@ struct BossRaidCameraView: View {
             }
         }
         .sensoryFeedback(.increase, trigger: vm.repCount)
-        .confirmationDialog("Flee Boss Raid?", isPresented: $showFleeConfirm, titleVisibility: .visible) {
-            Button("Retreat", role: .destructive) {
+        .confirmationDialog(
+            LocalizedStringKey(isWorldBoss ? "Finish World Boss Strike?" : "Flee Boss Raid?"),
+            isPresented: $showFleeConfirm,
+            titleVisibility: .visible
+        ) {
+            Button(
+                LocalizedStringKey(isWorldBoss ? "Finish & Log Damage" : "Retreat"),
+                role: isWorldBoss ? nil : .destructive
+            ) {
                 bossAttackTimer?.invalidate()
                 vm.cameraManager.stopSession()
                 onExit(vm.repCount)
             }
             Button("Keep Fighting", role: .cancel) {}
         } message: {
-            Text("Leaving now ends this raid challenge.")
+            Text(LocalizedStringKey(isWorldBoss ? "Your reps so far will be logged against the World Boss." : "Leaving now ends this raid challenge."))
         }
     }
 
     private func spawnHitNumber() {
         let power = FirebaseService.shared.currentCharacter?.combatPower ?? 100
-        let dmg = max(10, Int(Double(power) * 0.18))
+        let clanDmgMult = FirebaseService.shared.userClan?.damageMultiplier ?? 1.0
+        let baseDmg = max(10, Int(Double(power) * 0.18 * clanDmgMult))
+        let actualDmg = max(1, Int(Double(baseDmg) * vm.activeCombo))
         let isCrit = (vm.repCount % 5) == 0 || vm.activeCombo >= 1.5
         let xOff = CGFloat(((vm.repCount * 37) % 90) - 45)
         let hit = BossHitNumber(
-            value: isCrit ? dmg * 2 : dmg,
+            value: actualDmg,
             isCrit: isCrit,
             xOffset: xOff,
             yOffset: 0,

@@ -27,46 +27,82 @@ extension BackgroundType {
 
 // MARK: - Haptic Feedback Helper
 
+@MainActor
 enum HapticManager {
+    #if canImport(UIKit)
+    private static let lightGenerator: UIImpactFeedbackGenerator = {
+        let g = UIImpactFeedbackGenerator(style: .light)
+        g.prepare()
+        return g
+    }()
+    private static let mediumGenerator: UIImpactFeedbackGenerator = {
+        let g = UIImpactFeedbackGenerator(style: .medium)
+        g.prepare()
+        return g
+    }()
+    private static let heavyGenerator: UIImpactFeedbackGenerator = {
+        let g = UIImpactFeedbackGenerator(style: .heavy)
+        g.prepare()
+        return g
+    }()
+    private static let selectionGenerator: UISelectionFeedbackGenerator = {
+        let g = UISelectionFeedbackGenerator()
+        g.prepare()
+        return g
+    }()
+    private static let notificationGenerator: UINotificationFeedbackGenerator = {
+        let g = UINotificationFeedbackGenerator()
+        g.prepare()
+        return g
+    }()
+    #endif
+
     static func light() {
         #if canImport(UIKit)
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        lightGenerator.impactOccurred()
+        lightGenerator.prepare()
         #endif
     }
 
     static func medium() {
         #if canImport(UIKit)
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        mediumGenerator.impactOccurred()
+        mediumGenerator.prepare()
         #endif
     }
 
     static func heavy() {
         #if canImport(UIKit)
-        UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+        heavyGenerator.impactOccurred()
+        heavyGenerator.prepare()
         #endif
     }
 
     static func selection() {
         #if canImport(UIKit)
-        UISelectionFeedbackGenerator().selectionChanged()
+        selectionGenerator.selectionChanged()
+        selectionGenerator.prepare()
         #endif
     }
 
     static func success() {
         #if canImport(UIKit)
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        notificationGenerator.notificationOccurred(.success)
+        notificationGenerator.prepare()
         #endif
     }
 
     static func warning() {
         #if canImport(UIKit)
-        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        notificationGenerator.notificationOccurred(.warning)
+        notificationGenerator.prepare()
         #endif
     }
 
     static func error() {
         #if canImport(UIKit)
-        UINotificationFeedbackGenerator().notificationOccurred(.error)
+        notificationGenerator.notificationOccurred(.error)
+        notificationGenerator.prepare()
         #endif
     }
 }

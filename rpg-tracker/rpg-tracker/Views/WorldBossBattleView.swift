@@ -4,6 +4,10 @@ struct WorldBossBattleView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var phase: BossRaidPhase = .fighting
     @State private var raidResult: BossRaidResult? = nil
+    @State private var isSubmittingDamage: Bool = false
+    @State private var pendingRetryReps: Int? = nil
+    @State private var pendingBossMaxHP: Int = 1000
+    @State private var submitErrorMessage: String? = nil
 
     let worldBoss: WorldBoss
     let template: Boss
@@ -40,35 +44,14 @@ struct WorldBossBattleView: View {
                     characterClass: selectedClass,
                     isWorldBoss: true,
                     onComplete: { result in
-                        let initialResult = BossRaidResult(
-                            victory: result.repsCompleted > 0,
-                            repsCompleted: result.repsCompleted,
-                            damageDealt: result.damageDealt,
-                            bossMaxHP: result.bossMaxHP,
-                            xpEarned: 0,
-                            goldEarned: 0
-                        )
-                        withAnimation(.easeInOut(duration: 0.45)) {
-                            raidResult = initialResult
-                            phase = .result
-                        }
-                        FirebaseService.shared.attackWorldBoss(reps: result.repsCompleted) { serverDamage in
-                            guard let serverDamage, serverDamage > 0 else { return }
-                            raidResult = BossRaidResult(
-                                victory: result.repsCompleted > 0,
-                                repsCompleted: result.repsCompleted,
-                                damageDealt: serverDamage,
-                                bossMaxHP: result.bossMaxHP,
-                                xpEarned: 0,
-                                goldEarned: 0
-                            )
-                        }
+                        submitWorldBossStrike(reps: result.repsCompleted, bossMaxHP: result.bossMaxHP)
                     },
                     onExit: { partialReps in
                         if partialReps > 0 {
-                            FirebaseService.shared.attackWorldBoss(reps: partialReps)
+                            submitWorldBossStrike(reps: partialReps, bossMaxHP: raidBoss.maxHP)
+                        } else {
+                            dismiss()
                         }
-                        dismiss()
                     }
                 )
                 .transition(.opacity)
@@ -91,7 +74,83 @@ struct WorldBossBattleView: View {
                     .transition(.opacity)
                 }
             }
+
+            if isSubmittingDamage {
+                ZStack {
+                    Color.black.opacity(0.75).ignoresSafeArea()
+                    VStack(spacing: 14) {
+                        ProgressView()
+                            .tint(Theme.kingdomGoldBright)
+                            .scaleEffect(1.3)
+                        Text("RECORDING WORLD BOSS STRIKE...")
+                            .font(.system(.caption, design: .monospaced).weight(.bold))
+                            .foregroundStyle(Theme.textPrimary)
+                    }
+                    .padding(24)
+                    .tavernCard(cornerRadius: 16, padding: 0, accentColor: Theme.kingdomGold, showMoss: false)
+                }
+            } else if let err = submitErrorMessage, let repsToRetry = pendingRetryReps {
+                ZStack {
+                    Color.black.opacity(0.86).ignoresSafeArea()
+                    VStack(spacing: 16) {
+                        Image(systemName: "wifi.exclamationmark")
+                            .font(.system(size: 38, weight: .bold))
+                            .foregroundStyle(Theme.danger)
+                        Text("COULDN'T RECORD STRIKE")
+                            .font(.system(size: 18, weight: .black, design: .monospaced))
+                            .foregroundStyle(Theme.textPrimary)
+                        Text(err)
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.textSecondary)
+                            .multilineTextAlignment(.center)
+                        Button("RETRY SUBMIT") {
+                            submitWorldBossStrike(reps: repsToRetry, bossMaxHP: pendingBossMaxHP)
+                        }
+                        .buttonStyle(KingdomGoldButtonStyle())
+                        Button("BACK TO WORLD BOSS") {
+                            dismiss()
+                        }
+                        .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.textSecondary, biome: .tavernMoss))
+                    }
+                    .padding(24)
+                    .tavernCard(cornerRadius: 18, padding: 0, accentColor: Theme.danger, showMoss: false)
+                    .padding(.horizontal, 24)
+                    .readableContainer(maxWidth: 440)
+                }
+            }
         }
         .hideNavigationBar()
+    }
+
+    private func submitWorldBossStrike(reps: Int, bossMaxHP: Int) {
+        guard reps > 0 else {
+            dismiss()
+            return
+        }
+        isSubmittingDamage = true
+        submitErrorMessage = nil
+        pendingRetryReps = reps
+        pendingBossMaxHP = bossMaxHP
+
+        FirebaseService.shared.attackWorldBoss(reps: reps) { serverDamage in
+            isSubmittingDamage = false
+            if let serverDamage, serverDamage > 0 {
+                pendingRetryReps = nil
+                raidResult = BossRaidResult(
+                    victory: true,
+                    repsCompleted: reps,
+                    damageDealt: serverDamage,
+                    bossMaxHP: bossMaxHP,
+                    xpEarned: 0,
+                    goldEarned: 0
+                )
+                withAnimation(.easeInOut(duration: 0.4)) {
+                    phase = .result
+                }
+            } else {
+                submitErrorMessage = FirebaseService.shared.lastActionError
+                    ?? AppLanguageManager.shared.localized("Could not record World Boss damage. Check your connection.")
+            }
+        }
     }
 }

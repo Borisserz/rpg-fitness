@@ -47,7 +47,7 @@ struct NoInternetView: View {
 
                     retryButton
 
-                    Text(statusHint.isEmpty ? "Waiting for connection..." : statusHint)
+                    Text(LocalizedStringKey(statusHint.isEmpty ? "Waiting for connection..." : statusHint))
                         .font(.system(.footnote, design: .monospaced))
                         .foregroundStyle(Theme.textMuted)
                         .padding(.bottom, 32)

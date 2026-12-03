@@ -53,8 +53,180 @@ struct BattleArenaView: View {
     @State private var showStoryWinOverlay: Bool = false
     @State private var storyRewardXP: Int = 0
     @State private var storyRewardGold: Int = 0
+    @State private var pendingStoryRetry: (stage: Int, reps: Int, exerciseClass: CharacterClass)? = nil
+    @State private var showStoryRetryAlert: Bool = false
     
     var body: some View {
+        arenaWithSheets
+            .onChange(of: viewModel.showCameraTracker) { _, newValue in
+                if newValue {
+                    activeSheet = .generalCameraTracker
+                } else if activeSheet == .generalCameraTracker {
+                    activeSheet = nil
+                }
+            }
+            .onChange(of: showInviteSheet) { _, newValue in
+                if newValue {
+                    activeSheet = .pvpInviteFriends
+                } else if activeSheet == .pvpInviteFriends {
+                    activeSheet = nil
+                }
+            }
+            .onChange(of: activeSheet) { _, newValue in
+                if newValue == nil, showInviteSheet {
+                    showInviteSheet = false
+                }
+            }
+            .onChange(of: scenePhase) { _, newPhase in
+                if newPhase == .background {
+                    if viewModel.activeBattle != nil {
+                        MultiplayerService.shared.surrenderMatch()
+                    } else if viewModel.isSearching {
+                        viewModel.cancelQueue()
+                    }
+                }
+            }
+            .onChange(of: viewModel.activeBattle) { oldBattle, newBattle in
+                if oldBattle != nil && newBattle == nil && initialPvPType != nil {
+                    dismiss()
+                }
+            }
+            .onChange(of: viewModel.isSearching) { oldSearching, newSearching in
+                if oldSearching && !newSearching && viewModel.activeBattle == nil && initialPvPType != nil {
+                    dismiss()
+                }
+            }
+            .onAppear {
+                handleInitialAppear()
+            }
+    }
+
+    private func handleInitialAppear() {
+        guard let type = initialPvPType else { return }
+        viewModel.selectedPvPType = type
+        if type == .bossRaid {
+            showBossRaid = true
+        } else if type == .worldBoss {
+            viewModel.startQueue(type: .worldBoss)
+        } else if type == .clanWar {
+            MultiplayerService.shared.startClanWarSkirmish()
+        } else {
+            viewModel.startQueue()
+        }
+    }
+
+    @ViewBuilder
+    private var arenaWithSheets: some View {
+        arenaRootContent
+            .fullScreenCover(isPresented: $showBossRaid) {
+                BossRaidView()
+            }
+            .fullScreenCover(item: $activeSheet) { sheet in
+                activeSheetContent(sheet)
+            }
+            .sheet(isPresented: $showMatchmakingClassPicker) {
+                MatchmakingClassPickerSheet(onSelected: { chosenClass in
+                    showMatchmakingClassPicker = false
+                    if FirebaseService.shared.currentCharacter?.selectedClass != chosenClass {
+                        FirebaseService.shared.switchPrimaryClass(chosenClass) { ok, _ in
+                            if ok {
+                                viewModel.startQueue()
+                            }
+                        }
+                    } else {
+                        viewModel.startQueue()
+                    }
+                }, accentColor: viewModel.currentClass.themeColor)
+            }
+            .alert("Couldn't Save Story Rewards", isPresented: $showStoryRetryAlert) {
+                Button("Retry") {
+                    if let retry = pendingStoryRetry {
+                        selectedStoryStage = retry.stage
+                        handleStoryStageWin(repsCompleted: retry.reps, exerciseClass: retry.exerciseClass)
+                    }
+                }
+                Button("Cancel", role: .cancel) {
+                    pendingStoryRetry = nil
+                }
+            } message: {
+                Text("Check your connection and retry to claim your stage XP and gold.")
+            }
+            .navigationTitle("BATTLE ARENA")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if initialPvPType != nil {
+                    ToolbarItem(placement: .navigationBarLeading) {
+                        Button(action: { dismiss() }) {
+                            Image(systemName: "xmark")
+                                .foregroundColor(Theme.textPrimary)
+                        }
+                    }
+                }
+            }
+    }
+
+    @ViewBuilder
+    private func activeSheetContent(_ sheet: BattleArenaSheetType) -> some View {
+        switch sheet {
+        case .generalCameraTracker:
+            CameraTrackingView(selectedClass: viewModel.currentClass)
+        case .storyStagePrep(let stage):
+            StoryStagePrepView(
+                stage: stage,
+                isCoop: isStoryCoop,
+                coopFriend: storyCoopFriend,
+                onStartWorkout: { exerciseClass, bossHP, repDMG in
+                    selectedStoryExerciseClass = exerciseClass
+                    selectedStoryBossMaxHP = bossHP
+                    selectedStoryDamagePerRep = repDMG
+                    activeSheet = nil
+                    
+                    let bName: String
+                    let bImg: String
+                    if stage == 10 {
+                        bName = "Gorgon's Behemoth"
+                        bImg = "boss_gorgon_behemoth"
+                    } else if stage == 20 {
+                        bName = "Dark Lord"
+                        bImg = "boss_dark_lord"
+                    } else if stage == 30 {
+                        bName = "Ice Colossus"
+                        bImg = "boss_ice_colossus"
+                    } else if stage == 40 {
+                        bName = "Volcanic Demon"
+                        bImg = "boss_volcanic_peak"
+                    } else {
+                        bName = "Stage \(stage) Boss"
+                        bImg = "boss_gorgon_behemoth"
+                    }
+                    
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(350))
+                        activeSheet = .storyCameraTracker(exerciseClass: exerciseClass, bossMaxHP: bossHP, damagePerRep: repDMG, bossName: bName, bossImage: bImg)
+                    }
+                }
+            )
+        case .storyCameraTracker(let exerciseClass, let bossMaxHP, let damagePerRep, let bossName, let bossImage):
+            CameraTrackingView(
+                selectedClass: exerciseClass,
+                bossMaxHP: bossMaxHP,
+                damagePerRep: damagePerRep,
+                bossName: bossName,
+                bossImage: bossImage,
+                onComplete: { repsCompleted in
+                    activeSheet = nil
+                    handleStoryStageWin(repsCompleted: repsCompleted, exerciseClass: exerciseClass)
+                }
+            )
+        case .pvpInviteFriends:
+            InviteFriendsSheet(viewModel: viewModel)
+                .environmentObject(MultiplayerService.shared)
+                .environmentObject(FirebaseService.shared)
+        }
+    }
+
+    @ViewBuilder
+    private var arenaRootContent: some View {
         ZStack {
             if selectedTab == 1 {
                 PvPLeaderboardView()
@@ -181,158 +353,26 @@ struct BattleArenaView: View {
                 }
             }
         }
-        .fullScreenCover(isPresented: $showBossRaid) {
-            BossRaidView()
-        }
-        .fullScreenCover(item: $activeSheet) { sheet in
-            switch sheet {
-            case .generalCameraTracker:
-                CameraTrackingView(selectedClass: viewModel.currentClass)
-            case .storyStagePrep(let stage):
-                StoryStagePrepView(
-                    stage: stage,
-                    isCoop: isStoryCoop,
-                    coopFriend: storyCoopFriend,
-                    onStartWorkout: { exerciseClass, bossHP, repDMG in
-                        selectedStoryExerciseClass = exerciseClass
-                        selectedStoryBossMaxHP = bossHP
-                        selectedStoryDamagePerRep = repDMG
-                        activeSheet = nil
-                        
-                        let bName: String
-                        let bImg: String
-                        if stage == 10 {
-                            bName = "Gorgon's Behemoth"
-                            bImg = "boss_gorgon_behemoth"
-                        } else if stage == 20 {
-                            bName = "Dark Lord"
-                            bImg = "boss_dark_lord"
-                        } else if stage == 30 {
-                            bName = "Ice Colossus"
-                            bImg = "boss_ice_colossus"
-                        } else if stage == 40 {
-                            bName = "Volcanic Demon"
-                            bImg = "boss_volcanic_peak"
-                        } else {
-                            bName = "Stage \(stage) Boss"
-                            bImg = "boss_gorgon_behemoth"
-                        }
-                        
-                        Task { @MainActor in
-                            try? await Task.sleep(for: .milliseconds(350))
-                            activeSheet = .storyCameraTracker(exerciseClass: exerciseClass, bossMaxHP: bossHP, damagePerRep: repDMG, bossName: bName, bossImage: bImg)
-                        }
-                    }
-                )
-            case .storyCameraTracker(let exerciseClass, let bossMaxHP, let damagePerRep, let bossName, let bossImage):
-                CameraTrackingView(
-                    selectedClass: exerciseClass,
-                    bossMaxHP: bossMaxHP,
-                    damagePerRep: damagePerRep,
-                    bossName: bossName,
-                    bossImage: bossImage,
-                    onComplete: { repsCompleted in
-                        activeSheet = nil
-                        handleStoryStageWin()
-                    }
-                )
-            case .pvpInviteFriends:
-                InviteFriendsSheet(viewModel: viewModel)
-                    .environmentObject(MultiplayerService.shared)
-                    .environmentObject(FirebaseService.shared)
-            }
-        }
-        .sheet(isPresented: $showMatchmakingClassPicker) {
-            MatchmakingClassPickerSheet(onSelected: { chosenClass in
-                showMatchmakingClassPicker = false
-                if FirebaseService.shared.currentCharacter?.selectedClass != chosenClass {
-                    FirebaseService.shared.switchPrimaryClass(chosenClass) { ok, _ in
-                        if ok {
-                            viewModel.startQueue()
-                        }
-                    }
-                } else {
-                    viewModel.startQueue()
-                }
-            }, accentColor: viewModel.currentClass.themeColor)
-        }
-        .onChange(of: viewModel.showCameraTracker) { _, newValue in
-            if newValue {
-                activeSheet = .generalCameraTracker
-            } else if activeSheet == .generalCameraTracker {
-                activeSheet = nil
-            }
-        }
-        .onChange(of: showInviteSheet) { _, newValue in
-            if newValue {
-                activeSheet = .pvpInviteFriends
-            } else if activeSheet == .pvpInviteFriends {
-                activeSheet = nil
-            }
-        }
-        .onChange(of: activeSheet) { _, newValue in
-            if newValue == nil {
-                if showInviteSheet {
-                    showInviteSheet = false
-                }
-            }
-        }
-        .onChange(of: scenePhase) { _, newPhase in
-            if newPhase == .background {
-                if viewModel.activeBattle != nil {
-                    // Surrender the match if app goes to background
-                    MultiplayerService.shared.surrenderMatch()
-                } else if viewModel.isSearching {
-                    // Just cancel queue if we are searching
-                    viewModel.cancelQueue()
-                }
-            }
-        }
-        .navigationTitle("BATTLE ARENA")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if initialPvPType != nil {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button(action: { dismiss() }) {
-                        Image(systemName: "xmark")
-                            .foregroundColor(Theme.textPrimary)
-                    }
-                }
-            }
-        }
-        .onChange(of: viewModel.activeBattle) { oldBattle, newBattle in
-            if oldBattle != nil && newBattle == nil && initialPvPType != nil {
-                dismiss()
-            }
-        }
-        .onChange(of: viewModel.isSearching) { oldSearching, newSearching in
-            if oldSearching && !newSearching && viewModel.activeBattle == nil && initialPvPType != nil {
-                dismiss()
-            }
-        }
-        .onAppear {
-            if let type = initialPvPType {
-                viewModel.selectedPvPType = type
-                if type == .bossRaid {
-                    showBossRaid = true
-                } else if type == .worldBoss {
-                    viewModel.startQueue(type: .worldBoss)
-                } else if type == .clanWar {
-                    MultiplayerService.shared.startClanWarSkirmish()
-                } else {
-                    viewModel.startQueue()
-                }
-            }
-        }
     }
     
-    private func handleStoryStageWin() {
+    private func handleStoryStageWin(repsCompleted: Int = 0, exerciseClass: CharacterClass? = nil) {
         guard let stage = selectedStoryStage else { return }
-        FirebaseService.shared.awardStoryStageRewards(stage: stage) { awarded in
-            guard let awarded else { return }
-            storyRewardXP = awarded.0
-            storyRewardGold = awarded.1
-            showStoryWinOverlay = true
+        let resolvedClass = exerciseClass ?? selectedStoryExerciseClass ?? FirebaseService.shared.currentCharacter?.selectedClass ?? .archer
+        FirebaseService.shared.awardStoryStageRewards(
+            stage: stage,
+            repsCompleted: repsCompleted,
+            exerciseClass: resolvedClass
+        ) { awarded in
+            if let awarded {
+                pendingStoryRetry = nil
+                showStoryRetryAlert = false
+                storyRewardXP = awarded.0
+                storyRewardGold = awarded.1
+                showStoryWinOverlay = true
+            } else {
+                pendingStoryRetry = (stage: stage, reps: repsCompleted, exerciseClass: resolvedClass)
+                showStoryRetryAlert = true
+            }
         }
     }
 }
@@ -1445,6 +1485,7 @@ struct CombatArenaView: View {
         }
         .sensoryFeedback(.increase, trigger: cameraVM.repCount)
         .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = true
             combatLogCount = battle.combatLog.count
             localSecondsRemaining = max(1, battle.secondsRemaining)
             let participantClasses = (battle.localTeam + battle.opponentTeam).map(\.characterClass)
@@ -1463,6 +1504,7 @@ struct CombatArenaView: View {
             }
         }
         .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
             countdownTask?.cancel()
             hitOverlayTask?.cancel()
             cameraVM.cameraManager.stopSession()
@@ -2100,8 +2142,14 @@ struct BossRaidResultOverlay: View {
     let closeAction: () -> Void
     @State private var sharePayload: RPGShareCardPayload? = nil
 
-    private var bossXP: Int { engine.activeBoss?.xpReward ?? 500 }
-    private var bossGold: Int { engine.activeBoss?.goldReward ?? 150 }
+    private var settledRewards: (xp: Int, gold: Int)? {
+        if case let .settled(xp, gold) = engine.raidRewardSettlement {
+            return (xp, gold)
+        }
+        return nil
+    }
+    private var bossXP: Int { settledRewards?.xp ?? 0 }
+    private var bossGold: Int { settledRewards?.gold ?? 0 }
 
     var body: some View {
         ZStack {
@@ -2119,9 +2167,20 @@ struct BossRaidResultOverlay: View {
                         .foregroundStyle(Theme.textMuted)
 
                     if winnerTitle == "VICTORY!" {
-                        HStack(spacing: 24) {
-                            RewardBadge(icon: "star.fill", value: "+\(bossXP) XP", color: Theme.success)
-                            RewardBadge(icon: Theme.goldCoinIcon, value: "+\(bossGold) Gold", color: Theme.kingdomGoldBright)
+                        if case .settling = engine.raidRewardSettlement {
+                            ProgressView()
+                                .tint(Theme.kingdomGoldBright)
+                                .padding(.vertical, 8)
+                        } else if case .failed = engine.raidRewardSettlement {
+                            Text("Couldn't confirm raid rewards. Check your connection.")
+                                .font(.caption)
+                                .foregroundStyle(Theme.danger)
+                                .multilineTextAlignment(.center)
+                        } else {
+                            HStack(spacing: 24) {
+                                RewardBadge(icon: "star.fill", value: "+\(bossXP) XP", color: Theme.success)
+                                RewardBadge(icon: Theme.goldCoinIcon, value: "+\(bossGold) Gold", color: Theme.kingdomGoldBright)
+                            }
                         }
 
                         if let droppedLoot = engine.droppedLoot {

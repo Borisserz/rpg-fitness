@@ -41,6 +41,7 @@ export const FITRPG_DOC_KEYS = new Set<string>([
   "worldBossAttackWindowStart",
   "pveResolveCount",
   "pveResolveWindowStart",
+  "lastPvEResolveAt",
   "pvpResolveCount",
   "pvpResolveWindowStart",
   "activityRewardCount",

@@ -817,7 +817,7 @@ struct PlayerProfileView: View {
         .sheet(item: $legalDocument) { doc in
             NavigationStack {
                 LegalDocumentView(documentName: doc.name)
-                    .navigationTitle(doc.title)
+                    .navigationTitle(LocalizedStringKey(doc.title))
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {

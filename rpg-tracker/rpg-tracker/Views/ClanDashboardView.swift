@@ -1407,11 +1407,11 @@ struct ClanBuffsCard: View {
                     unlocked: true
                 )
                 buffRow(
-                    icon: "flame.fill",
-                    color: Theme.danger,
+                    icon: dmgPct > 0 ? "flame.fill" : "lock.fill",
+                    color: dmgPct > 0 ? Theme.danger : Theme.textMuted,
                     title: "WAR CRY (BOSS & DUNGEON)",
-                    value: "+\(dmgPct)% DMG",
-                    unlocked: true
+                    value: dmgPct > 0 ? "+\(dmgPct)% DMG" : "REQUIRES LVL 3",
+                    unlocked: dmgPct > 0
                 )
                 buffRow(
                     icon: raidHP > 0 ? "shield.fill" : "lock.fill",
@@ -1552,7 +1552,7 @@ struct ClanRaidBossCard: View {
     private let dailyTargetReps = 500
     private let minContributionReps = 10
     private var completedCycles: Int { clan.totalReps / dailyTargetReps }
-    private var claimedCycles: Int { firebaseService.currentCharacter?.unwrappedClaimedClanCycles ?? 0 }
+    private var claimedCycles: Int { firebaseService.currentCharacter?.claimedClanBossCycles(for: clan.id) ?? 0 }
     private var unclaimedCycles: Int { max(0, completedCycles - claimedCycles) }
     private var myRepsContributed: Int {
         guard let uid = firebaseService.currentCharacter?.id else { return 0 }
@@ -1928,6 +1928,8 @@ struct ClanTavernSceneCard: View {
 struct ClanTavernMemberDetailModal: View {
     let member: ClanMember
     let onClose: () -> Void
+    private var isBlocked: Bool { BlockedUsersStore.isBlocked(member.id) }
+    private var displayUsername: String { isBlocked ? "Blocked Player" : member.username }
     
     var body: some View {
         ZStack {
@@ -1958,9 +1960,9 @@ struct ClanTavernMemberDetailModal: View {
                 }
                 
                 VStack(spacing: 4) {
-                    Text(member.username.uppercased())
+                    Text(displayUsername.uppercased())
                         .font(.system(.title3, design: .rounded).weight(.black))
-                        .foregroundColor(Theme.textPrimary)
+                        .foregroundColor(isBlocked ? Theme.textMuted : Theme.textPrimary)
                     
                     Text("RANK: \(member.role.rawValue.uppercased())")
                         .font(.system(size: 9, weight: .bold, design: .monospaced))

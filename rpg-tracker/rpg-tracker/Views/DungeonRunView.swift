@@ -125,6 +125,7 @@ struct DungeonRunView: View {
         .hideNavigationBar()
         .rpgImpactShake(trigger: screenShakeTrigger)
         .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = true
             vfxFeed.warmUp(for: selectedClass, extra: [.elementEarth, .elementIce, .elementVolcanic])
         }
         .onChange(of: cameraVM.isPersonDetected) { _, detected in
@@ -193,10 +194,11 @@ struct DungeonRunView: View {
                 isIncomingToPlayer: true
             ))
         }
-        .sensoryFeedback(.increase, trigger: cameraVM.repCount)
         .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
             debuffTask?.cancel()
             ASCIIBackgroundEventBus.shared.activeMood = .idle
+            ORFXAssetStore.shared.clearTransientCaches()
             vm.exitDungeon()
         }
     }

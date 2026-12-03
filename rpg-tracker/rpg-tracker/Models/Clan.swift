@@ -121,6 +121,32 @@ struct ClanWar: Codable {
     var isActive: Bool {
         phase == .active
     }
+
+    init(
+        phase: ClanWarPhase = .searching,
+        phaseEndsAt: Date,
+        opponentClanId: String? = nil,
+        opponentClanName: String? = nil,
+        myClanScore: Int = 0,
+        opponentClanScore: Int = 0
+    ) {
+        self.phase = phase
+        self.phaseEndsAt = phaseEndsAt
+        self.opponentClanId = opponentClanId
+        self.opponentClanName = opponentClanName
+        self.myClanScore = myClanScore
+        self.opponentClanScore = opponentClanScore
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.phase = (try? c.decodeIfPresent(ClanWarPhase.self, forKey: .phase)) ?? .finished
+        self.phaseEndsAt = (try? c.decodeIfPresent(Date.self, forKey: .phaseEndsAt)) ?? Date.distantPast
+        self.opponentClanId = try? c.decodeIfPresent(String.self, forKey: .opponentClanId)
+        self.opponentClanName = try? c.decodeIfPresent(String.self, forKey: .opponentClanName)
+        self.myClanScore = (try? c.decodeIfPresent(Int.self, forKey: .myClanScore)) ?? 0
+        self.opponentClanScore = (try? c.decodeIfPresent(Int.self, forKey: .opponentClanScore)) ?? 0
+    }
 }
 
 struct Clan: Codable, Identifiable {
@@ -140,10 +166,13 @@ struct Clan: Codable, Identifiable {
     var treasuryGold: Int? = 0
     /// Server-managed active clan buff expiry timestamps (epoch milliseconds).
     var activeBuffs: [String: Double]? = nil
+    /// Server-managed UGC moderation flag (`"hidden"` filters the clan from browse/leaderboards).
+    var fitrpgModerationStatus: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, name, description, emblem, leaderId, members, memberIds
         case trophies, totalReps, level, xp, activeWar, treasuryGold, activeBuffs
+        case fitrpgModerationStatus
     }
 
     init(
@@ -160,7 +189,8 @@ struct Clan: Codable, Identifiable {
         xp: Int = 0,
         activeWar: ClanWar? = nil,
         treasuryGold: Int? = 0,
-        activeBuffs: [String: Double]? = nil
+        activeBuffs: [String: Double]? = nil,
+        fitrpgModerationStatus: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -176,6 +206,7 @@ struct Clan: Codable, Identifiable {
         self.activeWar = activeWar
         self.treasuryGold = treasuryGold
         self.activeBuffs = activeBuffs
+        self.fitrpgModerationStatus = fitrpgModerationStatus
     }
 
     init(from decoder: Decoder) throws {
@@ -194,6 +225,7 @@ struct Clan: Codable, Identifiable {
         activeWar = try c.decodeIfPresent(ClanWar.self, forKey: .activeWar)
         treasuryGold = try c.decodeIfPresent(Int.self, forKey: .treasuryGold)
         activeBuffs = try c.decodeIfPresent([String: Double].self, forKey: .activeBuffs)
+        fitrpgModerationStatus = try? c.decodeIfPresent(String.self, forKey: .fitrpgModerationStatus)
     }
 
     func isBuffActive(_ buff: ClanBuffType, now: Date = Date()) -> Bool {

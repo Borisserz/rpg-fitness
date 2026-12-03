@@ -3,10 +3,15 @@ import SwiftUI
 struct ClassStat {
     let name: String
     let baseValue: Int
-    let bonus: Int
+    let scalingWeight: Double
     let color: Color
 
-    var total: Int { baseValue + bonus }
+    var total: Int { baseValue }
+    var weightTag: String {
+        if scalingWeight >= 2.0 { return "×2" }
+        if scalingWeight >= 1.0 { return "×1" }
+        return "×0.5"
+    }
 }
 
 struct ClassSelectionView: View {
@@ -220,15 +225,15 @@ struct ClassSelectionView: View {
                                         .frame(width: 96, alignment: .leading)
 
                                     RPGAnimatedProgressBar(
-                                        progress: Double(stat.bonus) / 10.0,
+                                        progress: min(1.0, stat.scalingWeight / 2.0),
                                         colors: [stat.color, stat.color.opacity(0.7)],
                                         height: 6
                                     )
 
-                                    Text("\(stat.total)")
-                                        .font(.system(size: 11, weight: .black, design: .monospaced))
-                                        .foregroundColor(Theme.textPrimary)
-                                        .frame(width: 28, alignment: .trailing)
+                                    Text("\(stat.total) · \(stat.weightTag)")
+                                        .font(.system(size: 10, weight: .black, design: .monospaced))
+                                        .foregroundColor(stat.scalingWeight >= 2.0 ? stat.color : Theme.textPrimary)
+                                        .frame(width: 56, alignment: .trailing)
                                 }
                             }
                         }
@@ -346,35 +351,36 @@ struct ClassSelectionView: View {
         }
     }
 
+    /// Honest starting attributes (10/10/10/10) paired with each class's real `Character.combatPower` scaling weights.
     private func getClassStats(for cls: CharacterClass) -> [ClassStat] {
         switch cls {
         case .archer:
             return [
-                ClassStat(name: "STRENGTH", baseValue: 10, bonus: 5, color: Theme.swordsmanColor),
-                ClassStat(name: "DEXTERITY", baseValue: 10, bonus: 9, color: Theme.archerColor),
-                ClassStat(name: "INTELLIGENCE", baseValue: 10, bonus: 4, color: Theme.mageColor),
-                ClassStat(name: "VITALITY", baseValue: 10, bonus: 6, color: Theme.healerColor)
+                ClassStat(name: "STRENGTH", baseValue: 10, scalingWeight: 1.0, color: Theme.swordsmanColor),
+                ClassStat(name: "DEXTERITY", baseValue: 10, scalingWeight: 2.0, color: Theme.archerColor),
+                ClassStat(name: "INTELLIGENCE", baseValue: 10, scalingWeight: 0.5, color: Theme.mageColor),
+                ClassStat(name: "VITALITY", baseValue: 10, scalingWeight: 0.5, color: Theme.healerColor)
             ]
         case .mage:
             return [
-                ClassStat(name: "STRENGTH", baseValue: 10, bonus: 4, color: Theme.swordsmanColor),
-                ClassStat(name: "DEXTERITY", baseValue: 10, bonus: 6, color: Theme.archerColor),
-                ClassStat(name: "INTELLIGENCE", baseValue: 10, bonus: 10, color: Theme.mageColor),
-                ClassStat(name: "VITALITY", baseValue: 10, bonus: 4, color: Theme.healerColor)
+                ClassStat(name: "STRENGTH", baseValue: 10, scalingWeight: 0.5, color: Theme.swordsmanColor),
+                ClassStat(name: "DEXTERITY", baseValue: 10, scalingWeight: 1.0, color: Theme.archerColor),
+                ClassStat(name: "INTELLIGENCE", baseValue: 10, scalingWeight: 2.0, color: Theme.mageColor),
+                ClassStat(name: "VITALITY", baseValue: 10, scalingWeight: 0.5, color: Theme.healerColor)
             ]
         case .swordsman:
             return [
-                ClassStat(name: "STRENGTH", baseValue: 10, bonus: 10, color: Theme.swordsmanColor),
-                ClassStat(name: "DEXTERITY", baseValue: 10, bonus: 4, color: Theme.archerColor),
-                ClassStat(name: "INTELLIGENCE", baseValue: 10, bonus: 3, color: Theme.mageColor),
-                ClassStat(name: "VITALITY", baseValue: 10, bonus: 8, color: Theme.healerColor)
+                ClassStat(name: "STRENGTH", baseValue: 10, scalingWeight: 2.0, color: Theme.swordsmanColor),
+                ClassStat(name: "DEXTERITY", baseValue: 10, scalingWeight: 0.5, color: Theme.archerColor),
+                ClassStat(name: "INTELLIGENCE", baseValue: 10, scalingWeight: 0.5, color: Theme.mageColor),
+                ClassStat(name: "VITALITY", baseValue: 10, scalingWeight: 1.0, color: Theme.healerColor)
             ]
         case .healer:
             return [
-                ClassStat(name: "STRENGTH", baseValue: 10, bonus: 5, color: Theme.swordsmanColor),
-                ClassStat(name: "DEXTERITY", baseValue: 10, bonus: 5, color: Theme.archerColor),
-                ClassStat(name: "INTELLIGENCE", baseValue: 10, bonus: 7, color: Theme.mageColor),
-                ClassStat(name: "VITALITY", baseValue: 10, bonus: 10, color: Theme.healerColor)
+                ClassStat(name: "STRENGTH", baseValue: 10, scalingWeight: 0.5, color: Theme.swordsmanColor),
+                ClassStat(name: "DEXTERITY", baseValue: 10, scalingWeight: 0.5, color: Theme.archerColor),
+                ClassStat(name: "INTELLIGENCE", baseValue: 10, scalingWeight: 1.0, color: Theme.mageColor),
+                ClassStat(name: "VITALITY", baseValue: 10, scalingWeight: 2.0, color: Theme.healerColor)
             ]
         }
     }

@@ -9,7 +9,8 @@ struct CameraTrackingView: View {
 
     @State private var isWorkoutStarted: Bool
     @State private var isSubmittingWorkout: Bool = false
-    @State private var workoutCompletionRewards: (xp: Int, gold: Int)? = nil
+    @State private var workoutCompletionRewards: (xp: Int, gold: Int, energy: Int)? = nil
+    @State private var workoutSaveError: String? = nil
     @State private var sharePayload: RPGShareCardPayload? = nil
 
     @StateObject private var vfxFeed = ORFXStrikeFeed()
@@ -85,6 +86,8 @@ struct CameraTrackingView: View {
 
             if let rewards = workoutCompletionRewards {
                 completionRewardsOverlay(rewards: rewards)
+            } else if let saveErr = workoutSaveError {
+                workoutSaveFailedOverlay(message: saveErr)
             }
         }
         .hideNavigationBar()
@@ -109,7 +112,7 @@ struct CameraTrackingView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
-                if isWorkoutStarted && workoutCompletionRewards == nil {
+                if isWorkoutStarted && workoutCompletionRewards == nil && workoutSaveError == nil {
                     UIApplication.shared.isIdleTimerDisabled = true
                     viewModel.cameraManager.checkPermission()
                 }
@@ -635,7 +638,7 @@ struct CameraTrackingView: View {
 
     // MARK: - Completion Rewards Overlay
 
-    private func completionRewardsOverlay(rewards: (xp: Int, gold: Int)) -> some View {
+    private func completionRewardsOverlay(rewards: (xp: Int, gold: Int, energy: Int)) -> some View {
         ZStack {
             Color.black.opacity(0.86)
                 .ignoresSafeArea()
@@ -689,6 +692,20 @@ struct CameraTrackingView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
                         .royalCard(cornerRadius: 14, padding: 0, accentColor: Theme.kingdomGold)
+                    }
+
+                    if rewards.energy > 0 {
+                        HStack(spacing: 6) {
+                            Image(systemName: "bolt.fill")
+                                .foregroundStyle(Theme.cyan)
+                            Text("+\(rewards.energy) ENERGY")
+                                .font(.system(.caption, design: .monospaced).weight(.black))
+                                .foregroundStyle(Theme.textPrimary)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(Theme.cyan.opacity(0.14))
+                        .clipShape(Capsule())
                     }
                 }
 
@@ -799,20 +816,78 @@ struct CameraTrackingView: View {
         }
     }
 
+    private func workoutSaveFailedOverlay(message: String) -> some View {
+        ZStack {
+            Color.black.opacity(0.88)
+                .ignoresSafeArea()
+
+            VStack(spacing: 18) {
+                Image(systemName: "wifi.exclamationmark")
+                    .font(.system(size: 40, weight: .bold))
+                    .foregroundStyle(Theme.danger)
+
+                Text("COULDN'T SAVE WORKOUT")
+                    .font(.system(size: 20, weight: .black, design: .monospaced))
+                    .foregroundStyle(Theme.textPrimary)
+                    .multilineTextAlignment(.center)
+
+                Text(message)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal)
+
+                Button(action: {
+                    workoutSaveError = nil
+                    finishFreeWorkout()
+                }) {
+                    HStack(spacing: 8) {
+                        if isSubmittingWorkout {
+                            ProgressView().tint(.black)
+                        }
+                        Text("RETRY SAVE")
+                            .tracking(1)
+                    }
+                }
+                .buttonStyle(KingdomGoldButtonStyle())
+                .disabled(isSubmittingWorkout)
+
+                Button("EXIT WITHOUT SAVING") {
+                    workoutSaveError = nil
+                    dismiss()
+                }
+                .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.textSecondary, biome: .tavernMoss))
+            }
+            .padding(24)
+            .tavernCard(cornerRadius: 18, padding: 0, accentColor: Theme.danger, showMoss: false)
+            .padding(.horizontal, 24)
+            .readableContainer(maxWidth: 440)
+        }
+    }
+
     private func finishFreeWorkout() {
         guard !isSubmittingWorkout else { return }
         isSubmittingWorkout = true
         UIApplication.shared.isIdleTimerDisabled = false
         viewModel.cameraManager.stopSession()
-        HapticManager.success()
         FirebaseService.shared.awardWorkoutRewards(
             reps: viewModel.repCount,
             exerciseClass: viewModel.selectedClass
-        ) { xp, gold, _ in
+        ) { xp, gold, energy, succeeded in
             isSubmittingWorkout = false
-            AppReviewManager.shared.recordPositiveMilestone()
-            withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
-                workoutCompletionRewards = (xp: xp, gold: gold)
+            if succeeded {
+                HapticManager.success()
+                AppReviewManager.shared.recordPositiveMilestone()
+                withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
+                    workoutCompletionRewards = (xp: xp, gold: gold, energy: energy)
+                }
+            } else {
+                HapticManager.warning()
+                let errMsg = FirebaseService.shared.lastActionError
+                    ?? AppLanguageManager.shared.localized("Couldn't save workout rewards.")
+                withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
+                    workoutSaveError = errMsg
+                }
             }
         }
     }

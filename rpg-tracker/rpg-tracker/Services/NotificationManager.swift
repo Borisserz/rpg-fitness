@@ -40,10 +40,14 @@ class NotificationManager: NSObject, ObservableObject, UNUserNotificationCenterD
             DispatchQueue.main.async {
                 self?.isAuthorized = granted
                 if granted {
+                    #if DEBUG
                     print("Notifications authorized.")
+                    #endif
                     self?.scheduleDailyReminder()
                 } else if let error = error {
+                    #if DEBUG
                     print("Notifications auth error: \(error.localizedDescription)")
+                    #endif
                 }
             }
         }
@@ -62,7 +66,9 @@ class NotificationManager: NSObject, ObservableObject, UNUserNotificationCenterD
         listenerRegistration = query.addSnapshotListener { [weak self] snapshot, error in
             guard let self = self else { return }
             guard let snapshot else {
+                #if DEBUG
                 print("Error fetching notifications: \(error?.localizedDescription ?? "unknown error")")
+                #endif
                 return
             }
             
@@ -116,7 +122,9 @@ class NotificationManager: NSObject, ObservableObject, UNUserNotificationCenterD
         let unread = inAppNotifications.filter { !$0.isRead }.count
         UNUserNotificationCenter.current().setBadgeCount(unread) { error in
             if let error = error {
+                #if DEBUG
                 print("Failed to set badge count: \(error.localizedDescription)")
+                #endif
             }
         }
     }
@@ -198,7 +206,9 @@ class NotificationManager: NSObject, ObservableObject, UNUserNotificationCenterD
         let request = UNNotificationRequest(identifier: "daily_reminder", content: content, trigger: trigger)
         UNUserNotificationCenter.current().add(request) { error in
             if let error = error {
+                #if DEBUG
                 print("Failed to schedule daily reminder: \(error)")
+                #endif
             }
         }
     }
@@ -206,9 +216,10 @@ class NotificationManager: NSObject, ObservableObject, UNUserNotificationCenterD
     func scheduleEnergyRestored(inSeconds seconds: TimeInterval) {
         guard isAuthorized, seconds > 0 else { return }
         
+        let loc = AppLanguageManager.shared
         let content = UNMutableNotificationContent()
-        content.title = "Energy Fully Restored! ⚡️"
-        content.body = "You are fully rested. Head back to the arena and fight!"
+        content.title = loc.localized("Energy Fully Restored! ⚡️")
+        content.body = loc.localized("You are fully rested. Head back to the arena and fight!")
         content.sound = .default
         
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)
@@ -216,7 +227,9 @@ class NotificationManager: NSObject, ObservableObject, UNUserNotificationCenterD
         let request = UNNotificationRequest(identifier: "energy_restored", content: content, trigger: trigger)
         UNUserNotificationCenter.current().add(request) { error in
             if let error = error {
+                #if DEBUG
                 print("Failed to schedule energy reminder: \(error)")
+                #endif
             }
         }
     }
@@ -237,7 +250,9 @@ class NotificationManager: NSObject, ObservableObject, UNUserNotificationCenterD
         
         UNUserNotificationCenter.current().add(request) { error in
             if let error = error {
+                #if DEBUG
                 print("Failed to schedule clan war notification: \(error)")
+                #endif
             }
         }
     }
@@ -262,7 +277,9 @@ class NotificationManager: NSObject, ObservableObject, UNUserNotificationCenterD
         
         UNUserNotificationCenter.current().add(request) { error in
             if let error = error {
+                #if DEBUG
                 print("Failed to send world boss notification: \(error)")
+                #endif
             }
         }
     }

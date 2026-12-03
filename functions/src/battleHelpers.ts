@@ -74,6 +74,26 @@ export function derivePvpWinnerId(battle: {
   return "draw";
 }
 
+/**
+ * Resolves the authoritative PvP winner while locking an already-settled winnerId so a winning
+ * player cannot write `surrenderedBy` after settling to flip the outcome and duplicate WIN rewards.
+ */
+export function resolveLockedPvpWinnerId(
+  battle: {
+    localTeam?: BattleTeamPlayer[];
+    opponentTeam?: BattleTeamPlayer[];
+    surrenderedBy?: string | null;
+    winnerId?: string | null;
+  },
+  settled: Record<string, unknown> | undefined | null
+): string {
+  const hasSettled = settled != null && Object.keys(settled).length > 0;
+  if (hasSettled && typeof battle.winnerId === "string" && battle.winnerId.length > 0) {
+    return battle.winnerId;
+  }
+  return derivePvpWinnerId(battle);
+}
+
 /** Public player fields safe to return from search / leaderboards. */
 export const PUBLIC_PLAYER_FIELDS = [
   "username",

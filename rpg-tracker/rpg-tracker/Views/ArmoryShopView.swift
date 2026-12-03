@@ -104,11 +104,16 @@ struct ArmoryShopView: View {
             firebaseService.purchaseItem(itemId: item.id) { ok, message in
                 inFlightItemId = nil
                 if ok {
-                    HapticManager.success()
-                    showToast(AppLanguageManager.shared.localizedFormat("Purchased %@!", AppLanguageManager.shared.localized(item.name)), success: true)
-                    // Server purchaseItem CF already auto-equips empty class-compatible slots.
-                    if canAutoEquip && slotIsEmpty {
-                        DailyQuestProgressStore.record(.equipItem)
+                    if message == "Already owned" {
+                        HapticManager.selection()
+                        showToast(AppLanguageManager.shared.localized("Already owned"), success: false)
+                    } else {
+                        HapticManager.success()
+                        showToast(AppLanguageManager.shared.localizedFormat("Purchased %@!", AppLanguageManager.shared.localized(item.name)), success: true)
+                        // Server purchaseItem CF already auto-equips empty class-compatible slots.
+                        if canAutoEquip && slotIsEmpty {
+                            DailyQuestProgressStore.record(.equipItem)
+                        }
                     }
                 } else {
                     HapticManager.warning()

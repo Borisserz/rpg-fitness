@@ -112,3 +112,45 @@ export function clampClanTrophiesAfterWar(
   if (won) return base + 50;
   return Math.max(0, base - 25);
 }
+
+/**
+ * Guards opponent `activeWar.opponentClanScore` writes so a late attack never resurrects
+ * a partial `activeWar` map on a clan whose war has already been ended by `processClanWarPhases`.
+ */
+export function canUpdateOpponentClanWarScore(
+  oppActiveWar: { phase?: unknown; opponentClanId?: unknown } | null | undefined,
+  attackerClanId: string,
+  scoreToAdd: number
+): boolean {
+  if (!Number.isFinite(scoreToAdd) || scoreToAdd <= 0) return false;
+  if (!oppActiveWar || oppActiveWar.phase !== "active") return false;
+  return typeof oppActiveWar.opponentClanId === "string" && oppActiveWar.opponentClanId === attackerClanId;
+}
+
+export const CLAN_WAR_ACTIVE_BATTLE_TTL_MS = 90_000;
+
+/**
+ * Determines whether an existing Clan War battle doc can be reused for `uid`
+ * instead of spawning parallel active Clan War battles.
+ */
+export function canReuseActiveClanWarBattle(
+  battle: Record<string, any> | null | undefined,
+  uid: string,
+  clanId: string,
+  createdAtMs: number | null | undefined,
+  nowMs: number,
+  ttlMs = CLAN_WAR_ACTIVE_BATTLE_TTL_MS
+): boolean {
+  if (!battle || battle.createdByServer !== true) return false;
+  if (battle.status !== "Active Combat") return false;
+  if (typeof battle.clanId === "string" && battle.clanId.length > 0 && battle.clanId !== clanId) {
+    return false;
+  }
+  const participants = Array.isArray(battle.participantUids) ? battle.participantUids : [];
+  if (!participants.includes(uid)) return false;
+  const claimed = (battle.clanWarAttackClaimedBy || {}) as Record<string, unknown>;
+  if (claimed[uid] === true) return false;
+  if (createdAtMs == null || !Number.isFinite(createdAtMs) || createdAtMs <= 0) return false;
+  const age = nowMs - createdAtMs;
+  return age >= 0 && age < ttlMs;
+}

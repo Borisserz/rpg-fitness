@@ -348,6 +348,7 @@ private final class BackgroundAssetCache: ObservableObject {
     }()
     private var isLoadingScenes = false
     private var pendingClips = Set<ASCIITextureKey>()
+    private var cacheGeneration: UInt64 = 0
     nonisolated(unsafe) private var memoryWarningObserver: NSObjectProtocol?
 
     private init() {
@@ -359,9 +360,9 @@ private final class BackgroundAssetCache: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                // Evict cached animated ASCII bitmaps without bumping clipRevision:
-                // bumping clipRevision during a memory warning forces SwiftUI to immediately
-                // re-allocate 23-27 MB of bitmaps, creating an OOM feedback loop.
+                // Evict cached animated ASCII bitmaps and bump generation so in-flight
+                // detached renders do not repopulate the cache right after a memory warning.
+                self.cacheGeneration &+= 1
                 self.asciiClipCache.removeAllObjects()
                 self.pendingClips.removeAll()
             }
@@ -455,6 +456,7 @@ private final class BackgroundAssetCache: ObservableObject {
             return
         }
         pendingClips.insert(key)
+        let generation = cacheGeneration
         let spec = ASCIIBackgroundRenderSpec.forMode(animated: key.animated)
         Task.detached(priority: .userInitiated) {
             let (clip, totalBytes) = Self.renderASCIIVideoFrames(
@@ -466,6 +468,7 @@ private final class BackgroundAssetCache: ObservableObject {
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.pendingClips.remove(key)
+                guard self.cacheGeneration == generation else { return }
                 if !clip.isEmpty {
                     self.asciiClipCache.setObject(ASCIIClipCacheBox(clip), forKey: key.cacheKey, cost: totalBytes)
                     self.clipRevision &+= 1

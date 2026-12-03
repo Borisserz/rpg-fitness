@@ -205,7 +205,8 @@ class ClanVM: ObservableObject {
                     DispatchQueue.main.async { completion?() }
                     return
                 }
-                let clans = snapshot?.documents.compactMap { try? $0.data(as: Clan.self) } ?? []
+                let clans = (snapshot?.documents.compactMap { try? $0.data(as: Clan.self) } ?? [])
+                    .filter { $0.fitrpgModerationStatus != "hidden" }
                 DispatchQueue.main.async {
                     self.searchResults = clans
                     self.leaderboardClans = clans

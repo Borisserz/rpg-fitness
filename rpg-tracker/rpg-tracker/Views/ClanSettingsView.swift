@@ -38,11 +38,13 @@ struct ClanSettingsView: View {
                                 .padding(.horizontal)
 
                             ForEach(liveClan.members) { member in
+                                let isBlocked = BlockedUsersStore.isBlocked(member.id)
+                                let displayName = isBlocked ? "Blocked Player" : member.username
                                 HStack {
                                     VStack(alignment: .leading, spacing: 4) {
-                                        Text(member.username)
+                                        Text(displayName)
                                             .font(.system(.body, design: .monospaced).weight(.bold))
-                                            .foregroundStyle(Theme.textPrimary)
+                                            .foregroundStyle(isBlocked ? Theme.textMuted : Theme.textPrimary)
                                         Text("Lvl \(member.level) • \(member.characterClass.rawValue)")
                                             .font(.caption)
                                             .foregroundStyle(Theme.textSecondary)
@@ -104,7 +106,7 @@ struct ClanSettingsView: View {
             }
         }
         .alert(
-            "Kick \(memberToKick?.username ?? "Member")?",
+            "Kick \(memberToKick.map { BlockedUsersStore.isBlocked($0.id) ? "Blocked Player" : $0.username } ?? "Member")?",
             isPresented: Binding(
                 get: { memberToKick != nil },
                 set: { if !$0 { memberToKick = nil } }

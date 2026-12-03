@@ -10,6 +10,7 @@ import {
   isValidDocId,
   participantUidsFromTeams,
   pickUnownedLootDrop,
+  resolveLockedPvpWinnerId,
   sanitizeBattlePlayerFromUser,
   stripUserForPublic,
 } from "./battleHelpers";
@@ -56,6 +57,31 @@ assert(
     surrenderedBy: "u1",
   }) === "bot_1",
   "3v3 surrender vs bots"
+);
+
+assert(
+  resolveLockedPvpWinnerId(
+    {
+      localTeam: [{ id: "u1", health: 50, reps: 10 }],
+      opponentTeam: [{ id: "u2", health: 0, reps: 3 }],
+      surrenderedBy: "u1", // attacker wrote surrender AFTER u1 already settled!
+      winnerId: "u1",
+    },
+    { u1: "win" }
+  ) === "u1",
+  "locked winnerId cannot be flipped by post-settlement surrender"
+);
+assert(
+  resolveLockedPvpWinnerId(
+    {
+      localTeam: [{ id: "u1", health: 50, reps: 10 }],
+      opponentTeam: [{ id: "u2", health: 50, reps: 3 }],
+      surrenderedBy: "u1",
+      winnerId: "u1", // untrusted client winnerId before any settlement
+    },
+    {}
+  ) === "u2",
+  "derives winner fresh when no participant has settled yet"
 );
 
 assert(isAllowedActivityReason("training"), "training ok");

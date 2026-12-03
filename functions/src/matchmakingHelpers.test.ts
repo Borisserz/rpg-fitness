@@ -4,6 +4,7 @@ import {
   isLobbyInviteAccept,
   mergeTeamGuests,
   requireMyTicketId,
+  sanitizeMatchmakingTeamEntries,
 } from "./matchmakingHelpers";
 
 function assert(cond: boolean, msg: string) {
@@ -66,6 +67,44 @@ function assert(cond: boolean, msg: string) {
     "u1"
   );
   assert(valid.ok === true, "allows matching compatible tickets");
+}
+
+// sanitizeMatchmakingTeamEntries: enforce 1v1 owner-only cap, 3v3 <=3 cap, and reject friend_* stubs
+{
+  const forged1v1 = sanitizeMatchmakingTeamEntries(
+    [{ id: "u1" }, { id: "victim1" }, { id: "victim2" }, { id: "bot_1" }],
+    "u1",
+    "1v1 Duel"
+  );
+  assert(
+    forged1v1.length === 1 && forged1v1[0].id === "u1",
+    "1v1 team is strictly capped to ticket owner"
+  );
+
+  const oversized3v3 = sanitizeMatchmakingTeamEntries(
+    [
+      { id: "friend_fake" },
+      { id: "u1" },
+      { id: "u2" },
+      { id: "bot_1" },
+      { id: "victim_extra" },
+    ],
+    "u1",
+    "3v3 Team Battle"
+  );
+  assert(
+    oversized3v3.length === 3 &&
+      oversized3v3[0].id === "u1" &&
+      !oversized3v3.some((m) => m.id === "friend_fake") &&
+      !oversized3v3.some((m) => m.id === "victim_extra"),
+    "3v3 team keeps owner first, drops friend_* stubs, and caps at 3 members"
+  );
+
+  const emptyFallback = sanitizeMatchmakingTeamEntries([], "u1", "1v1 Duel");
+  assert(
+    emptyFallback.length === 1 && emptyFallback[0].id === "u1",
+    "empty team falls back to owner entry"
+  );
 }
 
 console.log("matchmakingHelpers.test.ts: OK");

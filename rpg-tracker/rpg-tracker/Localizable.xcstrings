@@ -12494,6 +12494,686 @@
           }
         }
       }
+    },
+    "Reason": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reason"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Причина"
+          }
+        }
+      }
+    },
+    "Details (optional)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Details (optional)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подробности (необязательно)"
+          }
+        }
+      }
+    },
+    "This account already exists in the cloud. Switching will sign you into your existing cloud account and replace the current guest hero on this device.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This account already exists in the cloud. Switching will sign you into your existing cloud account and replace the current guest hero on this device."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот аккаунт уже существует в облаке. Переключение войдёт в существующий аккаунт и заменит текущего гостевого героя на этом устройстве."
+          }
+        }
+      }
+    },
+    "Blocked %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blocked %@."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пользователь %@ заблокирован."
+          }
+        }
+      }
+    },
+    "Your clan needs you. Complete your daily workout to earn gold and XP!": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your clan needs you. Complete your daily workout to earn gold and XP!"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Твой клан ждёт тебя! Заверши дневную тренировку, чтобы получить золото и опыт."
+          }
+        }
+      }
+    },
+    "You are fully rested. Head back to the arena and fight!": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You are fully rested. Head back to the arena and fight!"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ты полон сил. Возвращайся на арену и вступай в бой!"
+          }
+        }
+      }
+    },
+    "Failed to obtain Google token.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to obtain Google token."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось получить токен Google."
+          }
+        }
+      }
+    },
+    "Google sign-in is not configured.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google sign-in is not configured."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вход через Google не настроен."
+          }
+        }
+      }
+    },
+    "Failed to open login window.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to open login window."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось открыть окно входа."
+          }
+        }
+      }
+    },
+    "You are not signed in.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You are not signed in."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вы не вошли в аккаунт."
+          }
+        }
+      }
+    },
+    "This %@ account already exists. Confirm to switch to it (your current guest hero will be replaced).": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This %@ account already exists. Confirm to switch to it (your current guest hero will be replaced)."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот аккаунт %@ уже существует. Подтвердите переключение (текущий гостевой герой будет заменён)."
+          }
+        }
+      }
+    },
+    "This %@ account is already linked to another profile.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This %@ account is already linked to another profile."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот аккаунт %@ уже привязан к другому профилю."
+          }
+        }
+      }
+    },
+    "COULDN'T SAVE WORKOUT": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "COULDN'T SAVE WORKOUT"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "НЕ УДАЛОСЬ СОХРАНИТЬ ТРЕНИРОВКУ"
+          }
+        }
+      }
+    },
+    "RETRY SAVE": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RETRY SAVE"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ПОВТОРИТЬ СОХРАНЕНИЕ"
+          }
+        }
+      }
+    },
+    "EXIT WITHOUT SAVING": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EXIT WITHOUT SAVING"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ВЫЙТИ БЕЗ СОХРАНЕНИЯ"
+          }
+        }
+      }
+    },
+    "Couldn't save workout rewards.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't save workout rewards."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось сохранить награды за тренировку."
+          }
+        }
+      }
+    },
+    "Daily practice limit reached (50 reps).": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daily practice limit reached (50 reps)."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дневной лимит практики достигнут (50 повторений)."
+          }
+        }
+      }
+    },
+    "Couldn't save story rewards. Check your connection.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't save story rewards. Check your connection."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось сохранить награды кампании. Проверьте подключение."
+          }
+        }
+      }
+    },
+    "Couldn't Save Story Rewards": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't Save Story Rewards"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось сохранить награды"
+          }
+        }
+      }
+    },
+    "Check your connection and retry to claim your stage XP and gold.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check your connection and retry to claim your stage XP and gold."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверьте интернет и нажмите «Повторить», чтобы получить опыт и золото за этап."
+          }
+        }
+      }
+    },
+    "Couldn't confirm raid rewards. Check your connection.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't confirm raid rewards. Check your connection."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось подтвердить награды рейда. Проверьте подключение."
+          }
+        }
+      }
+    },
+    "Connection lost — reconnecting...": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connection lost — reconnecting..."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Связь потеряна — переподключение..."
+          }
+        }
+      }
+    },
+    "RECORDING WORLD BOSS STRIKE...": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RECORDING WORLD BOSS STRIKE..."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ЗАПИСЫВАЕМ УДАР ПО МИРОВОМУ БОССУ..."
+          }
+        }
+      }
+    },
+    "COULDN'T RECORD STRIKE": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "COULDN'T RECORD STRIKE"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "НЕ УДАЛОСЬ ЗАПИСАТЬ УДАР"
+          }
+        }
+      }
+    },
+    "RETRY SUBMIT": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RETRY SUBMIT"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ОТПРАВИТЬ СНОВА"
+          }
+        }
+      }
+    },
+    "BACK TO WORLD BOSS": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BACK TO WORLD BOSS"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "К МИРОВОМУ БОССУ"
+          }
+        }
+      }
+    },
+    "Could not record World Boss damage. Check your connection.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not record World Boss damage. Check your connection."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось записать урон по Мировому боссу. Проверьте подключение."
+          }
+        }
+      }
+    },
+    "Finish World Boss Strike?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finish World Boss Strike?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Завершить атаку Мирового босса?"
+          }
+        }
+      }
+    },
+    "Finish & Log Damage": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finish & Log Damage"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Завершить и записать урон"
+          }
+        }
+      }
+    },
+    "Your reps so far will be logged against the World Boss.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your reps so far will be logged against the World Boss."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Все выполненные повторения будут засчитаны в урон по Мировому боссу."
+          }
+        }
+      }
+    },
+    "The team lobby was closed by the host.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The team lobby was closed by the host."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Хост закрыл командное лобби."
+          }
+        }
+      }
+    },
+    "The team lobby timed out.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The team lobby timed out."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Время ожидания командного лобби истекло."
+          }
+        }
+      }
+    },
+    "Could not start match. Check your connection and try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not start match. Check your connection and try again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось начать матч. Проверьте подключение и попробуйте снова."
+          }
+        }
+      }
+    },
+    "Could not send team invite. Try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not send team invite. Try again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось отправить приглашение в команду. Попробуйте снова."
+          }
+        }
+      }
+    },
+    "Not enough energy for 3v3 (need 10).": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not enough energy for 3v3 (need 10)."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Недостаточно энергии для 3v3 (нужно 10)."
+          }
+        }
+      }
+    },
+    "Could not open 3v3 lobby. Check your connection.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not open 3v3 lobby. Check your connection."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось открыть лобби 3v3. Проверьте подключение."
+          }
+        }
+      }
+    },
+    "Not enough energy for a duel (need 10).": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not enough energy for a duel (need 10)."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Недостаточно энергии для дуэли (нужно 10)."
+          }
+        }
+      }
+    },
+    "Friend did not respond in time.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Friend did not respond in time."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Друг не ответил вовремя."
+          }
+        }
+      }
+    },
+    "Could not send duel challenge. Check your connection.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not send duel challenge. Check your connection."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось отправить вызов на дуэль. Проверьте подключение."
+          }
+        }
+      }
+    },
+    "Volcanic Demon": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volcanic Demon"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вулканический Демон"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -617,7 +617,7 @@ struct ReportUserSheet: View {
                 Section("Reason") {
                     Picker("Reason", selection: $selectedReason) {
                         ForEach(reasons, id: \.id) { reason in
-                            Text(reason.label).tag(reason.id)
+                            Text(LocalizedStringKey(reason.label)).tag(reason.id)
                         }
                     }
                     .pickerStyle(.inline)

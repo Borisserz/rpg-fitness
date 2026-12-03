@@ -246,6 +246,7 @@ struct TrackingState: Sendable {
     fileprivate var recentRawMetrics: [Double] = []
     fileprivate var lastRepTimestamp: TimeInterval? = nil
     fileprivate var usingSecondaryFallback: Bool = false
+    fileprivate var secondaryFallbackStreak: Int = 0
 }
 
 // MARK: - RepetitionTracker
@@ -257,6 +258,8 @@ struct RepetitionTracker {
     private let emaAlphaMin: Double = 0.15
     private let emaAlphaMax: Double = 0.80
     private let minRepInterval: TimeInterval
+    /// Consecutive frames primary metric must be missing before switching into secondary fallback.
+    private let secondaryFallbackSwitchFrames: Int = 5
 
     init(profile: BiomechanicsProfile, minRepInterval: TimeInterval = 0.70) {
         self.profile = profile
@@ -276,10 +279,21 @@ struct RepetitionTracker {
         }
 
         if usedFallback != state.usingSecondaryFallback {
+            if usedFallback {
+                // Require multiple consecutive primary-missing frames before switching to secondary fallback
+                // so a 1-2 frame ankle drop mid-squat does not wipe an in-progress rep.
+                state.secondaryFallbackStreak += 1
+                if state.secondaryFallbackStreak < secondaryFallbackSwitchFrames {
+                    return handleOcclusion()
+                }
+            }
+            state.secondaryFallbackStreak = 0
             state.usingSecondaryFallback = usedFallback
             state.smoothedMetricValue = nil
             state.recentRawMetrics.removeAll()
             state.phase = .unknown
+        } else {
+            state.secondaryFallbackStreak = 0
         }
 
         state.missingFramesCount = 0
@@ -332,22 +346,26 @@ struct RepetitionTracker {
         case .none:
             return true
         case .pushupHorizontalTorso:
-            // When hip is visible, reject strictly vertical standing torsos (blocks standing air bicep curls)
+            // When hip is visible, reject clearly upright standing torsos (blocks standing air bicep curls)
+            // while allowing head-on foreshortened push-ups where hip projects near/above shoulder.
             guard let sh = joints[.shoulder], let hip = joints[.hip] else { return true }
             let dx = abs(sh.x - hip.x) * safeAspect
-            let dy = abs(sh.y - hip.y)
+            let signedDy = hip.y - sh.y
+            let dy = abs(signedDy)
             let torso = hypot(dx, dy)
             guard torso > 0.04 else { return true }
-            return !(dy / torso > 0.85 && dx / torso < 0.35)
+            let isStandingUpright = signedDy > 0.18 && (signedDy / torso) > 0.85 && (dx / torso) < 0.35
+            return !isStandingUpright
         case .dipUprightTorso:
-            // When hip is visible, dips require an upright torso and wrist below shoulder
+            // When hip is visible, dips require an upright torso; allow deep chest dips where
+            // shoulder dips slightly below the wrist bar (tolerance 0.08 * torso).
             guard let sh = joints[.shoulder], let hip = joints[.hip] else { return true }
             let dy = hip.y - sh.y
             let dx = abs(hip.x - sh.x) * safeAspect
             let torso = hypot(dx, dy)
             guard torso > 0.04 else { return true }
             if dy <= 0 || dy / torso < 0.45 { return false }
-            if let wrist = joints[.wrist], wrist.y < sh.y { return false }
+            if let wrist = joints[.wrist], wrist.y < sh.y - (0.08 * torso) { return false }
             return true
         }
     }

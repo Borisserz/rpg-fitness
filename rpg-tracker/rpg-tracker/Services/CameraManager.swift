@@ -22,6 +22,7 @@ final class CameraManager: ObservableObject {
     private let cameraQueue = DispatchQueue(label: "com.rpgfitness.cameraQueue", qos: .userInitiated)
     private var cameraDelegate: CameraDelegate?
     private nonisolated(unsafe) var isSessionConfigured = false
+    private var isSessionActive = false
     private var interruptionObservers: [NSObjectProtocol] = []
     private weak var previewLayer: AVCaptureVideoPreviewLayer?
     private var activeDevice: AVCaptureDevice?
@@ -190,13 +191,14 @@ final class CameraManager: ObservableObject {
     private func startOrConfigureSession() {
         isInterrupted = false
         let desiredPosition: AVCaptureDevice.Position = isFrontCamera ? .front : .back
+        isSessionActive = true
         let delegate: CameraDelegate
         if let existing = cameraDelegate {
             delegate = existing
         } else {
             let created = CameraDelegate { [weak self] newJoints, newConfs, aspect in
                 Task { @MainActor [weak self] in
-                    guard let self else { return }
+                    guard let self, self.isSessionActive else { return }
                     if abs(self.videoAspectRatio - aspect) > 0.02 {
                         self.videoAspectRatio = aspect
                     }
@@ -229,6 +231,8 @@ final class CameraManager: ObservableObject {
             }
 
             sessionRef.beginConfiguration()
+            // Keep AVAudioSession under ORFXAssetStore (.ambient + .mixWithOthers) so camera startup never interrupts Spotify/Apple Music.
+            sessionRef.automaticallyConfiguresApplicationAudioSession = false
             sessionRef.sessionPreset = .hd1280x720
 
             guard let videoDevice = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: desiredPosition)
@@ -266,6 +270,7 @@ final class CameraManager: ObservableObject {
     }
 
     func stopSession() {
+        isSessionActive = false
         let sessionRef = session
         let outputRef = videoOutput
         if !joints.isEmpty { joints = [:] }
@@ -425,7 +430,9 @@ nonisolated final class CameraDelegate: NSObject, AVCaptureVideoDataOutputSample
             onUpdate(result.joints, result.confidences, aspect)
         } catch {
             if (error as NSError).code != -10810 {
+                #if DEBUG
                 print("⚠️ Vision request failed: \(error.localizedDescription)")
+                #endif
             }
         }
     }
@@ -495,32 +502,32 @@ struct PoseOverlayView: View {
     }
 
     var body: some View {
-        GeometryReader { geometry in
-            ZStack {
-                Path { path in
-                    for line in Self.lines {
-                        if let p1 = joints[line.0], let p2 = joints[line.1] {
-                            path.move(to: project(p1, into: geometry.size))
-                            path.addLine(to: project(p2, into: geometry.size))
-                        }
-                    }
-                }
-                .stroke(themeColor.opacity(0.8),
-                        style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
-
-                ForEach(Array(joints.keys), id: \.self) { key in
-                    if let point = joints[key] {
-                        let projected = project(point, into: geometry.size)
-                        Circle()
-                            .fill(Color.white)
-                            .frame(width: 8, height: 8)
-                            .position(x: projected.x, y: projected.y)
-                            .shadow(color: themeColor, radius: 4)
-                    }
+        Canvas { context, size in
+            guard size.width > 0, size.height > 0 else { return }
+            var skeletonPath = Path()
+            for line in Self.lines {
+                if let p1 = joints[line.0], let p2 = joints[line.1] {
+                    skeletonPath.move(to: project(p1, into: size))
+                    skeletonPath.addLine(to: project(p2, into: size))
                 }
             }
-            .clipped()
+            context.stroke(
+                skeletonPath,
+                with: .color(themeColor.opacity(0.8)),
+                style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round)
+            )
+
+            // Single-pass glow + crisp white core circles (avoids 19 per-joint GPU shadow passes)
+            let glowColor = themeColor.opacity(0.38)
+            for point in joints.values {
+                let projected = project(point, into: size)
+                let glowRect = CGRect(x: projected.x - 7, y: projected.y - 7, width: 14, height: 14)
+                context.fill(Path(ellipseIn: glowRect), with: .color(glowColor))
+                let dotRect = CGRect(x: projected.x - 4, y: projected.y - 4, width: 8, height: 8)
+                context.fill(Path(ellipseIn: dotRect), with: .color(.white))
+            }
         }
+        .clipped()
         .allowsHitTesting(false)
     }
 }

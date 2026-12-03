@@ -6,6 +6,8 @@ import {
   buildActiveWarVsBot,
   buildActiveWarVsOpponent,
   buildSearchingWar,
+  canReuseActiveClanWarBattle,
+  canUpdateOpponentClanWarScore,
   clampClanTrophiesAfterWar,
   computeBotWarScoreIncrement,
   isBotClanId,
@@ -70,5 +72,94 @@ assert(botHit >= 10 && botHit <= 35, "bot scores 10..35 on active tick");
 assert(clampClanTrophiesAfterWar(10, false, false) === 0, "loss clamps trophies at 0");
 assert(clampClanTrophiesAfterWar(100, true, false) === 150, "win adds 50 trophies");
 assert(clampClanTrophiesAfterWar(100, false, true) === 100, "tie preserves trophies");
+
+// Guard opponent activeWar writes so finished/mismatched wars are never resurrected with partial fields
+assert(
+  canUpdateOpponentClanWarScore({ phase: "active", opponentClanId: "clan_a" }, "clan_a", 100) === true,
+  "updates active opponent matched against attacker clan"
+);
+assert(
+  canUpdateOpponentClanWarScore(undefined, "clan_a", 100) === false,
+  "skips opponent whose activeWar was already cleared by cron"
+);
+assert(
+  canUpdateOpponentClanWarScore({ phase: "searching", opponentClanId: null }, "clan_a", 100) === false,
+  "skips opponent in searching phase"
+);
+assert(
+  canUpdateOpponentClanWarScore({ phase: "active", opponentClanId: "clan_other" }, "clan_a", 100) === false,
+  "skips opponent fighting a different clan"
+);
+assert(
+  canUpdateOpponentClanWarScore({ phase: "active", opponentClanId: "clan_a" }, "clan_a", 0) === false,
+  "skips when scoreToAdd is 0"
+);
+
+// Sprint 2: reuse active unfinished Clan War battle within 90s to block parallel spam
+{
+  const nowMs = 1_700_000_000_000;
+  assert(
+    canReuseActiveClanWarBattle(
+      {
+        status: "Active Combat",
+        clanId: "clan_a",
+        createdByServer: true,
+        participantUids: ["u1"],
+        clanWarAttackClaimedBy: {},
+      },
+      "u1",
+      "clan_a",
+      nowMs - 30_000,
+      nowMs
+    ) === true,
+    "reuses active unfinished battle within 90s"
+  );
+  assert(
+    canReuseActiveClanWarBattle(
+      {
+        status: "Finished",
+        clanId: "clan_a",
+        createdByServer: true,
+        participantUids: ["u1"],
+      },
+      "u1",
+      "clan_a",
+      nowMs - 30_000,
+      nowMs
+    ) === false,
+    "does not reuse finished battle"
+  );
+  assert(
+    canReuseActiveClanWarBattle(
+      {
+        status: "Active Combat",
+        clanId: "clan_a",
+        createdByServer: true,
+        participantUids: ["u1"],
+        clanWarAttackClaimedBy: { u1: true },
+      },
+      "u1",
+      "clan_a",
+      nowMs - 30_000,
+      nowMs
+    ) === false,
+    "does not reuse already claimed battle"
+  );
+  assert(
+    canReuseActiveClanWarBattle(
+      {
+        status: "Active Combat",
+        clanId: "clan_a",
+        createdByServer: true,
+        participantUids: ["u1"],
+      },
+      "u1",
+      "clan_a",
+      nowMs - 95_000,
+      nowMs
+    ) === false,
+    "does not reuse expired battle older than 90s"
+  );
+}
 
 console.log("clanWarHelpers.test.ts OK");

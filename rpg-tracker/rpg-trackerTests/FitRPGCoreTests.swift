@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 import FirebaseFunctions
 @testable import rpg_tracker
 
@@ -229,10 +230,11 @@ final class FitRPGCoreTests: XCTestCase {
     func testClientWritableUserKeysExcludeServerProtectedFields() {
         let keys = FirebaseService.clientWritableUserKeys
         XCTAssertTrue(keys.contains("id"))
-        XCTAssertTrue(keys.contains("username"))
-        XCTAssertTrue(keys.contains("usernameLower"))
-        XCTAssertFalse(keys.contains("selectedClass"), "selectedClass is server-authoritative via switchFitRPGClass CF")
         XCTAssertTrue(keys.contains("avatarName"))
+        XCTAssertFalse(keys.contains("username"), "username is server-authoritative via updateFitRPGUsername CF")
+        XCTAssertFalse(keys.contains("usernameLower"), "usernameLower is server-authoritative via updateFitRPGUsername CF")
+        XCTAssertFalse(keys.contains("clanId"), "clanId is server-authoritative via Clan Cloud Functions")
+        XCTAssertFalse(keys.contains("selectedClass"), "selectedClass is server-authoritative via switchFitRPGClass CF")
         XCTAssertFalse(keys.contains("gold"))
         XCTAssertFalse(keys.contains("currentLevel"))
         XCTAssertFalse(keys.contains("energy"))
@@ -421,15 +423,19 @@ final class FitRPGCoreTests: XCTestCase {
         XCTAssertEqual(DailyQuestStore.shared.todayProgress.squats, 0)
     }
 
-    func testSyncCharacterPayloadDeletesClanIdWhenNil() {
+    func testSyncCharacterPayloadOmitsServerManagedFields() {
         var hero = Character(id: "u_nocl", username: "SoloHero", selectedClass: .archer)
-        hero.clanId = nil
-        let payload = FirebaseService.buildSyncCharacterPayload(for: hero)
-        XCTAssertNotNil(payload?["clanId"], "Nil clanId must emit FieldValue.delete() so merge:true clears stale clanId in Firestore")
-
         hero.clanId = "clan_123"
-        let withClan = FirebaseService.buildSyncCharacterPayload(for: hero)
-        XCTAssertEqual(withClan?["clanId"] as? String, "clan_123")
+        hero.gold = 9999
+        hero.energy = 100
+        let payload = FirebaseService.buildSyncCharacterPayload(for: hero)
+        XCTAssertNotNil(payload)
+        XCTAssertNil(payload?["clanId"], "clanId is strictly server-managed via Clan Cloud Functions")
+        XCTAssertNil(payload?["username"], "username is strictly server-managed via updateFitRPGUsername CF")
+        XCTAssertNil(payload?["usernameLower"], "usernameLower is strictly server-managed")
+        XCTAssertNil(payload?["gold"], "gold is strictly server-managed")
+        XCTAssertNil(payload?["energy"], "energy is strictly server-managed")
+        XCTAssertEqual(payload?["id"] as? String, "u_nocl")
     }
 
     func testDailyQuestProgressStoreUsesMaxForStepsAndCalories() {
@@ -515,5 +521,125 @@ final class FitRPGCoreTests: XCTestCase {
         XCTAssertEqual(SharedWidgetStore.loadLanguageCode(), "ru")
         SharedWidgetStore.saveLanguageCode("en", reloadTimelines: false)
         XCTAssertEqual(SharedWidgetStore.loadLanguageCode(), "en")
+    }
+
+    func testPrivacyInfoManifestDeclaresRequiredKeysAndNoTracking() throws {
+        let bundle = Bundle(for: FirebaseService.self)
+        let url = try XCTUnwrap(
+            bundle.url(forResource: "PrivacyInfo", withExtension: "xcprivacy")
+                ?? Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"),
+            "PrivacyInfo.xcprivacy must be bundled in the app target"
+        )
+        let data = try Data(contentsOf: url)
+        let plist = try XCTUnwrap(
+            try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        )
+        XCTAssertEqual(plist["NSPrivacyTracking"] as? Bool, false)
+        XCTAssertTrue((plist["NSPrivacyTrackingDomains"] as? [String] ?? []).isEmpty)
+
+        let apiTypes = try XCTUnwrap(plist["NSPrivacyAccessedAPITypes"] as? [[String: Any]])
+        let declaredCategories = Set(apiTypes.compactMap { $0["NSPrivacyAccessedAPIType"] as? String })
+        XCTAssertTrue(declaredCategories.contains("NSPrivacyAccessedAPICategoryUserDefaults"))
+
+        let collected = try XCTUnwrap(plist["NSPrivacyCollectedDataTypes"] as? [[String: Any]])
+        let productInteraction = collected.first {
+            ($0["NSPrivacyCollectedDataType"] as? String) == "NSPrivacyCollectedDataTypeProductInteraction"
+        }
+        XCTAssertEqual(
+            productInteraction?["NSPrivacyCollectedDataTypeLinked"] as? Bool,
+            false,
+            "ProductInteraction must be marked Linked=false to match Crashlytics/Analytics declaration"
+        )
+    }
+
+    func testORFXSpriteSheetsMatchDownscaledManifestBounds() throws {
+        XCTAssertLessThanOrEqual(ORFXAssetStore.maxConcurrentAudioPlayers, 8)
+
+        let bundle = Bundle(for: FirebaseService.self)
+        let url = try XCTUnwrap(
+            bundle.url(forResource: "orfx_manifest", withExtension: "json")
+                ?? Bundle.main.url(forResource: "orfx_manifest", withExtension: "json")
+        )
+        let data = try Data(contentsOf: url)
+        let root = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let effects = try XCTUnwrap(root["effects"] as? [String: [String: Any]])
+        XCTAssertEqual(effects.count, 19)
+
+        for (code, spec) in effects {
+            let frameW = try XCTUnwrap(spec["frameW"] as? Int)
+            let frameH = try XCTUnwrap(spec["frameH"] as? Int)
+            let pngStem = try XCTUnwrap(spec["pngStem"] as? String)
+            let frames = try XCTUnwrap(spec["frames"] as? [[String: Any]])
+            XCTAssertLessThanOrEqual(frameW, 192, "\(code) frameW must be <= 192px after 2x downscale")
+            XCTAssertLessThanOrEqual(frameH, 192, "\(code) frameH must be <= 192px after 2x downscale")
+            let pngURL = try XCTUnwrap(
+                bundle.url(forResource: pngStem, withExtension: "png")
+                    ?? Bundle.main.url(forResource: pngStem, withExtension: "png"),
+                "Missing PNG for \(code)"
+            )
+            let img = try XCTUnwrap(UIImage(contentsOfFile: pngURL.path)?.cgImage)
+            for frame in frames {
+                let x = try XCTUnwrap(frame["x"] as? Int)
+                let y = try XCTUnwrap(frame["y"] as? Int)
+                let w = try XCTUnwrap(frame["w"] as? Int)
+                let h = try XCTUnwrap(frame["h"] as? Int)
+                XCTAssertLessThanOrEqual(x + w, img.width, "\(code) frame exceeds sheet width")
+                XCTAssertLessThanOrEqual(y + h, img.height, "\(code) frame exceeds sheet height")
+            }
+        }
+    }
+
+    func testDungeonBossWaveScalingPreventsHighLevelOneShotting() {
+        // Level 1 hero (~260 CP) and Level 10 hero (~944 CP) should both need ~10 / 16 / 24 reps at 1.0x combo.
+        for (level, cp) in [(1, 260), (10, 944), (25, 2200)] {
+            let powerMult = max(1.0, Double(cp) / 100.0)
+            let w1 = DungeonBoss.wave(1, charLevel: level, combatPower: cp)
+            let w2 = DungeonBoss.wave(2, charLevel: level, combatPower: cp)
+            let w3 = DungeonBoss.wave(3, charLevel: level, combatPower: cp)
+
+            let reps1 = Double(w1.maxHP) / (Double(w1.repDamage) * powerMult)
+            let reps2 = Double(w2.maxHP) / (Double(w2.repDamage) * powerMult)
+            let reps3 = Double(w3.maxHP) / (Double(w3.repDamage) * powerMult)
+
+            XCTAssertGreaterThanOrEqual(reps1, 9.5, "Wave 1 too squishy at Lv\(level)")
+            XCTAssertGreaterThanOrEqual(reps2, 15.5, "Wave 2 too squishy at Lv\(level)")
+            XCTAssertGreaterThanOrEqual(reps3, 23.5, "Wave 3 too squishy at Lv\(level)")
+        }
+    }
+
+    func testClanWarResilientDecodingAndPerClanBossClaims() throws {
+        // Partial ClanWar map (e.g. missing phase/phaseEndsAt) must decode safely without failing the whole Clan.
+        let clanJson = """
+        {
+            "id": "clan_resilient",
+            "name": "Iron Vanguard",
+            "fitrpgModerationStatus": "hidden",
+            "activeWar": {
+                "opponentClanScore": 100
+            }
+        }
+        """.data(using: .utf8)!
+        let clan = try JSONDecoder().decode(Clan.self, from: clanJson)
+        XCTAssertEqual(clan.fitrpgModerationStatus, "hidden")
+        XCTAssertEqual(clan.activeWar?.phase, .finished)
+        XCTAssertEqual(clan.activeWar?.opponentClanScore, 100)
+
+        // Per-clan boss chest claim tracking matches backend readClanBossClaimedCycles
+        let charJson = """
+        {
+            "id": "u_switch",
+            "username": "GuildHopper",
+            "selectedClass": "Swordsman",
+            "claimedClanBossCycles": 4,
+            "fitrpgRewardBudget": {
+                "clanBossClaimedByClan": {
+                    "clan_old": 4
+                }
+            }
+        }
+        """.data(using: .utf8)!
+        let character = try JSONDecoder().decode(Character.self, from: charJson)
+        XCTAssertEqual(character.claimedClanBossCycles(for: "clan_old"), 4)
+        XCTAssertEqual(character.claimedClanBossCycles(for: "clan_new"), 0)
     }
 }

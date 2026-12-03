@@ -338,6 +338,8 @@ struct MainHubView: View {
             .onReceive(NotificationManager.shared.$pendingDeepLink) { link in
                 guard let link else { return }
                 switch link {
+                case "hub":
+                    currentTab = 0
                 case "duel", "arena":
                     currentTab = 2
                 case "friends":

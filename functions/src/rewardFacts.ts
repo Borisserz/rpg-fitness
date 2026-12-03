@@ -241,6 +241,7 @@ export type ActivityFactResult =
     xp: number;
     gold: number;
     budget: RewardBudget;
+    capped?: boolean;
     advanceStoryTo?: number;
     questId?: string;
   }
@@ -311,7 +312,9 @@ export function activityRewardFromFacts(input: ActivityFactInput): ActivityFactR
     );
     const xp = Math.min(raw.xp, Math.max(0, ACTIVITY_XP_CAP - budget.healthXp));
     const gold = Math.min(raw.gold, Math.max(0, ACTIVITY_GOLD_CAP - budget.healthGold));
-    if (xp <= 0 && gold <= 0) return { ok: false, reason: "daily_cap" };
+    if (xp <= 0 && gold <= 0) {
+      return { ok: true, xp: 0, gold: 0, capped: true, budget };
+    }
     budget.healthXp += xp;
     budget.healthGold += gold;
     return { ok: true, xp, gold, budget };
@@ -347,6 +350,49 @@ export function worldBossDamageFromReps(basePower: unknown, reps: unknown, corre
   if (n <= 0) return 0;
   const perStrike = strikeDamage(basePower, correctForm);
   return Math.min(WORLD_BOSS_MAX_DAMAGE_PER_CALL, perStrike * n);
+}
+
+const VALID_FITRPG_CLASSES = new Set(["Archer", "Mage", "Swordsman", "Healer"]);
+const WORKOUT_ACTIVITY_REASONS = new Set(["workout", "free_training", "training", "practice"]);
+
+/**
+ * Resolves which class receives XP and rep progression for an activity reward.
+ * Solo workouts may target a specific `exerciseClass` (e.g., Squats -> Archer) even while
+ * another class is selected as primary; all other reasons stay on `selectedClass`.
+ */
+export function resolveActivityTargetClass(
+  selectedClass: string,
+  reason: string,
+  requestedExerciseClass?: unknown
+): string {
+  const normalizedReason = String(reason || "").toLowerCase();
+  if (
+    WORKOUT_ACTIVITY_REASONS.has(normalizedReason) &&
+    typeof requestedExerciseClass === "string" &&
+    VALID_FITRPG_CLASSES.has(requestedExerciseClass)
+  ) {
+    return requestedExerciseClass;
+  }
+  return selectedClass;
+}
+
+const WORLD_BOSS_HP_PROFILES: Record<string, { min: number; max: number; perPlayer: number }> = {
+  boss_goblin: { min: 50_000, max: 5_000_000, perPlayer: 12_000 },
+  boss_orc: { min: 90_000, max: 15_000_000, perPlayer: 20_000 },
+  boss_dragon: { min: 150_000, max: 30_000_000, perPlayer: 30_000 },
+};
+
+/**
+ * Dynamically scales World Boss HP based on recent active attacker count so solo/early
+ * communities can defeat bosses within a 7-day cycle while large communities scale up to 30M HP.
+ */
+export function computeWorldBossMaxHealth(templateId: string, activeAttackerCount: number): number {
+  const profile = Object.prototype.hasOwnProperty.call(WORLD_BOSS_HP_PROFILES, templateId)
+    ? WORLD_BOSS_HP_PROFILES[templateId]
+    : WORLD_BOSS_HP_PROFILES.boss_dragon;
+  const attackers = Math.max(1, Math.floor(Number(activeAttackerCount) || 1));
+  const scaled = attackers * profile.perPlayer;
+  return Math.min(profile.max, Math.max(profile.min, scaled));
 }
 
 export function claimClanBossChest(opts: {

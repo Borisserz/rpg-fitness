@@ -11,7 +11,6 @@
 <p align="center">
   <a href="https://borisserz.github.io/fitrpg-legal/index.html"><img src="https://img.shields.io/badge/Marketing-fitrpg--legal-E8A54B?style=flat-square&labelColor=14121A" alt="Marketing site" /></a>
   <a href="https://borisserz.github.io/fitrpg-legal/privacy.html"><img src="https://img.shields.io/badge/Privacy-Policy-C93C3C?style=flat-square&labelColor=14121A" alt="Privacy Policy" /></a>
-  <a href="marketing/ASO-FitRPG-ASC-2026-07-29.md"><img src="https://img.shields.io/badge/ASO-ASC%20package-6B6570?style=flat-square&labelColor=14121A" alt="ASO package" /></a>
   <img src="https://img.shields.io/badge/iOS-SwiftUI-F4EDE4?style=flat-square&labelColor=14121A" alt="SwiftUI" />
   <img src="https://img.shields.io/badge/Store-Health%20%26%20Fitness-F4EDE4?style=flat-square&labelColor=14121A" alt="Health and Fitness" />
 </p>
@@ -25,20 +24,6 @@ FitRPG is an iOS fitness RPG: you do the work, the camera counts the reps, and t
 > **RU:** FitRPG — фитнес-RPG для iPhone: камера считает повторения, герой получает силу, дальше Arena, кланы и боссы. Бесплатно, без IAP.
 
 **Repo note:** GitHub remote is still `rpg-fitness`; product name is **FitRPG** (`com.borisdev.rpg-tracker`).
-
----
-
-## Screenshots
-
-Framed App Store creatives (English). Full device set lives in [`marketing/ASC-UPLOAD/`](marketing/ASC-UPLOAD/).
-
-| Home | Train | Arena |
-|:---:|:---:|:---:|
-| <img src="marketing/ASC-UPLOAD/iPhone/6.1-inch/01.png" width="220" alt="FitRPG home" /> | <img src="marketing/ASC-UPLOAD/iPhone/6.1-inch/03.png" width="220" alt="FitRPG train" /> | <img src="marketing/ASC-UPLOAD/iPhone/6.1-inch/04.png" width="220" alt="FitRPG arena" /> |
-
-| Islands | Boss | Clan |
-|:---:|:---:|:---:|
-| <img src="marketing/ASC-UPLOAD/iPhone/6.1-inch/05.png" width="220" alt="FitRPG islands" /> | <img src="marketing/ASC-UPLOAD/iPhone/6.1-inch/07.png" width="220" alt="FitRPG boss" /> | <img src="marketing/ASC-UPLOAD/iPhone/6.1-inch/08.png" width="220" alt="FitRPG clan" /> |
 
 ---
 
@@ -75,11 +60,10 @@ No subscriptions. No IAP. Promotional copy for ASC says the same.
 | Store name (target) | `FitRPG: Fitness Workout RPG` |
 | Categories | Primary **Health & Fitness** · Secondary **Games → Role Playing** |
 | Pricing | Free · **No IAP** |
-| Paste package | [`marketing/ASO-FitRPG-ASC-2026-07-29.md`](marketing/ASO-FitRPG-ASC-2026-07-29.md) |
-| Screenshot drop folder | [`marketing/ASC-UPLOAD/`](marketing/ASC-UPLOAD/) (+ [`README.txt`](marketing/ASC-UPLOAD/README.txt)) |
+| Asset verifier | [`scripts/verify_appstore_assets.py`](scripts/verify_appstore_assets.py) |
 | Privacy / Support | [Privacy](https://borisserz.github.io/fitrpg-legal/privacy.html) · [Support](https://borisserz.github.io/fitrpg-legal/support.html) |
 
-Operator tip: upload primary slots first — **iPhone 6.9"** and **iPad 13"** — then fill other sizes if ASC asks.
+Operator tip: upload primary slots first — **iPhone 6.9"** and **iPad 13"** — then run `python3 scripts/verify_appstore_assets.py` to confirm RGB / zero-alpha compliance before ASC upload.
 
 ---
 
@@ -87,17 +71,7 @@ Operator tip: upload primary slots first — **iPhone 6.9"** and **iPad 13"** �
 
 ```text
 marketing/
-├── ASO-FitRPG-ASC-2026-07-29.md   # name, subtitle, keywords, description, review notes
-├── ASC-UPLOAD/                    # framed PNGs ready for App Store Connect
-│   ├── iPhone/{6.9,6.5,6.3,6.1}-inch/
-│   └── iPad/{13,12.9}-inch/
 └── app-store-screenshots/         # local editor to regenerate framed shots
-```
-
-Open the ASC folder in Finder:
-
-```bash
-open marketing/ASC-UPLOAD
 ```
 
 Run the screenshot editor (optional):

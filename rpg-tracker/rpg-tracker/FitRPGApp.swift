@@ -85,7 +85,9 @@ struct FitRPGApp: App {
     @StateObject private var languageManager = AppLanguageManager.shared
     
     @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding: Bool = false
+    @Environment(\.scenePhase) private var scenePhase
     @State private var pendingFriendInviteUid: String? = nil
+    @State private var lastForegroundConfigCheckAt: Date = Date()
 
     #if DEBUG
     private var previewRoute: String? {
@@ -148,6 +150,20 @@ struct FitRPGApp: App {
             }
             .onChange(of: networkMonitor.isConnected) { _, connected in
                 guard connected else { return }
+                MultiplayerService.shared.retryPendingSettlementOnReconnect()
+                Task {
+                    await RemoteConfigManager.shared.fetchCloudValues()
+                    await versionManager.checkVersion()
+                }
+            }
+            .onChange(of: scenePhase) { _, newPhase in
+                guard newPhase == .active else { return }
+                #if DEBUG
+                if previewRoute != nil { return }
+                #endif
+                let now = Date()
+                guard now.timeIntervalSince(lastForegroundConfigCheckAt) >= 15 * 60 else { return }
+                lastForegroundConfigCheckAt = now
                 Task {
                     await RemoteConfigManager.shared.fetchCloudValues()
                     await versionManager.checkVersion()
@@ -155,6 +171,10 @@ struct FitRPGApp: App {
             }
             .onOpenURL { url in
                 if GIDSignIn.sharedInstance.handle(url) { return }
+                if url.scheme == "rpgfitness", url.host == "hub" {
+                    NotificationManager.shared.pendingDeepLink = "hub"
+                    return
+                }
                 if url.scheme == "rpgfitness", url.host == "friend" {
                     if let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
                        let uid = components.queryItems?.first(where: { $0.name == "uid" })?.value,
@@ -193,9 +213,32 @@ struct FitRPGApp: App {
             }
 
             if !networkMonitor.isConnected {
-                NoInternetView()
-                    .transition(.opacity)
+                if MultiplayerService.shared.activeBattle != nil || BattleEngine.shared.activeBattle != nil {
+                    // Never bury an active camera PvP battle underneath a full-screen offline cover;
+                    // show a non-blocking banner while preserving live combat & retrying settlement on reconnect.
+                    VStack {
+                        HStack(spacing: 8) {
+                            Image(systemName: "wifi.slash")
+                                .font(.caption.bold())
+                            Text("Connection lost — reconnecting...")
+                                .font(.system(.caption, design: .monospaced).weight(.bold))
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(Theme.danger.opacity(0.92))
+                        .clipShape(Capsule())
+                        .padding(.top, 52)
+                        Spacer()
+                    }
+                    .allowsHitTesting(false)
+                    .transition(.move(edge: .top).combined(with: .opacity))
                     .zIndex(1000)
+                } else {
+                    NoInternetView()
+                        .transition(.opacity)
+                        .zIndex(1000)
+                }
             }
 
             if versionManager.updateRequirement == .hardUpdate ||

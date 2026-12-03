@@ -53,6 +53,7 @@ struct BattleArenaView: View {
     @State private var showStoryWinOverlay: Bool = false
     @State private var storyRewardXP: Int = 0
     @State private var storyRewardGold: Int = 0
+    @State private var storyDailyCapReached: Bool = false
     @State private var pendingStoryRetry: (stage: Int, reps: Int, exerciseClass: CharacterClass)? = nil
     @State private var showStoryRetryAlert: Bool = false
     
@@ -244,7 +245,7 @@ struct BattleArenaView: View {
                             }
                         }
                         .toolbar(.hidden, for: .tabBar)
-                    } else if viewModel.isInTeamLobby && !showInviteSheet {
+                    } else if viewModel.isInTeamLobby && !showInviteSheet && !MultiplayerService.shared.isBattleStarting {
                         TeamLobbyView(isEmbedded: true, onBattleStarted: { })
                             .environmentObject(MultiplayerService.shared)
                             .environmentObject(FirebaseService.shared)
@@ -325,6 +326,7 @@ struct BattleArenaView: View {
                                 stage: selectedStoryStage ?? 1,
                                 xp: storyRewardXP,
                                 gold: storyRewardGold,
+                                isDailyCapReached: storyDailyCapReached,
                                 closeAction: {
                                     showStoryWinOverlay = false
                                 }
@@ -362,12 +364,13 @@ struct BattleArenaView: View {
             stage: stage,
             repsCompleted: repsCompleted,
             exerciseClass: resolvedClass
-        ) { awarded in
-            if let awarded {
+        ) { outcome in
+            if let outcome {
                 pendingStoryRetry = nil
                 showStoryRetryAlert = false
-                storyRewardXP = awarded.0
-                storyRewardGold = awarded.1
+                storyRewardXP = outcome.xp
+                storyRewardGold = outcome.gold
+                storyDailyCapReached = outcome.reachedDailyCap
                 showStoryWinOverlay = true
             } else {
                 pendingStoryRetry = (stage: stage, reps: repsCompleted, exerciseClass: resolvedClass)
@@ -1234,9 +1237,14 @@ struct CombatArenaView: View {
         }
         .confirmationDialog("Forfeit Match?", isPresented: $showForfeitConfirm, titleVisibility: .visible) {
             Button("Forfeit & Leave", role: .destructive) {
-                MultiplayerService.shared.surrenderMatch()
-                BattleEngine.shared.endBattle()
-                viewModel.endMatch()
+                if battle.type == .bossRaid {
+                    BattleEngine.shared.endBattle()
+                    viewModel.endMatch()
+                } else {
+                    // Online PvP / 3v3 / Clan War: let surrenderMatch() apply local completion
+                    // so DuelResultOverlay presents the honest settlement card.
+                    MultiplayerService.shared.surrenderMatch()
+                }
             }
             Button("Keep Fighting", role: .cancel) {}
         } message: {
@@ -3247,6 +3255,7 @@ struct StoryWinOverlay: View {
     let stage: Int
     let xp: Int
     let gold: Int
+    var isDailyCapReached: Bool = false
     let closeAction: () -> Void
     @State private var sharePayload: RPGShareCardPayload? = nil
 
@@ -3267,13 +3276,23 @@ struct StoryWinOverlay: View {
                     .padding(.horizontal)
 
                 VStack(spacing: 12) {
-                    Text("REWARDS EARNED")
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                        .foregroundStyle(Theme.textMuted)
+                    if isDailyCapReached && xp == 0 && gold == 0 {
+                        Text("DAILY REWARD LIMIT REACHED")
+                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                            .foregroundStyle(Theme.warning)
+                        Text("You have reached today's 5-stage Story reward cap. Come back tomorrow for more XP & Gold!")
+                            .font(.caption)
+                            .foregroundStyle(Theme.textSecondary)
+                            .multilineTextAlignment(.center)
+                    } else {
+                        Text("REWARDS EARNED")
+                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                            .foregroundStyle(Theme.textMuted)
 
-                    HStack(spacing: 20) {
-                        RewardBadge(icon: "star.fill", value: "+\(xp) XP", color: Theme.success)
-                        RewardBadge(icon: Theme.goldCoinIcon, value: "+\(gold) Gold", color: Theme.kingdomGoldBright)
+                        HStack(spacing: 20) {
+                            RewardBadge(icon: "star.fill", value: "+\(xp) XP", color: Theme.success)
+                            RewardBadge(icon: Theme.goldCoinIcon, value: "+\(gold) Gold", color: Theme.kingdomGoldBright)
+                        }
                     }
                 }
                 .tavernCard(cornerRadius: 14, padding: 14, accentColor: Theme.kingdomGold, showMoss: false)

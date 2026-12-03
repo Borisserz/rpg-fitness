@@ -106,6 +106,7 @@ struct BossRaidResult {
     let xpEarned: Int
     let goldEarned: Int
     var droppedItemId: String? = nil
+    var graceWindow: Bool = false
 }
 
 struct RaidBoss: Identifiable {
@@ -1315,8 +1316,13 @@ struct BossRaidResultScreen: View {
                         ResultStatCard(title: "REPS DONE", value: "\(result.repsCompleted)", icon: "bolt.fill", color: characterClass.themeColor)
                         ResultStatCard(title: "DAMAGE DEALT", value: "\(result.damageDealt)", icon: "flame.fill", color: boss.element.color)
                         if isWorldBoss {
-                            ResultStatCard(title: "REWARDS", value: AppLanguageManager.shared.localized("ON KILL"), icon: "crown.fill", color: Theme.kingdomGoldBright)
-                            ResultStatCard(title: "BOSS HP", value: "\(max(0, result.bossMaxHP - result.damageDealt))", icon: "heart.fill", color: Theme.danger)
+                            if result.xpEarned > 0 || result.goldEarned > 0 {
+                                ResultStatCard(title: "XP EARNED", value: "+\(result.xpEarned)", icon: "star.fill", color: Theme.success)
+                                ResultStatCard(title: "GOLD EARNED", value: "+\(result.goldEarned)", icon: Theme.goldCoinIcon, color: Theme.kingdomGoldBright)
+                            } else {
+                                ResultStatCard(title: "REWARDS", value: AppLanguageManager.shared.localized("ON KILL"), icon: "crown.fill", color: Theme.kingdomGoldBright)
+                                ResultStatCard(title: "BOSS HP", value: "\(max(0, result.bossMaxHP - result.damageDealt))", icon: "heart.fill", color: Theme.danger)
+                            }
                         } else if result.victory {
                             ResultStatCard(title: "XP EARNED", value: "+\(result.xpEarned)", icon: "star.fill", color: Theme.success)
                             ResultStatCard(title: "GOLD EARNED", value: "+\(result.goldEarned)", icon: Theme.goldCoinIcon, color: Theme.kingdomGoldBright)

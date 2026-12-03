@@ -153,6 +153,9 @@ struct Character: Codable, Identifiable {
     var fitrpgRewardBudget: FitRPGRewardBudget? = nil
     /// Server-managed UTC day map of claimed daily quest IDs.
     var claimedDailyQuests: [String: [String]]? = nil
+    /// Server-managed hourly World Boss raid attempt counter & window start.
+    var worldBossAttackCount: Int? = nil
+    var worldBossAttackWindowStart: Date? = nil
     
     var unwrappedPvPWins: Int { pvpWins ?? 0 }
     var unwrappedPvPTrophies: Int { pvpTrophies ?? 0 }
@@ -179,6 +182,18 @@ struct Character: Codable, Identifiable {
             return 0
         }
         return repsRoom
+    }
+
+    static let worldBossAttacksPerHour = 20
+
+    /// Remaining World Boss attacks in the current 1-hour server rolling window.
+    func worldBossAttacksRemaining(now: Date = Date()) -> Int {
+        guard let windowStart = worldBossAttackWindowStart,
+              now.timeIntervalSince(windowStart) <= 3600 else {
+            return Self.worldBossAttacksPerHour
+        }
+        let used = max(0, worldBossAttackCount ?? 0)
+        return max(0, Self.worldBossAttacksPerHour - used)
     }
 
     /// Matches server `readClanBossClaimedCycles`: uses per-clan claim counts when present so switching clans stays accurate.
@@ -227,6 +242,7 @@ struct Character: Codable, Identifiable {
         case currentLevel, classTrophies, fcmToken, lastActive, lastHealthSyncDate
         case unlockedConstellationIds, currentStreak, bestStreak, lastWorkoutDate
         case progressions, claimedDailyQuests, claimedClanBossCycles, fitrpgRewardBudget
+        case worldBossAttackCount, worldBossAttackWindowStart
     }
 
     private enum PublicMetadataKeys: String, CodingKey {
@@ -279,6 +295,8 @@ struct Character: Codable, Identifiable {
         claimedDailyQuests = try c.decodeIfPresent([String: [String]].self, forKey: .claimedDailyQuests)
         claimedClanBossCycles = try c.decodeIfPresent(Int.self, forKey: .claimedClanBossCycles) ?? 0
         fitrpgRewardBudget = try? c.decodeIfPresent(FitRPGRewardBudget.self, forKey: .fitrpgRewardBudget)
+        worldBossAttackCount = try? c.decodeIfPresent(Int.self, forKey: .worldBossAttackCount)
+        worldBossAttackWindowStart = try? c.decodeIfPresent(Date.self, forKey: .worldBossAttackWindowStart)
 
         let rawDecodedProg = try c.decodeIfPresent([String: ClassProgression].self, forKey: .progressions) ?? [:]
         var decodedProg = rawDecodedProg

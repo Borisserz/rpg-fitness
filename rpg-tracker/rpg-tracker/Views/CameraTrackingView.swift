@@ -263,6 +263,7 @@ struct CameraTrackingView: View {
 
                 Button(action: {
                     HapticManager.medium()
+                    viewModel.startWorkoutLiveActivity()
                     withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
                         isWorkoutStarted = true
                     }
@@ -694,7 +695,8 @@ struct CameraTrackingView: View {
                         .font(.system(size: 24, weight: .black, design: .monospaced))
                         .foregroundStyle(Theme.success)
 
-                    Text("You performed \(viewModel.repCount) repetitions of \(viewModel.selectedClass.primaryExercise.uppercased()) in the training camp.")
+                    let exerciseTitle = AppLanguageManager.shared.localized(viewModel.selectedClass.primaryExercise).uppercased()
+                    Text("You performed \(viewModel.repCount) repetitions of \(exerciseTitle) in the training camp.")
                         .font(.subheadline)
                         .foregroundStyle(Theme.textSecondary)
                         .multilineTextAlignment(.center)

@@ -16302,6 +16302,262 @@
           }
         }
       }
+    },
+    "+6 XP · +1.5 GOLD / REP (DAILY CAP 50)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+6 XP · +1.5 GOLD / REP (DAILY CAP 50)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+6 ОП · +1.5 ЗОЛОТА / ПОВТ (ЛИМИТ 50)"
+          }
+        }
+      }
+    },
+    "+%d XP · +%d G": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+%d XP · +%d G"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+%d ОП · +%d З"
+          }
+        }
+      }
+    },
+    "1 kcal = 5 XP": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 kcal = 5 XP"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 ккал = 5 ОП"
+          }
+        }
+      }
+    },
+    "1 min = 10 XP + 1g": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 min = 10 XP + 1g"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 мин = 10 ОП + 1 з"
+          }
+        }
+      }
+    },
+    "COMBO x%.1f!": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "COMBO x%.1f!"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "КОМБО x%.1f!"
+          }
+        }
+      }
+    },
+    "Could not render share card. Please try again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not render share card. Please try again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось создать карточку. Попробуйте снова."
+          }
+        }
+      }
+    },
+    "HOURLY STRIKES: %d/%d": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HOURLY STRIKES: %d/%d"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "УДАРОВ ЗА ЧАС: %d/%d"
+          }
+        }
+      }
+    },
+    "Hourly Raid Limit Reached": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hourly Raid Limit Reached"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Лимит рейдов за час достигнут"
+          }
+        }
+      }
+    },
+    "DAILY REWARD LIMIT REACHED": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DAILY REWARD LIMIT REACHED"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ДНЕВНОЙ ЛИМИТ НАГРАД ДОСТИГНУТ"
+          }
+        }
+      }
+    },
+    "You have reached today's 5-stage Story reward cap. Come back tomorrow for more XP & Gold!": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You have reached today's 5-stage Story reward cap. Come back tomorrow for more XP & Gold!"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вы достигли дневного лимита наград истории (5 этапов/день). Возвращайтесь завтра за новым ОП и золотом!"
+          }
+        }
+      }
+    },
+    "World boss attack rate limit reached.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "World boss attack rate limit reached."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Достигнут часовой лимит атак по мировому боссу."
+          }
+        }
+      }
+    },
+    "World boss is dead or inactive.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "World boss is dead or inactive."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Мировой босс уже побеждён или неактивен."
+          }
+        }
+      }
+    },
+    "Not enough energy.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not enough energy."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Недостаточно энергии."
+          }
+        }
+      }
+    },
+    "Create a hero first.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create a hero first."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сначала создайте героя."
+          }
+        }
+      }
+    },
+    "You have reached the hourly limit of %lld World Boss raids. Come back soon for the next window.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You have reached the hourly limit of %lld World Boss raids. Come back soon for the next window."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вы достигли часового лимита в %lld рейдов на мирового босса. Возвращайтесь чуть позже."
+          }
+        }
+      }
+    },
+    "A sign-in request is already in progress.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A sign-in request is already in progress."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вход уже выполняется."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -72,6 +72,7 @@ exports = [
     "declineFriendDuel",
     "declineTeamInvite",
     "joinTeam",
+    "leaveTeamMatchmaking",
     "matchWithOpponent",
     "fillTeammatesWithBots",
     "triggerOpponentBotFallback",

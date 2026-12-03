@@ -98,7 +98,7 @@ struct TrainingSelectionView: View {
                                 if rewardableReps > 0 && (budget.xp > 0 || budget.gold > 0) {
                                     let previewXP = min(budget.xp, 10 + rewardableReps * 6)
                                     let previewGold = min(budget.gold, 3 + Int(Double(rewardableReps) * 1.5))
-                                    Text("+\(previewXP) XP · +\(previewGold) G")
+                                    Text(String(format: AppLanguageManager.shared.localized("+%d XP · +%d G"), previewXP, previewGold))
                                         .font(.system(size: 11, weight: .bold, design: .monospaced))
                                         .foregroundStyle(Theme.kingdomGoldBright)
                                         .monospacedDigit()
@@ -168,7 +168,7 @@ struct ExerciseCard: View {
     let isPrimary: Bool
     let action: () -> Void
 
-    private var repMetricLabel: String {
+    private var repMetricLabel: LocalizedStringKey {
         "+6 XP · +1.5 GOLD / REP (DAILY CAP 50)"
     }
 
@@ -227,7 +227,7 @@ struct ExerciseCard: View {
                         }
                     }
 
-                    Text("\(charClass.rawValue) Path · \(charClass.shortTitle)")
+                    Text(String(format: AppLanguageManager.shared.localized("%@ Path · %@"), AppLanguageManager.shared.localized(charClass.rawValue), AppLanguageManager.shared.localized(charClass.shortTitle)))
                         .font(.system(size: 12, weight: .semibold, design: .rounded))
                         .foregroundStyle(charClass.themeColor)
 

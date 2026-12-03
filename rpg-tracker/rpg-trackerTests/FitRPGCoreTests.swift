@@ -752,4 +752,73 @@ final class FitRPGCoreTests: XCTestCase {
         XCTAssertEqual(remaining.xp, 0)
         XCTAssertEqual(remaining.gold, 29)
     }
+
+    func testUserFacingCallableErrorPreservesServerReasonsAndHandlesUnavailable() {
+        let rateErr = NSError(
+            domain: FunctionsErrorDomain,
+            code: FunctionsErrorCode.resourceExhausted.rawValue,
+            userInfo: [NSLocalizedDescriptionKey: "World boss attack rate limit reached."]
+        )
+        let rateMsg = FirebaseService.userFacingCallableError(rateErr, fallback: "Generic failure")
+        XCTAssertTrue(
+            rateMsg.contains("World boss") || rateMsg.contains("лимит"),
+            "Expected server rate limit reason preserved, got: \(rateMsg)"
+        )
+
+        let permErr = NSError(
+            domain: FunctionsErrorDomain,
+            code: FunctionsErrorCode.permissionDenied.rawValue,
+            userInfo: [NSLocalizedDescriptionKey: "Only the Guild Master can kick Officers."]
+        )
+        XCTAssertEqual(
+            FirebaseService.userFacingCallableError(permErr, fallback: "Generic failure"),
+            "Only the Guild Master can kick Officers."
+        )
+
+        let unavailableErr = NSError(
+            domain: FunctionsErrorDomain,
+            code: FunctionsErrorCode.unavailable.rawValue,
+            userInfo: [NSLocalizedDescriptionKey: "The Internet connection appears to be offline."]
+        )
+        XCTAssertEqual(
+            FirebaseService.userFacingCallableError(unavailableErr, fallback: "Network offline fallback"),
+            "Network offline fallback"
+        )
+    }
+
+    func testDailyCapAndWorldBossOutcomeHelpers() {
+        let capErr = NSError(
+            domain: FunctionsErrorDomain,
+            code: FunctionsErrorCode.resourceExhausted.rawValue,
+            userInfo: [NSLocalizedDescriptionKey: "Daily story stage reward limit reached."]
+        )
+        XCTAssertTrue(FirebaseService.isDailyCapError(capErr))
+
+        let otherErr = NSError(
+            domain: FunctionsErrorDomain,
+            code: FunctionsErrorCode.unavailable.rawValue,
+            userInfo: [NSLocalizedDescriptionKey: "Network timeout"]
+        )
+        XCTAssertFalse(FirebaseService.isDailyCapError(otherErr))
+
+        let parsed = FirebaseService.parseWorldBossAttackOutcome([
+            "damage": 1420,
+            "graceWindow": true,
+            "consolationXp": 95,
+            "consolationGold": 32,
+        ])
+        XCTAssertEqual(
+            parsed,
+            WorldBossAttackOutcome(damage: 1420, graceWindow: true, consolationXp: 95, consolationGold: 32)
+        )
+        XCTAssertNil(FirebaseService.parseWorldBossAttackOutcome(["damage": 0]))
+
+        var char = Character(id: "u_boss", username: "Raider", selectedClass: .archer)
+        let now = Date()
+        char.worldBossAttackCount = 20
+        char.worldBossAttackWindowStart = now.addingTimeInterval(-600)
+        XCTAssertEqual(char.worldBossAttacksRemaining(now: now), 0)
+        char.worldBossAttackWindowStart = now.addingTimeInterval(-3700)
+        XCTAssertEqual(char.worldBossAttacksRemaining(now: now), Character.worldBossAttacksPerHour)
+    }
 }

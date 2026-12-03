@@ -426,7 +426,7 @@ export function worldBossDamageFromReps(basePower: unknown, reps: unknown, corre
 }
 
 const VALID_FITRPG_CLASSES = new Set(["Archer", "Mage", "Swordsman", "Healer"]);
-const WORKOUT_ACTIVITY_REASONS = new Set(["workout", "free_training", "training", "practice"]);
+const WORKOUT_ACTIVITY_REASONS = new Set(["workout", "free_training", "training", "practice", "story"]);
 
 /**
  * Resolves which class receives XP and rep progression for an activity reward.

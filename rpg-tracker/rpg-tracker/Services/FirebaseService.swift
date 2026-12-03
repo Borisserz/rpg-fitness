@@ -5,6 +5,19 @@ import FirebaseFirestore
 import FirebaseAuth
 import WidgetKit
 
+struct StoryStageRewardOutcome: Equatable {
+    let xp: Int
+    let gold: Int
+    let reachedDailyCap: Bool
+}
+
+struct WorldBossAttackOutcome: Equatable {
+    let damage: Int
+    let graceWindow: Bool
+    let consolationXp: Int
+    let consolationGold: Int
+}
+
 class FirebaseService: ObservableObject {
     @Published var currentCharacter: Character?
     @Published var activeBattle: Battle?
@@ -206,6 +219,10 @@ class FirebaseService: ObservableObject {
                             if let pendingToken = self.pendingFCMToken {
                                 self.pendingFCMToken = nil
                                 self.updateFCMToken(pendingToken)
+                            } else if let deviceToken = self.latestDeviceFCMToken,
+                                      !deviceToken.isEmpty,
+                                      char.fcmToken != deviceToken {
+                                self.updateFCMToken(deviceToken)
                             }
                             TrackingManager.shared.setUserProperty(name: "hero_class", value: char.selectedClass.rawValue)
                             TrackingManager.shared.setUserProperty(name: "hero_level", value: "\(char.level)")
@@ -556,7 +573,7 @@ class FirebaseService: ObservableObject {
         stage: Int,
         repsCompleted: Int = 0,
         exerciseClass: CharacterClass? = nil,
-        completion: @escaping ((Int, Int)?) -> Void = { _ in }
+        completion: @escaping (StoryStageRewardOutcome?) -> Void = { _ in }
     ) {
         guard let currentChar = currentCharacter else {
             completion(nil)
@@ -584,10 +601,12 @@ class FirebaseService: ObservableObject {
                 let awardedXP = Self.intValue(data?["xp"])
                 let awardedGold = Self.intValue(data?["gold"])
                 let serverCreditedReps = Self.intValue(data?["creditedReps"])
+                let isCapped = (data?["capped"] as? Bool == true)
+                    || (data?["reason"] as? String == "daily_cap")
                 await MainActor.run {
                     if safeReps > 0 {
-                        // Replay/practice path already increments `stats.total*` atomically on the server;
-                        // only sync client-side when server did not credit reps (first-time story completion).
+                        // Server atomically credits `stats.total*` and `progressions[cls]` when `creditedReps > 0`
+                        // (including first-time story completion with `reps > 0`). Only client-sync if server credited 0 reps.
                         if serverCreditedReps == 0, var live = self.currentCharacter, live.id == currentChar.id {
                             switch performedClass {
                             case .archer: live.stats.totalSquats += safeReps
@@ -606,9 +625,16 @@ class FirebaseService: ObservableObject {
                         DailyQuestProgressStore.record(.goldEarned, amount: awardedGold)
                     }
                     TrackingManager.shared.track(.pveBattleCompleted(mode: "story", bossId: "stage_\(stage)", won: true))
-                    completion((awardedXP, awardedGold))
+                    completion(StoryStageRewardOutcome(xp: awardedXP, gold: awardedGold, reachedDailyCap: isCapped))
                 }
             } catch {
+                if Self.isDailyCapError(error) {
+                    await MainActor.run {
+                        TrackingManager.shared.track(.pveBattleCompleted(mode: "story", bossId: "stage_\(stage)", won: true))
+                        completion(StoryStageRewardOutcome(xp: 0, gold: 0, reachedDailyCap: true))
+                    }
+                    return
+                }
                 await MainActor.run {
                     self.lastActionError = Self.userFacingCallableError(
                         error,
@@ -922,7 +948,21 @@ class FirebaseService: ObservableObject {
         blockedUsersRevision += 1
     }
     
-    func attackWorldBoss(reps: Int, correctForm: Bool = true, completion: ((Int?) -> Void)? = nil) {
+    static func parseWorldBossAttackOutcome(_ dict: [String: Any]?) -> WorldBossAttackOutcome? {
+        let serverDamage = Self.intValue(dict?["damage"])
+        guard serverDamage > 0 else { return nil }
+        let graceWindow = dict?["graceWindow"] as? Bool ?? false
+        let consolationXp = Self.intValue(dict?["consolationXp"])
+        let consolationGold = Self.intValue(dict?["consolationGold"])
+        return WorldBossAttackOutcome(
+            damage: serverDamage,
+            graceWindow: graceWindow,
+            consolationXp: consolationXp,
+            consolationGold: consolationGold
+        )
+    }
+
+    func attackWorldBoss(reps: Int, correctForm: Bool = true, completion: ((WorldBossAttackOutcome?) -> Void)? = nil) {
         guard reps > 0 else {
             completion?(nil)
             return
@@ -936,10 +976,10 @@ class FirebaseService: ObservableObject {
                     "correctForm": correctForm
                 ])
                 let dict = res.data as? [String: Any]
-                let serverDamage = Self.intValue(dict?["damage"])
+                let outcome = Self.parseWorldBossAttackOutcome(dict)
                 await MainActor.run {
-                    if serverDamage > 0 {
-                        self.lastWorldBossDamage = serverDamage
+                    if let outcome {
+                        self.lastWorldBossDamage = outcome.damage
                     }
                     // Server atomically increments `stats.total*` and `progressions[cls].totalReps`;
                     // only update local daily quest progress and clan reps here.
@@ -949,8 +989,10 @@ class FirebaseService: ObservableObject {
                     if self.currentCharacter?.clanId != nil {
                         self.addClanReps(clampedReps)
                     }
-                    TrackingManager.shared.track(.worldBossAttacked(reps: clampedReps, damage: serverDamage))
-                    completion?(serverDamage > 0 ? serverDamage : nil)
+                    if let outcome {
+                        TrackingManager.shared.track(.worldBossAttacked(reps: clampedReps, damage: outcome.damage))
+                    }
+                    completion?(outcome)
                 }
             } catch {
                 await MainActor.run {
@@ -2199,30 +2241,62 @@ class FirebaseService: ObservableObject {
         return code == .notFound || code == .unimplemented
     }
 
-    /// Maps Cloud Functions / App Check failures to a short UI string.
-    static func userFacingCallableError(_ error: Error, fallback: String) -> String {
+    /// Returns true when Cloud Functions rejected a progression call solely due to reaching a daily limit.
+    static func isDailyCapError(_ error: Error) -> Bool {
         let ns = error as NSError
         let desc = ns.localizedDescription.lowercased()
-        if desc.contains("gold") {
-            return AppLanguageManager.localizedString("Not enough gold!")
+        guard ns.domain == FunctionsErrorDomain else { return false }
+        let code = FunctionsErrorCode(rawValue: ns.code)
+        if code == .resourceExhausted && (desc.contains("daily") || desc.contains("limit") || desc.contains("cap")) {
+            return true
         }
-        // enforceAppCheck rejects Simulator/DEBUG until the debug token is registered.
-        if ns.domain == FunctionsErrorDomain {
-            let code = FunctionsErrorCode(rawValue: ns.code)
-            if code == .unauthenticated || code == .permissionDenied || code == .unavailable {
-                #if DEBUG
-                return "App Check blocked this action. Register the Simulator debug token in Firebase Console."
-                #else
-                return AppLanguageManager.localizedString("Secure connection failed. Try again.")
-                #endif
-            }
-        }
+        return desc.contains("daily_cap") || desc.contains("daily story")
+    }
+
+    /// Maps Cloud Functions / App Check failures to a clear user-facing string without swallowing server reasons.
+    static func userFacingCallableError(_ error: Error, fallback: String) -> String {
+        let ns = error as NSError
+        let rawMessage = ns.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        let desc = rawMessage.lowercased()
+
         if desc.contains("app check") || desc.contains("appcheck") || desc.contains("401") {
             #if DEBUG
             return "App Check blocked this action. Register the Simulator debug token in Firebase Console."
             #else
             return AppLanguageManager.localizedString("Secure connection failed. Try again.")
             #endif
+        }
+
+        if ns.domain == FunctionsErrorDomain {
+            let code = FunctionsErrorCode(rawValue: ns.code)
+            if code == .unauthenticated {
+                #if DEBUG
+                return "App Check blocked this action. Register the Simulator debug token in Firebase Console."
+                #else
+                return AppLanguageManager.localizedString("Secure connection failed. Try again.")
+                #endif
+            }
+            if desc.contains("gold") {
+                return AppLanguageManager.localizedString("Not enough gold!")
+            }
+            let preservesServerMessage = (
+                code == .failedPrecondition
+                || code == .resourceExhausted
+                || code == .alreadyExists
+                || code == .permissionDenied
+                || code == .invalidArgument
+            )
+            if preservesServerMessage,
+               !rawMessage.isEmpty,
+               rawMessage.uppercased() != "INTERNAL",
+               !desc.hasPrefix("the operation couldn"),
+               desc != "permission denied" {
+                return AppLanguageManager.localizedString(rawMessage)
+            }
+        }
+
+        if desc.contains("gold") {
+            return AppLanguageManager.localizedString("Not enough gold!")
         }
         return AppLanguageManager.localizedString(fallback)
     }
@@ -2376,20 +2450,24 @@ class FirebaseService: ObservableObject {
         return !code.isEmpty
     }
 
-    /// Reauthenticate, strip FitRPG fields, then revoke Apple token (non-blocking 2x retry) & delete Auth only when uid is not shared.
+    /// Reauthenticate, revoke Apple token while user is live (FoodTracker pattern), then atomically delete FitRPG data/Auth.
     /// Returns an optional non-fatal warning (e.g., if Apple revocation endpoint was unreachable) so deletion still finishes cleanly.
     func deleteAccountAndData() async throws -> String? {
+        let leaseID = await MainActor.run { AuthManager.shared.beginInteractiveSignInLease() }
+        defer {
+            Task { @MainActor in
+                AuthManager.shared.endInteractiveSignInLease(leaseID)
+            }
+        }
+
         let appleAuthCode = try await SocialAuthService.shared.reauthenticateForDeletion()
         let uid = await MainActor.run { self.currentCharacter?.id ?? Auth.auth().currentUser?.uid ?? "" }
-        let deferAuthDelete = Self.shouldDeferServerAuthDelete(appleAuthCode: appleAuthCode)
-        let cleanup = try await deleteFitRPGAccountData(uid: uid, deferAuthDelete: deferAuthDelete)
+        let revocationWarning = await SocialAuthService.shared.revokeAppleTokenBestEffort(appleAuthCode)
+        let cleanup = try await deleteFitRPGAccountData(uid: uid, deferAuthDelete: false)
         await MainActor.run {
             TrackingManager.shared.track(.accountDeleted(sharedAccount: !cleanup.authDeleteSafe))
         }
         if cleanup.authDeleteSafe {
-            // Revoke Apple token WHILE Firebase Auth user is still live (deferAuthDelete == true).
-            // Server already deleted `users/{uid}` (including fcmToken), so do not write to it here.
-            let revocationWarning = await SocialAuthService.shared.revokeAppleTokenBestEffort(appleAuthCode)
             await MainActor.run {
                 SocialAuthService.shared.clearLocalProvidersForAccountChange(for: uid)
                 self.resetSessionForSignOut(clearDeviceCaches: true)
@@ -2401,17 +2479,11 @@ class FirebaseService: ObservableObject {
                 // Server already deleted Firebase Auth atomically; clear local Auth session cache.
                 try? Auth.auth().signOut()
             } else {
-                do {
-                    try await AuthManager.shared.deleteCurrentUser()
-                } catch {
-                    // Retry once before falling back to server-side Auth deletion so no orphaned Auth user remains.
-                    do {
-                        try await AuthManager.shared.deleteCurrentUser()
-                    } catch {
-                        _ = try? await deleteFitRPGAccountData(uid: uid, deferAuthDelete: false)
-                        try? Auth.auth().signOut()
-                    }
-                }
+                try? await AuthManager.shared.deleteCurrentUser()
+                try? Auth.auth().signOut()
+            }
+            await MainActor.run {
+                AuthManager.shared.refreshCurrentUserState()
             }
             return revocationWarning
         } else {
@@ -2490,8 +2562,11 @@ class FirebaseService: ObservableObject {
     }
 
     // MARK: - FCM Token
+    private var latestDeviceFCMToken: String? = nil
+
     func updateFCMToken(_ token: String) {
         guard !token.isEmpty else { return }
+        latestDeviceFCMToken = token
         guard var char = currentCharacter else {
             pendingFCMToken = token
             return

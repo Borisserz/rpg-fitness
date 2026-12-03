@@ -8,6 +8,7 @@ struct WorldBossDashboardView: View {
     @State private var showingBattleArena = false
     @State private var timedOutLoadingBoss = false
     @State private var showLowEnergyAlert = false
+    @State private var showRateLimitAlert = false
     @State private var loadTimeoutTask: Task<Void, Never>? = nil
 
     private let raidEnergyCost = 15
@@ -135,6 +136,11 @@ struct WorldBossDashboardView: View {
         } message: {
             Text("World Boss Raids cost \(raidEnergyCost) Energy. Complete reps in Training or wait for passive regen to recharge.")
         }
+        .alert("Hourly Raid Limit Reached", isPresented: $showRateLimitAlert) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("You have reached the hourly limit of \(Character.worldBossAttacksPerHour) World Boss raids. Come back soon for the next window.")
+        }
     }
 
     private func scheduleBossLoadTimeout() {
@@ -215,8 +221,27 @@ struct WorldBossDashboardView: View {
                     )
                 }
 
+                let remainingAttacks = firebaseService.currentCharacter?.worldBossAttacksRemaining() ?? Character.worldBossAttacksPerHour
+
+                HStack(spacing: 6) {
+                    Image(systemName: "clock.badge.checkmark")
+                        .font(.system(size: 11, weight: .bold))
+                    Text(
+                        String(
+                            format: AppLanguageManager.shared.localized("HOURLY STRIKES: %d/%d"),
+                            remainingAttacks,
+                            Character.worldBossAttacksPerHour
+                        )
+                    )
+                    .font(.system(size: 10, weight: .black, design: .monospaced))
+                }
+                .foregroundStyle(remainingAttacks > 0 ? Theme.textSecondary : Theme.warning)
+
                 Button(action: {
-                    if currentEnergy >= raidEnergyCost {
+                    if remainingAttacks <= 0 {
+                        HapticManager.warning()
+                        showRateLimitAlert = true
+                    } else if currentEnergy >= raidEnergyCost {
                         HapticManager.heavy()
                         showingBattleArena = true
                     } else {

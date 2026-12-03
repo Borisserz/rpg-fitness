@@ -9,6 +9,7 @@ import {
   moderationAfterReport,
 } from "./accountSafety";
 import {
+  isBattleParticipant,
   isBattleWiped,
   isClanWarBattleType,
   isValidDocId,
@@ -716,9 +717,7 @@ export async function handleSubmitFitRPGReport(
   data: Record<string, unknown>,
   opts?: { isAnonymous?: boolean }
 ) {
-  if (opts?.isAnonymous === true) {
-    throw httpsError("permission-denied", "Sign in with an account to submit reports.");
-  }
+  const isAnonymous = opts?.isAnonymous === true;
   const targetType = String(data?.targetType || "player").toLowerCase();
   if (targetType !== "player" && targetType !== "clan") {
     throw httpsError("invalid-argument", "Invalid report target type.");
@@ -761,22 +760,25 @@ export async function handleSubmitFitRPGReport(
         throw httpsError("not-found", "Clan not found.");
       }
       const clanData = clanSnap.data() || {};
-      const next = moderationAfterReport(clanData.fitrpgReportCount);
-      const clanUpdates: admin.firestore.UpdateData<admin.firestore.DocumentData> = {
-        fitrpgReportCount: next.fitrpgReportCount,
-      };
-      if (next.hideProfile) {
-        clanUpdates.fitrpgModerationStatus = "hidden";
-        clanUpdates.name = `Guild ${targetId.slice(-4)}`;
-        clanUpdates.description = "";
+      if (!isAnonymous) {
+        const next = moderationAfterReport(clanData.fitrpgReportCount);
+        const clanUpdates: admin.firestore.UpdateData<admin.firestore.DocumentData> = {
+          fitrpgReportCount: next.fitrpgReportCount,
+        };
+        if (next.hideProfile) {
+          clanUpdates.fitrpgModerationStatus = "hidden";
+          clanUpdates.name = `Guild ${targetId.slice(-4)}`;
+          clanUpdates.description = "";
+        }
+        tx.update(clanRef, clanUpdates);
       }
-      tx.update(clanRef, clanUpdates);
       tx.set(reportRef, {
         app: "fitrpg",
         targetType: "clan",
         targetClanId: targetId,
         targetUid: String(clanData.leaderId || targetId),
         reporterUid,
+        reporterIsAnonymous: isAnonymous,
         reason: cleanReason,
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
         handledByCallable: true,
@@ -796,33 +798,36 @@ export async function handleSubmitFitRPGReport(
     const clanId = typeof targetData.clanId === "string" && isValidDocId(targetData.clanId)
       ? targetData.clanId
       : null;
-    const clanRef = clanId ? db.collection("clans").doc(clanId) : null;
+    const clanRef = !isAnonymous && clanId ? db.collection("clans").doc(clanId) : null;
     const clanSnap = clanRef ? await tx.get(clanRef) : null;
 
-    const next = moderationAfterReport(targetData.fitrpgReportCount);
-    const userUpdates: admin.firestore.UpdateData<admin.firestore.DocumentData> = {
-      fitrpgReportCount: next.fitrpgReportCount,
-    };
-    if (next.hideProfile) {
-      const held = `Held${targetId.slice(0, 4)}`;
-      userUpdates.fitrpgModerationStatus = "hidden";
-      userUpdates.username = held;
-      userUpdates.usernameLower = held.toLowerCase();
-      if (clanRef && clanSnap?.exists) {
-        const clanData = clanSnap.data() || {};
-        const members = Array.isArray(clanData.members) ? clanData.members : [];
-        const updatedMembers = members.map((m: ClanMemberRecord) =>
-          m?.id === targetId ? { ...m, username: held } : m
-        );
-        tx.update(clanRef, { members: updatedMembers });
+    if (!isAnonymous) {
+      const next = moderationAfterReport(targetData.fitrpgReportCount);
+      const userUpdates: admin.firestore.UpdateData<admin.firestore.DocumentData> = {
+        fitrpgReportCount: next.fitrpgReportCount,
+      };
+      if (next.hideProfile) {
+        const held = `Held${targetId.slice(0, 4)}`;
+        userUpdates.fitrpgModerationStatus = "hidden";
+        userUpdates.username = held;
+        userUpdates.usernameLower = held.toLowerCase();
+        if (clanRef && clanSnap?.exists) {
+          const clanData = clanSnap.data() || {};
+          const members = Array.isArray(clanData.members) ? clanData.members : [];
+          const updatedMembers = members.map((m: ClanMemberRecord) =>
+            m?.id === targetId ? { ...m, username: held } : m
+          );
+          tx.update(clanRef, { members: updatedMembers });
+        }
       }
+      tx.update(targetRef, userUpdates);
     }
-    tx.update(targetRef, userUpdates);
     tx.set(reportRef, {
       app: "fitrpg",
       targetType: "player",
       targetUid: targetId,
       reporterUid,
+      reporterIsAnonymous: isAnonymous,
       reason: cleanReason,
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
       handledByCallable: true,
@@ -833,11 +838,97 @@ export async function handleSubmitFitRPGReport(
   if (!outcome.alreadyReported) {
     console.warn(
       "[FITRPG_MODERATION_ALERT_24H_SLA]",
-      JSON.stringify({ reportDocId, targetType, targetId, reporterUid, reason: cleanReason })
+      JSON.stringify({ reportDocId, targetType, targetId, reporterUid, isAnonymous, reason: cleanReason })
     );
   }
 
   return { success: true, alreadyReported: outcome.alreadyReported };
+}
+
+export async function handleLeaveTeamMatchmaking(
+  db: DB,
+  uid: string,
+  rawTicketId: unknown
+) {
+  const ticketId = typeof rawTicketId === "string" ? rawTicketId.trim() : "";
+  if (!isValidDocId(ticketId)) {
+    throw httpsError("invalid-argument", "Invalid ticketId.");
+  }
+
+  const ticketRef = db.collection("matchmaking").doc(ticketId);
+  const outcome = await db.runTransaction(async (tx) => {
+    const ticketSnap = await tx.get(ticketRef);
+    if (!ticketSnap.exists) {
+      return { removed: false };
+    }
+    const ticket = ticketSnap.data() || {};
+    if (ticket.status !== "searchingTeammates") {
+      return { removed: false };
+    }
+
+    const battleId = typeof ticket.battleId === "string" && isValidDocId(ticket.battleId)
+      ? ticket.battleId
+      : null;
+    const battleRef = battleId ? db.collection("battles").doc(battleId) : null;
+    const battleSnap = battleRef ? await tx.get(battleRef) : null;
+
+    const isOpenLobbyBattle = Boolean(
+      battleRef &&
+      battleSnap?.exists &&
+      battleSnap.data()?.createdByServer !== true &&
+      battleSnap.data()?.status === "Searching..." &&
+      isBattleParticipant(battleSnap.data() || {}, String(ticket.uid || ""))
+    );
+
+    if (ticket.uid === uid) {
+      if (isOpenLobbyBattle && battleRef) {
+        tx.delete(battleRef);
+      }
+      tx.delete(ticketRef);
+      return { removed: true };
+    }
+
+    const rawTeam = Array.isArray(ticket.team) ? ticket.team : [];
+    const nextTeam = rawTeam.filter((p: any) => p?.id !== uid);
+    const rawPending = Array.isArray(ticket.pendingInvites) ? ticket.pendingInvites : [];
+    const nextPending = rawPending.filter((id: unknown) => id !== uid);
+
+    const bData = isOpenLobbyBattle && battleSnap ? (battleSnap.data() || {}) : null;
+    const rawLocalTeam = bData && Array.isArray(bData.localTeam) ? bData.localTeam : [];
+    const nextLocalTeam = rawLocalTeam.filter((p: any) => p?.id !== uid);
+    const rawParticipantUids = bData && Array.isArray(bData.participantUids) ? bData.participantUids : [];
+    const nextParticipantUids = rawParticipantUids.filter((id: unknown) => id !== uid);
+
+    const changedTicket = nextTeam.length !== rawTeam.length || nextPending.length !== rawPending.length;
+    const changedBattle = nextLocalTeam.length !== rawLocalTeam.length || nextParticipantUids.length !== rawParticipantUids.length;
+    if (!changedTicket && !changedBattle) {
+      return { removed: false };
+    }
+
+    if (changedTicket) {
+      const ticketUpdates: admin.firestore.UpdateData<admin.firestore.DocumentData> = {
+        team: nextTeam,
+      };
+      if (Array.isArray(ticket.pendingInvites)) {
+        ticketUpdates.pendingInvites = nextPending;
+      }
+      tx.update(ticketRef, ticketUpdates);
+    }
+
+    if (isOpenLobbyBattle && battleRef && changedBattle) {
+      const battleUpdates: admin.firestore.UpdateData<admin.firestore.DocumentData> = {
+        localTeam: nextLocalTeam,
+      };
+      if (Array.isArray(bData?.participantUids)) {
+        battleUpdates.participantUids = nextParticipantUids;
+      }
+      tx.update(battleRef, battleUpdates);
+    }
+
+    return { removed: true };
+  });
+
+  return { success: true, removed: outcome.removed };
 }
 
 export async function handleCreateFitRPGHero(

@@ -571,9 +571,17 @@ struct FriendsView: View {
                     }
                     HapticManager.medium()
                     pendingTeamInviteUids = [char.id]
-                    MultiplayerService.shared.initTeamLobby()
-                    MultiplayerService.shared.sendTeamInvite(uid: char.id, friendName: char.username)
-                    showTeamLobby = true
+                    Task { @MainActor in
+                        guard let ticketId = await MultiplayerService.shared.initTeamLobbyAndWait(), !ticketId.isEmpty else {
+                            pendingTeamInviteUids.removeAll { $0 == char.id }
+                            if let err = MultiplayerService.shared.matchmakingError, !err.isEmpty {
+                                showUgcToast(err)
+                            }
+                            return
+                        }
+                        MultiplayerService.shared.sendTeamInvite(uid: char.id, friendName: char.username)
+                        showTeamLobby = true
+                    }
                 } label: {
                     VStack(spacing: 2) {
                         Image(systemName: "person.3.fill")

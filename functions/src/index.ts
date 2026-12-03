@@ -90,6 +90,7 @@ import {
     handleJoinClan,
     handleKickClanMember,
     handleLeaveClan,
+    handleLeaveTeamMatchmaking,
     handleRecordBattleRep,
     handleSetClanRole,
     handleSubmitFitRPGReport,
@@ -2304,6 +2305,11 @@ export const joinTeam = fitRpgOnCall(async (data, context) => {
     return { success: success, battleId };
 });
 
+export const leaveTeamMatchmaking = fitRpgOnCall(async (data, context) => {
+    if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Auth required.");
+    return handleLeaveTeamMatchmaking(db, context.auth.uid, data?.ticketId);
+});
+
 // -------------------------------------------------------------------
 // 8. HTTP Callable: Match With Opponent
 // -------------------------------------------------------------------
@@ -3663,7 +3669,7 @@ export const cleanupFitRPGAccount = fitRpgOnCall(async (data, context) => {
     const userData = userDoc.data() || {};
 
     // Never touch sibling-only ecosystem accounts that have no FitRPG hero data.
-    if (!hasFitRPGHeroData(userData)) {
+    if (userDoc.exists && !hasFitRPGHeroData(userData)) {
         return { success: true, scoped: true, authDeleteSafe: false, authDeletedOnServer: false, skipped: true };
     }
 

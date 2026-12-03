@@ -93,6 +93,19 @@ class CameraTrackingVM: ObservableObject {
         engine.setExercise(selectedClass)
         
         setupBindings()
+        let isCombatSession = (maxHP > 0)
+            || (BattleEngine.shared.activeBattle != nil)
+            || (MultiplayerService.shared.activeBattle != nil)
+            || (bossName != nil)
+            || (pvpOpponentName != nil)
+        if isCombatSession && !disableAutoLiveActivityUpdate {
+            startLiveActivity()
+        }
+    }
+
+    /// Starts the Live Activity for Free Training sessions once the user leaves the pre-workout camp card.
+    func startWorkoutLiveActivity() {
+        guard ownedLiveActivityId == nil else { return }
         startLiveActivity()
     }
     
@@ -165,7 +178,7 @@ class CameraTrackingVM: ObservableObject {
                     }
                 }
                 
-                floatingComboBadge = String(format: "COMBO x%.1f!", activeCombo)
+                floatingComboBadge = String(format: AppLanguageManager.shared.localized("COMBO x%.1f!"), activeCombo)
                 
                 // Auto-clear floating badge
                 let currentCombo = multiplier
@@ -295,7 +308,7 @@ class CameraTrackingVM: ObservableObject {
         }()
         let bName = bossName ?? pvpLabel ?? BattleEngine.shared.activeBoss?.name
         let bImg = bossImage ?? BattleEngine.shared.activeBoss?.avatarName
-        let exercise = selectedClass.primaryExercise
+        let exercise = AppLanguageManager.shared.localized(selectedClass.primaryExercise)
         
         ownedLiveActivityId = LiveActivityManager.shared.startLiveActivity(
             bossName: bName,

@@ -13,7 +13,7 @@ final class AuthManager: ObservableObject {
     @Published var pendingAccountNotice: String? = nil
     
     static let shared = AuthManager()
-    static let defaultInteractiveLeaseTTL: TimeInterval = 120
+    nonisolated static let defaultInteractiveLeaseTTL: TimeInterval = 120
 
     private var authStateHandle: AuthStateDidChangeListenerHandle?
     private var activeInteractiveLeases: [UUID: Date] = [:]
@@ -121,11 +121,11 @@ final class AuthManager: ObservableObject {
 
     func deleteCurrentUser() async throws {
         try await currentUser?.delete()
-        self.currentUser = nil
+        applyUserState(nil)
     }
 
     func signOut() async throws {
         try await SocialAuthService.shared.signOut()
-        self.currentUser = nil
+        applyUserState(nil)
     }
 }

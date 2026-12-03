@@ -31,6 +31,7 @@ import {
   MAX_DAILY_CLAN_WAR_ATTACKS,
   MAX_DAILY_STORY_STAGES,
   readRewardBudget,
+  resolveActivityTargetClass,
   WORLD_BOSS_GRACE_WINDOW_MS,
   WORLD_BOSS_ROTATION,
 } from "./rewardFacts";
@@ -39,6 +40,7 @@ import {
   handleCreateClan,
   handleDisbandClan,
   handleKickClanMember,
+  handleLeaveTeamMatchmaking,
   handleRecordBattleRep,
   handleSubmitFitRPGReport,
   handleUpdateFitRPGUsername,
@@ -465,7 +467,15 @@ function createMockDb(initialDocs: Record<string, Record<string, any>>) {
     todayKey: day,
     budget,
   });
-  assert(!sixth.ok && sixth.reason === "daily_cap", "6th story stage on same UTC day is blocked");
+  assert(sixth && !sixth.ok && sixth.reason === "daily_cap", "6th story stage on same UTC day is blocked");
+  assert(
+    resolveActivityTargetClass("Mage", "story", "Archer") === "Archer",
+    "story reason honors valid exerciseClass override"
+  );
+  assert(
+    resolveActivityTargetClass("Mage", "story", "InvalidClass") === "Mage",
+    "story reason ignores invalid exerciseClass override"
+  );
 
   // Clan war daily cap across clans
   const cw3 = checkAndIncrementDailyClanWarAttacks(budget, day);
@@ -664,24 +674,80 @@ async function runAsyncHandlerTests() {
   }
   assert(hiddenRenameBlocked, "hidden user cannot rename around moderation");
 
-  // 8e. Anonymous user cannot submit FitRPG report
+  // 8e. Anonymous user CAN submit FitRPG report (Guideline 1.2) without triggering auto-hide griefing
   const db5 = createMockDb({
     "users/anon1": { selectedClass: "Archer", username: "AnonHero" },
+    "users/anon2": { selectedClass: "Swordsman", username: "AnonTwo" },
+    "users/anon3": { selectedClass: "Healer", username: "AnonThree" },
     "users/target1": { selectedClass: "Mage", username: "TargetHero" },
   });
-  let anonReportBlocked = false;
-  try {
-    await handleSubmitFitRPGReport(db5, "anon1", { targetUid: "target1", reason: "spam" }, { isAnonymous: true });
-  } catch (err: any) {
-    anonReportBlocked = err?.code === "permission-denied";
-  }
-  assert(anonReportBlocked, "anonymous auth cannot submit reports");
+  const anon1Res = await handleSubmitFitRPGReport(
+    db5,
+    "anon1",
+    { targetUid: "target1", reason: "spam" },
+    { isAnonymous: true }
+  );
+  assert(anon1Res.success && !anon1Res.alreadyReported, "anonymous user can submit report");
+  const anonReportDoc = db5.store.get("fitrpg_reports/fitrpg_target1_anon1");
+  assert(anonReportDoc?.reporterIsAnonymous === true && anonReportDoc?.handledByCallable === true, "anonymous report stored cleanly");
+
+  const anon1Dup = await handleSubmitFitRPGReport(
+    db5,
+    "anon1",
+    { targetUid: "target1", reason: "spam" },
+    { isAnonymous: true }
+  );
+  assert(anon1Dup.alreadyReported === true, "duplicate anonymous report returns alreadyReported");
+
+  await handleSubmitFitRPGReport(db5, "anon2", { targetUid: "target1", reason: "spam" }, { isAnonymous: true });
+  await handleSubmitFitRPGReport(db5, "anon3", { targetUid: "target1", reason: "spam" }, { isAnonymous: true });
+  const targetAfterAnon = db5.store.get("users/target1");
+  assert(
+    targetAfterAnon?.fitrpgModerationStatus !== "hidden" && (targetAfterAnon?.fitrpgReportCount || 0) === 0,
+    "anonymous reports must not increment auto-hide threshold"
+  );
+
+  // 8f. Guest can cleanly leave a 3v3 team matchmaking lobby
+  const db6 = createMockDb({
+    "matchmaking/ticket1": {
+      uid: "host1",
+      status: "searchingTeammates",
+      battleId: "battle1",
+      pendingInvites: ["guest1", "guest2"],
+      team: [
+        { id: "host1", name: "Host" },
+        { id: "guest1", name: "Guest" },
+      ],
+    },
+    "battles/battle1": {
+      status: "Searching...",
+      createdByServer: false,
+      participantUids: ["host1", "guest1"],
+      localTeam: [
+        { id: "host1", name: "Host" },
+        { id: "guest1", name: "Guest" },
+      ],
+    },
+  });
+  const leaveRes = await handleLeaveTeamMatchmaking(db6, "guest1", "ticket1");
+  assert(leaveRes.success && leaveRes.removed, "guest leaves team lobby via callable");
+  const ticketAfterLeave = db6.store.get("matchmaking/ticket1");
+  const battleAfterLeave = db6.store.get("battles/battle1");
+  assert(
+    Array.isArray(ticketAfterLeave?.team) && ticketAfterLeave.team.length === 1 && ticketAfterLeave.team[0].id === "host1",
+    "guest removed from ticket.team"
+  );
+  assert(
+    Array.isArray(battleAfterLeave?.localTeam) && battleAfterLeave.localTeam.length === 1 && !battleAfterLeave.participantUids.includes("guest1"),
+    "guest removed from lobby battle localTeam and participantUids"
+  );
 }
 
-// 9. Config guards: deploy script includes startPvEBattle & firestore.indexes.json keeps all 11 + adds selectedClass+currentLevel
+// 9. Config guards: deploy script includes startPvEBattle & leaveTeamMatchmaking & firestore.indexes.json keeps all 11 + adds selectedClass+currentLevel
 {
   const deployScript = fs.readFileSync(path.resolve(__dirname, "../../scripts/deploy-fitrpg-safe.sh"), "utf8");
   assert(deployScript.includes('"startPvEBattle"'), "deploy-fitrpg-safe.sh must include startPvEBattle");
+  assert(deployScript.includes('"leaveTeamMatchmaking"'), "deploy-fitrpg-safe.sh must include leaveTeamMatchmaking");
 
   const indexesJson = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../firestore.indexes.json"), "utf8"));
   const indexes: any[] = indexesJson.indexes || [];

@@ -135,17 +135,19 @@ struct WorldBossBattleView: View {
         pendingRetryReps = reps
         pendingBossMaxHP = bossMaxHP
 
-        FirebaseService.shared.attackWorldBoss(reps: reps) { serverDamage in
+        let creditedReps = min(reps, 80)
+        FirebaseService.shared.attackWorldBoss(reps: creditedReps) { outcome in
             isSubmittingDamage = false
-            if let serverDamage, serverDamage > 0 {
+            if let outcome, outcome.damage > 0 {
                 pendingRetryReps = nil
                 raidResult = BossRaidResult(
                     victory: true,
-                    repsCompleted: reps,
-                    damageDealt: serverDamage,
+                    repsCompleted: creditedReps,
+                    damageDealt: outcome.damage,
                     bossMaxHP: bossMaxHP,
-                    xpEarned: 0,
-                    goldEarned: 0
+                    xpEarned: outcome.consolationXp,
+                    goldEarned: outcome.consolationGold,
+                    graceWindow: outcome.graceWindow
                 )
                 withAnimation(.easeInOut(duration: 0.4)) {
                     phase = .result

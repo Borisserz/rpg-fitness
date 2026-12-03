@@ -104,7 +104,7 @@ class FriendsVM: ObservableObject {
             let ok = await FirebaseService.shared.sendFriendRequest(to: uid)
             if !ok {
                 await MainActor.run {
-                    self?.pendingRequestUids.remove(uid)
+                    _ = self?.pendingRequestUids.remove(uid)
                 }
             }
         }

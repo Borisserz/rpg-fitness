@@ -16,9 +16,11 @@ struct ClassStat {
 
 struct ClassSelectionView: View {
     @StateObject private var viewModel = ClassSelectionVM()
+    @ObservedObject private var authManager = AuthManager.shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var nameShakeTrigger: Int = 0
+    @State private var isSigningOut = false
     var onSelectionComplete: () -> Void
 
     private let suggestedNames = ["Kaelen", "Valen", "Aldric", "Lyra", "Soren", "Theron", "Aria", "Draven"]
@@ -33,6 +35,42 @@ struct ClassSelectionView: View {
                         HStack {
                             Spacer()
                             RPGCloseButton(action: { dismiss() }, biome: .tavernMoss)
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.top, 8)
+                    } else if !authManager.isAnonymous {
+                        HStack {
+                            Spacer()
+                            Button {
+                                guard !isSigningOut else { return }
+                                isSigningOut = true
+                                HapticManager.selection()
+                                Task {
+                                    defer { isSigningOut = false }
+                                    try? await SocialAuthService.shared.signOut()
+                                }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    if isSigningOut {
+                                        ProgressView()
+                                            .controlSize(.mini)
+                                            .tint(Theme.textSecondary)
+                                    } else {
+                                        Image(systemName: "rectangle.portrait.and.arrow.right")
+                                            .font(.system(size: 11, weight: .bold))
+                                    }
+                                    Text("Switch Account")
+                                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                                }
+                                .foregroundStyle(Theme.textSecondary)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .background(Theme.cardBackground.opacity(0.75))
+                                .clipShape(Capsule())
+                                .overlay(Capsule().stroke(Color.white.opacity(0.14), lineWidth: 1))
+                            }
+                            .buttonStyle(TactileButtonStyle())
+                            .disabled(isSigningOut)
                         }
                         .padding(.horizontal, 20)
                         .padding(.top, 8)

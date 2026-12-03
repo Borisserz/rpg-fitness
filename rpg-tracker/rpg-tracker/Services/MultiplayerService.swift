@@ -86,7 +86,9 @@ class MultiplayerService: ObservableObject {
     private var currentTicketId: String?
     private var currentSearchType: BattleType = .duel1v1
     // Guard flag: prevents leaveMatch() from canceling a match that is in progress of being established
-    private var isBattleStarting: Bool = false
+    @Published private(set) var isBattleStarting: Bool = false
+    /// Ticket ID for a 3v3 lobby joined as a guest (cancelled via `leaveTeamMatchmaking` CF).
+    private var joinedTeamTicketId: String? = nil
     /// Prevents duplicate XP/gold grants when battle snapshots keep firing after completion.
     private var rewardsAwardedBattleIds = Set<String>()
     /// Local monotonic start timestamp per battleId so device clock skew never truncates or freezes PvP timers.
@@ -386,8 +388,23 @@ class MultiplayerService: ObservableObject {
             }
     }
     
+    /// Opens the 3v3 lobby and awaits its Firestore readiness before returning the ticket ID.
+    func initTeamLobbyAndWait() async -> String? {
+        initTeamLobby()
+        if let readyTask = teamLobbyReadyTask {
+            return await readyTask.value
+        }
+        return currentTicketId
+    }
+
     /// Called when host taps GO NOW: awaits lobby commit if still in flight, then starts battle immediately.
     func startTeamBattleFromLobby() {
+        teamLobbyListener?.remove()
+        teamLobbyTicketId = nil
+        isInTeamLobby = false
+        isSearching = true
+        matchmakingError = nil
+
         Task { @MainActor [weak self] in
             guard let self else { return }
             let resolvedTicketId: String?
@@ -396,10 +413,16 @@ class MultiplayerService: ObservableObject {
             } else {
                 resolvedTicketId = self.currentTicketId
             }
-            guard let ticketId = resolvedTicketId, !ticketId.isEmpty else { return }
+            guard let ticketId = resolvedTicketId, !ticketId.isEmpty else {
+                self.isSearching = false
+                return
+            }
             if let ticketDoc = try? await self.db.collection("matchmaking").document(ticketId).getDocument(),
                let bId = ticketDoc.data()?["battleId"] as? String {
                 self.startTeamBattle(battleId: bId)
+            } else {
+                self.leaveMatch()
+                self.matchmakingError = AppLanguageManager.shared.localized("Could not open 3v3 lobby. Check your connection.")
             }
         }
     }
@@ -494,6 +517,7 @@ class MultiplayerService: ObservableObject {
                 // Listen on the host's matchmaking ticket so if the host matches against another
                 // 3v3 lobby (switching to `opponentTicket.battleId`), guests follow the authoritative battleId.
                 await MainActor.run {
+                    self.joinedTeamTicketId = ticketId
                     self.isWaitingForTeamHost = true
                     self.isSearching = true
                     self.currentSearchType = .team3v3
@@ -508,6 +532,7 @@ class MultiplayerService: ObservableObject {
                                 self.matchmakingListener?.remove()
                                 self.matchmakingListener = nil
                                 self.guestWaitTimeoutTask?.cancel()
+                                self.joinedTeamTicketId = nil
                                 self.isWaitingForTeamHost = false
                                 self.isSearching = false
                                 self.matchmakingError = AppLanguageManager.shared.localized("The team lobby was closed by the host.")
@@ -521,6 +546,7 @@ class MultiplayerService: ObservableObject {
 
                         self.matchmakingListener?.remove()
                         self.guestWaitTimeoutTask?.cancel()
+                        self.joinedTeamTicketId = nil
                         self.isWaitingForTeamHost = false
                         self.isSearching = false
                         self.isBattleStarting = true
@@ -535,6 +561,7 @@ class MultiplayerService: ObservableObject {
                     guard self.isWaitingForTeamHost, self.activeBattle == nil, self.pendingFriendBattle == nil else { return }
                     self.matchmakingListener?.remove()
                     self.matchmakingListener = nil
+                    self.joinedTeamTicketId = nil
                     self.isWaitingForTeamHost = false
                     self.isSearching = false
                     self.matchmakingError = AppLanguageManager.shared.localized("The team lobby timed out.")
@@ -1176,6 +1203,31 @@ class MultiplayerService: ObservableObject {
         }
     }
 
+    private static func decodeBattlePlayers(from rawArray: Any?) -> [BattlePlayer] {
+        guard let list = rawArray as? [Any] else { return [] }
+        return list.compactMap { item in
+            guard let dict = item as? [String: Any],
+                  let id = dict["id"] as? String,
+                  let name = dict["name"] as? String,
+                  let charClassStr = dict["characterClass"] as? String,
+                  let charClass = CharacterClass(rawValue: charClassStr),
+                  let health = dict["health"] as? Int,
+                  let maxHealth = dict["maxHealth"] as? Int else {
+                return nil
+            }
+            return BattlePlayer(
+                id: id,
+                name: name,
+                characterClass: charClass,
+                health: health,
+                maxHealth: maxHealth,
+                reps: dict["reps"] as? Int ?? 0,
+                shield: dict["shield"] as? Int ?? 0,
+                avatarName: dict["avatarName"] as? String
+            )
+        }
+    }
+
     private func triggerOpponentBotFallback(ticket: MatchmakingTicket, type: BattleType) async {
         guard let ticketId = ticket.id else { return }
         
@@ -1192,35 +1244,8 @@ class MultiplayerService: ObservableObject {
                 if let battleId = data["battleId"] as? String {
                     self.isBattleStarting = true
                     self.matchmakingListener?.remove()
-                                     if let battleDict = data["battleData"] as? [String: Any] {
-                        var decodedOppTeam: [BattlePlayer] = []
-                        
-                        if let oppTeamArray = battleDict["opponentTeam"] as? [Any] {
-                            for oppAny in oppTeamArray {
-                                if let opp = oppAny as? [String: Any],
-                                   let id = opp["id"] as? String,
-                                   let name = opp["name"] as? String,
-                                   let charClassStr = opp["characterClass"] as? String,
-                                   let charClass = CharacterClass(rawValue: charClassStr),
-                                   let health = opp["health"] as? Int,
-                                   let maxHealth = opp["maxHealth"] as? Int {
-                                    
-                                    let reps = opp["reps"] as? Int ?? 0
-                                    let shield = opp["shield"] as? Int ?? 0
-                                    let avatarName = opp["avatarName"] as? String
-                                    
-                                    decodedOppTeam.append(BattlePlayer(id: id, name: name, characterClass: charClass, health: health, maxHealth: maxHealth, reps: reps, shield: shield, avatarName: avatarName))
-                                } else {
-                                    #if DEBUG
-                                    print("Failed to parse individual bot from opponentTeam array: \(oppAny)")
-                                    #endif
-                                }
-                            }
-                        } else {
-                            #if DEBUG
-                            print("Failed to cast opponentTeam to [Any]. Keys available: \(battleDict.keys)")
-                            #endif
-                        }
+                    if let battleDict = data["battleData"] as? [String: Any] {
+                        var decodedOppTeam = Self.decodeBattlePlayers(from: battleDict["opponentTeam"])
                         
                         // If parsing failed for ANY reason, fallback to a locally generated bot
                         if decodedOppTeam.isEmpty {
@@ -1236,7 +1261,10 @@ class MultiplayerService: ObservableObject {
                             decodedOppTeam.normalizeBattleAvatars()
                         }
                         
-                        var myTeam = ticket.team ?? []
+                        var myTeam = Self.decodeBattlePlayers(from: battleDict["localTeam"])
+                        if myTeam.isEmpty {
+                            myTeam = ticket.team ?? []
+                        }
                         myTeam.normalizeBattleAvatars()
                         if myTeam.isEmpty {
                             myTeam.append(BattlePlayer(
@@ -1260,6 +1288,7 @@ class MultiplayerService: ObservableObject {
                         )
                         clientBattle.normalizeParticipantAvatars()
                         
+                        self.battleLocalStartAt[battleId] = Date()
                         self.isBattleHost = true
                         self.activeBattle = clientBattle
                         self.startBotCombatIfNeeded(for: clientBattle)
@@ -1750,8 +1779,16 @@ class MultiplayerService: ObservableObject {
         self.pendingFriendBattle = nil
         
         if let ticketId = currentTicketId {
-            Task { try? await db.collection("matchmaking").document(ticketId).delete() }
             self.currentTicketId = nil
+            Task { try? await self.db.collection("matchmaking").document(ticketId).delete() }
+        }
+        if let joinedTicketId = joinedTeamTicketId {
+            self.joinedTeamTicketId = nil
+            Task {
+                _ = try? await Functions.functions().httpsCallable("leaveTeamMatchmaking").call([
+                    "ticketId": joinedTicketId
+                ])
+            }
         }
         
         self.activeBattle = nil

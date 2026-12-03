@@ -268,8 +268,8 @@ assert(
   "solo workout credits XP/reps to the trained exercise class"
 );
 assert(
-  resolveActivityTargetClass("Swordsman", "story", "Archer") === "Swordsman",
-  "story stays on selectedClass"
+  resolveActivityTargetClass("Swordsman", "story", "Archer") === "Archer",
+  "story honors valid exerciseClass so trained reps credit the right class"
 );
 assert(
   resolveActivityTargetClass("Swordsman", "workout", "InvalidClass") === "Swordsman",

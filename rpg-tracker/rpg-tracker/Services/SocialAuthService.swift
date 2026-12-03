@@ -14,7 +14,8 @@ final class SocialAuthService {
     private var currentNonce: String?
     private var lastNonceGeneratedAt: Date?
     private var appleRequestLeaseID: UUID?
-    private var isAuthorizationInFlight: Bool = false
+    private var isAppleAuthorizationInFlight: Bool = false
+    private var isGoogleAuthorizationInFlight: Bool = false
 
     nonisolated static func shouldReuseRecentNonce(existingNonce: String?, elapsed: TimeInterval) -> Bool {
         existingNonce != nil && elapsed >= 0 && elapsed < 2.0
@@ -39,11 +40,13 @@ final class SocialAuthService {
 
     // MARK: - Apple Sign In
     func signInWithApple(forceExistingSignIn: Bool = false) async throws {
-        guard !isAuthorizationInFlight else { return }
-        isAuthorizationInFlight = true
+        guard !isAppleAuthorizationInFlight else {
+            throw SocialAuthError.signInAlreadyInProgress
+        }
+        isAppleAuthorizationInFlight = true
         let leaseID = AuthManager.shared.beginInteractiveSignInLease()
         defer {
-            isAuthorizationInFlight = false
+            isAppleAuthorizationInFlight = false
             AuthManager.shared.endInteractiveSignInLease(leaseID)
             currentNonce = nil
             lastNonceGeneratedAt = nil
@@ -60,7 +63,7 @@ final class SocialAuthService {
     /// Configures an official `SignInWithAppleButton` request with a fresh SHA-256 nonce.
     /// Reuses a <2s nonce if SwiftUI invokes `onRequest` twice back-to-back (FoodTracker pattern).
     func configureAppleButtonRequest(_ request: ASAuthorizationAppleIDRequest) {
-        guard !isAuthorizationInFlight else { return }
+        guard !isAppleAuthorizationInFlight else { return }
         let elapsed = lastNonceGeneratedAt.map { Date().timeIntervalSince($0) } ?? .infinity
         let reuseNonce = Self.shouldReuseRecentNonce(existingNonce: currentNonce, elapsed: elapsed)
         if !reuseNonce, let staleLease = appleRequestLeaseID {
@@ -84,11 +87,13 @@ final class SocialAuthService {
 
     /// Handles completion from an official `SignInWithAppleButton`.
     func handleAppleButtonCompletion(_ result: Result<ASAuthorization, Error>, forceExistingSignIn: Bool = false) async throws {
-        guard !isAuthorizationInFlight else { return }
-        isAuthorizationInFlight = true
+        guard !isAppleAuthorizationInFlight else {
+            throw SocialAuthError.signInAlreadyInProgress
+        }
+        isAppleAuthorizationInFlight = true
         let leaseID = appleRequestLeaseID
         defer {
-            isAuthorizationInFlight = false
+            isAppleAuthorizationInFlight = false
             currentNonce = nil
             lastNonceGeneratedAt = nil
             appleRequestLeaseID = nil
@@ -128,11 +133,13 @@ final class SocialAuthService {
 
     // MARK: - Google Sign In
     func signInWithGoogle(forceExistingSignIn: Bool = false) async throws {
-        guard !isAuthorizationInFlight else { return }
-        isAuthorizationInFlight = true
+        guard !isGoogleAuthorizationInFlight else {
+            throw SocialAuthError.signInAlreadyInProgress
+        }
+        isGoogleAuthorizationInFlight = true
         let leaseID = AuthManager.shared.beginInteractiveSignInLease()
         defer {
-            isAuthorizationInFlight = false
+            isGoogleAuthorizationInFlight = false
             AuthManager.shared.endInteractiveSignInLease(leaseID)
         }
 
@@ -168,8 +175,9 @@ final class SocialAuthService {
 
         if forceExistingSignIn {
             // Reset current local/listener state BEFORE switching directly from UID_A -> UID_B
-            // so guest quests, HealthKit UUIDs, clan state, and listeners never leak across accounts.
+            // so guest quests, HealthKit UUIDs, clan state, FCM token, and listeners never leak across accounts.
             let prevUid = Auth.auth().currentUser?.uid
+            await FirebaseService.shared.clearFCMTokenForSignOut()
             FirebaseService.shared.resetSessionForSignOut(preserveLoadingState: true)
             clearLocalProvidersForAccountChange(for: prevUid)
             do {
@@ -247,9 +255,13 @@ final class SocialAuthService {
     }
 
     private static func topViewController() -> UIViewController? {
-        let scene = UIApplication.shared.connectedScenes
-            .first { $0.activationState == .foregroundActive } as? UIWindowScene
-        var top = scene?.keyWindow?.rootViewController
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first { $0.activationState == .foregroundActive }
+            ?? scenes.first { $0.activationState == .foregroundInactive }
+            ?? scenes.first
+        let root = scene?.windows.first(where: \.isKeyWindow)?.rootViewController
+            ?? scene?.windows.first?.rootViewController
+        var top = root
         while let presented = top?.presentedViewController { top = presented }
         return top
     }
@@ -331,15 +343,15 @@ final class SocialAuthService {
     }
 
     private func reauthenticateWithApple(user: User) async throws -> String {
-        guard !isAuthorizationInFlight else {
-            throw SocialAuthError.invalidAppleCredential
+        guard !isAppleAuthorizationInFlight else {
+            throw SocialAuthError.signInAlreadyInProgress
         }
-        isAuthorizationInFlight = true
+        isAppleAuthorizationInFlight = true
         let leaseID = AuthManager.shared.beginInteractiveSignInLease()
         let nonce = Self.randomNonce()
         currentNonce = nonce
         defer {
-            isAuthorizationInFlight = false
+            isAppleAuthorizationInFlight = false
             AuthManager.shared.endInteractiveSignInLease(leaseID)
             currentNonce = nil
         }
@@ -367,13 +379,13 @@ final class SocialAuthService {
     }
 
     private func reauthenticateWithGoogle(user: User) async throws {
-        guard !isAuthorizationInFlight else {
-            throw SocialAuthError.invalidGoogleCredential
+        guard !isGoogleAuthorizationInFlight else {
+            throw SocialAuthError.signInAlreadyInProgress
         }
-        isAuthorizationInFlight = true
+        isGoogleAuthorizationInFlight = true
         let leaseID = AuthManager.shared.beginInteractiveSignInLease()
         defer {
-            isAuthorizationInFlight = false
+            isGoogleAuthorizationInFlight = false
             AuthManager.shared.endInteractiveSignInLease(leaseID)
         }
 
@@ -404,6 +416,8 @@ final class SocialAuthService {
     }
 
     func signOut(clearRemoteFCMToken: Bool = true, clearDeviceCaches: Bool = false) async throws {
+        let leaseID = AuthManager.shared.beginInteractiveSignInLease()
+        defer { AuthManager.shared.endInteractiveSignInLease(leaseID) }
         let prevUid = Auth.auth().currentUser?.uid
         if clearRemoteFCMToken {
             await FirebaseService.shared.clearFCMTokenForSignOut()
@@ -412,12 +426,14 @@ final class SocialAuthService {
         FirebaseService.shared.resetSessionForSignOut(clearDeviceCaches: clearDeviceCaches)
         TrackingManager.shared.track(.accountSignedOut)
         try Auth.auth().signOut()
+        AuthManager.shared.refreshCurrentUserState()
     }
 }
 
 typealias SocialAuthError = AuthError
 
 enum AuthError: LocalizedError {
+    case signInAlreadyInProgress
     case invalidAppleCredential
     case missingAppleAuthorizationCode
     case invalidGoogleCredential
@@ -438,6 +454,11 @@ enum AuthError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
+        case .signInAlreadyInProgress:
+            return Self.localizedError(
+                en: "A sign-in request is already in progress.",
+                ru: "Вход уже выполняется."
+            )
         case .invalidAppleCredential:  return AppLanguageManager.localizedString("Unable to retrieve Apple ID information.")
         case .missingAppleAuthorizationCode:
             return Self.localizedError(

@@ -302,21 +302,23 @@ struct FitRPGLiveActivity: Widget {
                                 .tint(.red)
                                 .background(Color.red.opacity(0.2))
                         }
-                        HStack {
-                            Text(isRussian ? "Осталось:" : "Time remaining:")
-                                .font(.system(size: 10))
-                                .foregroundStyle(.gray)
-                            Spacer()
-                            if context.state.endDate > Date() {
-                                Text(timerInterval: Date()...context.state.endDate, countsDown: true)
-                                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(.white)
-                                    .monospacedDigit()
-                            } else {
-                                Text("0:00")
-                                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(.white)
-                                    .monospacedDigit()
+                        if context.attributes.bossName != nil || context.state.bossMaxHP > 0 {
+                            HStack {
+                                Text(isRussian ? "Осталось:" : "Time remaining:")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(.gray)
+                                Spacer()
+                                if context.state.endDate > Date() {
+                                    Text(timerInterval: Date()...context.state.endDate, countsDown: true)
+                                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                        .foregroundStyle(.white)
+                                        .monospacedDigit()
+                                } else {
+                                    Text("0:00")
+                                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                        .foregroundStyle(.white)
+                                        .monospacedDigit()
+                                }
                             }
                         }
                     }
@@ -392,7 +394,7 @@ struct LiveActivityLockScreenView: View {
                                 .font(.system(size: 16, weight: .black, design: .rounded))
                                 .foregroundStyle(.white)
                                 .lineLimit(1)
-                            Text(isRussian ? "РАНКОВЫЙ БОЙ" : "RANKED MATCH")
+                            Text(isRussian ? "РЕЙТИНГОВЫЙ БОЙ" : "RANKED MATCH")
                                 .font(.system(size: 9, weight: .bold))
                                 .foregroundStyle(.gray)
                         } else {

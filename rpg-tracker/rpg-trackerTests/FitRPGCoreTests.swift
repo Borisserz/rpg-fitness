@@ -642,4 +642,19 @@ final class FitRPGCoreTests: XCTestCase {
         XCTAssertEqual(character.claimedClanBossCycles(for: "clan_old"), 4)
         XCTAssertEqual(character.claimedClanBossCycles(for: "clan_new"), 0)
     }
+
+    func testAccountDeletionDefersServerAuthDeleteOnlyForAppleCode() {
+        XCTAssertFalse(FirebaseService.shouldDeferServerAuthDelete(appleAuthCode: nil))
+        XCTAssertFalse(FirebaseService.shouldDeferServerAuthDelete(appleAuthCode: ""))
+        XCTAssertFalse(FirebaseService.shouldDeferServerAuthDelete(appleAuthCode: "   "))
+        XCTAssertTrue(FirebaseService.shouldDeferServerAuthDelete(appleAuthCode: "c12345.apple.code"))
+    }
+
+    func testInfoPlistDeclaresRemoteNotificationAndOmitsUnusedHealthWriteKey() {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let modes = info["UIBackgroundModes"] as? [String] ?? []
+        XCTAssertTrue(modes.contains("remote-notification"), "FCM requires remote-notification background mode")
+        XCTAssertNotNil(info["NSHealthShareUsageDescription"], "Read-only HealthKit requires NSHealthShareUsageDescription")
+        XCTAssertNil(info["NSHealthUpdateUsageDescription"], "Read-only HealthKit app must not declare unused write usage description")
+    }
 }

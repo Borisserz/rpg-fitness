@@ -31,6 +31,7 @@ import {
     pvpOutcomeForPlayer,
     registerEnergySpend,
     rewardsForPvpOutcome,
+    statFieldKeyForClass,
     TRAIN_ENERGY_PER_SESSION,
     utcDayKey,
 } from "./economyHelpers";
@@ -65,6 +66,7 @@ import {
     hasFitRPGHeroData,
     isFitRpgPlayerReport,
     isSearchableFitRPGPlayer,
+    shouldDeleteAuthOnServer,
 } from "./accountSafety";
 import { removeClanMember } from "./clanGuards";
 import {
@@ -1188,7 +1190,7 @@ export const attackWorldBoss = fitRpgOnCall(async (data, context) => {
         classProg.totalReps = Math.max(0, Math.floor(Number(classProg.totalReps) || 0)) + safeReps;
         progressions[selectedClass] = classProg;
 
-        transaction.update(userRef, {
+        const userUpdates: Record<string, any> = {
             energy: nextEnergy,
             lastEnergyRegenAt: nextRegenAt,
             progressions,
@@ -1197,7 +1199,12 @@ export const attackWorldBoss = fitRpgOnCall(async (data, context) => {
             worldBossAttackWindowStart: attackCount === 0
                 ? admin.firestore.Timestamp.now()
                 : (userData.worldBossAttackWindowStart || admin.firestore.Timestamp.now()),
-        });
+        };
+        const statKey = statFieldKeyForClass(selectedClass);
+        if (statKey && safeReps > 0) {
+            userUpdates[statKey] = admin.firestore.FieldValue.increment(safeReps);
+        }
+        transaction.update(userRef, userUpdates);
     });
 
     return { success: true, energySpent: WORLD_BOSS_ATTACK_ENERGY, damage };
@@ -2931,6 +2938,7 @@ export const awardActivityRewards = fitRpgOnCall(async (data, context) => {
     let softZero = false;
     let softCapped = false;
     let targetClassOut: string | undefined;
+    let creditedRepsOut = 0;
     await db.runTransaction(async (transaction) => {
         const userDoc = await transaction.get(userRef);
         if (!userDoc.exists) throw new functions.https.HttpsError("not-found", "User not found.");
@@ -3064,19 +3072,32 @@ export const awardActivityRewards = fitRpgOnCall(async (data, context) => {
             storyStageOut = classProg.storyStage;
         }
         const creditedReps = Math.max(0, Math.floor(Number(grant.creditedReps) || 0));
+        creditedRepsOut = creditedReps;
         if (creditedReps > 0) {
             const classProg = { ...(progressions[targetClass] || { level: 1, xp: 0, totalReps: 0, storyStage: 1 }) };
             classProg.totalReps = Math.max(0, Math.floor(Number(classProg.totalReps) || 0)) + creditedReps;
             progressions[targetClass] = classProg;
             updates.progressions = progressions;
+            const statKey = statFieldKeyForClass(targetClass);
+            if (statKey) {
+                updates[statKey] = admin.firestore.FieldValue.increment(creditedReps);
+            }
         }
         updates.lastActive = admin.firestore.FieldValue.serverTimestamp();
         transaction.update(userRef, updates);
     });
 
-    if (softZero) return { success: true, xp: 0, gold: 0 };
-    if (softCapped) return { success: true, xp: 0, gold: 0, capped: true };
-    return { success: true, xp: finalXp, gold: finalGold, storyStage: storyStageOut, claimedDayKey, targetClass: targetClassOut };
+    if (softZero) return { success: true, xp: 0, gold: 0, creditedReps: 0 };
+    if (softCapped) return { success: true, xp: 0, gold: 0, capped: true, creditedReps: 0 };
+    return {
+        success: true,
+        xp: finalXp,
+        gold: finalGold,
+        storyStage: storyStageOut,
+        claimedDayKey,
+        targetClass: targetClassOut,
+        creditedReps: creditedRepsOut,
+    };
 });
 
 // -------------------------------------------------------------------
@@ -3195,9 +3216,11 @@ export const cleanupFitRPGAccount = fitRpgOnCall(async (data, context) => {
         await batch.commit();
     }
 
-    // Delete Firebase Auth atomically on server when this is a solo FitRPG account (FoodTracker pattern).
+    // Delete Firebase Auth atomically on server when this is a solo FitRPG account,
+    // unless the client explicitly defers Auth deletion to revoke Sign in with Apple first.
+    const deferAuthDelete = data?.deferAuthDelete === true;
     let authDeletedOnServer = false;
-    if (authDeleteSafe) {
+    if (shouldDeleteAuthOnServer(authDeleteSafe, deferAuthDelete)) {
         try {
             await getAuth().deleteUser(uid);
             authDeletedOnServer = true;

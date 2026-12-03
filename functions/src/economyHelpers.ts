@@ -745,3 +745,22 @@ export function isInvalidFcmTokenError(err: unknown): boolean {
     || code === "messaging/invalid-registration-token"
   );
 }
+
+/**
+ * Maps a FitRPG hero class to the dotted Firestore `stats.total*` field path
+ * so server callables can atomically increment lifetime exercise totals.
+ */
+export function statFieldKeyForClass(cls: unknown): string | null {
+  switch (cls) {
+    case "Archer":
+      return "stats.totalSquats";
+    case "Mage":
+      return "stats.totalPushups";
+    case "Swordsman":
+      return "stats.totalPullups";
+    case "Healer":
+      return "stats.totalDips";
+    default:
+      return null;
+  }
+}

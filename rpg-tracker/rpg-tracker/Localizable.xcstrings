@@ -144,12 +144,46 @@
         }
       }
     },
+    "%@ · Level %d": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · Level %2$d"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · Уровень %2$d"
+          }
+        }
+      }
+    },
     "%@ · Level %lld": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "%@ · Уровень %lld"
+          }
+        }
+      }
+    },
+    "%@ · PvP Duel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · PvP Duel"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · PvP-дуэль"
           }
         }
       }
@@ -198,6 +232,74 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@, %2$@"
+          }
+        }
+      }
+    },
+    "%d %@ unleashed in battle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$d %2$@ unleashed in battle"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$d × %2$@ в бою"
+          }
+        }
+      }
+    },
+    "%d kg of Iron Will · Enough to lift an Anvil": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d kg of Iron Will · Enough to lift an Anvil"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d кг железной воли · Хватит поднять наковальню"
+          }
+        }
+      }
+    },
+    "%d lifetime reps forged across the realm": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d lifetime reps forged across the realm"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d повторов выполнено за всё время"
+          }
+        }
+      }
+    },
+    "%d lifetime reps · Best Streak %dd": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$d lifetime reps · Best Streak %2$dd"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$d повторов за всё время · Рекорд серии %2$dд"
           }
         }
       }
@@ -784,6 +886,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "ВПЕРЕДИ 3 ВОЛНЫ"
+          }
+        }
+      }
+    },
+    "3 Waves Cleared · %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3 Waves Cleared · %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3 волны пройдены · %@"
           }
         }
       }
@@ -1426,6 +1545,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "АРЕНА"
+          }
+        }
+      }
+    },
+    "ARENA CHAMPION": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ARENA CHAMPION"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ЧЕМПИОН АРЕНЫ"
+          }
+        }
+      }
+    },
+    "ARENA CLASH": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ARENA CLASH"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "СХВАТКА НА АРЕНЕ"
           }
         }
       }
@@ -2136,6 +2289,23 @@
         }
       }
     },
+    "BOSS DAMAGE DEALT": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BOSS DAMAGE DEALT"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "УРОН ПО БОССУ"
+          }
+        }
+      }
+    },
     "BOSS DEFEATED": {
       "localizations": {
         "ru": {
@@ -2205,6 +2375,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "РЕЙД НА БОССА"
+          }
+        }
+      }
+    },
+    "BOSS SLAYER": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BOSS SLAYER"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "УБИЙЦА БОССОВ"
           }
         }
       }
@@ -3639,6 +3826,23 @@
         }
       }
     },
+    "Cleared all 3 Guardian Waves": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleared all 3 Guardian Waves"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Все 3 волны стражей пройдены"
+          }
+        }
+      }
+    },
     "Cloak pulsating with purple ley-line energy that absorbs incoming impact.": {
       "extractionState": "stale",
       "localizations": {
@@ -4875,6 +5079,23 @@
         }
       }
     },
+    "DUEL RESULT": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DUEL RESULT"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ИТОГ ДУЭЛИ"
+          }
+        }
+      }
+    },
     "DUNGEON CONQUERED!": {
       "localizations": {
         "ru": {
@@ -4999,6 +5220,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Глубокий резерв небесной энергии для быстрых чар. +1 ИНТ."
+          }
+        }
+      }
+    },
+    "Defeated %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Defeated %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Повержен: %@"
           }
         }
       }
@@ -5600,6 +5838,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Опыт, энергия, золото и урон Мировому боссу"
+          }
+        }
+      }
+    },
+    "Earned %@ and %@ in 60s combat": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Earned %1$@ and %2$@ in 60s combat"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заработано %1$@ и %2$@ за 60с боя"
+          }
+        }
+      }
+    },
+    "Earned +%d XP and +%d Gold": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Earned +%1$d XP and +%2$d Gold"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Получено +%1$d опыта и +%2$d золота"
           }
         }
       }
@@ -8268,6 +8540,23 @@
         }
       }
     },
+    "Looted %@!": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Looted %@!"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добыто: %@!"
+          }
+        }
+      }
+    },
     "Lv. %lld": {
       "localizations": {
         "ru": {
@@ -9748,6 +10037,40 @@
         }
       }
     },
+    "RAID LOG": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RAID LOG"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ХРОНИКА РЕЙДА"
+          }
+        }
+      }
+    },
+    "RAID STATUS": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RAID STATUS"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ИТОГ РЕЙДА"
+          }
+        }
+      }
+    },
     "RAIDS": {
       "extractionState": "stale",
       "localizations": {
@@ -10821,6 +11144,23 @@
         }
       }
     },
+    "STAGE %d": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "STAGE %d"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ЭТАП %d"
+          }
+        }
+      }
+    },
     "STAGE %lld": {
       "localizations": {
         "ru": {
@@ -11151,6 +11491,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Не удалось установить защищённое соединение. Попробуйте снова."
+          }
+        }
+      }
+    },
+    "Secured %@!": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Secured %@!"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Получено: %@!"
           }
         }
       }
@@ -11711,6 +12068,23 @@
         }
       }
     },
+    "Story Stage %d · %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Story Stage %1$d · %2$@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сюжетный этап %1$d · %2$@"
+          }
+        }
+      }
+    },
     "Story Stage %lld · %@": {
       "extractionState": "stale",
       "localizations": {
@@ -12092,6 +12466,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "ЛУЧШИЕ БОЙЦЫ ПО УРОНУ"
+          }
+        }
+      }
+    },
+    "TOTAL DUNGEON REPS": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TOTAL DUNGEON REPS"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ПОВТОРОВ В ПОДЗЕМЕЛЬЕ"
           }
         }
       }

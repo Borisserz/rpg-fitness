@@ -523,9 +523,12 @@ class FirebaseService: ObservableObject {
                 let data = result.data as? [String: Any]
                 let awardedXP = Self.intValue(data?["xp"])
                 let awardedGold = Self.intValue(data?["gold"])
+                let serverCreditedReps = Self.intValue(data?["creditedReps"])
                 await MainActor.run {
                     if safeReps > 0 {
-                        if var live = self.currentCharacter, live.id == currentChar.id {
+                        // Replay/practice path already increments `stats.total*` atomically on the server;
+                        // only sync client-side when server did not credit reps (first-time story completion).
+                        if serverCreditedReps == 0, var live = self.currentCharacter, live.id == currentChar.id {
                             switch performedClass {
                             case .archer: live.stats.totalSquats += safeReps
                             case .mage: live.stats.totalPushups += safeReps
@@ -599,6 +602,7 @@ class FirebaseService: ObservableObject {
             var confirmedXP = 0
             var confirmedGold = 0
             var confirmedEnergy = 0
+            var serverCreditedReps = 0
             var activitySucceeded = false
 
             do {
@@ -610,6 +614,7 @@ class FirebaseService: ObservableObject {
                 if let data = rewardResult.data as? [String: Any] {
                     confirmedXP = Self.intValue(data["xp"])
                     confirmedGold = Self.intValue(data["gold"])
+                    serverCreditedReps = Self.intValue(data["creditedReps"])
                 }
                 activitySucceeded = true
             } catch {
@@ -639,15 +644,19 @@ class FirebaseService: ObservableObject {
                         capped: confirmedXP == 0 && confirmedGold == 0
                     )
                 )
-                await MainActor.run {
-                    if var live = self.currentCharacter, live.id == originalUid {
-                        switch performedClass {
-                        case .archer: live.stats.totalSquats += cappedReps
-                        case .mage: live.stats.totalPushups += cappedReps
-                        case .swordsman: live.stats.totalPullups += cappedReps
-                        case .healer: live.stats.totalDips += cappedReps
+                // Server atomically increments `stats.total*` whenever `serverCreditedReps > 0`.
+                // Only record locally when server hit daily cap (Practice Mode fallback).
+                if serverCreditedReps == 0 {
+                    await MainActor.run {
+                        if var live = self.currentCharacter, live.id == originalUid {
+                            switch performedClass {
+                            case .archer: live.stats.totalSquats += cappedReps
+                            case .mage: live.stats.totalPushups += cappedReps
+                            case .swordsman: live.stats.totalPullups += cappedReps
+                            case .healer: live.stats.totalDips += cappedReps
+                            }
+                            self.syncCharacter(live)
                         }
-                        self.syncCharacter(live)
                     }
                 }
                 do {
@@ -778,15 +787,9 @@ class FirebaseService: ObservableObject {
                     if serverDamage > 0 {
                         self.lastWorldBossDamage = serverDamage
                     }
-                    // Credit lifetime exercise stats, daily quests, and clan reps alongside server attack.
-                    if var live = self.currentCharacter {
-                        switch live.selectedClass {
-                        case .archer: live.stats.totalSquats += clampedReps
-                        case .mage: live.stats.totalPushups += clampedReps
-                        case .swordsman: live.stats.totalPullups += clampedReps
-                        case .healer: live.stats.totalDips += clampedReps
-                        }
-                        self.syncCharacter(live)
+                    // Server atomically increments `stats.total*` and `progressions[cls].totalReps`;
+                    // only update local daily quest progress and clan reps here.
+                    if let live = self.currentCharacter {
                         DailyQuestProgressStore.recordExercise(for: live.selectedClass, amount: clampedReps)
                     }
                     if self.currentCharacter?.clanId != nil {
@@ -2178,16 +2181,26 @@ class FirebaseService: ObservableObject {
         return 0
     }
 
+    /// Defers server-side `auth.deleteUser` whenever Sign in with Apple revocation must run first
+    /// while `Auth.auth().currentUser` is still live (FoodTracker pattern).
+    static func shouldDeferServerAuthDelete(appleAuthCode: String?) -> Bool {
+        guard let code = appleAuthCode?.trimmingCharacters(in: .whitespacesAndNewlines) else {
+            return false
+        }
+        return !code.isEmpty
+    }
+
     /// Reauthenticate, strip FitRPG fields, then revoke Apple token (non-blocking 2x retry) & delete Auth only when uid is not shared.
     /// Returns an optional non-fatal warning (e.g., if Apple revocation endpoint was unreachable) so deletion still finishes cleanly.
     func deleteAccountAndData() async throws -> String? {
         let appleAuthCode = try await SocialAuthService.shared.reauthenticateForDeletion()
         let uid = currentCharacter?.id ?? Auth.auth().currentUser?.uid ?? ""
-        let cleanup = try await deleteFitRPGAccountData(uid: uid)
+        let deferAuthDelete = Self.shouldDeferServerAuthDelete(appleAuthCode: appleAuthCode)
+        let cleanup = try await deleteFitRPGAccountData(uid: uid, deferAuthDelete: deferAuthDelete)
         TrackingManager.shared.track(.accountDeleted(sharedAccount: !cleanup.authDeleteSafe))
         if cleanup.authDeleteSafe {
-            // Only clear shared `users/{uid}.fcmToken` when no sibling ecosystem app shares this account.
-            await clearFCMTokenForSignOut()
+            // Revoke Apple token WHILE Firebase Auth user is still live (deferAuthDelete == true).
+            // Server already deleted `users/{uid}` (including fcmToken), so do not write to it here.
             let revocationWarning = await SocialAuthService.shared.revokeAppleTokenBestEffort(appleAuthCode)
             await MainActor.run {
                 SocialAuthService.shared.clearLocalProvidersForAccountChange(for: uid)
@@ -2304,11 +2317,16 @@ class FirebaseService: ObservableObject {
         "currentLevel", "classTrophies", "lastActive", "lastHealthSyncDate", "progressions"
     ]
 
-    /// Removes FitRPG game data via CF (scoped). Does not wipe sibling-app fields or Auth.
-    /// Does not clear `currentCharacter` until Auth delete/sign-out finishes so ProfileView can display any errors.
-    /// Returns whether this uid has no sibling-app data, so Auth.user.delete() is safe.
-    func deleteFitRPGAccountData(uid: String) async throws -> (authDeleteSafe: Bool, authDeletedOnServer: Bool) {
-        let result = try await Functions.functions().httpsCallable("cleanupFitRPGAccount").call([:])
+    /// Removes FitRPG game data via CF (scoped). Does not wipe sibling-app fields or Auth when shared.
+    /// Pass `deferAuthDelete = true` when Apple token revocation must run before `Auth.delete()`.
+    /// Returns whether this uid has no sibling-app data and whether Auth was already deleted on server.
+    func deleteFitRPGAccountData(
+        uid: String,
+        deferAuthDelete: Bool = false
+    ) async throws -> (authDeleteSafe: Bool, authDeletedOnServer: Bool) {
+        let result = try await Functions.functions().httpsCallable("cleanupFitRPGAccount").call([
+            "deferAuthDelete": deferAuthDelete
+        ])
         let dict = result.data as? [String: Any]
         let authDeleteSafe = dict?["authDeleteSafe"] as? Bool ?? false
         let authDeletedOnServer = dict?["authDeletedOnServer"] as? Bool ?? false

@@ -754,15 +754,20 @@ struct CameraTrackingView: View {
                 Button(action: {
                     let char = firebaseService.currentCharacter
                     let estimatedKg = viewModel.repCount * 45
+                    let localizedExercise = AppLanguageManager.shared.localized(viewModel.selectedClass.primaryExercise).uppercased()
+                    let localizedClass = AppLanguageManager.shared.localized(viewModel.selectedClass.rawValue)
                     sharePayload = RPGShareCardPayload(
                         headline: "TRAINING RECEIPT",
-                        subtitle: "\(viewModel.selectedClass.primaryExercise.uppercased()) · \(viewModel.selectedClass.rawValue)",
+                        subtitle: "\(localizedExercise) · \(localizedClass)",
                         heroName: char?.username ?? "Hero",
                         heroClass: viewModel.selectedClass,
                         level: char?.level ?? 1,
                         metricValue: "\(viewModel.repCount)",
                         metricLabel: "REPS COMPLETED",
-                        funComparison: "\(estimatedKg) kg of Iron Will · Enough to lift an Anvil",
+                        funComparison: AppLanguageManager.shared.localizedFormat(
+                            "%d kg of Iron Will · Enough to lift an Anvil",
+                            estimatedKg
+                        ),
                         xpGained: rewards.xp,
                         goldGained: rewards.gold,
                         streakDays: char?.unwrappedStreak ?? 1

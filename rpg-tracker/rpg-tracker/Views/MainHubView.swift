@@ -653,15 +653,19 @@ struct HomeDashboardView: View {
                         onAmuletTap: { armoryInitialSlot = .amulet; showArmoryShop = true },
                         onSkillPointsTap: { showConstellations = true },
                         onShareTap: {
+                            let localizedClass = AppLanguageManager.shared.localized(char.selectedClass.rawValue)
                             sharePayload = RPGShareCardPayload(
                                 headline: "HERO LEDGER",
-                                subtitle: "\(char.selectedClass.rawValue) · Level \(char.level)",
+                                subtitle: AppLanguageManager.shared.localizedFormat("%@ · Level %d", localizedClass, char.level),
                                 heroName: char.username,
                                 heroClass: char.selectedClass,
                                 level: char.level,
                                 metricValue: "\(char.combatPower)",
                                 metricLabel: "COMBAT POWER",
-                                funComparison: "\(char.stats.totalReps) lifetime reps forged across the realm",
+                                funComparison: AppLanguageManager.shared.localizedFormat(
+                                    "%d lifetime reps forged across the realm",
+                                    char.stats.totalReps
+                                ),
                                 xpGained: char.xp,
                                 goldGained: char.gold,
                                 streakDays: char.unwrappedStreak

@@ -2142,15 +2142,16 @@ struct DuelResultOverlay: View {
                 Button(action: {
                     let char = FirebaseService.shared.currentCharacter
                     let cls = char?.selectedClass ?? .swordsman
+                    let localizedClass = AppLanguageManager.shared.localized(cls.rawValue)
                     sharePayload = RPGShareCardPayload(
                         headline: winnerTitle == "VICTORY!" ? "ARENA CHAMPION" : "ARENA CLASH",
-                        subtitle: "\(cls.rawValue) · PvP Duel",
+                        subtitle: AppLanguageManager.shared.localizedFormat("%@ · PvP Duel", localizedClass),
                         heroName: char?.username ?? "Hero",
                         heroClass: cls,
                         level: char?.level ?? 1,
-                        metricValue: winnerTitle,
+                        metricValue: AppLanguageManager.shared.localized(winnerTitle),
                         metricLabel: "DUEL RESULT",
-                        funComparison: "Earned \(xpText) and \(goldText) in 60s combat",
+                        funComparison: AppLanguageManager.shared.localizedFormat("Earned %@ and %@ in 60s combat", xpText, goldText),
                         xpGained: xpNumeric,
                         goldGained: goldNumeric,
                         streakDays: char?.unwrappedStreak ?? 1
@@ -2276,15 +2277,18 @@ struct BossRaidResultOverlay: View {
                     Button(action: {
                         let char = FirebaseService.shared.currentCharacter
                         let cls = char?.selectedClass ?? .swordsman
+                        let bossName = AppLanguageManager.shared.localized(engine.activeBoss?.name ?? "Raid Boss")
                         sharePayload = RPGShareCardPayload(
                             headline: "BOSS VANQUISHED",
-                            subtitle: engine.activeBoss?.name ?? "Raid Boss",
+                            subtitle: bossName,
                             heroName: char?.username ?? "Hero",
                             heroClass: cls,
                             level: char?.level ?? 1,
-                            metricValue: "VICTORY",
+                            metricValue: AppLanguageManager.shared.localized("VICTORY"),
                             metricLabel: "RAID STATUS",
-                            funComparison: engine.droppedLoot.map { "Secured \($0.name)!" } ?? "Defeated \(engine.activeBoss?.name ?? "Boss")",
+                            funComparison: engine.droppedLoot.map {
+                                AppLanguageManager.shared.localizedFormat("Secured %@!", AppLanguageManager.shared.localized($0.name))
+                            } ?? AppLanguageManager.shared.localizedFormat("Defeated %@", bossName),
                             xpGained: bossXP,
                             goldGained: bossGold,
                             streakDays: char?.unwrappedStreak ?? 1
@@ -3272,15 +3276,16 @@ struct StoryWinOverlay: View {
                 Button(action: {
                     let char = FirebaseService.shared.currentCharacter
                     let cls = char?.selectedClass ?? .swordsman
+                    let localizedClass = AppLanguageManager.shared.localized(cls.rawValue)
                     sharePayload = RPGShareCardPayload(
                         headline: "ISLAND CONQUERED",
-                        subtitle: "Story Stage \(stage) · \(cls.rawValue)",
+                        subtitle: AppLanguageManager.shared.localizedFormat("Story Stage %d · %@", stage, localizedClass),
                         heroName: char?.username ?? "Hero",
                         heroClass: cls,
                         level: char?.level ?? 1,
-                        metricValue: "STAGE \(stage)",
+                        metricValue: AppLanguageManager.shared.localizedFormat("STAGE %d", stage),
                         metricLabel: "EXPEDITION PROGRESS",
-                        funComparison: "Earned +\(xp) XP and +\(gold) Gold",
+                        funComparison: AppLanguageManager.shared.localizedFormat("Earned +%d XP and +%d Gold", xp, gold),
                         xpGained: xp,
                         goldGained: gold,
                         streakDays: char?.unwrappedStreak ?? 1

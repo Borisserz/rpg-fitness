@@ -91,6 +91,18 @@ export function fitrpgAuthDeleteSafe(
 }
 
 /**
+ * Deletes Firebase Auth on the server only when the account is FitRPG-only AND
+ * the client has not requested deferral (e.g. Sign in with Apple token revocation
+ * must execute while `Auth.auth().currentUser` is still live).
+ */
+export function shouldDeleteAuthOnServer(
+  authDeleteSafe: boolean,
+  deferAuthDelete: unknown
+): boolean {
+  return authDeleteSafe && deferAuthDelete !== true;
+}
+
+/**
  * Fields to delete from users/{uid} during FitRPG-scoped account cleanup.
  * Preserves shared `fcmToken` whenever the account is shared with another app.
  */

@@ -2012,8 +2012,8 @@ struct ClanTavernMemberDetailModal: View {
                             ) { ok, err in
                                 DispatchQueue.main.async {
                                     FirebaseService.shared.lastActionError = ok
-                                        ? "Report submitted. Thank you."
-                                        : (err ?? "Could not submit report.")
+                                        ? AppLanguageManager.shared.localized("Report submitted. Thank you.")
+                                        : (err ?? AppLanguageManager.shared.localized("Could not submit report."))
                                 }
                             }
                             onClose()
@@ -2031,7 +2031,7 @@ struct ClanTavernMemberDetailModal: View {
                         Button {
                             HapticManager.warning()
                             FirebaseService.shared.blockUser(uid: member.id)
-                            FirebaseService.shared.lastActionError = "Blocked \(member.username)."
+                            FirebaseService.shared.lastActionError = AppLanguageManager.shared.localizedFormat("Blocked %@.", member.username)
                             onClose()
                         } label: {
                             Label("Block", systemImage: "nosign")

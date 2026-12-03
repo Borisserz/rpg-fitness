@@ -83,19 +83,19 @@ struct PlayerProfileView: View {
     }
 
     var strength: Int {
-        character.baseStrength + Int(Double(character.stats.totalPullups) * 0.5) + Int(Double(character.stats.totalPushups) * 0.3)
+        character.baseStrength
     }
 
     var dexterity: Int {
-        character.baseDexterity + Int(Double(character.stats.totalSquats) * 0.6)
+        character.baseDexterity
     }
 
     var vitality: Int {
-        character.baseVitality + Int(Double(character.stats.totalDips) * 0.8)
+        character.baseVitality
     }
 
     var intelligence: Int {
-        character.baseIntelligence + (character.level * 2)
+        character.baseIntelligence
     }
 
     private var linkedProviderIDs: [String] {
@@ -150,15 +150,20 @@ struct PlayerProfileView: View {
                     // Top bar
                     HStack {
                         Button(action: {
+                            let localizedClass = AppLanguageManager.shared.localized(character.selectedClass.rawValue)
                             sharePayload = RPGShareCardPayload(
                                 headline: "HERO LEDGER",
-                                subtitle: "\(character.selectedClass.rawValue) · Level \(character.level)",
+                                subtitle: AppLanguageManager.shared.localizedFormat("%@ · Level %d", localizedClass, character.level),
                                 heroName: character.username,
                                 heroClass: character.selectedClass,
                                 level: character.level,
                                 metricValue: "\(character.combatPower)",
                                 metricLabel: "COMBAT POWER",
-                                funComparison: "\(character.stats.totalReps) lifetime reps · Best Streak \(character.unwrappedBestStreak)d",
+                                funComparison: AppLanguageManager.shared.localizedFormat(
+                                    "%d lifetime reps · Best Streak %dd",
+                                    character.stats.totalReps,
+                                    character.unwrappedBestStreak
+                                ),
                                 xpGained: character.xp,
                                 goldGained: character.gold,
                                 streakDays: character.unwrappedStreak

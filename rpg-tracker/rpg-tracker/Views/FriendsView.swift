@@ -175,10 +175,10 @@ struct FriendsView: View {
                 firebaseService.submitUserReport(targetUid: target.id, reason: reason) { ok, err in
                     if ok {
                         HapticManager.success()
-                        showUgcToast("Report submitted. Thank you.")
+                        showUgcToast(AppLanguageManager.shared.localized("Report submitted. Thank you."))
                     } else {
                         HapticManager.warning()
-                        showUgcToast(err ?? "Couldn't submit report.")
+                        showUgcToast(err ?? AppLanguageManager.shared.localized("Could not submit report."))
                     }
                 }
             }

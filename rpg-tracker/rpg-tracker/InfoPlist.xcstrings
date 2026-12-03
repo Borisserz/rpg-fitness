@@ -35,23 +35,6 @@
         }
       }
     },
-    "NSHealthUpdateUsageDescription" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "FitRPG connects to Apple Health with your permission to sync steps, active energy, and workouts into hero XP, gold, and energy; it does not write data back to Apple Health."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "FitRPG с вашего разрешения подключается к Apple Health для синхронизации шагов, активных калорий и тренировок в опыт, золото и энергию героя; приложение не записывает данные обратно в Apple Health."
-          }
-        }
-      }
-    },
     "NSPhotoLibraryAddUsageDescription" : {
       "extractionState" : "manual",
       "localizations" : {

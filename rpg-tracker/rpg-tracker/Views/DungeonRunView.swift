@@ -905,15 +905,18 @@ private struct DungeonVictoryView: View {
                     VStack(spacing: 12) {
                         Button(action: {
                             let char = FirebaseService.shared.currentCharacter
+                            let localizedClass = AppLanguageManager.shared.localized(selectedClass.rawValue)
                             sharePayload = RPGShareCardPayload(
                                 headline: "DUNGEON CONQUEROR",
-                                subtitle: "3 Waves Cleared · \(selectedClass.rawValue)",
+                                subtitle: AppLanguageManager.shared.localizedFormat("3 Waves Cleared · %@", localizedClass),
                                 heroName: char?.username ?? "Hero",
                                 heroClass: selectedClass,
                                 level: char?.level ?? 1,
                                 metricValue: "\(vm.totalSessionReps)",
                                 metricLabel: "TOTAL DUNGEON REPS",
-                                funComparison: vm.droppedLoot.map { "Looted \($0.name)!" } ?? "Cleared all 3 Guardian Waves",
+                                funComparison: vm.droppedLoot.map {
+                                    AppLanguageManager.shared.localizedFormat("Looted %@!", AppLanguageManager.shared.localized($0.name))
+                                } ?? AppLanguageManager.shared.localized("Cleared all 3 Guardian Waves"),
                                 xpGained: vm.xpEarned,
                                 goldGained: vm.goldEarned,
                                 streakDays: char?.unwrappedStreak ?? 1

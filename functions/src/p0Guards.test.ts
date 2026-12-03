@@ -32,6 +32,7 @@ import {
   isFitRpgPlayerReport,
   isSearchableFitRPGPlayer,
   moderationAfterReport,
+  shouldDeleteAuthOnServer,
 } from "./accountSafety";
 import {
   normalizePvpBattleType,
@@ -453,6 +454,13 @@ assert(findBlockedTerm("сunt") !== null, "Cyrillic с lookalike caught");
 
 // P1 Rules Parity: lastPvEResolveAt MUST be protected in firestore.rules
 assert(protectedKeys.includes("lastPvEResolveAt"), "firestore.rules fitrpgProtectedKeys() must include lastPvEResolveAt");
+
+// P0-1 Account Deletion: defer server auth.deleteUser when client must revoke Sign in with Apple token first
+assert(shouldDeleteAuthOnServer(true, false) === true, "solo account without defer deletes Auth on server");
+assert(shouldDeleteAuthOnServer(true, undefined) === true, "solo account with omitted defer deletes Auth on server");
+assert(shouldDeleteAuthOnServer(true, true) === false, "solo account with deferAuthDelete=true keeps Auth live for Apple token revocation");
+assert(shouldDeleteAuthOnServer(false, false) === false, "shared ecosystem account never deletes Auth on server");
+assert(shouldDeleteAuthOnServer(false, true) === false, "shared ecosystem account with defer never deletes Auth on server");
 
 testClanDocIdGuards().then(() => {
   console.log("p0Guards.test.ts: OK");

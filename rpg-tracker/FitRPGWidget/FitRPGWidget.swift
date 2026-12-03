@@ -296,9 +296,17 @@ struct FitRPGLiveActivity: Widget {
                                 .font(.system(size: 10))
                                 .foregroundStyle(.gray)
                             Spacer()
-                            Text(context.state.endDate, style: .timer)
-                                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                .foregroundStyle(.white)
+                            if context.state.endDate > Date() {
+                                Text(timerInterval: Date()...context.state.endDate, countsDown: true)
+                                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(.white)
+                                    .monospacedDigit()
+                            } else {
+                                Text("0:00")
+                                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(.white)
+                                    .monospacedDigit()
+                            }
                         }
                     }
                     .padding(.horizontal, 8)

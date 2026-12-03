@@ -1235,15 +1235,21 @@ struct BossRaidResultScreen: View {
                     VStack(spacing: 12) {
                         Button(action: {
                             let char = FirebaseService.shared.currentCharacter
+                            let localizedClass = AppLanguageManager.shared.localized(characterClass.rawValue)
+                            let localizedExercise = AppLanguageManager.shared.localized(characterClass.primaryExercise)
                             sharePayload = RPGShareCardPayload(
                                 headline: result.victory ? "BOSS SLAYER" : "RAID LOG",
-                                subtitle: "\(boss.name) · \(characterClass.rawValue)",
+                                subtitle: "\(AppLanguageManager.shared.localized(boss.name)) · \(localizedClass)",
                                 heroName: char?.username ?? "Hero",
                                 heroClass: characterClass,
                                 level: char?.level ?? 1,
                                 metricValue: "\(result.damageDealt)",
                                 metricLabel: "BOSS DAMAGE DEALT",
-                                funComparison: "\(result.repsCompleted) \(characterClass.primaryExercise) unleashed in battle",
+                                funComparison: AppLanguageManager.shared.localizedFormat(
+                                    "%d %@ unleashed in battle",
+                                    result.repsCompleted,
+                                    localizedExercise
+                                ),
                                 xpGained: result.xpEarned,
                                 goldGained: result.goldEarned,
                                 streakDays: char?.unwrappedStreak ?? 1

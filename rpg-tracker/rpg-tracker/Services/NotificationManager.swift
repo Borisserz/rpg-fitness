@@ -135,7 +135,11 @@ class NotificationManager: NSObject, ObservableObject, UNUserNotificationCenterD
         let id = "invite_\(type)_\(note.id ?? UUID().uuidString)"
         let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request) { error in
-            if let error { print("Failed to present invite banner: \(error)") }
+            if let error {
+                #if DEBUG
+                print("Failed to present invite banner: \(error)")
+                #endif
+            }
         }
     }
     

@@ -22,6 +22,7 @@ import {
   registerEnergySpend,
   rewardsForPvpOutcome,
   rollClanWarWin,
+  statFieldKeyForClass,
   TRAIN_ENERGY_DAILY_CAP,
   TRAIN_ENERGY_PER_SESSION,
   utcDayKey,
@@ -430,6 +431,16 @@ assert(sBreak.currentStreak === 1 && sBreak.bestStreak === 2, "missed day resets
   assert(isInvalidFcmTokenError({ errorInfo: { code: "messaging/invalid-registration-token" } }) === true, "invalid token");
   assert(isInvalidFcmTokenError({ code: "messaging/internal-error" }) === false, "transient error does not prune token");
   assert(isInvalidFcmTokenError(null) === false, "null error safe");
+}
+
+// P1-3: Server-authoritative stats.total* field key mapping by FitRPG class
+{
+  assert(statFieldKeyForClass("Archer") === "stats.totalSquats", "Archer maps to stats.totalSquats");
+  assert(statFieldKeyForClass("Mage") === "stats.totalPushups", "Mage maps to stats.totalPushups");
+  assert(statFieldKeyForClass("Swordsman") === "stats.totalPullups", "Swordsman maps to stats.totalPullups");
+  assert(statFieldKeyForClass("Healer") === "stats.totalDips", "Healer maps to stats.totalDips");
+  assert(statFieldKeyForClass("Rogue") === null, "unknown class returns null");
+  assert(statFieldKeyForClass(undefined) === null, "undefined class returns null");
 }
 
 console.log("economyHelpers.test.ts: OK");

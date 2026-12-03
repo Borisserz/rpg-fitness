@@ -79,6 +79,7 @@ exports = [
     "equipItem",
     "purchaseItem",
     "allocateStatPoint",
+    "startPvEBattle",
     "resolvePvEBattle",
     "resolvePvPBattle",
     "awardActivityRewards",

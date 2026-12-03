@@ -247,6 +247,23 @@ struct FitRPGApp: App {
                     .zIndex(100)
             }
         }
+        .alert(
+            "Account Notice",
+            isPresented: Binding(
+                get: { authManager.pendingAccountNotice != nil },
+                set: { isPresented in
+                    if !isPresented {
+                        authManager.pendingAccountNotice = nil
+                    }
+                }
+            )
+        ) {
+            Button("OK", role: .cancel) {
+                authManager.pendingAccountNotice = nil
+            }
+        } message: {
+            Text(authManager.pendingAccountNotice ?? "")
+        }
     }
 }
 

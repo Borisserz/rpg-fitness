@@ -5,6 +5,7 @@
 
 export const STRIKE_MIN_INTERVAL_MS = 450;
 export const BOT_TICK_MIN_INTERVAL_MS = 2000;
+export const BOT_AUTO_TICK_INTERVAL_MS = 3500;
 export const MAX_STRIKE_DAMAGE = 250;
 export const MAX_STRIKES_PER_BATTLE = 80;
 export const MAX_COMBAT_LOG = 40;
@@ -13,6 +14,8 @@ export type StrikePlayer = {
   id?: string;
   name?: string;
   health?: number;
+  maxHealth?: number;
+  damageReduction?: number;
   reps?: number;
   [key: string]: unknown;
 };
@@ -22,11 +25,80 @@ export function isBotId(id: unknown): boolean {
   return lower.startsWith("bot") || lower.includes("_bot_");
 }
 
-export function strikeDamage(basePower: unknown, correctForm: boolean): number {
+export function strikeDamage(
+  basePower: unknown,
+  correctForm: boolean,
+  targetMaxHealth?: unknown
+): number {
   const power = Math.max(50, Math.floor(Number(basePower) || 100));
   let damage = Math.floor(power * 0.15);
   if (!correctForm) damage = Math.max(1, Math.floor(damage / 2));
+  const rawTargetMax = Number(targetMaxHealth);
+  if (Number.isFinite(rawTargetMax) && rawTargetMax > 0) {
+    const pvpCap = Math.max(12, Math.floor(rawTargetMax * 0.14));
+    return Math.min(pvpCap, MAX_STRIKE_DAMAGE, Math.max(1, damage));
+  }
   return Math.min(MAX_STRIKE_DAMAGE, Math.max(1, damage));
+}
+
+export function computeModifiedStrikeDamage(opts: {
+  basePower: unknown;
+  correctForm: boolean;
+  targetMaxHealth?: unknown;
+  damageBonus?: number;
+  critChance?: number;
+  damageReduction?: number;
+  rng?: () => number;
+}): { damage: number; isCrit: boolean } {
+  const base = strikeDamage(opts.basePower, opts.correctForm, opts.targetMaxHealth);
+  const dmgBonus = Math.max(0, Math.min(0.35, Number(opts.damageBonus) || 0));
+  const critChance = Math.max(0, Math.min(0.35, Number(opts.critChance) || 0));
+  const dmgReduction = Math.max(0, Math.min(0.30, Number(opts.damageReduction) || 0));
+  const rng = opts.rng || Math.random;
+  const isCrit = critChance > 0 && rng() < critChance;
+
+  let scaled = base * (1 + dmgBonus);
+  if (isCrit) {
+    scaled *= 1.45;
+  }
+  scaled *= 1 - dmgReduction;
+
+  let finalDamage = Math.max(1, Math.min(MAX_STRIKE_DAMAGE, Math.round(scaled)));
+  const rawTargetMax = Number(opts.targetMaxHealth);
+  if (Number.isFinite(rawTargetMax) && rawTargetMax > 0) {
+    const absoluteCap = Math.max(18, Math.floor(rawTargetMax * 0.28));
+    finalDamage = Math.min(absoluteCap, finalDamage);
+  }
+  return { damage: finalDamage, isCrit };
+}
+
+export function shouldAutoTickBots(
+  battle: {
+    localTeam?: StrikePlayer[];
+    opponentTeam?: StrikePlayer[];
+    lastBotTickAtMs?: number | null;
+    createdAtMs?: number | null;
+  },
+  nowMs: number
+): boolean {
+  const local = Array.isArray(battle.localTeam) ? battle.localTeam : [];
+  const opp = Array.isArray(battle.opponentTeam) ? battle.opponentTeam : [];
+  const localAlive = local.some((p) => (Number(p?.health) || 0) > 0);
+  const oppAlive = opp.some((p) => (Number(p?.health) || 0) > 0);
+  if (!localAlive || !oppAlive) return false;
+
+  const hasAliveBot =
+    opp.some((p) => isBotId(p?.id) && (Number(p?.health) || 0) > 0)
+    || local.some((p) => isBotId(p?.id) && (Number(p?.health) || 0) > 0);
+  if (!hasAliveBot) return false;
+
+  const lastTick = Number(battle.lastBotTickAtMs);
+  const createdAt = Number(battle.createdAtMs);
+  const refMs =
+    Number.isFinite(lastTick) && lastTick > 0
+      ? lastTick
+      : (Number.isFinite(createdAt) && createdAt > 0 ? createdAt : 0);
+  return nowMs - refMs >= BOT_AUTO_TICK_INTERVAL_MS;
 }
 
 export function botTickDamage(level: unknown): number {
@@ -58,6 +130,7 @@ export function applyPlayerStrike(opts: {
   uid: string;
   damage: number;
   eventId: string;
+  isCrit?: boolean;
 }):
   | {
     ok: true;
@@ -86,14 +159,17 @@ export function applyPlayerStrike(opts: {
   const before = Math.floor(Number(target.player.health) || 0);
   target.player.health = Math.max(0, before - opts.damage);
 
+  const isCrit = opts.isCrit === true;
   const event = {
     id: opts.eventId,
     actorName: String(me.name || "Hero"),
     targetName: String(target.player.name || "Enemy"),
     actionType: "Attack",
     value: opts.damage,
-    detailText: `${String(me.name || "Hero")} scores a hit! (${opts.damage} DMG)`,
-    isCritical: false,
+    detailText: isCrit
+      ? `${String(me.name || "Hero")} lands a CRITICAL hit! (${opts.damage} DMG)`
+      : `${String(me.name || "Hero")} scores a hit! (${opts.damage} DMG)`,
+    isCritical: isCrit,
   };
   return { ok: true, localTeam: local, opponentTeam: opp, event };
 }

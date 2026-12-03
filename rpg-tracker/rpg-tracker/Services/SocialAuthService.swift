@@ -13,11 +13,16 @@ final class SocialAuthService {
 
     private var currentNonce: String?
     private var lastNonceGeneratedAt: Date?
+    private var appleRequestLeaseID: UUID?
     private var isAuthorizationInFlight: Bool = false
+
+    nonisolated static func shouldReuseRecentNonce(existingNonce: String?, elapsed: TimeInterval) -> Bool {
+        existingNonce != nil && elapsed >= 0 && elapsed < 2.0
+    }
 
     /// Returns true when the user intentionally dismissed the Apple or Google sign-in sheet.
     /// Approved sibling pattern (FoodTracker / WorkoutTracker): never display raw `error 1001`.
-    static func isCancellationError(_ error: Error) -> Bool {
+    nonisolated static func isCancellationError(_ error: Error) -> Bool {
         if let asError = error as? ASAuthorizationError, asError.code == .canceled {
             return true
         }
@@ -26,7 +31,7 @@ final class SocialAuthService {
            nsError.code == ASAuthorizationError.canceled.rawValue {
             return true
         }
-        if nsError.domain == "com.google.GIDSignIn", nsError.code == -5 {
+        if nsError.domain == kGIDSignInErrorDomain, nsError.code == GIDSignInError.canceled.rawValue {
             return true
         }
         return false
@@ -36,10 +41,10 @@ final class SocialAuthService {
     func signInWithApple(forceExistingSignIn: Bool = false) async throws {
         guard !isAuthorizationInFlight else { return }
         isAuthorizationInFlight = true
-        AuthManager.shared.isInteractiveSignInInFlight = true
+        let leaseID = AuthManager.shared.beginInteractiveSignInLease()
         defer {
             isAuthorizationInFlight = false
-            AuthManager.shared.isInteractiveSignInInFlight = false
+            AuthManager.shared.endInteractiveSignInLease(leaseID)
             currentNonce = nil
             lastNonceGeneratedAt = nil
         }
@@ -55,10 +60,18 @@ final class SocialAuthService {
     /// Configures an official `SignInWithAppleButton` request with a fresh SHA-256 nonce.
     /// Reuses a <2s nonce if SwiftUI invokes `onRequest` twice back-to-back (FoodTracker pattern).
     func configureAppleButtonRequest(_ request: ASAuthorizationAppleIDRequest) {
+        guard !isAuthorizationInFlight else { return }
+        let elapsed = lastNonceGeneratedAt.map { Date().timeIntervalSince($0) } ?? .infinity
+        let reuseNonce = Self.shouldReuseRecentNonce(existingNonce: currentNonce, elapsed: elapsed)
+        if !reuseNonce, let staleLease = appleRequestLeaseID {
+            appleRequestLeaseID = nil
+            AuthManager.shared.endInteractiveSignInLease(staleLease)
+        }
+        if appleRequestLeaseID == nil {
+            appleRequestLeaseID = AuthManager.shared.beginInteractiveSignInLease()
+        }
         let nonce: String
-        if let existing = currentNonce,
-           let generatedAt = lastNonceGeneratedAt,
-           Date().timeIntervalSince(generatedAt) < 2.0 {
+        if reuseNonce, let existing = currentNonce {
             nonce = existing
         } else {
             nonce = Self.randomNonce()
@@ -71,14 +84,25 @@ final class SocialAuthService {
 
     /// Handles completion from an official `SignInWithAppleButton`.
     func handleAppleButtonCompletion(_ result: Result<ASAuthorization, Error>, forceExistingSignIn: Bool = false) async throws {
-        defer { currentNonce = nil; lastNonceGeneratedAt = nil }
+        guard !isAuthorizationInFlight else { return }
+        isAuthorizationInFlight = true
+        let leaseID = appleRequestLeaseID
+        defer {
+            isAuthorizationInFlight = false
+            currentNonce = nil
+            lastNonceGeneratedAt = nil
+            appleRequestLeaseID = nil
+            if let leaseID {
+                AuthManager.shared.endInteractiveSignInLease(leaseID)
+            }
+        }
         switch result {
         case .failure(let error):
             throw error
         case .success(let auth):
             guard let credential = auth.credential as? ASAuthorizationAppleIDCredential,
                   let nonce = currentNonce else {
-                throw AuthError.invalidAppleCredential
+                throw SocialAuthError.invalidAppleCredential
             }
             try await finishAppleCredential(credential, nonce: nonce, forceExistingSignIn: forceExistingSignIn)
         }
@@ -91,7 +115,7 @@ final class SocialAuthService {
     ) async throws {
         guard let tokenData = credential.identityToken,
               let idToken = String(data: tokenData, encoding: .utf8) else {
-            throw AuthError.invalidAppleCredential
+            throw SocialAuthError.invalidAppleCredential
         }
 
         let firebaseCredential = OAuthProvider.appleCredential(
@@ -106,24 +130,24 @@ final class SocialAuthService {
     func signInWithGoogle(forceExistingSignIn: Bool = false) async throws {
         guard !isAuthorizationInFlight else { return }
         isAuthorizationInFlight = true
-        AuthManager.shared.isInteractiveSignInInFlight = true
+        let leaseID = AuthManager.shared.beginInteractiveSignInLease()
         defer {
             isAuthorizationInFlight = false
-            AuthManager.shared.isInteractiveSignInInFlight = false
+            AuthManager.shared.endInteractiveSignInLease(leaseID)
         }
 
         guard let clientID = FirebaseApp.app()?.options.clientID else {
-            throw AuthError.missingGoogleClientID
+            throw SocialAuthError.missingGoogleClientID
         }
  
         GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID)
         guard let presenter = Self.topViewController() else {
-          throw AuthError.noPresentingController
+          throw SocialAuthError.noPresentingController
         }
         
         let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: presenter)
         guard let idToken = result.user.idToken?.tokenString else {
-           throw AuthError.invalidGoogleCredential
+           throw SocialAuthError.invalidGoogleCredential
         }
 
         let credential = GoogleAuthProvider.credential(
@@ -139,8 +163,8 @@ final class SocialAuthService {
         providerName: String,
         forceExistingSignIn: Bool
     ) async throws {
-        AuthManager.shared.isInteractiveSignInInFlight = true
-        defer { AuthManager.shared.isInteractiveSignInInFlight = false }
+        let leaseID = AuthManager.shared.beginInteractiveSignInLease()
+        defer { AuthManager.shared.endInteractiveSignInLease(leaseID) }
 
         if forceExistingSignIn {
             // Reset current local/listener state BEFORE switching directly from UID_A -> UID_B
@@ -161,7 +185,7 @@ final class SocialAuthService {
                 } else {
                     FirebaseService.shared.isLoadingCharacter = false
                 }
-                throw error
+                throw Self.mapAuthError(error)
             }
         }
 
@@ -180,17 +204,33 @@ final class SocialAuthService {
                     AuthManager.shared.refreshCurrentUserState()
                 } else if code == .credentialAlreadyInUse || code == .emailAlreadyInUse {
                     // Never silently discard guest progress or sign out a linked user — ask explicit confirmation first.
-                    throw AuthError.accountAlreadyExists(provider: providerName, wasAnonymous: user.isAnonymous)
+                    throw SocialAuthError.accountAlreadyExists(provider: providerName, wasAnonymous: user.isAnonymous)
                 } else {
-                    throw error
+                    throw Self.mapAuthError(error)
                 }
             }
         } else {
-            let authResult = try await Auth.auth().signIn(with: credential)
-            _ = try? await authResult.user.getIDTokenResult(forcingRefresh: true)
-            AuthManager.shared.refreshCurrentUserState()
-            TrackingManager.shared.track(.accountLinked(provider: providerName.lowercased()))
+            do {
+                let authResult = try await Auth.auth().signIn(with: credential)
+                _ = try? await authResult.user.getIDTokenResult(forcingRefresh: true)
+                AuthManager.shared.refreshCurrentUserState()
+                TrackingManager.shared.track(.accountLinked(provider: providerName.lowercased()))
+            } catch {
+                throw Self.mapAuthError(error)
+            }
         }
+    }
+
+    nonisolated static func mapAuthError(_ error: Error) -> Error {
+        let nsError = error as NSError
+        guard nsError.domain == AuthErrorDomain,
+              let code = AuthErrorCode(rawValue: nsError.code) else {
+            return error
+        }
+        if code == .accountExistsWithDifferentCredential {
+            return SocialAuthError.accountExistsWithOtherProvider
+        }
+        return error
     }
 
     // MARK: - Helpers
@@ -237,7 +277,7 @@ final class SocialAuthService {
     /// `authDeleteSafe == true` so sibling ecosystem apps keep a valid Apple login.
     func reauthenticateForDeletion() async throws -> String? {
         guard let user = Auth.auth().currentUser else {
-            throw AuthError.notSignedIn
+            throw SocialAuthError.notSignedIn
         }
 
         // Anonymous users never linked a provider: no recent-login requirement,
@@ -252,7 +292,7 @@ final class SocialAuthService {
             try await reauthenticateWithGoogle(user: user)
             return nil
         }
-        return nil
+        throw SocialAuthError.unsupportedProviderReauth
     }
 
     /// Retries Apple token revocation twice while `currentUser` is still active (FoodTracker pattern).
@@ -281,10 +321,28 @@ final class SocialAuthService {
         try await Auth.auth().revokeToken(withAuthorizationCode: authCode)
     }
 
-    private func reauthenticateWithApple(user: User) async throws -> String? {
+    nonisolated static func extractAppleAuthorizationCode(from codeData: Data?) throws -> String {
+        guard let codeData,
+              let authCode = String(data: codeData, encoding: .utf8),
+              !authCode.isEmpty else {
+            throw SocialAuthError.missingAppleAuthorizationCode
+        }
+        return authCode
+    }
+
+    private func reauthenticateWithApple(user: User) async throws -> String {
+        guard !isAuthorizationInFlight else {
+            throw SocialAuthError.invalidAppleCredential
+        }
+        isAuthorizationInFlight = true
+        let leaseID = AuthManager.shared.beginInteractiveSignInLease()
         let nonce = Self.randomNonce()
         currentNonce = nonce
-        defer { currentNonce = nil }
+        defer {
+            isAuthorizationInFlight = false
+            AuthManager.shared.endInteractiveSignInLease(leaseID)
+            currentNonce = nil
+        }
 
         let appleIDCredential = try await performAppleAuthorization(nonce: nonce)
 
@@ -292,7 +350,7 @@ final class SocialAuthService {
             let tokenData = appleIDCredential.identityToken,
             let idToken = String(data: tokenData, encoding: .utf8)
         else {
-            throw AuthError.invalidAppleCredential
+            throw SocialAuthError.invalidAppleCredential
         }
 
         let firebaseCredential = OAuthProvider.appleCredential(
@@ -305,26 +363,32 @@ final class SocialAuthService {
         try await user.reauthenticate(with: firebaseCredential)
 
         // 2) Return authCode so caller revokes only if shared Auth account will be deleted.
-        if let codeData = appleIDCredential.authorizationCode,
-           let authCode = String(data: codeData, encoding: .utf8) {
-            return authCode
-        }
-        return nil
+        return try Self.extractAppleAuthorizationCode(from: appleIDCredential.authorizationCode)
     }
 
     private func reauthenticateWithGoogle(user: User) async throws {
+        guard !isAuthorizationInFlight else {
+            throw SocialAuthError.invalidGoogleCredential
+        }
+        isAuthorizationInFlight = true
+        let leaseID = AuthManager.shared.beginInteractiveSignInLease()
+        defer {
+            isAuthorizationInFlight = false
+            AuthManager.shared.endInteractiveSignInLease(leaseID)
+        }
+
         guard let clientID = FirebaseApp.app()?.options.clientID else {
-            throw AuthError.missingGoogleClientID
+            throw SocialAuthError.missingGoogleClientID
         }
         GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID)
 
         guard let presenter = Self.topViewController() else {
-            throw AuthError.noPresentingController
+            throw SocialAuthError.noPresentingController
         }
 
-        let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: presenter)
+        let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: presenter, hint: user.email)
         guard let idToken = result.user.idToken?.tokenString else {
-            throw AuthError.invalidGoogleCredential
+            throw SocialAuthError.invalidGoogleCredential
         }
         let credential = GoogleAuthProvider.credential(
             withIDToken: idToken,
@@ -351,17 +415,35 @@ final class SocialAuthService {
     }
 }
 
+typealias SocialAuthError = AuthError
+
 enum AuthError: LocalizedError {
     case invalidAppleCredential
+    case missingAppleAuthorizationCode
     case invalidGoogleCredential
     case missingGoogleClientID
     case noPresentingController
     case notSignedIn
     case accountAlreadyExists(provider: String, wasAnonymous: Bool)
+    case accountExistsWithOtherProvider
+    case unsupportedProviderReauth
+
+    private static func localizedError(en: String, ru: String) -> String {
+        let fromBundle = AppLanguageManager.localizedString(en)
+        if fromBundle != en { return fromBundle }
+        let saved = UserDefaults.standard.string(forKey: "fitrpg_app_language_option")
+        let option = AppLanguageOption(rawValue: saved ?? "") ?? .system
+        return option.languageCode == "ru" ? ru : en
+    }
 
     var errorDescription: String? {
         switch self {
         case .invalidAppleCredential:  return AppLanguageManager.localizedString("Unable to retrieve Apple ID information.")
+        case .missingAppleAuthorizationCode:
+            return Self.localizedError(
+                en: "Missing Apple authorization code. Please try signing in with Apple again before deleting your account.",
+                ru: "Не получен код авторизации Apple. Попробуйте снова войти через Apple перед удалением аккаунта."
+            )
         case .invalidGoogleCredential: return AppLanguageManager.localizedString("Failed to obtain Google token.")
         case .missingGoogleClientID:   return AppLanguageManager.localizedString("Google sign-in is not configured.")
         case .noPresentingController:  return AppLanguageManager.localizedString("Failed to open login window.")
@@ -376,6 +458,16 @@ enum AuthError: LocalizedError {
             return String(
                 format: AppLanguageManager.localizedString("This %@ account is already linked to another profile."),
                 provider
+            )
+        case .accountExistsWithOtherProvider:
+            return Self.localizedError(
+                en: "An account already exists with this email using a different sign-in method. Please sign in with your original provider.",
+                ru: "Аккаунт с этим email уже существует с другим способом входа. Войдите через исходный провайдер."
+            )
+        case .unsupportedProviderReauth:
+            return Self.localizedError(
+                en: "For security, please sign out and sign in again with Apple or Google before deleting your account.",
+                ru: "В целях безопасности выйдите и снова войдите через Apple или Google перед удалением аккаунта."
             )
         }
     }

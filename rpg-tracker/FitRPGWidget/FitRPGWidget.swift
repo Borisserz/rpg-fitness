@@ -118,7 +118,7 @@ struct CharacterProgressWidgetEntryView: View {
     private var localizedClassName: String {
         guard isRussian else { return entry.className }
         switch entry.className.lowercased() {
-        case "swordsman": return "ВОИН"
+        case "swordsman": return "МЕЧНИК"
         case "archer": return "ЛУЧНИК"
         case "mage": return "МАГ"
         case "healer": return "ЦЕЛИТЕЛЬ"
@@ -264,13 +264,24 @@ struct FitRPGLiveActivity: Widget {
                 DynamicIslandExpandedRegion(.trailing) {
                     VStack(alignment: .trailing) {
                         if let bossName = context.attributes.bossName {
-                            Text(bossName.uppercased())
-                                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                .foregroundStyle(.red)
-                            Spacer()
-                            Text("\(context.state.bossCurrentHP) HP")
-                                .font(.system(size: 14, weight: .bold, design: .monospaced))
-                                .foregroundStyle(.white)
+                            if bossName.hasPrefix("PvP · ") {
+                                Text(isRussian ? "PvP АРЕНА" : "PVP ARENA")
+                                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(.orange)
+                                Spacer()
+                                Text(String(bossName.dropFirst(6)))
+                                    .font(.system(size: 13, weight: .bold, design: .rounded))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(1)
+                            } else {
+                                Text(bossName.uppercased())
+                                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(.red)
+                                Spacer()
+                                Text("\(context.state.bossCurrentHP) HP")
+                                    .font(.system(size: 14, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(.white)
+                            }
                         } else {
                             Text(isRussian ? "ТРЕНИРОВКА" : "TRAINING")
                                 .font(.system(size: 10, weight: .bold, design: .monospaced))
@@ -373,15 +384,28 @@ struct LiveActivityLockScreenView: View {
 
                 VStack(alignment: .trailing, spacing: 4) {
                     if let bossName = context.attributes.bossName {
-                        Text(bossName.uppercased())
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .foregroundStyle(.red)
-                        Text("\(context.state.bossCurrentHP) / \(context.state.bossMaxHP)")
-                            .font(.system(size: 18, weight: .black, design: .monospaced))
-                            .foregroundStyle(.white)
-                        Text(isRussian ? "ЗДОРОВЬЕ БОССА" : "BOSS HEALTH")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(.gray)
+                        if bossName.hasPrefix("PvP · ") {
+                            Text(isRussian ? "PvP АРЕНА" : "PVP ARENA")
+                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                .foregroundStyle(.orange)
+                            Text(String(bossName.dropFirst(6)))
+                                .font(.system(size: 16, weight: .black, design: .rounded))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            Text(isRussian ? "РАНКОВЫЙ БОЙ" : "RANKED MATCH")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(.gray)
+                        } else {
+                            Text(bossName.uppercased())
+                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                .foregroundStyle(.red)
+                            Text("\(context.state.bossCurrentHP) / \(context.state.bossMaxHP)")
+                                .font(.system(size: 18, weight: .black, design: .monospaced))
+                                .foregroundStyle(.white)
+                            Text(isRussian ? "ЗДОРОВЬЕ БОССА" : "BOSS HEALTH")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(.gray)
+                        }
                     } else {
                         Text(isRussian ? "ТРЕНИРОВКА ИДЁТ" : "TRAINING ACTIVE")
                             .font(.system(size: 10, weight: .bold, design: .monospaced))

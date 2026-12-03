@@ -138,6 +138,7 @@ struct BiomeBurstLayer: View {
     var density: CGFloat = 1.0
     var accentColor: Color? = nil
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var waves: [MossBurstWave] = []
     @State private var isAnimating: Bool = false
 
@@ -147,7 +148,7 @@ struct BiomeBurstLayer: View {
 
     var body: some View {
         Group {
-            if isAnimating && !waves.isEmpty {
+            if !reduceMotion && isAnimating && !waves.isEmpty {
                 TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: false)) { timeline in
                     let now = timeline.date.timeIntervalSinceReferenceDate
                     Canvas { ctx, size in
@@ -168,7 +169,7 @@ struct BiomeBurstLayer: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .onChange(of: trigger, initial: true) { _, newVal in
-            guard newVal > 0 else { return }
+            guard !reduceMotion, newVal > 0 else { return }
             let now = Date().timeIntervalSinceReferenceDate
             let cutoff = now - particleLifetime
             waves.removeAll { $0.startTime < cutoff }
@@ -177,6 +178,12 @@ struct BiomeBurstLayer: View {
                 waves.removeFirst(waves.count - 4)
             }
             isAnimating = true
+        }
+        .onChange(of: reduceMotion) { _, reduced in
+            if reduced {
+                waves.removeAll()
+                isAnimating = false
+            }
         }
     }
 
@@ -721,10 +728,14 @@ struct RPGTacticalReticleOverlay: View {
                     entryScale = 1.0
                     entryOpacity = 1.0
                 }
-                withAnimation(.linear(duration: 14.0).repeatForever(autoreverses: false)) {
-                    scanRotation = 360.0
-                }
             }
+            syncScanRotation()
+        }
+        .onChange(of: isPersonDetected) { _, _ in
+            syncScanRotation()
+        }
+        .onChange(of: reduceMotion) { _, _ in
+            syncScanRotation()
         }
         .animation(reduceMotion ? nil : Theme.Motion.snappy, value: isPersonDetected)
         .animation(reduceMotion ? nil : Theme.Motion.snappy, value: isCorrectForm)
@@ -749,6 +760,20 @@ struct RPGTacticalReticleOverlay: View {
             withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.36)) {
                 shockScale = 1.32
                 shockOpacity = 0.0
+            }
+        }
+    }
+
+    private func syncScanRotation() {
+        if isPersonDetected || reduceMotion {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                scanRotation = 0.0
+            }
+        } else {
+            withAnimation(.linear(duration: 14.0).repeatForever(autoreverses: false)) {
+                scanRotation = 360.0
             }
         }
     }
@@ -1055,6 +1080,32 @@ struct RPGTacticalCameraSurface: View {
                 .padding(20)
                 .tavernCard(cornerRadius: 18, padding: 0, accentColor: Theme.warning, showMoss: false)
                 .padding(.horizontal, 24)
+            } else if let errorMsg = cameraManager.cameraError {
+                Color(hex: "0B0C10")
+
+                VStack(spacing: 12) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 30, weight: .bold))
+                        .foregroundStyle(Theme.danger)
+                    Text("Camera Unavailable")
+                        .font(.system(.headline, design: .rounded).weight(.bold))
+                        .foregroundStyle(Theme.textPrimary)
+                    Text(LocalizedStringKey(errorMsg))
+                        .font(.system(.caption, design: .rounded))
+                        .foregroundStyle(Theme.textSecondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 28)
+
+                    Button("RETRY CAMERA") {
+                        HapticManager.selection()
+                        cameraManager.startOrConfigureSession()
+                    }
+                    .buttonStyle(KingdomGoldButtonStyle(verticalPadding: 11))
+                    .frame(maxWidth: 210)
+                }
+                .padding(20)
+                .tavernCard(cornerRadius: 18, padding: 0, accentColor: Theme.danger, showMoss: false)
+                .padding(.horizontal, 24)
             } else {
                 CameraPreview(session: cameraManager.session) { layer in
                     cameraManager.attachPreviewLayer(layer)
@@ -1095,7 +1146,7 @@ struct RPGTacticalCameraSurface: View {
                 }
             }
 
-            if showSwitchCameraButton && !cameraManager.isSimulator && cameraManager.isAuthorized {
+            if showSwitchCameraButton && !cameraManager.isSimulator && cameraManager.isAuthorized && cameraManager.cameraError == nil {
                 VStack {
                     Spacer()
                     HStack {

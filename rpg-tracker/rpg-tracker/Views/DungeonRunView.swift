@@ -25,6 +25,7 @@ struct DungeonRunView: View {
             bossMaxHP: nil,
             damagePerRep: nil,
             isDungeonMode: true,
+            disableAutoLiveActivityUpdate: true,
             onComplete: nil
         ))
     }
@@ -248,7 +249,8 @@ private struct DungeonIntroView: View {
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 14) {
                                     ForEach([1, 2, 3], id: \.self) { wave in
-                                        let boss = DungeonBoss.wave(wave, charLevel: FirebaseService.shared.currentCharacter?.level ?? 1)
+                                        let char = FirebaseService.shared.currentCharacter
+                                        let boss = DungeonBoss.wave(wave, charLevel: char?.level ?? 1, combatPower: char?.combatPower ?? 100)
                                         ZStack(alignment: .bottom) {
                                             RoundedRectangle(cornerRadius: 16, style: .continuous)
                                                 .fill(
@@ -316,18 +318,34 @@ private struct DungeonIntroView: View {
                         ExerciseCameraSetupGuideCard(characterClass: characterClass)
                             .padding(.horizontal, 20)
 
+                        if let startError = vm.startError {
+                            Text(LocalizedStringKey(startError))
+                                .font(.system(.caption, design: .rounded).weight(.semibold))
+                                .foregroundStyle(Theme.danger)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 20)
+                        }
+
                         Button(action: {
                             HapticManager.medium()
-                            withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
-                                vm.startDungeon()
+                            vm.startDungeonSession { ok, _ in
+                                if !ok {
+                                    HapticManager.warning()
+                                }
                             }
                         }) {
                             HStack(spacing: 10) {
-                                Image(systemName: "flame.fill")
-                                Text("BEGIN DUNGEON RUN")
-                                    .tracking(0.8)
+                                if vm.isStartingSession {
+                                    ProgressView()
+                                        .tint(.white)
+                                } else {
+                                    Image(systemName: "flame.fill")
+                                    Text("BEGIN DUNGEON RUN · 10 EN")
+                                        .tracking(0.8)
+                                }
                             }
                         }
+                        .disabled(vm.isStartingSession)
                         .buttonStyle(TavernMossButtonStyle(colors: [Color(hex: "9B1C1C"), Color(hex: "450A0A")], accent: Theme.kingdomGold))
                         .padding(.horizontal, 20)
                         .padding(.bottom, 32)
@@ -736,7 +754,8 @@ private struct DungeonWaveClearView: View {
     @State private var appear = false
 
     var nextBoss: DungeonBoss {
-        DungeonBoss.wave(wave + 1, charLevel: FirebaseService.shared.currentCharacter?.level ?? 1)
+        let char = FirebaseService.shared.currentCharacter
+        return DungeonBoss.wave(wave + 1, charLevel: char?.level ?? 1, combatPower: char?.combatPower ?? 100)
     }
 
     var body: some View {

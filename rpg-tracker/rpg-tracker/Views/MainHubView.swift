@@ -219,9 +219,16 @@ struct MainHubView: View {
                             }
                             .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger, biome: .tavernMoss))
 
-                            Button("Accept Duel!") {
+                            Button {
                                 MultiplayerService.shared.acceptDuel(duelTicket)
                                 currentTab = 2
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Text("Accept Duel!")
+                                    Text("· 10 ⚡")
+                                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                                        .foregroundStyle(Theme.kingdomGoldBright)
+                                }
                             }
                             .buttonStyle(TavernMossButtonStyle(colors: [Theme.mossBright, Theme.mossDark], accent: Theme.kingdomGold))
                         }
@@ -396,7 +403,7 @@ struct MainHubView: View {
                     currentTab = 2
                 case "friends":
                     presentSheet(.friends)
-                case "clanwar":
+                case "clan", "clanwar":
                     queuedSheet = nil
                     activeSheet = nil
                     currentTab = 3
@@ -1319,7 +1326,7 @@ struct DailyQuestsSection: View {
                 ForEach(Array(quests.enumerated()), id: \.element.id) { idx, quest in
                     let progress = questStore.progress(for: quest)
                     let value = questStore.currentValue(for: quest)
-                    let claimed = questStore.isClaimed(quest.id)
+                    let claimed = questStore.isClaimed(quest.id, character: character)
                     DailyQuestCard(
                         quest: quest,
                         currentValue: value,
@@ -1340,7 +1347,7 @@ struct DailyQuestsSection: View {
                     quests: quests,
                     canClaim: questStore.canClaimAllQuestsBonusChest(quests: quests),
                     isClaimed: questStore.isAllQuestsBonusClaimed(),
-                    claimedCount: quests.filter { questStore.isClaimed($0.id) }.count,
+                    claimedCount: quests.filter { questStore.isClaimed($0.id, character: character) }.count,
                     totalCount: quests.count
                 ) {
                     HapticManager.success()
@@ -1352,6 +1359,9 @@ struct DailyQuestsSection: View {
                 .uberScrollDepth()
             }
             .padding(.horizontal)
+        }
+        .onAppear {
+            questStore.rolloverIfNeeded()
         }
     }
 }

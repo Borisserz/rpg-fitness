@@ -12,6 +12,7 @@ struct ClanWarResult {
     var lootRewarded: EquipmentItem?
 }
 
+@MainActor
 class ClanVM: ObservableObject {
     @Published var userClan: Clan? {
         didSet {
@@ -129,31 +130,24 @@ class ClanVM: ObservableObject {
     func startWar() {
         guard !isWarActionInFlight else { return }
         isWarActionInFlight = true
-        firebaseService.startClanWar()
-        // Clear in-flight when listener updates or after a short grace (CF may no-op locally).
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 2_500_000_000)
-            self.isWarActionInFlight = false
+        firebaseService.startClanWar { [weak self] _ in
+            self?.isWarActionInFlight = false
         }
     }
     
     func cancelWarSearch() {
         guard !isWarActionInFlight else { return }
         isWarActionInFlight = true
-        firebaseService.cancelClanWarSearch()
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-            self.isWarActionInFlight = false
+        firebaseService.cancelClanWarSearch { [weak self] _ in
+            self?.isWarActionInFlight = false
         }
     }
 
     func claimBotOpponentNow() {
         guard !isWarActionInFlight else { return }
         isWarActionInFlight = true
-        firebaseService.claimClanWarBotOpponent()
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 2_500_000_000)
-            self.isWarActionInFlight = false
+        firebaseService.claimClanWarBotOpponent { [weak self] _ in
+            self?.isWarActionInFlight = false
         }
     }
 
@@ -161,10 +155,8 @@ class ClanVM: ObservableObject {
         guard userClan?.activeWar?.phase == .preparation else { return }
         guard !isWarActionInFlight else { return }
         isWarActionInFlight = true
-        firebaseService.startClanWar(acceptBot: true)
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 2_500_000_000)
-            self.isWarActionInFlight = false
+        firebaseService.startClanWar(acceptBot: true) { [weak self] _ in
+            self?.isWarActionInFlight = false
         }
     }
 

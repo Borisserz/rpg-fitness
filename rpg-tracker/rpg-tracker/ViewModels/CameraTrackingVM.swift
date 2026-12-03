@@ -42,8 +42,12 @@ class CameraTrackingVM: ObservableObject {
     
     private var bossName: String?
     private var bossImage: String?
+    private var pvpOpponentName: String?
+    private var disableAutoLiveActivityUpdate: Bool = false
     private var endDate: Date = Date()
     nonisolated(unsafe) private var ownedLiveActivityId: String?
+    nonisolated(unsafe) private var shakeResetTask: Task<Void, Never>?
+    nonisolated(unsafe) private var badgeClearTask: Task<Void, Never>?
 
     private static let freeTrainingRepsKey = "freeTrainingRepsCount"
     private static let freeTrainingDateKey = "freeTrainingDateUtc"
@@ -60,12 +64,14 @@ class CameraTrackingVM: ObservableObject {
         return defaults.integer(forKey: freeTrainingRepsKey)
     }
     
-    init(selectedClass: CharacterClass, targetReps: Int? = nil, bossMaxHP: Int? = nil, damagePerRep: Int? = nil, bossName: String? = nil, bossImage: String? = nil, isDungeonMode: Bool = false, onComplete: ((Int) -> Void)? = nil) {
+    init(selectedClass: CharacterClass, targetReps: Int? = nil, bossMaxHP: Int? = nil, damagePerRep: Int? = nil, bossName: String? = nil, bossImage: String? = nil, isDungeonMode: Bool = false, pvpOpponentName: String? = nil, disableAutoLiveActivityUpdate: Bool = false, onComplete: ((Int) -> Void)? = nil) {
         self.selectedClass = selectedClass
         self.onComplete = onComplete
         self.isDungeonMode = isDungeonMode
         self.bossName = bossName
         self.bossImage = bossImage
+        self.pvpOpponentName = pvpOpponentName
+        self.disableAutoLiveActivityUpdate = disableAutoLiveActivityUpdate
         
         let maxHP = bossMaxHP ?? 0
         let dmg = damagePerRep ?? 0
@@ -87,9 +93,7 @@ class CameraTrackingVM: ObservableObject {
         engine.setExercise(selectedClass)
         
         setupBindings()
-        if maxHP > 0 || BattleEngine.shared.activeBattle != nil || MultiplayerService.shared.activeBattle != nil {
-            startLiveActivity()
-        }
+        startLiveActivity()
     }
     
     private func setupBindings() {
@@ -150,8 +154,10 @@ class CameraTrackingVM: ObservableObject {
                 // Trigger shake on combo hits
                 if comboCount % 2 == 0 {
                     hpBarShake = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-                        guard let self = self else { return }
+                    shakeResetTask?.cancel()
+                    shakeResetTask = Task { @MainActor [weak self] in
+                        try? await Task.sleep(for: .milliseconds(400))
+                        guard let self, !Task.isCancelled else { return }
                         // Keep shaking only if boss is low HP (guard bossMaxHP > 0 against NaN)
                         if self.bossMaxHP == 0 || Double(self.bossCurrentHP) / Double(self.bossMaxHP) > 0.25 {
                             self.hpBarShake = false
@@ -163,9 +169,12 @@ class CameraTrackingVM: ObservableObject {
                 
                 // Auto-clear floating badge
                 let currentCombo = multiplier
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
-                    if self?.activeCombo == currentCombo {
-                        self?.floatingComboBadge = nil
+                badgeClearTask?.cancel()
+                badgeClearTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(1200))
+                    guard let self, !Task.isCancelled else { return }
+                    if self.activeCombo == currentCombo {
+                        self.floatingComboBadge = nil
                     }
                 }
             } else {
@@ -219,7 +228,9 @@ class CameraTrackingVM: ObservableObject {
             }
         }
         
-        updateLiveActivity()
+        if !disableAutoLiveActivityUpdate {
+            updateLiveActivity()
+        }
     }
 
     func stopCompletion() {
@@ -272,7 +283,17 @@ class CameraTrackingVM: ObservableObject {
     }
 
     private func startLiveActivity() {
-        let bName = bossName ?? BattleEngine.shared.activeBoss?.name
+        let pvpLabel: String? = {
+            if let opp = pvpOpponentName, !opp.isEmpty {
+                return "PvP · \(opp)"
+            }
+            if let activePvP = MultiplayerService.shared.activeBattle {
+                let opp = activePvP.opponentTeam.first?.name ?? "Rival"
+                return "PvP · \(opp)"
+            }
+            return nil
+        }()
+        let bName = bossName ?? pvpLabel ?? BattleEngine.shared.activeBoss?.name
         let bImg = bossImage ?? BattleEngine.shared.activeBoss?.avatarName
         let exercise = selectedClass.primaryExercise
         
@@ -298,6 +319,8 @@ class CameraTrackingVM: ObservableObject {
     
     nonisolated deinit {
         completionTask?.cancel()
+        shakeResetTask?.cancel()
+        badgeClearTask?.cancel()
         let activityId = ownedLiveActivityId
         guard activityId != nil else { return }
         Task { @MainActor in

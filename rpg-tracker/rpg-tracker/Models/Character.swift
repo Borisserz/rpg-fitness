@@ -159,6 +159,10 @@ struct Character: Codable, Identifiable {
     var unwrappedFriends: [String] { friends ?? [] }
     var unwrappedFriendRequests: [String] { friendRequests ?? [] }
     var unwrappedConstellations: [String] { unlockedConstellationIds ?? [] }
+    /// Aggregated passive bonuses from the active class's unlocked Constellation stars (matches server catalog).
+    var constellationBonuses: ConstellationPerkBonuses {
+        ConstellationCatalog.computeBonuses(for: selectedClass, unlockedIds: unwrappedConstellations)
+    }
     var unwrappedStreak: Int { currentStreak ?? 0 }
     var unwrappedBestStreak: Int { max(bestStreak ?? 0, unwrappedStreak) }
     var unwrappedClaimedClanCycles: Int { claimedClanBossCycles ?? 0 }

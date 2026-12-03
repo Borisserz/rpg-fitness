@@ -1,3 +1,6 @@
+import { computeConstellationBonuses } from "./constellationCatalog";
+import { computeEffectiveCombatPower } from "./economyHelpers";
+
 /**
  * Pure helpers for PvP battle participation / outcome (unit-testable).
  */
@@ -116,6 +119,9 @@ export function stripUserForPublic(
   for (const key of PUBLIC_PLAYER_FIELDS) {
     if (key in data) out[key] = data[key];
   }
+  if (typeof out.avatarName === "string") {
+    out.avatarName = out.avatarName.slice(0, 64);
+  }
   if (canonicalId) {
     out.id = canonicalId;
   } else if (data.id) {
@@ -173,10 +179,84 @@ export function isBattleWiped(
   return local.length > 0 && opp.length > 0 && (!teamAlive(local) || !teamAlive(opp));
 }
 
-export function computeServerBotHealth(hostLevel: unknown): number {
+export function resolveActiveClassLevel(userData: Record<string, any> | undefined | null): number {
+  const rawClass = typeof userData?.selectedClass === "string" ? userData.selectedClass : "";
+  const progLevel = rawClass ? Number(userData?.progressions?.[rawClass]?.level) : NaN;
+  const rawLevel = Number.isFinite(progLevel) && progLevel >= 1
+    ? progLevel
+    : Number(userData?.currentLevel);
+  return Number.isFinite(rawLevel) && rawLevel >= 1 ? Math.min(999, Math.floor(rawLevel)) : 1;
+}
+
+export function computePvpMaxHealth(level: unknown, combatPower: unknown, bonusMaxHP: unknown = 0): number {
+  const lv = Number.isFinite(Number(level)) && Number(level) >= 1 ? Math.min(999, Math.floor(Number(level))) : 1;
+  const cp = Number.isFinite(Number(combatPower)) && Number(combatPower) > 0 ? Math.floor(Number(combatPower)) : 100;
+  const bonus = Number.isFinite(Number(bonusMaxHP)) && Number(bonusMaxHP) > 0 ? Math.min(150, Math.floor(Number(bonusMaxHP))) : 0;
+  return Math.round(140 + lv * 15 + Math.floor(cp * 0.25) + bonus);
+}
+
+export function computeServerBotHealth(hostLevel: unknown, hostCombatPower?: unknown): number {
   const raw = Number(hostLevel);
   const lv = Number.isFinite(raw) && raw >= 1 ? Math.floor(raw) : 1;
+  const cp = Number(hostCombatPower);
+  if (Number.isFinite(cp) && cp > 0) {
+    return Math.min(3000, Math.max(180, computePvpMaxHealth(lv, cp, 0)));
+  }
   return Math.min(500, Math.max(110, 100 + lv * 10));
+}
+
+export const EARLY_SURRENDER_MIN_ELAPSED_MS = 15_000;
+export const EARLY_SURRENDER_MIN_STRIKES = 3;
+
+/**
+ * Anti-win-trade guard: detects instant/early surrenders (< 15s AND < 3 total strikes)
+ * so players cannot farm free XP/Gold/Trophies via 1-second surrenders.
+ */
+export function isEarlyWinTradeSurrender(
+  battle: {
+    surrenderedBy?: string | null;
+    createdAtMs?: number | null;
+    strikeCounts?: Record<string, unknown> | null;
+    localTeam?: BattleTeamPlayer[];
+    opponentTeam?: BattleTeamPlayer[];
+  },
+  nowMs: number = Date.now()
+): boolean {
+  if (typeof battle.surrenderedBy !== "string" || battle.surrenderedBy.length === 0) {
+    return false;
+  }
+  if (battle.createdAtMs == null || !Number.isFinite(battle.createdAtMs)) {
+    return false;
+  }
+  const elapsed = nowMs - battle.createdAtMs;
+  if (elapsed >= EARLY_SURRENDER_MIN_ELAPSED_MS) {
+    return false;
+  }
+  let strikeCountSum = 0;
+  if (battle.strikeCounts && typeof battle.strikeCounts === "object") {
+    for (const val of Object.values(battle.strikeCounts)) {
+      const n = Math.floor(Number(val) || 0);
+      if (n > 0) strikeCountSum += n;
+    }
+  }
+  const totalReps = teamReps(battle.localTeam || []) + teamReps(battle.opponentTeam || []);
+  const totalStrikes = Math.max(strikeCountSum, totalReps);
+  return totalStrikes < EARLY_SURRENDER_MIN_STRIKES;
+}
+
+/**
+ * Validates whether `matchWithOpponent` may reuse an existing battle doc referenced by a ticket.
+ * Only an unstamped `"Searching..."` lobby battle owned by `ownerUid` may be reused; otherwise
+ * a fresh UUID battle ID must be allocated.
+ */
+export function canReuseMatchmakingBattle(
+  existingBattle: Record<string, any> | undefined | null,
+  ownerUid: string
+): boolean {
+  if (!existingBattle) return false;
+  if (existingBattle.createdByServer === true) return false;
+  if (String(existingBattle.status || "") !== "Searching...") return false;
+  return isBattleParticipant(existingBattle, ownerUid);
 }
 
 /**
@@ -246,7 +326,18 @@ export function sanitizeBattlePlayerFromUser(
   uid: string,
   userData: Record<string, any> | undefined | null,
   fallback?: Record<string, any> | null
-): { id: string; name: string; characterClass: string; avatarName: string; health: number; maxHealth: number; reps: number; isBot: boolean; [key: string]: any } {
+): {
+  id: string;
+  name: string;
+  characterClass: string;
+  avatarName: string;
+  health: number;
+  maxHealth: number;
+  damageReduction: number;
+  reps: number;
+  isBot: boolean;
+  [key: string]: any;
+} {
   const rawClass = String(userData?.selectedClass || fallback?.characterClass || "Swordsman");
   const validClasses = new Set(["Archer", "Mage", "Swordsman", "Healer"]);
   const characterClass = validClasses.has(rawClass) ? rawClass : "Swordsman";
@@ -255,10 +346,19 @@ export function sanitizeBattlePlayerFromUser(
     ? progLevel
     : Number(userData?.currentLevel);
   const level = Number.isFinite(rawLevel) && rawLevel >= 1 ? Math.min(999, Math.floor(rawLevel)) : 1;
-  const maxHealth = 100 + level * 10;
+  const combatPower = computeEffectiveCombatPower({
+    ...(userData || {}),
+    selectedClass: characterClass,
+    currentLevel: level,
+  });
+  const constellationBonuses = computeConstellationBonuses(
+    characterClass,
+    userData?.unlockedConstellationIds
+  );
+  const maxHealth = computePvpMaxHealth(level, combatPower, constellationBonuses.bonusMaxHP);
   const rawName = String(userData?.username || fallback?.name || "Hero").trim().slice(0, 32);
   const name = rawName.length > 0 ? rawName : "Hero";
-  const avatarName = String(userData?.avatarName || fallback?.avatarName || "");
+  const avatarName = String(userData?.avatarName || fallback?.avatarName || "").slice(0, 64);
 
   return {
     ...(fallback || {}),
@@ -268,6 +368,7 @@ export function sanitizeBattlePlayerFromUser(
     avatarName,
     health: maxHealth,
     maxHealth,
+    damageReduction: constellationBonuses.damageReduction,
     reps: 0,
     isBot: false,
   };

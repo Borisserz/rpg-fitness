@@ -1,3 +1,4 @@
+import * as admin from "firebase-admin";
 import { SHOP_ITEM_CLASS_RESTRICTIONS, SHOP_ITEM_POWERS } from "./shopCatalog";
 
 /**
@@ -14,6 +15,8 @@ export const WORLD_BOSS_ATTACK_ENERGY = 15;
 export const WORLD_BOSS_MAX_DAMAGE_PER_CALL = 50000;
 export const WORLD_BOSS_ATTACKS_PER_HOUR = 20;
 
+export const PVE_BATTLE_ENERGY = 10;
+export const PVE_MIN_WIN_ELAPSED_MS = 8_000;
 export const PVE_XP_CAP = 500;
 export const PVE_GOLD_CAP = 250;
 /** Tighter caps to limit App-Check farm (was 400/200 × 120/h). */
@@ -707,9 +710,83 @@ export function consumeOrDeductMatchEnergy(
     consumedChargeId: null,
     updates: {
       energy: nextEnergy,
-      lastEnergyRegenAt: nowMs,
+      lastEnergyRegenAt: admin.firestore.Timestamp.fromMillis(nowMs),
     },
   };
+}
+
+export function applyPassiveEnergyRegen(
+  userData: Record<string, any> | undefined | null,
+  nowMs: number,
+  intervalMs: number = ENERGY_REGEN_INTERVAL_MS
+): { energy: number; maxEnergy: number; points: number; nextRegenAtMs: number } {
+  const data = userData || {};
+  const maxEnergy = Math.max(1, Math.floor(Number(data.maxEnergy) || 100));
+  const rawEnergy = Number(data.energy);
+  const currentEnergy = Number.isFinite(rawEnergy) ? Math.max(0, Math.floor(rawEnergy)) : maxEnergy;
+  const lastRegenMs =
+    typeof data.lastEnergyRegenAt?.toMillis === "function"
+      ? data.lastEnergyRegenAt.toMillis()
+      : Number(data.lastEnergyRegenAt || 0);
+  const regen = computePassiveRegen({
+    energy: currentEnergy,
+    maxEnergy,
+    lastRegenAtMs: Number.isFinite(lastRegenMs) && lastRegenMs > 0 ? lastRegenMs : nowMs,
+    nowMs,
+    intervalMs,
+  });
+  return {
+    energy: regen.energy,
+    maxEnergy,
+    points: regen.points,
+    nextRegenAtMs: regen.nextRegenAtMs,
+  };
+}
+
+export function validatePvESessionForResolve(opts: {
+  session: {
+    uid?: unknown;
+    mode?: unknown;
+    bossId?: unknown;
+    settled?: unknown;
+    createdAtMs?: number | null;
+  } | null | undefined;
+  uid: string;
+  requestedBossId?: unknown;
+  won: boolean;
+  nowMs: number;
+  minWinElapsedMs?: number;
+}):
+  | { ok: true; bossId: string }
+  | { ok: false; reason: "missing_session" | "wrong_owner" | "already_settled" | "boss_mismatch" | "too_fast" } {
+  const session = opts.session;
+  if (!session) return { ok: false, reason: "missing_session" };
+  if (String(session.uid || "") !== opts.uid) return { ok: false, reason: "wrong_owner" };
+  if (session.settled === true) return { ok: false, reason: "already_settled" };
+
+  const sessionMode = String(session.mode || "");
+  const sessionBoss = typeof session.bossId === "string" && session.bossId.length > 0 ? session.bossId : "";
+  const requestedBoss = typeof opts.requestedBossId === "string" && opts.requestedBossId.length > 0
+    ? opts.requestedBossId
+    : "";
+
+  if (sessionMode === "dungeon") {
+    if (requestedBoss && requestedBoss !== "dungeon") {
+      return { ok: false, reason: "boss_mismatch" };
+    }
+  } else if (sessionBoss && requestedBoss && requestedBoss !== sessionBoss) {
+    return { ok: false, reason: "boss_mismatch" };
+  }
+
+  const resolvedBossId = requestedBoss || sessionBoss || (sessionMode === "dungeon" ? "dungeon" : "");
+  if (opts.won) {
+    const minMs = opts.minWinElapsedMs ?? PVE_MIN_WIN_ELAPSED_MS;
+    const createdAtMs = session.createdAtMs;
+    if (createdAtMs == null || !Number.isFinite(createdAtMs) || opts.nowMs - createdAtMs < minMs) {
+      return { ok: false, reason: "too_fast" };
+    }
+  }
+  return { ok: true, bossId: resolvedBossId };
 }
 
 export const PVE_RESOLVE_COOLDOWN_MS = 20_000;

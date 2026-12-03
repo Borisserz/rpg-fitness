@@ -365,9 +365,9 @@ struct ClassSelectionView: View {
         case .mage:
             return [
                 ClassStat(name: "STRENGTH", baseValue: 10, scalingWeight: 0.5, color: Theme.swordsmanColor),
-                ClassStat(name: "DEXTERITY", baseValue: 10, scalingWeight: 1.0, color: Theme.archerColor),
+                ClassStat(name: "DEXTERITY", baseValue: 10, scalingWeight: 0.5, color: Theme.archerColor),
                 ClassStat(name: "INTELLIGENCE", baseValue: 10, scalingWeight: 2.0, color: Theme.mageColor),
-                ClassStat(name: "VITALITY", baseValue: 10, scalingWeight: 0.5, color: Theme.healerColor)
+                ClassStat(name: "VITALITY", baseValue: 10, scalingWeight: 1.0, color: Theme.healerColor)
             ]
         case .swordsman:
             return [

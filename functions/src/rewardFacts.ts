@@ -11,6 +11,10 @@ import {
 
 export const FREE_TRAIN_REPS_PER_DAY = 50;
 export const WORLD_BOSS_REPS_PER_CALL = 80;
+export const WORLD_BOSS_GRACE_WINDOW_MS = 65_000;
+export const WORLD_BOSS_ROTATION = ["boss_goblin", "boss_orc", "boss_dragon", "boss_abyssal"] as const;
+export const MAX_DAILY_STORY_STAGES = 5;
+export const MAX_DAILY_CLAN_WAR_ATTACKS = 3;
 export const CLAN_BOSS_CYCLE_REPS = 500;
 export const CLAN_BOSS_CHEST_XP = 500;
 export const CLAN_BOSS_CHEST_GOLD = 150;
@@ -80,18 +84,26 @@ export function dailyQuestIdsForUtcDay(dayKey: string): string[] {
 }
 
 /**
- * Checks whether a questId is eligible on `todayKey` (allows `daily_bonus_chest` and ±1 UTC day
- * grace window around today's 4 quests to tolerate midnight-boundary claims without allowing arbitrary cherry-picking).
+ * Checks whether a questId is eligible on `todayKey`.
+ * Allows `daily_bonus_chest`, today's 4 UTC quests, and yesterday's quests ONLY within the first
+ * 30 minutes after UTC midnight (`utcMinutesSinceMidnight < 30`) so clients completing a quest
+ * right at midnight don't fail, while blocking tomorrow's quests and arbitrary cherry-picking.
  */
-export function isDailyQuestInRotation(questId: string, todayKey: string): boolean {
+export function isDailyQuestInRotation(
+  questId: string,
+  todayKey: string,
+  utcMinutesSinceMidnight?: number
+): boolean {
   if (questId === "daily_bonus_chest") return true;
-  const keys = [todayKey];
-  const prev = shiftUtcDayKey(todayKey, -1);
-  const next = shiftUtcDayKey(todayKey, 1);
-  if (prev) keys.push(prev);
-  if (next) keys.push(next);
-  for (const key of keys) {
-    if (dailyQuestIdsForUtcDay(key).includes(questId)) return true;
+  if (dailyQuestIdsForUtcDay(todayKey).includes(questId)) return true;
+  if (
+    utcMinutesSinceMidnight !== undefined
+    && Number.isFinite(utcMinutesSinceMidnight)
+    && utcMinutesSinceMidnight >= 0
+    && utcMinutesSinceMidnight < 30
+  ) {
+    const prev = shiftUtcDayKey(todayKey, -1);
+    if (prev && dailyQuestIdsForUtcDay(prev).includes(questId)) return true;
   }
   return false;
 }
@@ -148,10 +160,18 @@ export type RewardBudget = {
   healthXp: number;
   healthGold: number;
   chestClaims: number;
+  storyStagesToday?: number;
+  lastClanDisbandAt?: number;
+  clanWarAttacksDayKey?: string;
+  clanWarAttacksCount?: number;
   clanBossClaimedByClan?: Record<string, number>;
 };
 
-export function emptyRewardBudget(day: string, clanBossClaimedByClan?: Record<string, number>): RewardBudget {
+export function emptyRewardBudget(
+  day: string,
+  clanBossClaimedByClan?: Record<string, number>,
+  lastClanDisbandAt?: number
+): RewardBudget {
   const base: RewardBudget = {
     day,
     workoutReps: 0,
@@ -160,9 +180,13 @@ export function emptyRewardBudget(day: string, clanBossClaimedByClan?: Record<st
     healthXp: 0,
     healthGold: 0,
     chestClaims: 0,
+    storyStagesToday: 0,
   };
   if (clanBossClaimedByClan && Object.keys(clanBossClaimedByClan).length > 0) {
     base.clanBossClaimedByClan = { ...clanBossClaimedByClan };
+  }
+  if (typeof lastClanDisbandAt === "number" && Number.isFinite(lastClanDisbandAt) && lastClanDisbandAt > 0) {
+    base.lastClanDisbandAt = Math.floor(lastClanDisbandAt);
   }
   return base;
 }
@@ -181,7 +205,18 @@ function sanitizeClanClaimedMap(raw: unknown): Record<string, number> | undefine
 export function readRewardBudget(raw: unknown, todayKey: string): RewardBudget {
   const src = raw && typeof raw === "object" ? (raw as Partial<RewardBudget>) : {};
   const perClan = sanitizeClanClaimedMap(src.clanBossClaimedByClan);
-  if (src.day !== todayKey) return emptyRewardBudget(todayKey, perClan);
+  const rawDisband = Number(src.lastClanDisbandAt);
+  const lastClanDisbandAt = Number.isFinite(rawDisband) && rawDisband > 0 ? Math.floor(rawDisband) : undefined;
+  const sameWarDay = String(src.clanWarAttacksDayKey || "") === todayKey;
+
+  if (src.day !== todayKey) {
+    const rolled = emptyRewardBudget(todayKey, perClan, lastClanDisbandAt);
+    if (sameWarDay) {
+      rolled.clanWarAttacksDayKey = todayKey;
+      rolled.clanWarAttacksCount = nonNeg(src.clanWarAttacksCount);
+    }
+    return rolled;
+  }
   const budget: RewardBudget = {
     day: todayKey,
     workoutReps: nonNeg(src.workoutReps),
@@ -190,9 +225,32 @@ export function readRewardBudget(raw: unknown, todayKey: string): RewardBudget {
     healthXp: nonNeg(src.healthXp),
     healthGold: nonNeg(src.healthGold),
     chestClaims: nonNeg(src.chestClaims),
+    storyStagesToday: nonNeg(src.storyStagesToday),
   };
   if (perClan) budget.clanBossClaimedByClan = perClan;
+  if (lastClanDisbandAt !== undefined) budget.lastClanDisbandAt = lastClanDisbandAt;
+  if (sameWarDay) {
+    budget.clanWarAttacksDayKey = todayKey;
+    budget.clanWarAttacksCount = nonNeg(src.clanWarAttacksCount);
+  }
   return budget;
+}
+
+export function checkAndIncrementDailyClanWarAttacks(
+  rawBudget: unknown,
+  todayKey: string,
+  maxDaily: number = MAX_DAILY_CLAN_WAR_ATTACKS
+): { ok: true; count: number; budget: RewardBudget } | { ok: false; reason: "daily_cap" } {
+  const budget = readRewardBudget(rawBudget, todayKey);
+  const sameWarDay = budget.clanWarAttacksDayKey === todayKey;
+  const used = sameWarDay ? nonNeg(budget.clanWarAttacksCount) : 0;
+  if (used >= maxDaily) {
+    return { ok: false, reason: "daily_cap" };
+  }
+  const nextCount = used + 1;
+  budget.clanWarAttacksDayKey = todayKey;
+  budget.clanWarAttacksCount = nextCount;
+  return { ok: true, count: nextCount, budget };
 }
 
 export function readClanBossClaimedCycles(
@@ -232,6 +290,7 @@ export type ActivityFactInput = {
   clientXp?: unknown;
   clientGold?: unknown;
   todayKey: string;
+  utcMinutesSinceMidnight?: number;
   budget?: RewardBudget;
 };
 
@@ -280,7 +339,7 @@ export function activityRewardFromFacts(input: ActivityFactInput): ActivityFactR
     if (questId === "daily_bonus_chest") {
       return { ok: true, xp: row.xp, gold: row.gold, budget, questId };
     }
-    if (!isDailyQuestInRotation(questId, input.todayKey)) {
+    if (!isDailyQuestInRotation(questId, input.todayKey, input.utcMinutesSinceMidnight)) {
       return { ok: false, reason: "quest_not_in_rotation" };
     }
     // Verified quest rows from DAILY_QUEST_REWARDS pay their full table reward (bounded <= 300 XP / 100 Gold).
@@ -298,8 +357,21 @@ export function activityRewardFromFacts(input: ActivityFactInput): ActivityFactR
     if (!Number.isFinite(stage) || stage < 1 || stage > 40) return { ok: false, reason: "bad_stage" };
     const current = Math.max(1, nonNeg(input.currentStoryStage) || 1);
     if (stage !== current) return { ok: false, reason: "wrong_stage" };
+    const stagesUsed = nonNeg(budget.storyStagesToday);
+    if (stagesUsed >= MAX_DAILY_STORY_STAGES) {
+      return { ok: false, reason: "daily_cap" };
+    }
+    budget.storyStagesToday = stagesUsed + 1;
+    const creditedReps = Math.min(120, nonNeg(input.reps));
     const capped = clampActivityRewards(stage * 50, stage * 10);
-    return { ok: true, xp: capped.xp, gold: capped.gold, budget, advanceStoryTo: stage + 1 };
+    return {
+      ok: true,
+      xp: capped.xp,
+      gold: capped.gold,
+      budget,
+      advanceStoryTo: stage + 1,
+      creditedReps,
+    };
   }
 
   if (reason === "health" || reason === "health_sync") {
@@ -381,7 +453,42 @@ const WORLD_BOSS_HP_PROFILES: Record<string, { min: number; max: number; perPlay
   boss_goblin: { min: 50_000, max: 5_000_000, perPlayer: 12_000 },
   boss_orc: { min: 90_000, max: 15_000_000, perPlayer: 20_000 },
   boss_dragon: { min: 150_000, max: 30_000_000, perPlayer: 30_000 },
+  boss_abyssal: { min: 200_000, max: 30_000_000, perPlayer: 35_000 },
 };
+
+/**
+ * Dynamic launch-friendly World Boss HP scaling:
+ * base 75,000 HP for <= 5 raiders, scaling smoothly (`raiders * 15,000`) up to 5,000,000 HP.
+ */
+export function computeWorldBossMaxHP(previousActiveRaiders: number): number {
+  const raiders = Math.max(0, Math.floor(Number(previousActiveRaiders) || 0));
+  return Math.min(5_000_000, Math.max(75_000, raiders * 15_000));
+}
+
+/**
+ * Returns true if the world boss was defeated within the grace window (default 65s)
+ * and has not yet had rewards settled, allowing in-flight raiders to finish their set.
+ */
+export function isWithinWorldBossGraceWindow(
+  bossData: {
+    isActive?: unknown;
+    currentHealth?: unknown;
+    defeatedAt?: { toMillis?: () => number } | number | null;
+    rewardsSettled?: unknown;
+  } | null | undefined,
+  nowMs: number,
+  graceMs: number = WORLD_BOSS_GRACE_WINDOW_MS
+): boolean {
+  if (!bossData || bossData.rewardsSettled === true) return false;
+  const rawDefeated = bossData.defeatedAt;
+  const defeatedAtMs =
+    rawDefeated && typeof (rawDefeated as any).toMillis === "function"
+      ? (rawDefeated as any).toMillis()
+      : Number(rawDefeated || 0);
+  if (!Number.isFinite(defeatedAtMs) || defeatedAtMs <= 0) return false;
+  const elapsed = nowMs - defeatedAtMs;
+  return elapsed >= 0 && elapsed <= graceMs;
+}
 
 /**
  * Dynamically scales World Boss HP based on recent active attacker count so solo/early

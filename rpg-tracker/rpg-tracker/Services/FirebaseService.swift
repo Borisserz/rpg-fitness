@@ -57,8 +57,34 @@ class FirebaseService: ObservableObject {
     
     /// One energy point every 5 minutes, up to maxEnergy.
     private static let energyRegenInterval: TimeInterval = 300
+    /// Server-authoritative PvE battle (Boss Raid & Dungeon) energy cost.
+    static let pveBattleEnergyCost = 10
     
     static let shared = FirebaseService()
+
+    /// Remaining free-training daily budget (50 reps, 200 XP, 80 Gold) for today's UTC day.
+    static func remainingDailyWorkoutBudget(
+        for character: Character?,
+        utcDayKey: String = DailyQuestProgressStore.utcDayKey()
+    ) -> (reps: Int, xp: Int, gold: Int) {
+        let maxReps = 50
+        let maxXP = FitRPGEconomyCaps.activityXP
+        let maxGold = FitRPGEconomyCaps.activityGold
+        guard let budget = character?.fitrpgRewardBudget, budget.day == utcDayKey else {
+            return (reps: maxReps, xp: maxXP, gold: maxGold)
+        }
+        let remReps = max(0, maxReps - max(0, budget.workoutReps ?? 0))
+        let remXP = max(0, maxXP - max(0, budget.workoutXp ?? 0))
+        let remGold = max(0, maxGold - max(0, budget.workoutGold ?? 0))
+        if remReps == 0 || (remXP == 0 && remGold == 0) {
+            return (reps: 0, xp: 0, gold: 0)
+        }
+        return (reps: remReps, xp: remXP, gold: remGold)
+    }
+
+    func remainingDailyWorkoutBudget(utcDayKey: String = DailyQuestProgressStore.utcDayKey()) -> (reps: Int, xp: Int, gold: Int) {
+        Self.remainingDailyWorkoutBudget(for: currentCharacter, utcDayKey: utcDayKey)
+    }
     
     /// True only when a `users/{uid}` doc contains a live FitRPG hero (rejects sibling-app docs & deleted FitRPG profiles).
     static func isFitRPGHeroDocument(_ rawData: [String: Any]) -> Bool {
@@ -290,8 +316,15 @@ class FirebaseService: ObservableObject {
 
     func syncCharacter(_ character: Character) {
         let updated = character
-        self.currentCharacter = updated
-        writeWidgetSnapshot(from: updated)
+        if Thread.isMainThread {
+            self.currentCharacter = updated
+            self.writeWidgetSnapshot(from: updated)
+        } else {
+            DispatchQueue.main.async {
+                self.currentCharacter = updated
+                self.writeWidgetSnapshot(from: updated)
+            }
+        }
 
         guard let data = Self.buildSyncCharacterPayload(for: updated) else { return }
         // Merge so we never wipe sibling-app or server-owned economy fields.
@@ -439,7 +472,25 @@ class FirebaseService: ObservableObject {
             #endif
             return
         }
-        lastActionError = "Couldn't save rewards. Check your connection."
+        if Thread.isMainThread {
+            lastActionError = "Couldn't save rewards. Check your connection."
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                self?.lastActionError = "Couldn't save rewards. Check your connection."
+            }
+        }
+    }
+
+    static func isNetworkOrUnavailableError(_ error: Error) -> Bool {
+        let ns = error as NSError
+        if ns.domain == NSURLErrorDomain {
+            return true
+        }
+        if ns.domain == FunctionsErrorDomain,
+           let code = FunctionsErrorCode(rawValue: ns.code) {
+            return code == .unavailable || code == .deadlineExceeded || code == .internal
+        }
+        return false
     }
 
     func resolvePvPBattle(battleId: String) {
@@ -483,7 +534,11 @@ class FirebaseService: ObservableObject {
                     TrackingManager.shared.track(.pvpMatchCompleted(mode: "pvp", outcome: outcome, surrendered: false))
                 }
             } catch {
+                let shouldRetryOnReconnect = Self.isNetworkOrUnavailableError(error)
                 await MainActor.run {
+                    if shouldRetryOnReconnect || !NetworkMonitor.shared.isConnected {
+                        MultiplayerService.shared.markPendingOfflineSettlement(battleId: battleId)
+                    }
                     self.lastPvPSettlement = PvPSettlementResult(status: .failed)
                     self.lastActionError = AppLanguageManager.shared.localized("Couldn't settle PvP rewards.")
                 }
@@ -514,10 +569,15 @@ class FirebaseService: ObservableObject {
         Task {
             do {
                 var payload: [String: Any] = isReplay
-                    ? ["reason": "practice", "reps": max(5, min(25, safeReps > 0 ? safeReps : stage))]
+                    ? [
+                        "reason": "practice",
+                        "reps": max(5, min(25, safeReps > 0 ? safeReps : stage)),
+                        "exerciseClass": performedClass.rawValue
+                    ]
                     : ["reason": "story", "completedStoryStage": stage]
                 if !isReplay && safeReps > 0 {
                     payload["reps"] = safeReps
+                    payload["exerciseClass"] = performedClass.rawValue
                 }
                 let result = try await Functions.functions().httpsCallable("awardActivityRewards").call(payload)
                 let data = result.data as? [String: Any]
@@ -717,18 +777,112 @@ class FirebaseService: ObservableObject {
         let gold: Int
     }
 
-    func resolvePvEBattle(won: Bool, bossId: String, completion: @escaping (PvEResolveResult) -> Void) {
+    /// Server-stamped PvE session start (`boss_raid` or `dungeon`). Deducts 10 Energy atomically on server.
+    func startPvEBattle(
+        mode: String,
+        bossId: String? = nil,
+        exerciseClass: CharacterClass? = nil,
+        completion: @escaping (Result<String, Error>) -> Void
+    ) {
+        var payload: [String: Any] = ["mode": mode]
+        if let bossId, !bossId.isEmpty {
+            payload["bossId"] = bossId
+        }
+        if let exerciseClass {
+            payload["exerciseClass"] = exerciseClass.rawValue
+        }
+
+        Task { [weak self] in
+            do {
+                let result = try await Functions.functions().httpsCallable("startPvEBattle").call(payload)
+                let data = result.data as? [String: Any]
+                guard let sessionId = data?["sessionId"] as? String, !sessionId.isEmpty else {
+                    let err = NSError(
+                        domain: "FitRPG.PvE",
+                        code: 1,
+                        userInfo: [NSLocalizedDescriptionKey: AppLanguageManager.shared.localized("Couldn't start PvE battle. Try again.")]
+                    )
+                    await MainActor.run {
+                        self?.lastActionError = err.localizedDescription
+                        completion(.failure(err))
+                    }
+                    return
+                }
+                let serverEnergy = data?["energy"] as? Int
+                await MainActor.run {
+                    if let self, let serverEnergy, var live = self.currentCharacter {
+                        live.energy = serverEnergy
+                        self.currentCharacter = live
+                        self.scheduleEnergyRestoredNotification(for: live.energy, maxEnergy: live.maxEnergy)
+                    }
+                    completion(.success(sessionId))
+                }
+            } catch {
+                let ns = error as NSError
+                let serverMsg = ns.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+                let message: String
+                if ns.domain == FunctionsErrorDomain,
+                   let code = FunctionsErrorCode(rawValue: ns.code),
+                   (code == .failedPrecondition || code == .resourceExhausted || code == .invalidArgument),
+                   !serverMsg.isEmpty {
+                    message = AppLanguageManager.localizedString(serverMsg)
+                } else {
+                    message = Self.userFacingCallableError(
+                        error,
+                        fallback: AppLanguageManager.shared.localized("Couldn't start PvE battle. Check your connection.")
+                    )
+                }
+                let wrapped = NSError(
+                    domain: "FitRPG.PvE",
+                    code: ns.code,
+                    userInfo: [NSLocalizedDescriptionKey: message]
+                )
+                await MainActor.run {
+                    self?.lastActionError = message
+                    completion(.failure(wrapped))
+                }
+                #if DEBUG
+                print("startPvEBattle failed: \(error)")
+                #endif
+            }
+        }
+    }
+
+    func resolvePvEBattle(
+        won: Bool,
+        bossId: String,
+        sessionId: String? = nil,
+        reps: Int = 0,
+        exerciseClass: CharacterClass? = nil,
+        completion: @escaping (PvEResolveResult) -> Void
+    ) {
         let functions = Functions.functions()
-        functions.httpsCallable("resolvePvEBattle").call([
+        var payload: [String: Any] = [
             "won": won,
             "bossId": bossId
-        ]) { result, error in
+        ]
+        if let sessionId, !sessionId.isEmpty {
+            payload["sessionId"] = sessionId
+        }
+        let safeReps = min(120, max(0, reps))
+        if safeReps > 0 {
+            payload["reps"] = safeReps
+        }
+        if let exerciseClass {
+            payload["exerciseClass"] = exerciseClass.rawValue
+        }
+
+        functions.httpsCallable("resolvePvEBattle").call(payload) { [weak self] result, error in
             if let error = error {
                 #if DEBUG
                 print("Error resolving PvE battle on server: \(error)")
                 #endif
+                let message = Self.userFacingCallableError(
+                    error,
+                    fallback: "Couldn't save raid rewards. Check your connection."
+                )
                 DispatchQueue.main.async {
-                    self.lastActionError = "Couldn't save raid rewards. Check your connection."
+                    self?.lastActionError = message
                     completion(PvEResolveResult(success: false, droppedItemId: nil, xp: 0, gold: 0))
                 }
                 return
@@ -851,32 +1005,38 @@ class FirebaseService: ObservableObject {
         }
     }
     
-    func sendFriendRequest(to targetUid: String) async {
-        guard let char = currentCharacter else { return }
+    @discardableResult
+    func sendFriendRequest(to targetUid: String, completion: ((Bool) -> Void)? = nil) async -> Bool {
+        let hasChar = await MainActor.run { self.currentCharacter != nil }
+        guard hasChar else {
+            await MainActor.run { completion?(false) }
+            return false
+        }
         if BlockedUsersStore.isBlocked(targetUid) {
             await MainActor.run {
                 self.lastActionError = "You've blocked this player."
+                completion?(false)
             }
-            return
+            return false
         }
         let functions = Functions.functions()
         do {
+            // Server `sendFriendRequest` CF writes the in-app notification via Admin SDK.
             _ = try await functions.httpsCallable("sendFriendRequest").call(["targetUid": targetUid])
-            // Notify the target player so they see the request immediately
-            NotificationManager.sendInAppNotification(
-                to: targetUid,
-                title: "New Friend Request!",
-                message: "\(char.username) wants to be your friend. Check the Friends list to accept.",
-                type: .system,
-                actionData: ["type": "friendRequest", "senderUid": char.id]
-            )
+            await MainActor.run { completion?(true) }
+            return true
         } catch {
             await MainActor.run {
-                self.lastActionError = "Couldn't send friend request. Try again."
+                self.lastActionError = Self.userFacingCallableError(
+                    error,
+                    fallback: "Couldn't send friend request. Try again."
+                )
+                completion?(false)
             }
             #if DEBUG
             print("Failed to send friend request: \(error)")
             #endif
+            return false
         }
     }
     
@@ -993,15 +1153,18 @@ class FirebaseService: ObservableObject {
     /// is committed before matchmaking CFs run (prevents 20-energy double-charge race).
     func consumeEnergyAsync(amount: Int) async -> Bool {
         guard amount > 0 else { return false }
-        applyEnergyRegenIfNeeded()
-        guard var char = currentCharacter, char.energy >= amount else { return false }
-
         let chargeId = UUID().uuidString
-        lastEnergyChargeId = chargeId
-        let previousEnergy = char.energy
-        char.energy -= amount
-        self.currentCharacter = char
-        scheduleEnergyRestoredNotification(for: char.energy, maxEnergy: char.maxEnergy)
+        let previousEnergy: Int? = await MainActor.run {
+            self.applyEnergyRegenIfNeeded()
+            guard var char = self.currentCharacter, char.energy >= amount else { return nil }
+            let prev = char.energy
+            self.lastEnergyChargeId = chargeId
+            char.energy -= amount
+            self.currentCharacter = char
+            self.scheduleEnergyRestoredNotification(for: char.energy, maxEnergy: char.maxEnergy)
+            return prev
+        }
+        guard let previousEnergy else { return false }
 
         do {
             let result = try await Functions.functions().httpsCallable("adjustEnergy").call([
@@ -1013,6 +1176,9 @@ class FirebaseService: ObservableObject {
                         live.energy = energy
                         self.currentCharacter = live
                     }
+                    if let serverCharge = data["chargeId"] as? String {
+                        self.lastEnergyChargeId = serverCharge
+                    }
                 }
             }
             return true
@@ -1022,10 +1188,12 @@ class FirebaseService: ObservableObject {
                     live.energy = previousEnergy
                     self.currentCharacter = live
                 }
-                self.lastEnergyChargeId = nil
+                if self.lastEnergyChargeId == chargeId {
+                    self.lastEnergyChargeId = nil
+                }
                 self.lastActionError = Self.userFacingCallableError(
                     error,
-                    fallback: AppLanguageManager.shared.localized("Not enough energy (need 10).")
+                    fallback: AppLanguageManager.shared.localized("Not enough energy (need 10)")
                 )
             }
             return false
@@ -1510,8 +1678,12 @@ class FirebaseService: ObservableObject {
         }
     }
     
-    func startClanWar(acceptBot: Bool = false, immediateBot: Bool = false) {
-        guard userClan != nil else { return }
+    func startClanWar(acceptBot: Bool = false, immediateBot: Bool = false, completion: ((Bool) -> Void)? = nil) {
+        guard userClan != nil else {
+            completion?(false)
+            return
+        }
+        let isPreparation = userClan?.activeWar?.phase == .preparation
 
         Task {
             do {
@@ -1520,7 +1692,7 @@ class FirebaseService: ObservableObject {
                 if acceptBot { payload["acceptBot"] = true }
                 if immediateBot { payload["immediateBot"] = true }
                 // Unstick legacy 24h preparation wars
-                if userClan?.activeWar?.phase == .preparation {
+                if isPreparation {
                     payload["forceActive"] = true
                     payload["acceptBot"] = true
                 }
@@ -1534,6 +1706,9 @@ class FirebaseService: ObservableObject {
                     #endif
                 }
                 // Clan listener picks up server-written activeWar state
+                await MainActor.run {
+                    completion?(true)
+                }
             } catch {
                 #if DEBUG
                 print("Error starting clan war: \(error.localizedDescription)")
@@ -1556,30 +1731,41 @@ class FirebaseService: ObservableObject {
                 }
                 await MainActor.run {
                     self.lastActionError = message
+                    completion?(false)
                 }
             }
         }
     }
 
     /// After search timeout, claim ShadowFiend bot so war becomes active without waiting for cron.
-    func claimClanWarBotOpponent() {
-        guard userClan?.activeWar?.phase == .searching else { return }
-        startClanWar(acceptBot: true)
+    func claimClanWarBotOpponent(completion: ((Bool) -> Void)? = nil) {
+        guard userClan?.activeWar?.phase == .searching else {
+            completion?(false)
+            return
+        }
+        startClanWar(acceptBot: true, completion: completion)
     }
 
-    func cancelClanWarSearch() {
-        guard userClan?.activeWar?.phase == .searching else { return }
+    func cancelClanWarSearch(completion: ((Bool) -> Void)? = nil) {
+        guard userClan?.activeWar?.phase == .searching else {
+            completion?(false)
+            return
+        }
         Task {
             do {
                 let functions = Functions.functions()
                 _ = try await functions.httpsCallable("cancelClanWarSearch").call()
                 // Clan listener clears activeWar from server write
+                await MainActor.run {
+                    completion?(true)
+                }
             } catch {
                 #if DEBUG
                 print("Error canceling clan war search: \(error.localizedDescription)")
                 #endif
                 await MainActor.run {
                     self.lastActionError = "Couldn't cancel war search. Try again."
+                    completion?(false)
                 }
             }
         }
@@ -2194,17 +2380,22 @@ class FirebaseService: ObservableObject {
     /// Returns an optional non-fatal warning (e.g., if Apple revocation endpoint was unreachable) so deletion still finishes cleanly.
     func deleteAccountAndData() async throws -> String? {
         let appleAuthCode = try await SocialAuthService.shared.reauthenticateForDeletion()
-        let uid = currentCharacter?.id ?? Auth.auth().currentUser?.uid ?? ""
+        let uid = await MainActor.run { self.currentCharacter?.id ?? Auth.auth().currentUser?.uid ?? "" }
         let deferAuthDelete = Self.shouldDeferServerAuthDelete(appleAuthCode: appleAuthCode)
         let cleanup = try await deleteFitRPGAccountData(uid: uid, deferAuthDelete: deferAuthDelete)
-        TrackingManager.shared.track(.accountDeleted(sharedAccount: !cleanup.authDeleteSafe))
+        await MainActor.run {
+            TrackingManager.shared.track(.accountDeleted(sharedAccount: !cleanup.authDeleteSafe))
+        }
         if cleanup.authDeleteSafe {
             // Revoke Apple token WHILE Firebase Auth user is still live (deferAuthDelete == true).
             // Server already deleted `users/{uid}` (including fcmToken), so do not write to it here.
             let revocationWarning = await SocialAuthService.shared.revokeAppleTokenBestEffort(appleAuthCode)
             await MainActor.run {
                 SocialAuthService.shared.clearLocalProvidersForAccountChange(for: uid)
-                resetSessionForSignOut(clearDeviceCaches: true)
+                self.resetSessionForSignOut(clearDeviceCaches: true)
+                if let revocationWarning, !revocationWarning.isEmpty {
+                    AuthManager.shared.pendingAccountNotice = revocationWarning
+                }
             }
             if cleanup.authDeletedOnServer {
                 // Server already deleted Firebase Auth atomically; clear local Auth session cache.
@@ -2213,8 +2404,13 @@ class FirebaseService: ObservableObject {
                 do {
                     try await AuthManager.shared.deleteCurrentUser()
                 } catch {
-                    // Ensure no zombie Auth session remains if Auth delete raced or failed after data cleanup.
-                    try? Auth.auth().signOut()
+                    // Retry once before falling back to server-side Auth deletion so no orphaned Auth user remains.
+                    do {
+                        try await AuthManager.shared.deleteCurrentUser()
+                    } catch {
+                        _ = try? await deleteFitRPGAccountData(uid: uid, deferAuthDelete: false)
+                        try? Auth.auth().signOut()
+                    }
                 }
             }
             return revocationWarning
@@ -2307,15 +2503,6 @@ class FirebaseService: ObservableObject {
     }
 
     // MARK: - Account deletion (FitRPG data only — preserves shared users/{uid} fields for other apps)
-
-    /// FitRPG-specific Firestore field keys stored on `users/{uid}`.
-    private static let fitRPGUserFieldKeys: [String] = [
-        "username", "usernameLower", "selectedClass", "energy", "maxEnergy", "basePower", "gold",
-        "avatarName", "statPoints", "baseStrength", "baseDexterity", "baseIntelligence", "baseVitality",
-        "stats", "equippedWeaponId", "equippedArmorId", "equippedRingId", "equippedAmuletId",
-        "ownedEquipmentIds", "clanId", "pvpWins", "pvpTrophies", "friends", "friendRequests",
-        "currentLevel", "classTrophies", "lastActive", "lastHealthSyncDate", "progressions"
-    ]
 
     /// Removes FitRPG game data via CF (scoped). Does not wipe sibling-app fields or Auth when shared.
     /// Pass `deferAuthDelete = true` when Apple token revocation must run before `Auth.delete()`.

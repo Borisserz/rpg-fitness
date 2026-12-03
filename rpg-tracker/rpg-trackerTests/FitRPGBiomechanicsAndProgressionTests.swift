@@ -505,4 +505,126 @@ final class FitRPGBiomechanicsAndProgressionTests: XCTestCase {
         XCTAssertNil(UGCText.clanName("сuntSquad"))
         XCTAssertEqual(UGCText.heroName("Борис99"), "Борис99")
     }
+
+    // MARK: - Anti-Cheat, SideSelector Mid-Rep Stability & ORFX Audio
+
+    func testCroppedHipStandingAirCurlRejectedForPushupsAndDips() {
+        // Standing air bicep curl with hip cropped out of frame: forearm curls upward above elbow toward shoulder.
+        func croppedHipCurl(deg: Double) -> [AgnosticJointName: CGPoint] {
+            let rad = deg * .pi / 180.0
+            return [
+                .shoulder: CGPoint(x: 0.5, y: 0.25),
+                .elbow: CGPoint(x: 0.5, y: 0.45),
+                .wrist: CGPoint(x: 0.5 + 0.20 * sin(rad), y: 0.45 - 0.20 * cos(rad)),
+            ]
+        }
+        let curlSeq: [Double] = [170, 170, 125, 55, 55, 125, 170, 170]
+        for cls in [CharacterClass.mage, CharacterClass.healer] {
+            var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: cls))
+            for deg in curlSeq {
+                _ = tracker.process(joints: croppedHipCurl(deg: deg))
+            }
+            XCTAssertEqual(
+                tracker.state.repsCount,
+                0,
+                "Standing air bicep curl with cropped hip must be rejected for \(cls.rawValue)"
+            )
+        }
+    }
+
+    func testSquatStandingButtKickRejected() {
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .archer))
+        // Standing upright on one leg while kicking the other heel backward: hip.y stays flat at 0.50!
+        func buttKickJoints(kneeAngleDeg: Double) -> [AgnosticJointName: CGPoint] {
+            let rad = kneeAngleDeg * .pi / 180.0
+            let knee = CGPoint(x: 0.5, y: 0.70)
+            // Hip stays directly above knee (0.5, 0.50); ankle swings backward around knee.
+            return [
+                .shoulder: CGPoint(x: 0.5, y: 0.25),
+                .hip: CGPoint(x: 0.5, y: 0.50),
+                .knee: knee,
+                .ankle: CGPoint(x: knee.x + 0.20 * sin(rad), y: knee.y - 0.20 * cos(rad)),
+            ]
+        }
+        let seq: [Double] = [170, 170, 140, 110, 85, 85, 115, 145, 170, 170]
+        for deg in seq {
+            _ = tracker.process(joints: buttKickJoints(kneeAngleDeg: deg))
+        }
+        XCTAssertEqual(tracker.state.repsCount, 0, "Standing butt-kick with flat hip must NOT count as a squat")
+    }
+
+    func testSquatAnkleCroppedWaistBowRejected() {
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .archer))
+        // Ankle cropped out (secondary hip-angle fallback): user bows at waist while hip stays high at y = 0.55.
+        func waistBowJoints(hipAngleDeg: Double) -> [AgnosticJointName: CGPoint] {
+            let rad = hipAngleDeg * .pi / 180.0
+            let hip = CGPoint(x: 0.5, y: 0.55)
+            // Knee stays directly below hip; shoulder pivots forward/down around hip.
+            return [
+                .hip: hip,
+                .knee: CGPoint(x: 0.5, y: 0.77),
+                .shoulder: CGPoint(x: hip.x + 0.25 * sin(rad), y: hip.y + 0.25 * cos(rad)),
+            ]
+        }
+        let seq: [Double] = [170, 170, 170, 170, 170, 170, 170, 130, 85, 85, 125, 155, 170, 170]
+        for deg in seq {
+            _ = tracker.process(joints: waistBowJoints(hipAngleDeg: deg))
+        }
+        XCTAssertEqual(tracker.state.repsCount, 0, "Ankle-cropped waist bow with non-descending hip must NOT count as a squat")
+    }
+
+    func testSideSelectorFreezeMidRepPreservesInProgressRep() {
+        let engine = AITrackerEngine()
+        engine.setExercise(.archer)
+
+        func makeDualSideFrame(
+            leftAngle: Double,
+            rightAngle: Double,
+            leftConf: Float,
+            rightConf: Float
+        ) -> (joints: [VNHumanBodyPoseObservation.JointName: CGPoint], confs: [VNHumanBodyPoseObservation.JointName: Float]) {
+            let l = squatJoints(kneeAngleDeg: leftAngle)
+            let r = squatJoints(kneeAngleDeg: rightAngle)
+            let joints: [VNHumanBodyPoseObservation.JointName: CGPoint] = [
+                .leftShoulder: l[.shoulder]!, .leftHip: l[.hip]!, .leftKnee: l[.knee]!, .leftAnkle: l[.ankle]!,
+                .rightShoulder: r[.shoulder]!, .rightHip: r[.hip]!, .rightKnee: r[.knee]!, .rightAnkle: r[.ankle]!,
+            ]
+            let confs: [VNHumanBodyPoseObservation.JointName: Float] = [
+                .leftShoulder: leftConf, .leftHip: leftConf, .leftKnee: leftConf, .leftAnkle: leftConf,
+                .rightShoulder: rightConf, .rightHip: rightConf, .rightKnee: rightConf, .rightAnkle: rightConf,
+            ]
+            return (joints, confs)
+        }
+
+        var t: TimeInterval = 10.0
+        // Establish left side as active while standing relaxed (slight confidence edge on left)
+        for _ in 0..<3 {
+            t += 0.12
+            let f = makeDualSideFrame(leftAngle: 170, rightAngle: 170, leftConf: 0.55, rightConf: 0.50)
+            engine.processFrame(joints: f.joints, confidences: f.confs, timestamp: t)
+        }
+        // Begin descending on left side into .contracting
+        for deg in [140.0, 125.0] {
+            t += 0.12
+            let f = makeDualSideFrame(leftAngle: deg, rightAngle: 170, leftConf: 0.55, rightConf: 0.50)
+            engine.processFrame(joints: f.joints, confidences: f.confs, timestamp: t)
+        }
+        // Mid-rep: right side confidence spikes to 0.99 while right leg reads 170° (standing).
+        // Without mid-rep freeze, SideSelector flips to right before left reaches bottom, aborting the rep.
+        for deg in [115.0, 105.0, 95.0, 85.0, 85.0, 115.0, 145.0, 170.0, 170.0] {
+            t += 0.12
+            let f = makeDualSideFrame(leftAngle: deg, rightAngle: 170, leftConf: 0.25, rightConf: 0.99)
+            engine.processFrame(joints: f.joints, confidences: f.confs, timestamp: t)
+        }
+
+        XCTAssertEqual(engine.repsCount, 1, "Mid-rep side confidence spike must not flip SideSelector and abort an in-progress rep")
+    }
+
+    func testORFXAssetStoreStopAllAudioDoesNotCrash() {
+        let store = ORFXAssetStore.shared
+        store.stopAllAudio()
+        store.clearTransientCaches()
+        store.stopAllAudio()
+        XCTAssertTrue(store.cachedFrames(for: .swordsmanArcSlash).isEmpty)
+    }
 }

@@ -245,7 +245,7 @@ struct BattleArenaView: View {
                         }
                         .toolbar(.hidden, for: .tabBar)
                     } else if viewModel.isInTeamLobby && !showInviteSheet {
-                        TeamLobbyView(onBattleStarted: { })
+                        TeamLobbyView(isEmbedded: true, onBattleStarted: { })
                             .environmentObject(MultiplayerService.shared)
                             .environmentObject(FirebaseService.shared)
                     } else if isInLobby {
@@ -886,8 +886,8 @@ struct InviteFriendsSheet: View {
                 }
 
                 Button {
-                    dismiss()
                     multiplayerService.startTeamBattleFromLobby()
+                    dismiss()
                 } label: {
                     HStack {
                         Image(systemName: "person.3.fill")
@@ -1049,6 +1049,7 @@ struct CombatArenaView: View {
 
         let dmg = max(10, Int(Double(FirebaseService.shared.currentCharacter?.combatPower ?? 10) * 0.15))
         let cls = viewModel.currentClass
+        let oppName = battle.type == .bossRaid ? nil : (battle.opponentTeam.first?.name ?? "Rival")
 
         _cameraVM = StateObject(wrappedValue: CameraTrackingVM(
             selectedClass: cls,
@@ -1056,6 +1057,7 @@ struct CombatArenaView: View {
             bossMaxHP: battle.type == .bossRaid ? BattleEngine.shared.activeBoss?.maxHealth : nil,
             damagePerRep: battle.type == .bossRaid ? dmg : nil,
             isDungeonMode: false,
+            pvpOpponentName: oppName,
             onComplete: nil
         ))
     }
@@ -1194,11 +1196,12 @@ struct CombatArenaView: View {
             let participantClasses = (battle.localTeam + battle.opponentTeam).map(\.characterClass)
             vfxFeed.warmUp(forClasses: participantClasses.isEmpty ? [cameraVM.selectedClass] : participantClasses)
             hasStartedCountdown = false
-            showCountdown = true
-            cameraVM.isRepRegistrationPaused = true
             cameraVM.cameraManager.checkPermission()
+            let canStartCamera = cameraVM.cameraManager.isAuthorized || cameraVM.cameraManager.isSimulator
+            showCountdown = canStartCamera
+            cameraVM.isRepRegistrationPaused = canStartCamera
             BattleEngine.shared.isCombatPaused = true
-            if cameraVM.cameraManager.isAuthorized || cameraVM.cameraManager.isSimulator {
+            if canStartCamera {
                 hasStartedCountdown = true
                 startCountdownThenBattleClock()
             }
@@ -1206,6 +1209,8 @@ struct CombatArenaView: View {
         .onReceive(cameraVM.cameraManager.$isAuthorized) { authorized in
             if authorized && !hasStartedCountdown {
                 hasStartedCountdown = true
+                showCountdown = true
+                cameraVM.isRepRegistrationPaused = true
                 startCountdownThenBattleClock()
             }
         }
@@ -1238,7 +1243,7 @@ struct CombatArenaView: View {
             Text("Forfeiting awards the victory to your opponent.")
         }
         .overlay {
-            if showCountdown {
+            if showCountdown && (cameraVM.cameraManager.isAuthorized || cameraVM.cameraManager.isSimulator) {
                 ZStack {
                     Color.black.opacity(0.78).ignoresSafeArea()
 

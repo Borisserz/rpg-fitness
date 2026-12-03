@@ -404,6 +404,10 @@ final class ORFXAssetStore {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1.0
         format.opaque = false
+        format.preferredRange = .standard
+
+        // Hoist renderer outside the per-frame loop so uniform sprite-sheet frames reuse one renderer per effect.
+        var cachedRenderer: (size: CGSize, renderer: UIGraphicsImageRenderer)? = nil
 
         for frame in spec.frames {
             autoreleasepool {
@@ -417,8 +421,15 @@ final class ORFXAssetStore {
                     width: max(1, (srcW * ratio).rounded()),
                     height: max(1, (srcH * ratio).rounded())
                 )
+                let renderer: UIGraphicsImageRenderer
+                if let existing = cachedRenderer, existing.size == dstSize {
+                    renderer = existing.renderer
+                } else {
+                    let created = UIGraphicsImageRenderer(size: dstSize, format: format)
+                    cachedRenderer = (dstSize, created)
+                    renderer = created
+                }
                 // Re-render into an independent small bitmap so the backing sprite sheet is freed immediately.
-                let renderer = UIGraphicsImageRenderer(size: dstSize, format: format)
                 let owned = renderer.image { ctx in
                     ctx.cgContext.interpolationQuality = .none
                     UIImage(cgImage: cropped).draw(in: CGRect(origin: .zero, size: dstSize))
@@ -763,6 +774,7 @@ struct ORFXStrikeView: View {
     @State private var flightProgress: CGFloat = 0.0
     @State private var impactHaloScale: CGFloat = 0.45
     @State private var impactHaloOpacity: Double = 0.0
+    @State private var reducedMotionOpacity: Double = 0.0
     @State private var didPlayAudio = false
 
     private var accentColor: Color {
@@ -780,66 +792,95 @@ struct ORFXStrikeView: View {
         let angleDegrees = atan2(dy, dx) * 180 / .pi + 90
         let renderSize = effectCode.baseRenderSize * (isCritical ? 1.24 : 1.0)
 
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
-            let frames = ORFXAssetStore.shared.cachedFrames(for: effectCode)
-            let elapsedMs = max(0.0, timeline.date.timeIntervalSince(createdAt) * 1000.0)
-            let spriteElapsedMs = elapsedMs - flightLeadMs
-            let frameIdx = ORFXAssetStore.shared.frameIndex(for: effectCode, elapsedMs: spriteElapsedMs)
-
-            ZStack {
-                // Phase 1: Crisp directional projectile streak before detonation
-                if !reduceMotion && effectCode.hasProjectileFlight && flightProgress < 0.98 {
-                    let curX = startPoint.x + dx * flightProgress
-                    let curY = startPoint.y + dy * flightProgress
-                    ORFXProjectileTrail(
-                        actorClass: actorClass,
-                        accentColor: isIncomingToPlayer ? effectCode.accentColor : accentColor,
-                        isCritical: isCritical,
-                        isIncomingToPlayer: isIncomingToPlayer
-                    )
-                    .rotationEffect(.degrees(angleDegrees))
-                    .position(x: curX, y: curY)
-                    .opacity(Double(max(0, 1.0 - max(0, (flightProgress - 0.72) / 0.26))))
-                }
-
-                // Luminous impact shockwave halo at target (visible especially on Crits & Boss Strikes)
-                if impactHaloOpacity > 0.01 {
-                    ZStack {
+        Group {
+            if reduceMotion {
+                let frames = ORFXAssetStore.shared.cachedFrames(for: effectCode)
+                ZStack {
+                    if impactHaloOpacity > 0.01 {
                         Circle()
                             .stroke(
-                                (isCritical ? Theme.kingdomGoldBright : effectCode.accentColor).opacity(0.85),
-                                lineWidth: isCritical ? 3.5 : 2.2
+                                (isCritical ? Theme.kingdomGoldBright : effectCode.accentColor).opacity(0.75),
+                                lineWidth: isCritical ? 3.0 : 2.0
                             )
-                            .frame(width: renderSize * 0.56, height: renderSize * 0.56)
-
-                        Circle()
-                            .fill(
-                                RadialGradient(
-                                    colors: [
-                                        effectCode.accentColor.opacity(isCritical ? 0.36 : 0.22),
-                                        .clear
-                                    ],
-                                    center: .center,
-                                    startRadius: 4,
-                                    endRadius: renderSize * 0.42
-                                )
-                            )
-                            .frame(width: renderSize * 0.84, height: renderSize * 0.84)
+                            .frame(width: renderSize * 0.62, height: renderSize * 0.62)
+                            .opacity(impactHaloOpacity)
+                            .position(endPoint)
                     }
-                    .scaleEffect(impactHaloScale)
-                    .opacity(impactHaloOpacity)
-                    .position(endPoint)
+                    if !frames.isEmpty {
+                        let peakFrame = frames[frames.count / 2]
+                        Image(uiImage: peakFrame)
+                            .resizable()
+                            .interpolation(.none)
+                            .scaledToFit()
+                            .frame(width: renderSize, height: renderSize)
+                            .shadow(color: effectCode.accentColor.opacity(isCritical ? 0.55 : 0.32), radius: isCritical ? 10 : 6)
+                            .opacity(reducedMotionOpacity)
+                            .position(endPoint)
+                    }
                 }
+            } else {
+                TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
+                    let frames = ORFXAssetStore.shared.cachedFrames(for: effectCode)
+                    let elapsedMs = max(0.0, timeline.date.timeIntervalSince(createdAt) * 1000.0)
+                    let spriteElapsedMs = elapsedMs - flightLeadMs
+                    let frameIdx = ORFXAssetStore.shared.frameIndex(for: effectCode, elapsedMs: spriteElapsedMs)
 
-                // Phase 2: Authoritative Open-RPGFXS transparent sprite frame playback
-                if let frameIdx, frames.indices.contains(frameIdx) {
-                    Image(uiImage: frames[frameIdx])
-                        .resizable()
-                        .interpolation(.none)
-                        .scaledToFit()
-                        .frame(width: renderSize, height: renderSize)
-                        .shadow(color: effectCode.accentColor.opacity(isCritical ? 0.65 : 0.38), radius: isCritical ? 14 : 8)
-                        .position(endPoint)
+                    ZStack {
+                        // Phase 1: Crisp directional projectile streak before detonation
+                        if effectCode.hasProjectileFlight && flightProgress < 0.98 {
+                            let curX = startPoint.x + dx * flightProgress
+                            let curY = startPoint.y + dy * flightProgress
+                            ORFXProjectileTrail(
+                                actorClass: actorClass,
+                                accentColor: isIncomingToPlayer ? effectCode.accentColor : accentColor,
+                                isCritical: isCritical,
+                                isIncomingToPlayer: isIncomingToPlayer
+                            )
+                            .rotationEffect(.degrees(angleDegrees))
+                            .position(x: curX, y: curY)
+                            .opacity(Double(max(0, 1.0 - max(0, (flightProgress - 0.72) / 0.26))))
+                        }
+
+                        // Luminous impact shockwave halo at target (visible especially on Crits & Boss Strikes)
+                        if impactHaloOpacity > 0.01 {
+                            ZStack {
+                                Circle()
+                                    .stroke(
+                                        (isCritical ? Theme.kingdomGoldBright : effectCode.accentColor).opacity(0.85),
+                                        lineWidth: isCritical ? 3.5 : 2.2
+                                    )
+                                    .frame(width: renderSize * 0.56, height: renderSize * 0.56)
+
+                                Circle()
+                                    .fill(
+                                        RadialGradient(
+                                            colors: [
+                                                effectCode.accentColor.opacity(isCritical ? 0.36 : 0.22),
+                                                .clear
+                                            ],
+                                            center: .center,
+                                            startRadius: 4,
+                                            endRadius: renderSize * 0.42
+                                        )
+                                    )
+                                    .frame(width: renderSize * 0.84, height: renderSize * 0.84)
+                            }
+                            .scaleEffect(impactHaloScale)
+                            .opacity(impactHaloOpacity)
+                            .position(endPoint)
+                        }
+
+                        // Phase 2: Authoritative Open-RPGFXS transparent sprite frame playback
+                        if let frameIdx, frames.indices.contains(frameIdx) {
+                            Image(uiImage: frames[frameIdx])
+                                .resizable()
+                                .interpolation(.none)
+                                .scaledToFit()
+                                .frame(width: renderSize, height: renderSize)
+                                .shadow(color: effectCode.accentColor.opacity(isCritical ? 0.65 : 0.38), radius: isCritical ? 14 : 8)
+                                .position(endPoint)
+                        }
+                    }
                 }
             }
         }
@@ -852,7 +893,19 @@ struct ORFXStrikeView: View {
                 ORFXAssetStore.shared.playAudio(for: effectCode, volumeMultiplier: isCritical ? 1.0 : 0.86)
             }
 
-            if reduceMotion || !effectCode.hasProjectileFlight {
+            if reduceMotion {
+                flightProgress = 1.0
+                impactHaloScale = 1.0
+                reducedMotionOpacity = 0.92
+                triggerImpactHalo(delayMs: 0)
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(220))
+                    guard !Task.isCancelled else { return }
+                    withAnimation(.easeOut(duration: 0.28)) {
+                        reducedMotionOpacity = 0.0
+                    }
+                }
+            } else if !effectCode.hasProjectileFlight {
                 flightProgress = 1.0
                 triggerImpactHalo(delayMs: 0)
             } else {
@@ -872,9 +925,17 @@ struct ORFXStrikeView: View {
             }
             guard !Task.isCancelled else { return }
             impactHaloOpacity = isCritical ? 0.95 : 0.7
-            withAnimation(.easeOut(duration: 0.36)) {
-                impactHaloScale = isCritical ? 1.38 : 1.12
-                impactHaloOpacity = 0.0
+            if reduceMotion {
+                // Skip scale animation under Reduce Motion; fade opacity gently only.
+                impactHaloScale = 1.0
+                withAnimation(.easeOut(duration: 0.28)) {
+                    impactHaloOpacity = 0.0
+                }
+            } else {
+                withAnimation(.easeOut(duration: 0.36)) {
+                    impactHaloScale = isCritical ? 1.38 : 1.12
+                    impactHaloOpacity = 0.0
+                }
             }
         }
     }

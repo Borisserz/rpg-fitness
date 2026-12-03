@@ -119,6 +119,9 @@ struct NotificationCard: View {
                 } else if type == "friendRequest" {
                     NotificationManager.shared.pendingDeepLink = "friends"
                     onNavigate?()
+                } else if type == "clan" || type == "clanWar" {
+                    NotificationManager.shared.pendingDeepLink = "clan"
+                    onNavigate?()
                 }
             }
         }) {
@@ -128,7 +131,7 @@ struct NotificationCard: View {
                         .fill(colorForType(notification.type).opacity(0.18))
                         .frame(width: 44, height: 44)
 
-                    Image(systemName: notification.type.iconName)
+                    Image(systemName: notification.type.iconName(actionData: notification.actionData))
                         .font(.title3)
                         .foregroundStyle(colorForType(notification.type))
                 }

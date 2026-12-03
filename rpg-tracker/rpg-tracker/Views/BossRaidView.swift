@@ -11,6 +11,9 @@ struct BossRaidView: View {
     @State private var selectedBoss: RaidBoss = RaidBoss.all[0]
     @State private var selectedClass: CharacterClass = FirebaseService.shared.currentCharacter?.selectedClass ?? .archer
     @State private var raidResult: BossRaidResult? = nil
+    @State private var activeSessionId: String? = nil
+    @State private var isStartingRaid: Bool = false
+    @State private var startErrorMessage: String? = nil
 
     var body: some View {
         ZStack {
@@ -19,9 +22,28 @@ struct BossRaidView: View {
                 BossSelectionScreen(
                     selectedBoss: $selectedBoss,
                     selectedClass: $selectedClass,
+                    isStarting: isStartingRaid,
+                    startError: startErrorMessage,
                     onStart: {
-                        withAnimation(.easeInOut(duration: 0.4)) {
-                            phase = .fighting
+                        guard !isStartingRaid else { return }
+                        isStartingRaid = true
+                        startErrorMessage = nil
+                        FirebaseService.shared.startPvEBattle(
+                            mode: "boss_raid",
+                            bossId: selectedBoss.id,
+                            exerciseClass: selectedClass
+                        ) { result in
+                            isStartingRaid = false
+                            switch result {
+                            case .success(let sessionId):
+                                activeSessionId = sessionId
+                                withAnimation(.easeInOut(duration: 0.4)) {
+                                    phase = .fighting
+                                }
+                            case .failure(let error):
+                                HapticManager.warning()
+                                startErrorMessage = error.localizedDescription
+                            }
                         }
                     },
                     onBack: { dismiss() }
@@ -32,13 +54,16 @@ struct BossRaidView: View {
                 BossRaidCameraView(
                     boss: selectedBoss,
                     characterClass: selectedClass,
+                    sessionId: activeSessionId,
                     onComplete: { result in
+                        activeSessionId = nil
                         withAnimation(.easeInOut(duration: 0.4)) {
                             raidResult = result
                             phase = .result
                         }
                     },
                     onExit: { _ in
+                        activeSessionId = nil
                         withAnimation { phase = .selection }
                     }
                 )
@@ -232,6 +257,8 @@ struct RaidBoss: Identifiable {
 struct BossSelectionScreen: View {
     @Binding var selectedBoss: RaidBoss
     @Binding var selectedClass: CharacterClass
+    var isStarting: Bool = false
+    var startError: String? = nil
     let onStart: () -> Void
     let onBack: () -> Void
 
@@ -383,16 +410,32 @@ struct BossSelectionScreen: View {
                         .padding(.horizontal)
                     }
 
+                    if let startError {
+                        Text(LocalizedStringKey(startError))
+                            .font(.system(.caption, design: .rounded).weight(.semibold))
+                            .foregroundStyle(Theme.danger)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal)
+                    }
+
                     Button(action: {
                         HapticManager.medium()
                         onStart()
                     }) {
                         HStack(spacing: 10) {
-                            Image(systemName: "bolt.fill")
-                            Text("RAID \(selectedBoss.name.uppercased())")
-                                .tracking(1.2)
+                            if isStarting {
+                                ProgressView()
+                                    .tint(.black)
+                            } else {
+                                Image(systemName: "bolt.fill")
+                                Text("\(AppLanguageManager.shared.localized("RAID")) \(selectedBoss.name.uppercased()) · 10 EN")
+                                    .tracking(1.0)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                            }
                         }
                     }
+                    .disabled(isStarting)
                     .buttonStyle(KingdomGoldButtonStyle())
                     .padding(.horizontal)
                     .padding(.bottom, 32)
@@ -466,7 +509,8 @@ struct BossCard: View {
 struct BossRaidCameraView: View {
     let boss: RaidBoss
     let characterClass: CharacterClass
-    let isWorldBoss: Bool
+    var isWorldBoss: Bool = false
+    var sessionId: String? = nil
     let onComplete: (BossRaidResult) -> Void
     let onExit: (Int) -> Void
 
@@ -488,37 +532,50 @@ struct BossRaidCameraView: View {
     @State private var bossAttackTelegraph: Bool = false
     @State private var worldBossSecondsRemaining: Int = 60
     @State private var hasRecordedSessionReps: Bool = false
+    @State private var isSettlingVictory: Bool = false
+    @State private var settlementFailedMessage: String? = nil
     @StateObject private var vfxFeed = ORFXStrikeFeed()
 
     private let playerMaxHP: Int
 
     /// Level-scaled player raid HP (independent of current arena energy so low energy never cripples raids).
-    static func computePlayerMaxHP(level: Int, clanBonusHP: Int) -> Int {
-        100 + max(1, level) * 15 + max(0, clanBonusHP)
+    static func computePlayerMaxHP(level: Int, clanBonusHP: Int, constellationBonusHP: Int = 0) -> Int {
+        100 + max(1, level) * 15 + max(0, clanBonusHP) + max(0, constellationBonusHP)
     }
 
     init(
         boss: RaidBoss,
         characterClass: CharacterClass,
         isWorldBoss: Bool = false,
+        sessionId: String? = nil,
         onComplete: @escaping (BossRaidResult) -> Void,
         onExit: @escaping (Int) -> Void
     ) {
         self.boss = boss
         self.characterClass = characterClass
         self.isWorldBoss = isWorldBoss
+        self.sessionId = sessionId
         self.onComplete = onComplete
         self.onExit = onExit
 
+        let char = FirebaseService.shared.currentCharacter
         let bonusHP = FirebaseService.shared.userClan?.bonusRaidHP ?? 0
-        let level = FirebaseService.shared.currentCharacter?.level ?? 1
-        let charHP = Self.computePlayerMaxHP(level: level, clanBonusHP: bonusHP)
+        let starBonuses = char?.constellationBonuses ?? .zero
+        let level = char?.level ?? 1
+        let charHP = Self.computePlayerMaxHP(level: level, clanBonusHP: bonusHP, constellationBonusHP: starBonuses.bonusMaxHP)
         self.playerMaxHP = charHP
         self._playerHP = State(initialValue: charHP)
 
-        let power = FirebaseService.shared.currentCharacter?.combatPower ?? 100
-        let clanDmgMult = FirebaseService.shared.userClan?.damageMultiplier ?? 1.0
-        let dmgPerRep = max(10, Int(Double(power) * 0.18 * clanDmgMult))
+        let power = char?.combatPower ?? 100
+        let starMult = 1.0 + starBonuses.damageBonus + starBonuses.bossDamageBonus
+        let dmgPerRep: Int
+        if isWorldBoss {
+            // Mirrors server `attackWorldBoss`: floor(power * 0.15) * (1 + damageBonus + bossDamageBonus)
+            dmgPerRep = max(1, Int(Double(max(1, Int(Double(power) * 0.15))) * starMult))
+        } else {
+            let clanDmgMult = FirebaseService.shared.userClan?.damageMultiplier ?? 1.0
+            dmgPerRep = max(10, Int(Double(power) * 0.18 * clanDmgMult * starMult))
+        }
 
         self._vm = StateObject(wrappedValue: CameraTrackingVM(
             selectedClass: characterClass,
@@ -583,13 +640,47 @@ struct BossRaidCameraView: View {
                 if bossDefeated {
                     LinearGradient(colors: [Theme.kingdomGold.opacity(0.65), Color.black], startPoint: .top, endPoint: .bottom)
                         .ignoresSafeArea()
-                    VStack(spacing: 16) {
-                        Image(systemName: "trophy.fill")
-                            .font(.system(size: 56, weight: .bold))
-                            .foregroundStyle(Theme.kingdomGoldBright)
-                        Text("VICTORY!")
-                            .font(.system(size: 34, weight: .black, design: .monospaced))
-                            .foregroundStyle(.white)
+                    if let failMsg = settlementFailedMessage {
+                        VStack(spacing: 16) {
+                            Image(systemName: "wifi.exclamationmark")
+                                .font(.system(size: 44, weight: .bold))
+                                .foregroundStyle(Theme.warning)
+                            Text("REWARD SYNC FAILED")
+                                .font(.system(size: 20, weight: .black, design: .monospaced))
+                                .foregroundStyle(Theme.textPrimary)
+                            Text(LocalizedStringKey(failMsg))
+                                .font(.subheadline)
+                                .foregroundStyle(Theme.textSecondary)
+                                .multilineTextAlignment(.center)
+                            Button("RETRY CLAIM") {
+                                HapticManager.medium()
+                                settleBossVictory()
+                            }
+                            .buttonStyle(KingdomGoldButtonStyle())
+                            Button("Exit") {
+                                onExit(vm.repCount)
+                            }
+                            .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger, biome: .tavernMoss))
+                        }
+                        .padding(24)
+                        .royalCard(cornerRadius: 20, padding: 0, accentColor: Theme.warning)
+                        .padding(.horizontal, 24)
+                        .readableContainer(maxWidth: 440)
+                    } else {
+                        VStack(spacing: 16) {
+                            if isSettlingVictory {
+                                ProgressView()
+                                    .tint(Theme.kingdomGoldBright)
+                                    .scaleEffect(1.3)
+                            } else {
+                                Image(systemName: "trophy.fill")
+                                    .font(.system(size: 56, weight: .bold))
+                                    .foregroundStyle(Theme.kingdomGoldBright)
+                            }
+                            Text("VICTORY!")
+                                .font(.system(size: 34, weight: .black, design: .monospaced))
+                                .foregroundStyle(.white)
+                        }
                     }
                 }
             }
@@ -992,11 +1083,20 @@ struct BossRaidCameraView: View {
     }
 
     private func spawnHitNumber() {
-        let power = FirebaseService.shared.currentCharacter?.combatPower ?? 100
-        let clanDmgMult = FirebaseService.shared.userClan?.damageMultiplier ?? 1.0
-        let baseDmg = max(10, Int(Double(power) * 0.18 * clanDmgMult))
-        let actualDmg = max(1, Int(Double(baseDmg) * vm.activeCombo))
-        let isCrit = (vm.repCount % 5) == 0 || vm.activeCombo >= 1.5
+        let char = FirebaseService.shared.currentCharacter
+        let power = char?.combatPower ?? 100
+        let starBonuses = char?.constellationBonuses ?? .zero
+        let starMult = 1.0 + starBonuses.damageBonus + starBonuses.bossDamageBonus
+        let actualDmg: Int
+        if isWorldBoss {
+            // Mirrors server `attackWorldBoss` per-rep formula
+            actualDmg = max(1, Int(Double(max(1, Int(Double(power) * 0.15))) * starMult))
+        } else {
+            let clanDmgMult = FirebaseService.shared.userClan?.damageMultiplier ?? 1.0
+            let baseDmg = max(10, Int(Double(power) * 0.18 * clanDmgMult * starMult))
+            actualDmg = max(1, Int(Double(baseDmg) * vm.activeCombo))
+        }
+        let isCrit = !isWorldBoss && ((vm.repCount % 5) == 0 || vm.activeCombo >= 1.5)
         let xOff = CGFloat(((vm.repCount * 37) % 90) - 45)
         let hit = BossHitNumber(
             value: actualDmg,
@@ -1026,9 +1126,12 @@ struct BossRaidCameraView: View {
 
     private func performBossStrike() {
         guard !bossDefeated && !playerDefeated && hasLockedPlayerOnce else { return }
-        let defenseReduction = (FirebaseService.shared.currentCharacter?.totalDefense ?? 0) / 10
+        let char = FirebaseService.shared.currentCharacter
+        let defenseReduction = (char?.totalDefense ?? 0) / 10
+        let starDR = char?.constellationBonuses.damageReduction ?? 0
         let raw = boss.attackPower + Int.random(in: -2...4)
-        let dmg = max(3, raw - defenseReduction)
+        let afterDefense = Double(max(3, raw - defenseReduction))
+        let dmg = max(2, Int((afterDefense * (1.0 - starDR)).rounded()))
         playerHP = max(0, playerHP - dmg)
         HapticManager.heavy()
         vfxFeed.fireBossAttack(element: boss.element)
@@ -1087,30 +1190,46 @@ struct BossRaidCameraView: View {
 
         // Credit completed solo Boss Raid reps to profile stats, daily quests, and guild reps.
         recordSessionRepsIfNeeded()
+        settleBossVictory()
+    }
+
+    private func settleBossVictory() {
+        let damageDealt = max(0, boss.maxHP - max(0, vm.bossCurrentHP))
+        isSettlingVictory = true
+        settlementFailedMessage = nil
 
         // Server-authoritative PvE boss settlement via resolvePvEBattle CF
-        FirebaseService.shared.resolvePvEBattle(won: true, bossId: boss.id) { result in
+        FirebaseService.shared.resolvePvEBattle(
+            won: true,
+            bossId: boss.id,
+            sessionId: sessionId,
+            reps: vm.repCount,
+            exerciseClass: characterClass
+        ) { result in
+            isSettlingVictory = false
             if result.success {
                 TrackingManager.shared.track(.pveBattleCompleted(mode: "solo_raid", bossId: boss.id, won: true))
                 if result.gold > 0 {
                     DailyQuestProgressStore.record(.goldEarned, amount: result.gold)
                 }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(600))
+                    AppReviewManager.shared.recordPositiveMilestone()
+                    onComplete(BossRaidResult(
+                        victory: true,
+                        repsCompleted: vm.repCount,
+                        damageDealt: damageDealt,
+                        bossMaxHP: boss.maxHP,
+                        xpEarned: result.xp,
+                        goldEarned: result.gold,
+                        droppedItemId: result.droppedItemId
+                    ))
+                }
             } else {
                 TrackingManager.shared.track(.errorOccurred(errorType: "resolvePvEBattle", screen: "BossRaidView"))
-            }
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(900))
-                AppReviewManager.shared.recordPositiveMilestone()
-                // Boss HP reached 0: show Victory with honest 0/server rewards rather than falsely showing DEFEATED on network error.
-                onComplete(BossRaidResult(
-                    victory: true,
-                    repsCompleted: vm.repCount,
-                    damageDealt: damageDealt,
-                    bossMaxHP: boss.maxHP,
-                    xpEarned: result.success ? result.xp : 0,
-                    goldEarned: result.success ? result.gold : 0,
-                    droppedItemId: result.success ? result.droppedItemId : nil
-                ))
+                HapticManager.warning()
+                settlementFailedMessage = FirebaseService.shared.lastActionError
+                    ?? AppLanguageManager.shared.localized("Couldn't save boss raid rewards. Check your connection and retry.")
             }
         }
     }

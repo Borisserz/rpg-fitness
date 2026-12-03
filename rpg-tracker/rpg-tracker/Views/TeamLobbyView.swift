@@ -6,6 +6,7 @@ struct TeamLobbyView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    var isEmbedded: Bool = false
     var onBattleStarted: () -> Void
 
     @State private var countdown: Int = 10
@@ -86,14 +87,18 @@ struct TeamLobbyView: View {
             if searching {
                 countdownTimer?.invalidate()
                 countdownTimer = nil
-                dismiss()
+                if !isEmbedded {
+                    dismiss()
+                }
             }
         }
         .onChange(of: multiplayerService.activeBattle) { _, battle in
             if battle != nil {
                 countdownTimer?.invalidate()
                 countdownTimer = nil
-                dismiss()
+                if !isEmbedded {
+                    dismiss()
+                }
                 onBattleStarted()
             }
         }

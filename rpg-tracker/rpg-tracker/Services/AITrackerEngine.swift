@@ -62,9 +62,11 @@ struct BiomechanicsProfile: Sendable {
 
 enum PostureValidationRule: Sendable {
     case none
-    /// Blocks standing air curls when hip is visible: torso cannot be strictly vertical.
+    /// Validates downward hip displacement during squats to block standing butt-kicks and ankle-cropped waist bows.
+    case squatHipDescent
+    /// Blocks standing air curls when hip is visible (upright torso) and upward curls when hip is cropped out.
     case pushupHorizontalTorso
-    /// Blocks overhead/horizontal air curls when hip is visible: torso must be upright and wrist below shoulder.
+    /// Blocks overhead/horizontal air curls when hip is visible and upward curls when hip is cropped out.
     case dipUprightTorso
     /// Validates anchored bar pull-ups across the rep cycle: shoulders must rise meaningfully while wrists stay stationary on the bar.
     case pullupAnchoredBar
@@ -201,7 +203,8 @@ enum RPGExerciseRegistry: Sendable {
                 metric: .fallback(primary: .angle(.hip, .knee, .ankle), secondary: .angle(.shoulder, .hip, .knee)),
                 thresholds: PhaseThresholds(relaxed: 165.0, contracted: 90.0, hysteresis: 15.0),
                 maxOccludedFrames: 10,
-                texts: PhaseTexts(contracting: "Going down...", contracted: "Deep squat! Push up", extending: "Stand tall", relaxed: "Ready"))
+                texts: PhaseTexts(contracting: "Going down...", contracted: "Deep squat! Push up", extending: "Stand tall", relaxed: "Ready stance"),
+                postureRule: .squatHipDescent)
         case .mage:
             // Push-ups
             return BiomechanicsProfile(exerciseName: "Push-ups",
@@ -226,7 +229,7 @@ enum RPGExerciseRegistry: Sendable {
                 metric: .angle(.shoulder, .elbow, .wrist),
                 thresholds: PhaseThresholds(relaxed: 160.0, contracted: 90.0, hysteresis: 15.0),
                 maxOccludedFrames: 8,
-                texts: PhaseTexts(contracting: "Lower into the dip...", contracted: "Push back up!", extending: "Extend arms", relaxed: "Ready"),
+                texts: PhaseTexts(contracting: "Lower into the dip...", contracted: "Push back up!", extending: "Extend arms", relaxed: "Ready stance"),
                 postureRule: .dipUprightTorso)
         }
     }
@@ -255,6 +258,8 @@ struct TrackingState: Sendable {
     fileprivate var repStartWristY: Double? = nil
     fileprivate var maxShoulderRiseRatio: Double = 0.0
     fileprivate var maxWristShiftRatio: Double = 0.0
+    fileprivate var standingHipY: Double? = nil
+    fileprivate var hasValidSquatHipDescent: Bool = false
 }
 
 // MARK: - RepetitionTracker
@@ -302,6 +307,7 @@ struct RepetitionTracker {
                 state.recentRawMetrics.removeAll()
                 state.phase = .unknown
                 resetPullupAnchorBaseline()
+                resetSquatHipBaseline()
             } else {
                 // Symmetric hysteresis on secondary -> primary return so a brief 1-4 frame ankle flicker
                 // mid-squat preserves the active secondary hip-fallback cycle instead of wiping `phase`.
@@ -320,6 +326,7 @@ struct RepetitionTracker {
                     state.recentRawMetrics.removeAll()
                     state.phase = .unknown
                     resetPullupAnchorBaseline()
+                    resetSquatHipBaseline()
                 }
             }
         } else {
@@ -358,6 +365,7 @@ struct RepetitionTracker {
         )
 
         updatePullupAnchorsBeforePhase(joints: joints, aspectRatio: aspectRatio)
+        updateSquatHipDescentBeforePhase(joints: joints, aspectRatio: aspectRatio)
         updatePhase(with: smoothed, joints: joints, aspectRatio: aspectRatio, timestamp: timestamp)
         return state
     }
@@ -375,32 +383,93 @@ struct RepetitionTracker {
     private func isPostureValid(joints: [AgnosticJointName: CGPoint], aspectRatio: Double) -> Bool {
         let safeAspect = (aspectRatio.isFinite && aspectRatio > 0.1) ? aspectRatio : 1.0
         switch profile.postureRule {
-        case .none:
+        case .none, .squatHipDescent:
             return true
         case .pushupHorizontalTorso:
-            // When hip is visible, reject clearly upright standing torsos (blocks standing air bicep curls)
-            // while allowing head-on foreshortened push-ups where hip projects near/above shoulder.
-            guard let sh = joints[.shoulder], let hip = joints[.hip] else { return true }
-            let dx = abs(sh.x - hip.x) * safeAspect
-            let signedDy = hip.y - sh.y
-            let dy = abs(signedDy)
-            let torso = hypot(dx, dy)
-            guard torso > 0.04 else { return true }
-            let isStandingUpright = signedDy > 0.18 && (signedDy / torso) > 0.85 && (dx / torso) < 0.35
-            return !isStandingUpright
+            guard let sh = joints[.shoulder] else { return true }
+            if let hip = joints[.hip] {
+                // When hip is visible, reject clearly upright standing torsos (blocks standing air bicep curls)
+                // while allowing head-on foreshortened push-ups where hip projects near/above shoulder.
+                let dx = abs(sh.x - hip.x) * safeAspect
+                let signedDy = hip.y - sh.y
+                let dy = abs(signedDy)
+                let torso = hypot(dx, dy)
+                guard torso > 0.04 else { return true }
+                let isStandingUpright = signedDy > 0.18 && (signedDy / torso) > 0.85 && (dx / torso) < 0.35
+                return !isStandingUpright
+            }
+            // Hip cropped out of frame: reject upward bicep curls where wrist rises above shoulder
+            // or meaningfully above elbow (hands must remain planted downward during push-ups).
+            if let wrist = joints[.wrist] {
+                if wrist.y <= sh.y { return false }
+                if let elbow = joints[.elbow] {
+                    let upperArm = BiomechanicsMath.distance(p1: sh, p2: elbow, aspectRatio: safeAspect)
+                    if wrist.y < elbow.y - (0.15 * max(0.05, upperArm)) { return false }
+                }
+            }
+            return true
         case .dipUprightTorso:
-            // When hip is visible, dips require an upright torso; allow deep chest dips where
-            // shoulder dips slightly below the wrist bar (tolerance 0.08 * torso).
-            guard let sh = joints[.shoulder], let hip = joints[.hip] else { return true }
-            let dy = hip.y - sh.y
-            let dx = abs(hip.x - sh.x) * safeAspect
-            let torso = hypot(dx, dy)
-            guard torso > 0.04 else { return true }
-            if dy <= 0 || dy / torso < 0.45 { return false }
-            if let wrist = joints[.wrist], wrist.y < sh.y - (0.08 * torso) { return false }
+            guard let sh = joints[.shoulder] else { return true }
+            if let hip = joints[.hip] {
+                // When hip is visible, dips require an upright torso; allow deep chest dips where
+                // shoulder dips slightly below the wrist bar (tolerance 0.08 * torso).
+                let dy = hip.y - sh.y
+                let dx = abs(hip.x - sh.x) * safeAspect
+                let torso = hypot(dx, dy)
+                guard torso > 0.04 else { return true }
+                if dy <= 0 || dy / torso < 0.45 { return false }
+                if let wrist = joints[.wrist], wrist.y < sh.y - (0.08 * torso) { return false }
+                return true
+            }
+            // Hip cropped out of frame: require hands pressing downward below shoulders and not curling upward above elbows.
+            if let wrist = joints[.wrist] {
+                if wrist.y <= sh.y { return false }
+                if let elbow = joints[.elbow] {
+                    let upperArm = BiomechanicsMath.distance(p1: sh, p2: elbow, aspectRatio: safeAspect)
+                    if wrist.y < elbow.y - (0.15 * max(0.05, upperArm)) { return false }
+                }
+            }
             return true
         case .pullupAnchoredBar:
             return true
+        }
+    }
+
+    private mutating func resetSquatHipBaseline() {
+        state.standingHipY = nil
+        state.hasValidSquatHipDescent = false
+    }
+
+    private mutating func seedSquatHipBaseline(joints: [AgnosticJointName: CGPoint]) {
+        guard profile.postureRule == .squatHipDescent,
+              let hip = joints[.hip] else { return }
+        state.standingHipY = hip.y
+        state.hasValidSquatHipDescent = false
+    }
+
+    private mutating func updateSquatHipDescentBeforePhase(joints: [AgnosticJointName: CGPoint], aspectRatio: Double) {
+        guard profile.postureRule == .squatHipDescent,
+              let hip = joints[.hip] else { return }
+
+        guard let baseHipY = state.standingHipY else {
+            return
+        }
+
+        // If user stands slightly taller while still relaxed, update the standing hip ceiling (smaller y).
+        if state.phase == .relaxed && hip.y < baseHipY {
+            state.standingHipY = hip.y
+            return
+        }
+
+        let descent = hip.y - baseHipY
+        let minDescent: Double
+        if let torso = BiomechanicsMath.torsoHeight(joints: joints, aspectRatio: aspectRatio) {
+            minDescent = 0.06 * torso
+        } else {
+            minDescent = 0.03
+        }
+        if descent >= minDescent {
+            state.hasValidSquatHipDescent = true
         }
     }
 
@@ -459,6 +528,7 @@ struct RepetitionTracker {
             state.smoothedMetricValue = nil
             state.recentRawMetrics.removeAll()
             resetPullupAnchorBaseline()
+            resetSquatHipBaseline()
         }
         return state
     }
@@ -485,6 +555,7 @@ struct RepetitionTracker {
             if reachedRelaxed {
                 state.phase = .relaxed
                 seedPullupAnchorBaseline(joints: joints)
+                seedSquatHipBaseline(joints: joints)
             }
         case .relaxed:
             if !reachedRelaxed {
@@ -492,10 +563,13 @@ struct RepetitionTracker {
             }
         case .contracting:
             if reachedContracted {
-                state.phase = .contracted
+                if profile.postureRule != .squatHipDescent || state.hasValidSquatHipDescent {
+                    state.phase = .contracted
+                }
             } else if reachedRelaxed {
                 state.phase = .relaxed
                 seedPullupAnchorBaseline(joints: joints)
+                seedSquatHipBaseline(joints: joints)
             }
         case .contracted:
             if !reachedContracted { state.phase = .extending }
@@ -503,12 +577,16 @@ struct RepetitionTracker {
             if reachedRelaxed {
                 state.phase = .relaxed
                 let allowedByPosture: Bool
-                if profile.postureRule == .pullupAnchoredBar {
+                switch profile.postureRule {
+                case .pullupAnchoredBar:
                     allowedByPosture = state.maxShoulderRiseRatio >= 0.15 && state.maxWristShiftRatio <= 0.35
-                } else {
+                case .squatHipDescent:
+                    allowedByPosture = state.hasValidSquatHipDescent
+                default:
                     allowedByPosture = true
                 }
                 seedPullupAnchorBaseline(joints: joints)
+                seedSquatHipBaseline(joints: joints)
 
                 let allowedByDebounce: Bool
                 if let now = timestamp, let last = state.lastRepTimestamp {
@@ -639,7 +717,13 @@ final class AITrackerEngine: ObservableObject {
 
         // Score side preference over the exercise's required joints using real Vision confidences when available
         // so a near camera-facing right limb beats a dimly guessed occluded left limb.
-        sideSelector.updateSidePreference(points: rawJoints, confidences: confidences, for: profile.metric)
+        // Freeze left/right switching mid-rep so transient limb occlusion cannot corrupt EMA or anchor baselines.
+        switch tracker.state.phase {
+        case .relaxed, .unknown:
+            sideSelector.updateSidePreference(points: rawJoints, confidences: confidences, for: profile.metric)
+        case .contracting, .contracted, .extending:
+            break
+        }
 
         let agnosticJoints = BiomechanicsMath.extractAgnosticJoints(
             from: rawJoints,

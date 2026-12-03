@@ -9146,23 +9146,6 @@
         }
       }
     },
-    "Not enough energy (need 10).": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Not enough energy (need 10)."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Недостаточно энергии (нужно 10)."
-          }
-        }
-      }
-    },
     "Not enough energy (server).": {
       "extractionState": "manual",
       "localizations": {
@@ -14565,6 +14548,1757 @@
           "stringUnit": {
             "state": "translated",
             "value": "🔥"
+          }
+        }
+      }
+    },
+    "Initializing AI...": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Initializing AI..."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запуск ИИ..."
+          }
+        }
+      }
+    },
+    "Body parts occluded. Adjust camera!": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Body parts occluded. Adjust camera!"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Часть тела не видна. Поправьте камеру!"
+          }
+        }
+      }
+    },
+    "Place your device 2 meters away": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Place your device 2 meters away"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поставьте устройство в 2 метрах"
+          }
+        }
+      }
+    },
+    "Going down...": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Going down..."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Опускайтесь вниз..."
+          }
+        }
+      }
+    },
+    "Deep squat! Push up": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deep squat! Push up"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Глубокий присед! Поднимайтесь"
+          }
+        }
+      }
+    },
+    "Stand tall": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stand tall"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Встаньте ровно"
+          }
+        }
+      }
+    },
+    "Lower your body...": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lower your body..."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Опускайте корпус..."
+          }
+        }
+      }
+    },
+    "Chest low! Press up": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chest low! Press up"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Грудь ниже! Выжимайте вверх"
+          }
+        }
+      }
+    },
+    "Lock out": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lock out"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выпрямите руки"
+          }
+        }
+      }
+    },
+    "Arms straight": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arms straight"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Руки прямые"
+          }
+        }
+      }
+    },
+    "Pull up!": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pull up!"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Тяните вверх!"
+          }
+        }
+      }
+    },
+    "Chin over bar!": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chin over bar!"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подбородок выше перекладины!"
+          }
+        }
+      }
+    },
+    "Lower down slowly": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lower down slowly"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Плавно опускайтесь"
+          }
+        }
+      }
+    },
+    "Hang straight": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hang straight"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вис на прямых руках"
+          }
+        }
+      }
+    },
+    "Lower into the dip...": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lower into the dip..."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Опускайтесь в упор..."
+          }
+        }
+      }
+    },
+    "Push back up!": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Push back up!"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выжимайтесь вверх!"
+          }
+        }
+      }
+    },
+    "Extend arms": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extend arms"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выпрямите руки"
+          }
+        }
+      }
+    },
+    "Face 45° sideways, head to ankles in frame": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Face 45° sideways, head to ankles in frame"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Встаньте вполоборота (45°), в кадре от головы до лодыжек"
+          }
+        }
+      }
+    },
+    "Hang in frame, head to hips visible": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hang in frame, head to hips visible"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В кадре от головы до бёдер в висе"
+          }
+        }
+      }
+    },
+    "VICTORY": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VICTORY"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ПОБЕДА"
+          }
+        }
+      }
+    },
+    "A new version of FitRPG is available with improvements and fixes.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A new version of FitRPG is available with improvements and fixes."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Доступна новая версия FitRPG с улучшениями и исправлениями."
+          }
+        }
+      }
+    },
+    "Up to 200 XP · 80g/day": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Up to 200 XP · 80g/day"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "До 200 XP · 80 з/день"
+          }
+        }
+      }
+    },
+    "No hero loaded.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hero loaded."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Герой не загружен."
+          }
+        }
+      }
+    },
+    "You don't own this item.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You don't own this item."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "У вас нет этого предмета."
+          }
+        }
+      }
+    },
+    "No skill points available.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No skill points available."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет свободных очков навыков."
+          }
+        }
+      }
+    },
+    "Already unlocked.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Already unlocked."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Уже открыто."
+          }
+        }
+      }
+    },
+    "Couldn't save dungeon rewards. Check your connection and retry.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't save dungeon rewards. Check your connection and retry."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось сохранить награды подземелья. Проверьте сеть и повторите."
+          }
+        }
+      }
+    },
+    "Couldn't save boss raid rewards. Check your connection and retry.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't save boss raid rewards. Check your connection and retry."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось сохранить награды рейда. Проверьте сеть и повторите."
+          }
+        }
+      }
+    },
+    "Couldn't start PvE battle. Try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't start PvE battle. Try again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось начать PvE-бой. Попробуйте снова."
+          }
+        }
+      }
+    },
+    "Couldn't start PvE battle. Check your connection.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't start PvE battle. Check your connection."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось начать PvE-бой. Проверьте подключение."
+          }
+        }
+      }
+    },
+    "Not enough energy (need 10)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not enough energy (need 10)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Недостаточно энергии (нужно 10)"
+          }
+        }
+      }
+    },
+    "Could not assemble 3v3 team. Check your connection and try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not assemble 3v3 team. Check your connection and try again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось собрать команду 3 на 3. Проверьте сеть и попробуйте снова."
+          }
+        }
+      }
+    },
+    "Could not verify server battle. Energy refunded — please try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not verify server battle. Energy refunded — please try again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось подтвердить бой на сервере. Энергия возвращена — попробуйте снова."
+          }
+        }
+      }
+    },
+    "Could not start battle. Check your connection and try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not start battle. Check your connection and try again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось начать бой. Проверьте сеть и попробуйте снова."
+          }
+        }
+      }
+    },
+    "Failed to switch class. Check your connection.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to switch class. Check your connection."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось сменить класс. Проверьте подключение."
+          }
+        }
+      }
+    },
+    "Couldn't unequip item. Check your connection.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't unequip item. Check your connection."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось снять предмет. Проверьте подключение."
+          }
+        }
+      }
+    },
+    "Couldn't equip item. Check your connection.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't equip item. Check your connection."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось надеть предмет. Проверьте подключение."
+          }
+        }
+      }
+    },
+    "Account Notice": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Account Notice"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Уведомление аккаунта"
+          }
+        }
+      }
+    },
+    "Missing Apple authorization code. Please sign in with Apple again to confirm account deletion.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Missing Apple authorization code. Please sign in with Apple again to confirm account deletion."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отсутствует код авторизации Apple. Войдите через Apple снова для подтверждения удаления аккаунта."
+          }
+        }
+      }
+    },
+    "Please sign in again with your original provider before deleting your account.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Please sign in again with your original provider before deleting your account."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перед удалением аккаунта повторно войдите через ваш исходный способ входа."
+          }
+        }
+      }
+    },
+    "An account already exists with a different sign-in method. Sign in with that method first, then link your accounts.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An account already exists with a different sign-in method. Sign in with that method first, then link your accounts."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Аккаунт уже привязан к другому способу входа. Войдите через него и привяжите аккаунт."
+          }
+        }
+      }
+    },
+    "BEGIN DUNGEON RUN · 10 EN": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BEGIN DUNGEON RUN · 10 EN"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "НАЧАТЬ ПОХОД В ПОДЗЕМЕЛЬЕ · 10 ЭН"
+          }
+        }
+      }
+    },
+    "LINKED": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LINKED"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ПОДКЛЮЧЕНО"
+          }
+        }
+      }
+    },
+    "CHECK HEALTH IF 0": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CHECK HEALTH IF 0"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ПРОВЕРЬТЕ HEALTH, ЕСЛИ 0"
+          }
+        }
+      }
+    },
+    "RETRY CAMERA": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RETRY CAMERA"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ПОВТОРИТЬ КАМЕРУ"
+          }
+        }
+      }
+    },
+    "Camera unavailable on this device.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camera unavailable on this device."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Камера недоступна на этом устройстве."
+          }
+        }
+      }
+    },
+    "ACTIVE BONUSES": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ACTIVE BONUSES"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "АКТИВНЫЕ БОНУСЫ"
+          }
+        }
+      }
+    },
+    "AWAKENED": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AWAKENED"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ПРОБУЖДЕНО"
+          }
+        }
+      }
+    },
+    "READY": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "READY"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ГОТОВО"
+          }
+        }
+      }
+    },
+    "STARS": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "STARS"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ЗВЁЗДЫ"
+          }
+        }
+      }
+    },
+    "PASSIVE PERK": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PASSIVE PERK"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ПАССИВНЫЙ БОНУС"
+          }
+        }
+      }
+    },
+    "No bonuses yet — awaken stars to unlock combat perks.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No bonuses yet — awaken stars to unlock combat perks."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Бонусов пока нет — пробуждайте звёзды для боевых перков."
+          }
+        }
+      }
+    },
+    "STAR SIGN: +1 %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "STAR SIGN: +1 %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ЗНАК ЗВЕЗДЫ: +1 %@"
+          }
+        }
+      }
+    },
+    "+10% BOSS DMG": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+10% BOSS DMG"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+10% УРОН ПО БОССАМ"
+          }
+        }
+      }
+    },
+    "+10% XP & GOLD": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+10% XP & GOLD"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+10% XP И ЗОЛОТА"
+          }
+        }
+      }
+    },
+    "+12% BOSS DMG": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+12% BOSS DMG"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+12% УРОН ПО БОССАМ"
+          }
+        }
+      }
+    },
+    "+12% DMG · +6% CRIT": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+12% DMG · +6% CRIT"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+12% УРОН · +6% КРИТ"
+          }
+        }
+      }
+    },
+    "+12% DMG · +8% CRIT": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+12% DMG · +8% CRIT"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+12% УРОН · +8% КРИТ"
+          }
+        }
+      }
+    },
+    "+12% XP & GOLD": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+12% XP & GOLD"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+12% XP И ЗОЛОТА"
+          }
+        }
+      }
+    },
+    "+15 MAX HP": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+15 MAX HP"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+15 МАКС. HP"
+          }
+        }
+      }
+    },
+    "+15% BOSS DMG": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+15% BOSS DMG"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+15% УРОН ПО БОССАМ"
+          }
+        }
+      }
+    },
+    "+2% CRIT": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+2% CRIT"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+2% КРИТ"
+          }
+        }
+      }
+    },
+    "+20 HP · +10% XP & GOLD": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+20 HP · +10% XP & GOLD"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+20 HP · +10% XP И ЗОЛОТА"
+          }
+        }
+      }
+    },
+    "+20 MAX HP": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+20 MAX HP"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+20 МАКС. HP"
+          }
+        }
+      }
+    },
+    "+25 MAX HP": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+25 MAX HP"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+25 МАКС. HP"
+          }
+        }
+      }
+    },
+    "+3% DMG": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+3% DMG"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+3% УРОН"
+          }
+        }
+      }
+    },
+    "+35 HP · -10% DMG TAKEN": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+35 HP · -10% DMG TAKEN"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+35 HP · -10% ПОЛУЧ. УРОНА"
+          }
+        }
+      }
+    },
+    "+35 HP · -8% DMG TAKEN": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+35 HP · -8% DMG TAKEN"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+35 HP · -8% ПОЛУЧ. УРОНА"
+          }
+        }
+      }
+    },
+    "+35 MAX HP": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+35 MAX HP"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+35 МАКС. HP"
+          }
+        }
+      }
+    },
+    "+4% DMG": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+4% DMG"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+4% УРОН"
+          }
+        }
+      }
+    },
+    "+5% BOSS DMG": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+5% BOSS DMG"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+5% УРОН ПО БОССАМ"
+          }
+        }
+      }
+    },
+    "+5% DMG": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+5% DMG"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+5% УРОН"
+          }
+        }
+      }
+    },
+    "+50 MAX HP · +10% DMG": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+50 MAX HP · +10% DMG"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+50 МАКС. HP · +10% УРОН"
+          }
+        }
+      }
+    },
+    "+6% DMG": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+6% DMG"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+6% УРОН"
+          }
+        }
+      }
+    },
+    "+6% DMG · +10% XP & GOLD": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+6% DMG · +10% XP & GOLD"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+6% УРОН · +10% XP И ЗОЛОТА"
+          }
+        }
+      }
+    },
+    "+8% CRIT": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+8% CRIT"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+8% КРИТ"
+          }
+        }
+      }
+    },
+    "-12% DMG TAKEN": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "-12% DMG TAKEN"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "-12% ПОЛУЧ. УРОНА"
+          }
+        }
+      }
+    },
+    "Celestial core of the Archer's Path. Sharpens your aim with innate critical precision.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Celestial core of the Archer's Path. Sharpens your aim with innate critical precision."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Звёздное ядро Пути Лучника. Обостряет прицел и даёт врождённую точность критов."
+          }
+        }
+      }
+    },
+    "Increases Dexterity and draw snap for stronger shots across every mode. +1 DEX.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Increases Dexterity and draw snap for stronger shots across every mode. +1 DEX."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Повышает ловкость и скорость натяжения для более мощных выстрелов во всех режимах. +1 ЛОВ."
+          }
+        }
+      }
+    },
+    "Ultimate velocity. Arrows slice cleanly through weak points for lethal crits. +1 DEX.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ultimate velocity. Arrows slice cleanly through weak points for lethal crits. +1 DEX."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Предельная скорость. Стрелы точно поражают уязвимые точки для смертельных критов. +1 ЛОВ."
+          }
+        }
+      }
+    },
+    "Strengthens draw weight to pierce thick raid boss armor. +1 STR.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strengthens draw weight to pierce thick raid boss armor. +1 STR."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Усиливает натяжение лука для пробития толстой брони рейдовых боссов. +1 СИЛ."
+          }
+        }
+      }
+    },
+    "Devastating kinetic impact. Shatters boss shields in PvE and World Boss raids. +1 STR.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Devastating kinetic impact. Shatters boss shields in PvE and World Boss raids. +1 STR."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сокрушительный кинетический удар. Пробивает щиты боссов в PvE и Мировых Рейдах. +1 СИЛ."
+          }
+        }
+      }
+    },
+    "Sharpened focus and vitality. Grants permanent maximum health in combat. +1 VIT.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sharpened focus and vitality. Grants permanent maximum health in combat. +1 VIT."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обострённая концентрация и выносливость. Постоянно увеличивает запас здоровья в бою. +1 ВЫН."
+          }
+        }
+      }
+    },
+    "Enchanted fire arrows boost combat damage and bounty rewards. +1 INT.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enchanted fire arrows boost combat damage and bounty rewards. +1 INT."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Зачарованные огненные стрелы усиливают урон в бою и награды за задания. +1 ИНТ."
+          }
+        }
+      }
+    },
+    "The base of magical alignment. Channels raw celestial power into your spells.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The base of magical alignment. Channels raw celestial power into your spells."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Основа магической настройки. Направляет чистую звёздную энергию в заклинания."
+          }
+        }
+      }
+    },
+    "Amplifies magical focus and spell power across all battles. +1 INT.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Amplifies magical focus and spell power across all battles. +1 INT."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Усиливает магический фокус и мощь заклинаний во всех битвах. +1 ИНТ."
+          }
+        }
+      }
+    },
+    "Deep reserve of celestial energy that enriches every quest and battle payout. +1 INT.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deep reserve of celestial energy that enriches every quest and battle payout. +1 INT."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Глубокий резерв звёздной энергии, увеличивающий награды за бои и тренировки. +1 ИНТ."
+          }
+        }
+      }
+    },
+    "Enchanted defensive ward that bolsters Max HP and mitigates incoming hits. +1 VIT.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enchanted defensive ward that bolsters Max HP and mitigates incoming hits. +1 VIT."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Зачарованный защитный барьер, повышающий макс. здоровье и снижающий входящий урон. +1 ВЫН."
+          }
+        }
+      }
+    },
+    "Speeds up elemental execution for sharper critical strike timing. +1 DEX.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speeds up elemental execution for sharper critical strike timing. +1 DEX."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ускоряет сотворение стихийных заклинаний для частых критических ударов. +1 ЛОВ."
+          }
+        }
+      }
+    },
+    "Channels stellar space magic to surge spell damage and lethal crits. +1 INT.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Channels stellar space magic to surge spell damage and lethal crits. +1 INT."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пробуждает звёздную магию космоса, усиливая урон и шанс критического удара. +1 ИНТ."
+          }
+        }
+      }
+    },
+    "The core anchor of physical power. Hardens your stance and endurance.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The core anchor of physical power. Hardens your stance and endurance."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ядро физической мощи. Закаляет стойку и выносливость бойца."
+          }
+        }
+      }
+    },
+    "Adds crushing weight to broadsword blows across PvP and PvE. +1 STR.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adds crushing weight to broadsword blows across PvP and PvE. +1 STR."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавляет сокрушительный вес ударам меча в PvP и PvE. +1 СИЛ."
+          }
+        }
+      }
+    },
+    "Shield wall forged from stardust, boosting Max HP and reducing damage taken. +1 VIT.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shield wall forged from stardust, boosting Max HP and reducing damage taken. +1 VIT."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Щит из звёздной пыли, повышающий макс. здоровье и снижающий получаемый урон. +1 ВЫН."
+          }
+        }
+      }
+    },
+    "Sunlight warmth strengthens vitality and increases earned battle rewards. +1 VIT.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sunlight warmth strengthens vitality and increases earned battle rewards. +1 VIT."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Тепло солнца укрепляет живучесть и увеличивает получаемые награды. +1 ВЫН."
+          }
+        }
+      }
+    },
+    "Runes carved on the blade bite deep into boss armor. +1 INT.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Runes carved on the blade bite deep into boss armor. +1 INT."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выгравированные на клинке руны глубоко пробивают броню боссов. +1 ИНТ."
+          }
+        }
+      }
+    },
+    "Strike down with devastating momentum and razor-sharp critical precision. +1 STR.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strike down with devastating momentum and razor-sharp critical precision. +1 STR."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сокрушительный вихревой удар с повышенным уроном и шансом крита. +1 СИЛ."
+          }
+        }
+      }
+    },
+    "Holy alignment for self recovery. Anchors your life force in battle.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Holy alignment for self recovery. Anchors your life force in battle."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Священная настройка самовосстановления. Укрепляет жизненную силу в бою."
+          }
+        }
+      }
+    },
+    "Light warmth expands your health and endurance reserve. +1 VIT.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Light warmth expands your health and endurance reserve. +1 VIT."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Солнечное сияние расширяет запас вашего здоровья и выносливости. +1 ВЫН."
+          }
+        }
+      }
+    },
+    "Divine light wards off incoming damage in PvP and raids. +1 INT.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Divine light wards off incoming damage in PvP and raids. +1 INT."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Божественный свет ослабляет входящий урон в PvP и рейдах. +1 ИНТ."
+          }
+        }
+      }
+    },
+    "Stellar pulse targets raid boss vulnerabilities for massive PvE damage. +1 INT.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stellar pulse targets raid boss vulnerabilities for massive PvE damage. +1 INT."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Звёздный импульс поражает уязвимости рейдовых боссов. +1 ИНТ."
+          }
+        }
+      }
+    },
+    "Sacred relic accelerates agility and boosts battle XP & Gold gains. +1 DEX.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sacred relic accelerates agility and boosts battle XP & Gold gains. +1 DEX."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Священная реликвия ускоряет ловкость и увеличивает XP и золото. +1 ЛОВ."
+          }
+        }
+      }
+    },
+    "Ultimate celestial armor, fortifying Max HP and empowering every strike. +1 VIT.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ultimate celestial armor, fortifying Max HP and empowering every strike. +1 VIT."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Высшая звёздная броня, значительно повышающая здоровье и силу каждого удара. +1 ВЫН."
+          }
+        }
+      }
+    },
+    "Ready stance": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready stance"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Исходная стойка"
           }
         }
       }

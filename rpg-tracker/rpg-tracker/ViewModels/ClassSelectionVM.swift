@@ -40,8 +40,20 @@ class ClassSelectionVM: ObservableObject {
 
     func confirmSelection(completion: @escaping (Bool) -> Void) {
         if isSwitchingExistingCharacter {
-            firebaseService.switchPrimaryClass(selectedClass)
-            completion(true)
+            isSubmitting = true
+            showError = false
+            firebaseService.switchPrimaryClass(selectedClass) { [weak self] ok, errMsg in
+                guard let self else {
+                    completion(ok)
+                    return
+                }
+                self.isSubmitting = false
+                if !ok {
+                    self.errorMessage = errMsg ?? AppLanguageManager.shared.localized("Failed to switch class. Check your connection.")
+                    self.showError = true
+                }
+                completion(ok)
+            }
             return
         }
 

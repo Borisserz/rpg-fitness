@@ -9,21 +9,71 @@ final class AuthManager: ObservableObject {
     @Published var currentUser: FirebaseAuth.User?
     @Published var authError: String? = nil
     @Published var isConnecting: Bool = true
+    /// Top-level account notice (e.g., Apple token revocation warning) that survives session resets & onboarding transitions.
+    @Published var pendingAccountNotice: String? = nil
     
     static let shared = AuthManager()
+    static let defaultInteractiveLeaseTTL: TimeInterval = 120
 
     private var authStateHandle: AuthStateDidChangeListenerHandle?
-    /// Lease flag preventing automatic anonymous sign-in from racing interactive Apple/Google sign-in or account switching (FoodTracker pattern).
-    var isInteractiveSignInInFlight: Bool = false
+    private var activeInteractiveLeases: [UUID: Date] = [:]
+    private var endedEarlyLeases: Set<UUID> = []
+    private var manualInteractiveSignInFlag: Bool = false
+
+    /// Lease-backed flag preventing automatic anonymous sign-in from racing interactive Apple/Google sign-in or account switching (FoodTracker pattern).
+    var isInteractiveSignInInFlight: Bool {
+        get {
+            manualInteractiveSignInFlag || activeInteractiveLeaseCount() > 0
+        }
+        set {
+            manualInteractiveSignInFlag = newValue
+        }
+    }
 
     private init() {
         authStateHandle = Auth.auth().addStateDidChangeListener { [weak self] _, user in
             guard let self = self else { return }
             self.applyUserState(user)
+            self.pruneExpiredInteractiveLeases()
             if user == nil && !self.isInteractiveSignInInFlight {
                 self.signInAnonymously()
             }
         }
+    }
+
+    @discardableResult
+    func beginInteractiveSignInLease(id: UUID = UUID(), startedAt: Date = Date()) -> UUID {
+        if endedEarlyLeases.remove(id) == nil {
+            activeInteractiveLeases[id] = startedAt
+        }
+        return id
+    }
+
+    func endInteractiveSignInLease(_ id: UUID) {
+        if activeInteractiveLeases.removeValue(forKey: id) == nil {
+            if endedEarlyLeases.count > 64 {
+                endedEarlyLeases.removeAll()
+            }
+            endedEarlyLeases.insert(id)
+        }
+    }
+
+    func pruneExpiredInteractiveLeases(now: Date = Date(), ttl: TimeInterval = defaultInteractiveLeaseTTL) {
+        activeInteractiveLeases = activeInteractiveLeases.filter { _, startedAt in
+            now.timeIntervalSince(startedAt) < ttl
+        }
+    }
+
+    func activeInteractiveLeaseCount(now: Date = Date(), ttl: TimeInterval = defaultInteractiveLeaseTTL) -> Int {
+        activeInteractiveLeases.values.reduce(0) { count, startedAt in
+            count + (now.timeIntervalSince(startedAt) < ttl ? 1 : 0)
+        }
+    }
+
+    func resetInteractiveLeasesForTesting() {
+        activeInteractiveLeases.removeAll()
+        endedEarlyLeases.removeAll()
+        manualInteractiveSignInFlag = false
     }
 
     func refreshCurrentUserState() {

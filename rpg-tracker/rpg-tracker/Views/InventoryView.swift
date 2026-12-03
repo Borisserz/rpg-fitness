@@ -245,6 +245,8 @@ struct InventoryItemSheet: View {
     var character: Character
     var onClose: () -> Void
     @ObservedObject var firebaseService = FirebaseService.shared
+    @State private var isApplying: Bool = false
+    @State private var actionError: String? = nil
 
     var isEquipped: Bool {
         character.equippedWeaponId == item.id
@@ -316,12 +318,36 @@ struct InventoryItemSheet: View {
                 }
             }
 
+            if let actionError {
+                Text(LocalizedStringKey(actionError))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.danger)
+                    .multilineTextAlignment(.center)
+            }
+
             if isEquipped {
-                Button("UNEQUIP ITEM") {
-                    firebaseService.unequipItem(slot: item.slot)
-                    HapticManager.selection()
-                    onClose()
+                Button {
+                    guard !isApplying else { return }
+                    isApplying = true
+                    actionError = nil
+                    firebaseService.unequipItem(slot: item.slot) { ok, err in
+                        isApplying = false
+                        if ok {
+                            HapticManager.selection()
+                            onClose()
+                        } else {
+                            HapticManager.warning()
+                            actionError = err ?? AppLanguageManager.shared.localized("Couldn't unequip item. Check your connection.")
+                        }
+                    }
+                } label: {
+                    if isApplying {
+                        ProgressView().tint(.white)
+                    } else {
+                        Text("UNEQUIP ITEM")
+                    }
                 }
+                .disabled(isApplying)
                 .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger, biome: .royalKingdom))
             } else if isWrongClass {
                 Button(action: {}) {
@@ -333,11 +359,28 @@ struct InventoryItemSheet: View {
                 .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger, biome: .tavernMoss))
                 .disabled(true)
             } else {
-                Button("EQUIP ITEM") {
-                    firebaseService.equipItem(itemId: item.id, slot: item.slot)
-                    HapticManager.medium()
-                    onClose()
+                Button {
+                    guard !isApplying else { return }
+                    isApplying = true
+                    actionError = nil
+                    firebaseService.equipItem(itemId: item.id, slot: item.slot) { ok, err in
+                        isApplying = false
+                        if ok {
+                            HapticManager.medium()
+                            onClose()
+                        } else {
+                            HapticManager.warning()
+                            actionError = err ?? AppLanguageManager.shared.localized("Couldn't equip item. Check your connection.")
+                        }
+                    }
+                } label: {
+                    if isApplying {
+                        ProgressView().tint(.black)
+                    } else {
+                        Text("EQUIP ITEM")
+                    }
                 }
+                .disabled(isApplying)
                 .buttonStyle(KingdomGoldButtonStyle())
             }
         }

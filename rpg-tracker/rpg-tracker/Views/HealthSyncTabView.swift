@@ -23,6 +23,23 @@ struct HealthSyncTabView: View {
         return formatter.localizedString(for: date, relativeTo: Date())
     }
 
+    private var statusBadgeColor: Color {
+        switch healthService.connectionState {
+        case .connected: return Theme.success
+        case .linkedPendingData: return healthService.lastSyncReturnedZero ? Theme.warning : Theme.mossBright
+        case .notConnected, .unavailable: return Theme.danger
+        }
+    }
+
+    private var statusBadgeTitle: String {
+        switch healthService.connectionState {
+        case .connected: return "CONNECTED"
+        case .linkedPendingData: return healthService.lastSyncReturnedZero ? "CHECK HEALTH IF 0" : "LINKED"
+        case .notConnected: return "NOT CONNECTED"
+        case .unavailable: return "UNAVAILABLE"
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -36,20 +53,20 @@ struct HealthSyncTabView: View {
 
                 HStack(spacing: 5) {
                     Circle()
-                        .fill(healthService.isAuthorized ? Theme.success : Theme.danger)
+                        .fill(statusBadgeColor)
                         .frame(width: 7, height: 7)
 
-                    Text(LocalizedStringKey(healthService.isAuthorized ? "CONNECTED" : (healthService.isAvailable ? "NOT CONNECTED" : "UNAVAILABLE")))
+                    Text(LocalizedStringKey(statusBadgeTitle))
                         .font(.system(size: 11, weight: .black, design: .monospaced))
-                        .foregroundStyle(healthService.isAuthorized ? Theme.success : Theme.danger)
+                        .foregroundStyle(statusBadgeColor)
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .background((healthService.isAuthorized ? Theme.success : Theme.danger).opacity(0.14))
+                .background(statusBadgeColor.opacity(0.14))
                 .clipShape(Capsule())
                 .overlay(
                     Capsule()
-                        .stroke((healthService.isAuthorized ? Theme.success : Theme.danger).opacity(0.35), lineWidth: 1)
+                        .stroke(statusBadgeColor.opacity(0.35), lineWidth: 1)
                 )
             }
 

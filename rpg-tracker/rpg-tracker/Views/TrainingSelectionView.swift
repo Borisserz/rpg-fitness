@@ -91,14 +91,13 @@ struct TrainingSelectionView: View {
                                         .foregroundStyle(activeHeroClass.themeColor)
                                 }
 
+                                let budget = FirebaseService.shared.remainingDailyWorkoutBudget()
                                 let localRemaining = max(0, CameraTrackingVM.freeTrainingDailyCapPublic - CameraTrackingVM.freeTrainingRepsUsedToday())
-                                let serverRemaining = firebaseService.currentCharacter?.remainingFreeTrainingRepsToday()
-                                    ?? CameraTrackingVM.freeTrainingDailyCapPublic
-                                let remainingRewardReps = min(localRemaining, serverRemaining)
+                                let remainingRewardReps = min(localRemaining, budget.reps)
                                 let rewardableReps = min(safeGoal, remainingRewardReps)
-                                if rewardableReps > 0 {
-                                    let previewXP = min(FitRPGEconomyCaps.activityXP, 10 + rewardableReps * 6)
-                                    let previewGold = min(FitRPGEconomyCaps.activityGold, 3 + Int(Double(rewardableReps) * 1.5))
+                                if rewardableReps > 0 && (budget.xp > 0 || budget.gold > 0) {
+                                    let previewXP = min(budget.xp, 10 + rewardableReps * 6)
+                                    let previewGold = min(budget.gold, 3 + Int(Double(rewardableReps) * 1.5))
                                     Text("+\(previewXP) XP · +\(previewGold) G")
                                         .font(.system(size: 11, weight: .bold, design: .monospaced))
                                         .foregroundStyle(Theme.kingdomGoldBright)

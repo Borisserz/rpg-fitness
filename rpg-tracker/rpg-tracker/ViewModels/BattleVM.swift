@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 
+@MainActor
 class BattleVM: ObservableObject {
     @Published var isSearching: Bool = false
     @Published var isInTeamLobby: Bool = false

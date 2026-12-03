@@ -122,7 +122,7 @@ class NotificationManager: NSObject, ObservableObject, UNUserNotificationCenterD
     private func presentLocalInviteBanner(for note: InAppNotification) {
         guard isAuthorized else { return }
         let type = note.actionData?["type"] ?? ""
-        guard type == "duel" || type == "teamInvite" || type == "friendRequest" else { return }
+        guard type == "duel" || type == "teamInvite" || type == "friendRequest" || type == "clan" || type == "clanWar" else { return }
         
         let content = UNMutableNotificationContent()
         content.title = note.title
@@ -184,9 +184,7 @@ class NotificationManager: NSObject, ObservableObject, UNUserNotificationCenterD
         let center = UNUserNotificationCenter.current()
         center.removeAllPendingNotificationRequests()
         center.removeAllDeliveredNotifications()
-        if #available(iOS 16.0, *) {
-            center.setBadgeCount(0) { _ in }
-        }
+        center.setBadgeCount(0) { _ in }
     }
     
     // Sends a notification to another user's in-app center using serverTimestamp (immune to client clock skew).

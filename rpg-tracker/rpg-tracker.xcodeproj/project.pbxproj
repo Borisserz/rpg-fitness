@@ -339,7 +339,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "if [ \"${CONFIGURATION}\" = \"Release\" ]; then\n  CRASHLYTICS_RUN=\"${BUILD_DIR%/Build/*}/SourcePackages/checkouts/firebase-ios-sdk/Crashlytics/run\"\n  if [ -x \"${CRASHLYTICS_RUN}\" ]; then\n    \"${CRASHLYTICS_RUN}\"\n  fi\nfi\n";
+			shellScript = "if [ \"${CONFIGURATION}\" = \"Release\" ]; then\n  CRASHLYTICS_RUN=\"${BUILD_DIR%/Build/*}/SourcePackages/checkouts/firebase-ios-sdk/Crashlytics/run\"\n  if [ -x \"${CRASHLYTICS_RUN}\" ]; then\n    \"${CRASHLYTICS_RUN}\" -gsp \"${PROJECT_DIR}/rpg-tracker/GoogleService-Info.plist\"\n  fi\nfi\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 

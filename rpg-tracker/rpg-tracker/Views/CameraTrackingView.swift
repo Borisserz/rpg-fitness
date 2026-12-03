@@ -543,26 +543,29 @@ struct CameraTrackingView: View {
 
                         Spacer()
 
-                    Button(action: {
-                        HapticManager.selection()
-                        viewModel.cameraManager.switchCamera()
-                    }) {
-                        Image(systemName: "arrow.triangle.2.circlepath.camera.fill")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 44, height: 44)
-                            .background(Color.black.opacity(0.55))
-                            .clipShape(Circle())
-                            .overlay(Circle().stroke(Theme.kingdomGold.opacity(0.45), lineWidth: 1))
+                    if !viewModel.cameraManager.isSimulator && viewModel.cameraManager.isAuthorized {
+                        Button(action: {
+                            HapticManager.selection()
+                            viewModel.cameraManager.switchCamera()
+                        }) {
+                            Image(systemName: "arrow.triangle.2.circlepath.camera.fill")
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 44, height: 44)
+                                .background(Color.black.opacity(0.55))
+                                .clipShape(Circle())
+                                .overlay(Circle().stroke(Theme.kingdomGold.opacity(0.45), lineWidth: 1))
+                        }
+                        .buttonStyle(TactileButtonStyle())
+                        .accessibilityLabel("Switch Camera")
                     }
-                    .buttonStyle(TactileButtonStyle())
-                    .accessibilityLabel("Switch Camera")
 
                         if viewModel.repCount > 0 {
-                            let remaining = remainingFreeTrainingRewardReps
+                            let budget = firebaseService.remainingDailyWorkoutBudget()
+                            let remaining = min(remainingFreeTrainingRewardReps, budget.reps)
                             let cappedPreview = min(remaining, viewModel.repCount)
-                            let previewXP = cappedPreview > 0 ? min(FitRPGEconomyCaps.activityXP, 10 + cappedPreview * 6) : 0
-                            let previewGold = cappedPreview > 0 ? min(FitRPGEconomyCaps.activityGold, 3 + Int(Double(cappedPreview) * 1.5)) : 0
+                            let previewXP = cappedPreview > 0 ? min(budget.xp, 10 + cappedPreview * 6) : 0
+                            let previewGold = cappedPreview > 0 ? min(budget.gold, 3 + Int(Double(cappedPreview) * 1.5)) : 0
                             HStack(spacing: 14) {
                                 HStack(spacing: 4) {
                                     Image(systemName: "star.fill")

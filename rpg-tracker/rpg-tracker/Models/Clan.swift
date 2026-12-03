@@ -63,10 +63,12 @@ struct ClanMember: Codable, Identifiable {
     var repsContributed: Int = 0
     var warAttacksUsed: Int = 0
     var warScoreContributed: Int = 0
+    /// Clan `totalReps` snapshot recorded when this member joined (used as baseline for 500-rep boss chest cycles).
+    var joinedAtClanReps: Int? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, username, level, characterClass, role
-        case repsContributed, warAttacksUsed, warScoreContributed
+        case repsContributed, warAttacksUsed, warScoreContributed, joinedAtClanReps
     }
 
     init(
@@ -77,7 +79,8 @@ struct ClanMember: Codable, Identifiable {
         role: ClanRole,
         repsContributed: Int = 0,
         warAttacksUsed: Int = 0,
-        warScoreContributed: Int = 0
+        warScoreContributed: Int = 0,
+        joinedAtClanReps: Int? = nil
     ) {
         self.id = id
         self.username = username
@@ -87,6 +90,7 @@ struct ClanMember: Codable, Identifiable {
         self.repsContributed = repsContributed
         self.warAttacksUsed = warAttacksUsed
         self.warScoreContributed = warScoreContributed
+        self.joinedAtClanReps = joinedAtClanReps
     }
 
     init(from decoder: Decoder) throws {
@@ -99,6 +103,7 @@ struct ClanMember: Codable, Identifiable {
         repsContributed = try c.decodeIfPresent(Int.self, forKey: .repsContributed) ?? 0
         warAttacksUsed = try c.decodeIfPresent(Int.self, forKey: .warAttacksUsed) ?? 0
         warScoreContributed = try c.decodeIfPresent(Int.self, forKey: .warScoreContributed) ?? 0
+        joinedAtClanReps = try c.decodeIfPresent(Int.self, forKey: .joinedAtClanReps)
     }
 }
 
@@ -261,6 +266,15 @@ struct Clan: Codable, Identifiable {
 
     var bonusRaidHP: Int {
         level >= 5 ? 35 : 0 // Lv 5+: +35 Max HP in PvE/PvP
+    }
+
+    /// Computes unclaimed 500-rep clan boss chest cycles for a member, mirroring server `claimClanBossChest`.
+    func unclaimedBossCycles(for uid: String, claimedCycles: Int) -> Int {
+        let completedCycles = max(0, totalReps / 500)
+        let member = members.first(where: { $0.id == uid })
+        let joinBaseline = max(0, member?.joinedAtClanReps ?? 0) / 500
+        let baseline = max(max(0, claimedCycles), joinBaseline)
+        return max(0, completedCycles - baseline)
     }
 
     mutating func syncMemberIds() {

@@ -1232,8 +1232,10 @@ struct WarResultOverlay: View {
                         .foregroundStyle(Theme.textSecondary)
 
                     HStack(spacing: 18) {
-                        Label("+\(result.xpEarned) XP", systemImage: "star.fill")
-                            .foregroundStyle(Theme.success)
+                        if result.xpEarned > 0 {
+                            Label("+\(result.xpEarned) XP", systemImage: "star.fill")
+                                .foregroundStyle(Theme.success)
+                        }
 
                         Label("\(result.trophiesChange > 0 ? "+" : "")\(result.trophiesChange)", systemImage: "trophy.fill")
                             .foregroundStyle(Theme.kingdomGoldBright)
@@ -1566,7 +1568,10 @@ struct ClanRaidBossCard: View {
     private let minContributionReps = 10
     private var completedCycles: Int { clan.totalReps / dailyTargetReps }
     private var claimedCycles: Int { firebaseService.currentCharacter?.claimedClanBossCycles(for: clan.id) ?? 0 }
-    private var unclaimedCycles: Int { max(0, completedCycles - claimedCycles) }
+    private var unclaimedCycles: Int {
+        guard let uid = firebaseService.currentCharacter?.id else { return 0 }
+        return clan.unclaimedBossCycles(for: uid, claimedCycles: claimedCycles)
+    }
     private var myRepsContributed: Int {
         guard let uid = firebaseService.currentCharacter?.id else { return 0 }
         return clan.members.first(where: { $0.id == uid })?.repsContributed ?? 0

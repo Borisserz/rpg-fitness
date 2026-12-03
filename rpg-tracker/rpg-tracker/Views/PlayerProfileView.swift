@@ -626,6 +626,11 @@ struct PlayerProfileView: View {
                         Toggle("", isOn: $orfxAudioEnabled)
                             .labelsHidden()
                             .tint(Theme.kingdomGoldBright)
+                            .onChange(of: orfxAudioEnabled) { _, enabled in
+                                if !enabled {
+                                    ORFXAssetStore.shared.stopAllAudio()
+                                }
+                            }
                     }
                     .royalCard(cornerRadius: 16, padding: 12, accentColor: Theme.kingdomGold)
                     .padding(.horizontal)
@@ -872,7 +877,7 @@ struct PlayerProfileView: View {
                 List {
                     ForEach(Array(BlockedUsersStore.blockedUIDs).sorted(), id: \.self) { uid in
                         HStack {
-                            Text("Player ••••\(String(uid.suffix(6)))")
+                            Text("Player \("••••\(String(uid.suffix(6)))")")
                                 .font(.system(.caption, design: .monospaced))
                                 .lineLimit(1)
                             Spacer()

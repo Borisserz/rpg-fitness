@@ -8,13 +8,15 @@ import Combine
 @MainActor
 final class CameraManager: ObservableObject {
     @Published var joints: [VNHumanBodyPoseObservation.JointName: CGPoint] = [:]
-    @Published var jointConfidences: [VNHumanBodyPoseObservation.JointName: Float] = [:]
+    /// Updated right before `joints` so `CameraTrackingVM`'s `$joints` sink reads fresh confidences without double `@Published` churn.
+    var jointConfidences: [VNHumanBodyPoseObservation.JointName: Float] = [:]
     @Published var videoAspectRatio: CGFloat = 720.0 / 1280.0
     @Published var isAuthorized = false
     @Published var authorizationStatus: AVAuthorizationStatus = .notDetermined
     @Published var isSimulator = false
     @Published var isFrontCamera = true
     @Published var isInterrupted = false
+    @Published var cameraError: String? = nil
 
     let session = AVCaptureSession()
     private let videoOutput = AVCaptureVideoDataOutput()
@@ -23,6 +25,7 @@ final class CameraManager: ObservableObject {
     private var cameraDelegate: CameraDelegate?
     private nonisolated(unsafe) var isSessionConfigured = false
     private var isSessionActive = false
+    private var isSwitchingCamera = false
     private var interruptionObservers: [NSObjectProtocol] = []
     private weak var previewLayer: AVCaptureVideoPreviewLayer?
     private var activeDevice: AVCaptureDevice?
@@ -40,8 +43,8 @@ final class CameraManager: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.isInterrupted = true
-                self.joints = [:]
                 self.jointConfidences = [:]
+                self.joints = [:]
             }
         }
         let resumed = center.addObserver(
@@ -71,7 +74,19 @@ final class CameraManager: ObservableObject {
                 self.startOrConfigureSession()
             }
         }
-        interruptionObservers = [interrupted, resumed, runtimeError]
+        let thermalChanged = center.addObserver(
+            forName: ProcessInfo.thermalStateDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.isSessionActive, let device = self.activeDevice else { return }
+                self.sessionQueue.async {
+                    Self.applyThermalFrameRate(for: device)
+                }
+            }
+        }
+        interruptionObservers = [interrupted, resumed, runtimeError, thermalChanged]
     }
 
     deinit {
@@ -175,15 +190,21 @@ final class CameraManager: ObservableObject {
     }
 
     func switchCamera() {
+        guard !isSwitchingCamera else { return }
+        isSwitchingCamera = true
         let targetFront = !isFrontCamera
         let desiredPosition: AVCaptureDevice.Position = targetFront ? .front : .back
         let initialAngle = initialPreviewAngle(for: desiredPosition)
         let sessionRef = session
         let outputRef = videoOutput
         sessionQueue.async { [weak self] in
-            guard let self, self.isSessionConfigured else { return }
-            guard let newDevice = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: desiredPosition),
+            guard let self else { return }
+            guard self.isSessionConfigured,
+                  let newDevice = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: desiredPosition),
                   let newInput = try? AVCaptureDeviceInput(device: newDevice) else {
+                Task { @MainActor [weak self] in
+                    self?.isSwitchingCamera = false
+                }
                 return
             }
             let existingInputs = sessionRef.inputs
@@ -204,20 +225,23 @@ final class CameraManager: ObservableObject {
                 switched = false
             }
             sessionRef.commitConfiguration()
-            if switched {
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if switched {
                     self.isFrontCamera = targetFront
+                    self.jointConfidences = [:]
                     self.joints = [:]
                     self.activeDevice = newDevice
                     self.setupRotationCoordinator()
                 }
+                self.isSwitchingCamera = false
             }
         }
     }
 
-    private func startOrConfigureSession() {
+    func startOrConfigureSession() {
         isInterrupted = false
+        cameraError = nil
         let desiredPosition: AVCaptureDevice.Position = isFrontCamera ? .front : .back
         let initialAngle = initialPreviewAngle(for: desiredPosition)
         isSessionActive = true
@@ -255,7 +279,19 @@ final class CameraManager: ObservableObject {
                 }
                 Task { @MainActor [weak self] in
                     guard let self else { return }
-                    if self.rotationCoordinator == nil, self.activeDevice != nil {
+                    self.cameraError = nil
+                    if let device = self.activeDevice {
+                        self.sessionQueue.async {
+                            Self.applyThermalFrameRate(for: device)
+                        }
+                    }
+                    // Re-sync preview & capture rotation angles on resume (e.g. after background rotation on iPad).
+                    if let coordinator = self.rotationCoordinator {
+                        let angle = coordinator.videoRotationAngleForHorizonLevelPreview
+                        let isFront = (self.activeDevice?.position ?? (self.isFrontCamera ? .front : .back)) == .front
+                        self.applyPreviewRotation(angle)
+                        self.applyCaptureRotation(angle, isFront: isFront)
+                    } else if self.activeDevice != nil {
                         self.setupRotationCoordinator()
                     }
                 }
@@ -268,12 +304,27 @@ final class CameraManager: ObservableObject {
             sessionRef.sessionPreset = .hd1280x720
 
             guard let videoDevice = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: desiredPosition)
-                    ?? AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
-                  let videoInput = try? AVCaptureDeviceInput(device: videoDevice),
+                    ?? AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else {
+                sessionRef.commitConfiguration()
+                #if targetEnvironment(simulator)
+                Task { @MainActor [weak self] in self?.isSimulator = true }
+                #else
+                Task { @MainActor [weak self] in
+                    self?.cameraError = "No compatible camera was found on this device. Make sure no other app is locking the camera and tap Retry."
+                }
+                #endif
+                return
+            }
+
+            guard let videoInput = try? AVCaptureDeviceInput(device: videoDevice),
                   sessionRef.canAddInput(videoInput) else {
                 sessionRef.commitConfiguration()
                 #if targetEnvironment(simulator)
                 Task { @MainActor [weak self] in self?.isSimulator = true }
+                #else
+                Task { @MainActor [weak self] in
+                    self?.cameraError = "Camera hardware could not be initialized. Close other camera apps and tap Retry."
+                }
                 #endif
                 return
             }
@@ -294,6 +345,7 @@ final class CameraManager: ObservableObject {
             sessionRef.startRunning()
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                self.cameraError = nil
                 self.activeDevice = videoDevice
                 self.isFrontCamera = videoDevice.position == .front
                 self.setupRotationCoordinator()
@@ -305,8 +357,8 @@ final class CameraManager: ObservableObject {
         isSessionActive = false
         let sessionRef = session
         let outputRef = videoOutput
-        if !joints.isEmpty { joints = [:] }
         if !jointConfidences.isEmpty { jointConfidences = [:] }
+        if !joints.isEmpty { joints = [:] }
         sessionQueue.async {
             outputRef.setSampleBufferDelegate(nil, queue: nil)
             if sessionRef.isRunning {
@@ -325,16 +377,30 @@ final class CameraManager: ObservableObject {
             if device.isExposureModeSupported(.continuousAutoExposure) {
                 device.exposureMode = .continuousAutoExposure
             }
-            // Cap sensor frame rate to 20 fps (15 fps under thermal stress) to reduce thermal/battery load.
-            let thermal = ProcessInfo.processInfo.thermalState
-            let targetFps: Double = (thermal == .serious || thermal == .critical) ? 15.0 : 20.0
-            if device.activeFormat.videoSupportedFrameRateRanges.contains(where: { $0.minFrameRate <= targetFps && targetFps <= $0.maxFrameRate }) {
-                let duration = CMTime(value: 1, timescale: CMTimeScale(targetFps))
-                device.activeVideoMinFrameDuration = duration
-                device.activeVideoMaxFrameDuration = duration
-            }
+            applyThermalFrameRateLocked(for: device)
         } catch {
             return
+        }
+    }
+
+    private nonisolated static func applyThermalFrameRate(for device: AVCaptureDevice) {
+        do {
+            try device.lockForConfiguration()
+            defer { device.unlockForConfiguration() }
+            applyThermalFrameRateLocked(for: device)
+        } catch {
+            return
+        }
+    }
+
+    private nonisolated static func applyThermalFrameRateLocked(for device: AVCaptureDevice) {
+        // Cap sensor frame rate to 20 fps (15 fps under thermal stress) to reduce thermal/battery load.
+        let thermal = ProcessInfo.processInfo.thermalState
+        let targetFps: Double = (thermal == .serious || thermal == .critical) ? 15.0 : 20.0
+        if device.activeFormat.videoSupportedFrameRateRanges.contains(where: { $0.minFrameRate <= targetFps && targetFps <= $0.maxFrameRate }) {
+            let duration = CMTime(value: 1, timescale: CMTimeScale(targetFps))
+            device.activeVideoMinFrameDuration = duration
+            device.activeVideoMaxFrameDuration = duration
         }
     }
 
@@ -452,23 +518,25 @@ nonisolated final class CameraDelegate: NSObject, AVCaptureVideoDataOutputSample
         let stride = (thermal == .serious || thermal == .critical) ? 3 : 2
         guard bodyFrameCounter.incrementAndCheck(stride: stride) else { return }
 
-        var aspect: CGFloat = 720.0 / 1280.0
-        if let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) {
-            let w = CGFloat(CVPixelBufferGetWidth(pixelBuffer))
-            let h = CGFloat(CVPixelBufferGetHeight(pixelBuffer))
-            if w > 0, h > 0 {
-                aspect = w / h
+        autoreleasepool {
+            var aspect: CGFloat = 720.0 / 1280.0
+            if let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) {
+                let w = CGFloat(CVPixelBufferGetWidth(pixelBuffer))
+                let h = CGFloat(CVPixelBufferGetHeight(pixelBuffer))
+                if w > 0, h > 0 {
+                    aspect = w / h
+                }
             }
-        }
 
-        do {
-            let result = try visionProcessor.process(sampleBuffer: sampleBuffer)
-            onUpdate(result.joints, result.confidences, aspect)
-        } catch {
-            if (error as NSError).code != -10810 {
-                #if DEBUG
-                print("⚠️ Vision request failed: \(error.localizedDescription)")
-                #endif
+            do {
+                let result = try visionProcessor.process(sampleBuffer: sampleBuffer)
+                onUpdate(result.joints, result.confidences, aspect)
+            } catch {
+                if (error as NSError).code != -10810 {
+                    #if DEBUG
+                    print("⚠️ Vision request failed: \(error.localizedDescription)")
+                    #endif
+                }
             }
         }
     }

@@ -8,6 +8,7 @@ struct WorldBossDashboardView: View {
     @State private var showingBattleArena = false
     @State private var timedOutLoadingBoss = false
     @State private var showLowEnergyAlert = false
+    @State private var loadTimeoutTask: Task<Void, Never>? = nil
 
     private let raidEnergyCost = 15
 
@@ -137,8 +138,10 @@ struct WorldBossDashboardView: View {
     }
 
     private func scheduleBossLoadTimeout() {
-        Task { @MainActor in
+        loadTimeoutTask?.cancel()
+        loadTimeoutTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(6))
+            guard !Task.isCancelled else { return }
             if firebaseService.activeWorldBoss == nil {
                 timedOutLoadingBoss = true
             }

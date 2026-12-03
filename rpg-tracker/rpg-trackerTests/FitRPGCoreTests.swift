@@ -178,7 +178,14 @@ final class FitRPGCoreTests: XCTestCase {
         XCTAssertLessThanOrEqual(DailyQuestEngine.secondsUntilReset, 86400)
     }
 
+    @MainActor
     func testDailyQuestMix20CapsEachExerciseAt10() {
+        let store = DailyQuestStore.shared
+        let prev = store.todayProgress
+        defer { store.applyProgressSnapshotForTesting(prev) }
+
+        store.resetForAccountSwitch()
+        store.record(.squats, amount: 25)
         let mixQuest = DailyQuest(
             id: "q_mix_20",
             title: "Combo Warrior",
@@ -190,8 +197,6 @@ final class FitRPGCoreTests: XCTestCase {
             targetCount: 20,
             questType: .generic
         )
-        UserDefaults.standard.set([DailyQuest.QuestType.squats.rawValue: 25, DailyQuest.QuestType.pushups.rawValue: 0], forKey: "dailyQuestProgressCounts")
-        UserDefaults.standard.set(DailyQuestProgressStore.utcDayKey(), forKey: "dailyQuestProgressDate")
         XCTAssertEqual(DailyQuestEngine.currentCount(for: mixQuest), 10, "25 squats + 0 pushups must cap squats at 10 for q_mix_20")
     }
 
@@ -656,5 +661,95 @@ final class FitRPGCoreTests: XCTestCase {
         XCTAssertTrue(modes.contains("remote-notification"), "FCM requires remote-notification background mode")
         XCTAssertNotNil(info["NSHealthShareUsageDescription"], "Read-only HealthKit requires NSHealthShareUsageDescription")
         XCTAssertNil(info["NSHealthUpdateUsageDescription"], "Read-only HealthKit app must not declare unused write usage description")
+    }
+
+    func testConstellationCatalogParityAndCaps() {
+        let totalNodes = CharacterClass.allCases.reduce(0) { $0 + ConstellationCatalog.nodes(for: $1).count }
+        XCTAssertEqual(totalNodes, 25)
+        XCTAssertEqual(ConstellationCatalog.nodes(for: .archer).count, 7)
+        XCTAssertEqual(ConstellationCatalog.nodes(for: .mage).count, 6)
+        XCTAssertEqual(ConstellationCatalog.nodes(for: .swordsman).count, 6)
+        XCTAssertEqual(ConstellationCatalog.nodes(for: .healer).count, 6)
+
+        // Root node bonus is active even when unlockedConstellations is empty
+        let baseArcher = ConstellationCatalog.computeBonuses(for: .archer, unlockedIds: [])
+        XCTAssertEqual(baseArcher.critChance, 0.02, accuracy: 0.0001)
+
+        // Cross-class nodes do not leak into active class bonuses
+        let mageWithArcherNodes = ConstellationCatalog.computeBonuses(
+            for: .mage,
+            unlockedIds: ["archer_1", "archer_2", "mage_1"]
+        )
+        XCTAssertEqual(mageWithArcherNodes.damageBonus, 0.08, accuracy: 0.0001)
+        XCTAssertEqual(mageWithArcherNodes.critChance, 0.0, accuracy: 0.0001)
+
+        // Character convenience computed property mirrors catalog
+        var char = Character(id: "u_star", username: "StarHero", selectedClass: .healer)
+        char.unlockedConstellationIds = ["healer_1", "healer_2", "healer_4", "healer_5"]
+        XCTAssertEqual(char.constellationBonuses.bonusMaxHP, 105)
+        XCTAssertEqual(char.constellationBonuses.damageReduction, 0.12, accuracy: 0.0001)
+        XCTAssertEqual(char.constellationBonuses.xpBonus, 0.12, accuracy: 0.0001)
+    }
+
+    func testClanUnclaimedBossCyclesRespectsJoinedAtBaseline() throws {
+        let clanJson = """
+        {
+            "id": "clan_new",
+            "name": "Iron Vanguard",
+            "totalReps": 2000,
+            "members": [
+                {
+                    "id": "u_joiner",
+                    "username": "Newbie",
+                    "level": 5,
+                    "characterClass": "Archer",
+                    "role": "Member",
+                    "repsContributed": 25,
+                    "joinedAtClanReps": 1500
+                }
+            ]
+        }
+        """.data(using: .utf8)!
+        let clan = try JSONDecoder().decode(Clan.self, from: clanJson)
+        XCTAssertEqual(clan.members.first?.joinedAtClanReps, 1500)
+        // 2000/500 = 4 completed cycles; joined at 1500 -> baseline 3 -> 1 unclaimed cycle (not 4!)
+        XCTAssertEqual(clan.unclaimedBossCycles(for: "u_joiner", claimedCycles: 0), 1)
+        XCTAssertEqual(clan.unclaimedBossCycles(for: "u_joiner", claimedCycles: 4), 0)
+    }
+
+    @MainActor
+    func testDailyQuestStoreGettersRemainPureOnStaleDateKey() {
+        let store = DailyQuestStore.shared
+        let prev = store.todayProgress
+        defer { store.applyProgressSnapshotForTesting(prev) }
+
+        var stale = DailyQuestProgress(dateKey: "1999-01-01")
+        stale.squats = 42
+        stale.claimedQuestIds = ["q_squats_10"]
+        store.applyProgressSnapshotForTesting(stale)
+
+        let quests = DailyQuestEngine.dailyQuests()
+        if let first = quests.first {
+            XCTAssertEqual(store.currentValue(for: first), 0)
+            XCTAssertEqual(store.progress(for: first), 0)
+        }
+        XCTAssertFalse(store.isClaimed("q_squats_10", character: nil))
+        XCTAssertEqual(store.todayProgress.dateKey, "1999-01-01")
+    }
+
+    func testRemainingDailyWorkoutBudgetClampsByUsedXPAndGold() {
+        XCTAssertEqual(FirebaseService.pveBattleEnergyCost, 10)
+        let today = DailyQuestProgressStore.utcDayKey()
+        var char = Character(id: "u_budget", username: "Tester", selectedClass: .swordsman)
+        char.fitrpgRewardBudget = FitRPGRewardBudget(
+            day: today,
+            workoutReps: 32,
+            workoutXp: 200,
+            workoutGold: 51
+        )
+        let remaining = FirebaseService.remainingDailyWorkoutBudget(for: char, utcDayKey: today)
+        XCTAssertEqual(remaining.reps, 18)
+        XCTAssertEqual(remaining.xp, 0)
+        XCTAssertEqual(remaining.gold, 29)
     }
 }

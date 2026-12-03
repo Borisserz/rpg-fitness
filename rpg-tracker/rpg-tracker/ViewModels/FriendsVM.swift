@@ -100,8 +100,13 @@ class FriendsVM: ObservableObject {
     
     func sendFriendRequest(to uid: String) {
         pendingRequestUids.insert(uid)
-        Task {
-            await FirebaseService.shared.sendFriendRequest(to: uid)
+        Task { [weak self] in
+            let ok = await FirebaseService.shared.sendFriendRequest(to: uid)
+            if !ok {
+                await MainActor.run {
+                    self?.pendingRequestUids.remove(uid)
+                }
+            }
         }
     }
     

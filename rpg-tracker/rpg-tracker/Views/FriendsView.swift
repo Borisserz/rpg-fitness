@@ -130,6 +130,9 @@ struct FriendsView: View {
                 .environmentObject(multiplayerService)
                 .environmentObject(firebaseService)
         }
+        .onChange(of: multiplayerService.isSearching) { _, searching in
+            if searching { dismiss() }
+        }
         .onChange(of: multiplayerService.activeBattle) { _, battle in
             if battle != nil { dismiss() }
         }

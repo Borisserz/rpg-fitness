@@ -22,6 +22,8 @@ final class RemoteConfigManager: ObservableObject {
     }
 
     private var didConfigureRemoteConfig = false
+    private var inFlightFetch: Task<Void, Never>?
+    private var fetchGeneration: UInt64 = 0
 
     private init() {}
 
@@ -49,32 +51,48 @@ final class RemoteConfigManager: ObservableObject {
         return rc
     }
 
-    func fetchCloudValues() async {
-        do {
-            let status = try await configuredRemoteConfig().fetchAndActivate()
-            if status == .successFetchedFromRemote || status == .successUsingPreFetchedData {
+    func fetchCloudValues(force: Bool = false) async {
+        if let existing = inFlightFetch {
+            await existing.value
+            if !force {
+                return
+            }
+        }
+        let rc = configuredRemoteConfig()
+        fetchGeneration &+= 1
+        let capturedGeneration = fetchGeneration
+        let task = Task {
+            do {
+                if force {
+                    _ = try await rc.fetch(withExpirationDuration: 0)
+                    _ = try await rc.activate()
+                    #if DEBUG
+                    print("RemoteConfig force refreshed and activated.")
+                    #endif
+                } else {
+                    let status = try await rc.fetchAndActivate()
+                    if status == .successFetchedFromRemote || status == .successUsingPreFetchedData {
+                        #if DEBUG
+                        print("RemoteConfig successfully fetched and activated.")
+                        #endif
+                    }
+                }
+            } catch {
                 #if DEBUG
-                print("RemoteConfig successfully fetched and activated.")
+                print("RemoteConfig \(force ? "forceRefresh" : "fetch") failed: \(error)")
                 #endif
             }
-        } catch {
-            #if DEBUG
-            print("RemoteConfig fetch failed: \(error)")
-            #endif
+        }
+        inFlightFetch = task
+        await task.value
+        if fetchGeneration == capturedGeneration {
+            inFlightFetch = nil
         }
     }
 
     /// Bypasses minimumFetchInterval so users on `UpdateRequiredView` can re-check immediately (FoodTracker pattern).
     func forceRefresh() async {
-        let rc = configuredRemoteConfig()
-        do {
-            _ = try await rc.fetch(withExpirationDuration: 0)
-            _ = try await rc.activate()
-        } catch {
-            #if DEBUG
-            print("RemoteConfig forceRefresh failed: \(error)")
-            #endif
-        }
+        await fetchCloudValues(force: true)
     }
 
     func getString(forKey key: String) -> String {

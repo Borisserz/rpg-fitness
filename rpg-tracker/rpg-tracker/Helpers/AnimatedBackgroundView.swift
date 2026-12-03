@@ -217,7 +217,7 @@ struct ASCIIBackgroundRenderSpec: Equatable, Sendable {
     static func forMode(animated: Bool) -> ASCIIBackgroundRenderSpec {
         ASCIIBackgroundRenderSpec(
             frameCount: animated ? 10 : 1,
-            renderScale: 1.0
+            renderScale: animated ? 0.85 : 1.0
         )
     }
 }
@@ -336,8 +336,8 @@ private final class BackgroundAssetCache: ObservableObject {
 
     private let asciiClipCache: NSCache<NSString, ASCIIClipCacheBox> = {
         let cache = NSCache<NSString, ASCIIClipCacheBox>()
-        cache.countLimit = 2
-        cache.totalCostLimit = 32 * 1024 * 1024 // 32 MB ceiling (auto-evicts under memory pressure)
+        cache.countLimit = 3
+        cache.totalCostLimit = 48 * 1024 * 1024 // 48 MB ceiling so 2-3 tabs stay cached without thrashing
         return cache
     }()
     private var particleCache: [BackgroundType: [AmbientSeed]] = [:]
@@ -609,6 +609,7 @@ private final class BackgroundAssetCache: ObservableObject {
         let format = UIGraphicsImageRendererFormat()
         format.scale = spec.renderScale
         format.opaque = false
+        format.preferredRange = .standard
 
         let renderer = UIGraphicsImageRenderer(size: canvasSize, format: format)
         let font = UIFont.monospacedSystemFont(ofSize: 12.5, weight: .bold)
@@ -620,56 +621,74 @@ private final class BackgroundAssetCache: ObservableObject {
 
         var frames: [PlatformImage] = []
         frames.reserveCapacity(frameCount)
+        // Quantized UIColor cache eliminates ~50,000 per-clip UIColor allocations.
+        var colorCache: [Int: UIColor] = [:]
+        colorCache.reserveCapacity(512)
 
         for frameIndex in 0..<frameCount {
-            let phase = (Double(frameIndex) / Double(frameCount)) * 2.0 * .pi
-            let frameImage = renderer.image { ctx in
-                UIColor.clear.setFill()
-                ctx.fill(CGRect(origin: .zero, size: canvasSize))
+            autoreleasepool {
+                let phase = (Double(frameIndex) / Double(frameCount)) * 2.0 * .pi
+                let frameImage = renderer.image { ctx in
+                    UIColor.clear.setFill()
+                    ctx.fill(CGRect(origin: .zero, size: canvasSize))
 
-                var attrs: [NSAttributedString.Key: Any] = [.font: font]
-                for y in 0..<rowCount {
-                    let gRow = scene.glyphRows[y]
-                    let cRow = y < scene.rgbRows.count ? scene.rgbRows[y] : []
-                    let colCount = min(scene.cols, gRow.count)
-                    let ny = Double(y) / Double(max(1, scene.rows))
-                    let scan: CGFloat = y.isMultiple(of: 2) ? 0.90 : 1.08
-                    let py = CGFloat(y) * cellH
+                    var attrs: [NSAttributedString.Key: Any] = [.font: font]
+                    for y in 0..<rowCount {
+                        let gRow = scene.glyphRows[y]
+                        let cRow = y < scene.rgbRows.count ? scene.rgbRows[y] : []
+                        let colCount = min(scene.cols, gRow.count)
+                        let ny = Double(y) / Double(max(1, scene.rows))
+                        let scan: CGFloat = y.isMultiple(of: 2) ? 0.90 : 1.08
+                        let py = CGFloat(y) * cellH
 
-                    for x in 0..<colCount {
-                        guard let baseRank = asciiRampRank(for: gRow[x]) else { continue }
-                        let nx = Double(x) / Double(max(1, scene.cols))
-                        let wave = asciiWaveOffset(nx: nx, ny: ny, phase: phase, type: type)
-                        let animRank = max(0, min(maxRank, Int((Double(baseRank) + wave * 1.45).rounded())))
+                        for x in 0..<colCount {
+                            guard let baseRank = asciiRampRank(for: gRow[x]) else { continue }
+                            let nx = Double(x) / Double(max(1, scene.cols))
+                            let wave = asciiWaveOffset(nx: nx, ny: ny, phase: phase, type: type)
+                            let animRank = max(0, min(maxRank, Int((Double(baseRank) + wave * 1.45).rounded())))
 
-                        let rgb = x < cRow.count ? cRow[x] : ASCIIRGB(r: 0.2, g: 0.25, b: 0.35)
-                        let resolvedRGB: ASCIIRGB
-                        if look == .cashmere {
-                            switch animRank {
-                            case 6...7: resolvedRGB = ASCIIRGB(r: 0.937, g: 0.890, b: 0.827) // #EFE3D3 Oat highlight
-                            case 4...5: resolvedRGB = ASCIIRGB(r: 0.984, g: 0.749, b: 0.141) // #FBBF24 Warm amber
-                            case 2...3: resolvedRGB = ASCIIRGB(r: 0.063, g: 0.725, b: 0.506) // #10B981 Athletic emerald
-                            default:    resolvedRGB = ASCIIRGB(r: 0.42,  g: 0.45,  b: 0.52)  // Slate midtone
+                            let rgb = x < cRow.count ? cRow[x] : ASCIIRGB(r: 0.2, g: 0.25, b: 0.35)
+                            let resolvedRGB: ASCIIRGB
+                            if look == .cashmere {
+                                switch animRank {
+                                case 6...7: resolvedRGB = ASCIIRGB(r: 0.937, g: 0.890, b: 0.827) // #EFE3D3 Oat highlight
+                                case 4...5: resolvedRGB = ASCIIRGB(r: 0.984, g: 0.749, b: 0.141) // #FBBF24 Warm amber
+                                case 2...3: resolvedRGB = ASCIIRGB(r: 0.063, g: 0.725, b: 0.506) // #10B981 Athletic emerald
+                                default:    resolvedRGB = ASCIIRGB(r: 0.42,  g: 0.45,  b: 0.52)  // Slate midtone
+                                }
+                            } else {
+                                resolvedRGB = rgb
                             }
-                        } else {
-                            resolvedRGB = rgb
-                        }
-                        let glint = CGFloat(0.88 + 0.26 * (0.5 + 0.5 * sin(phase + nx * 5.0 - ny * 4.0)))
-                        let gain = scan * glint
-                        let alpha: CGFloat = animRank >= 5 ? 0.98 : 0.88
+                            let glint = CGFloat(0.88 + 0.26 * (0.5 + 0.5 * sin(phase + nx * 5.0 - ny * 4.0)))
+                            let gain = scan * glint
+                            let isBright = animRank >= 5
+                            let rQ = Int((min(1.0, max(0.0, resolvedRGB.r * gain)) * 31.0).rounded())
+                            let gQ = Int((min(1.0, max(0.0, resolvedRGB.g * gain)) * 31.0).rounded())
+                            let bQ = Int((min(1.0, max(0.0, resolvedRGB.b * gain)) * 31.0).rounded())
+                            let colorKey = (rQ << 11) | (gQ << 6) | (bQ << 1) | (isBright ? 1 : 0)
 
-                        attrs[.foregroundColor] = UIColor(
-                            red: min(1.0, resolvedRGB.r * gain),
-                            green: min(1.0, resolvedRGB.g * gain),
-                            blue: min(1.0, resolvedRGB.b * gain),
-                            alpha: alpha
-                        )
-                        let point = CGPoint(x: CGFloat(x) * cellW + 0.5, y: py)
-                        rampStrings[animRank].draw(at: point, withAttributes: attrs)
+                            let color: UIColor
+                            if let cached = colorCache[colorKey] {
+                                color = cached
+                            } else {
+                                let created = UIColor(
+                                    red: CGFloat(rQ) / 31.0,
+                                    green: CGFloat(gQ) / 31.0,
+                                    blue: CGFloat(bQ) / 31.0,
+                                    alpha: isBright ? 0.98 : 0.88
+                                )
+                                colorCache[colorKey] = created
+                                color = created
+                            }
+
+                            attrs[.foregroundColor] = color
+                            let point = CGPoint(x: CGFloat(x) * cellW + 0.5, y: py)
+                            rampStrings[animRank].draw(at: point, withAttributes: attrs)
+                        }
                     }
                 }
+                frames.append(frameImage)
             }
-            frames.append(frameImage)
         }
         let bytesPerFrame = Int(canvasSize.width * spec.renderScale) * Int(canvasSize.height * spec.renderScale) * 4
         return (frames, max(1, bytesPerFrame * frames.count))
@@ -791,6 +810,16 @@ private final class BackgroundAssetCache: ObservableObject {
     }
 }
 
+/// Isolates 15 Hz CoreMotion observation to animated instances only so static modal sheets never re-render.
+private struct ParallaxDrivenBackgroundScene<Content: View>: View {
+    @ObservedObject private var parallaxTracker = MotionParallaxTracker.shared
+    let content: (CGSize) -> Content
+
+    var body: some View {
+        content(parallaxTracker.offset)
+    }
+}
+
 struct AnimatedBackgroundView: View {
     let backgroundType: BackgroundType
     /// Set to `false` behind live camera feeds, dense shops, or leaderboards to save GPU/battery and maintain sharp readability.
@@ -798,7 +827,6 @@ struct AnimatedBackgroundView: View {
 
     @ObservedObject private var cache = BackgroundAssetCache.shared
     @ObservedObject private var eventBus = ASCIIBackgroundEventBus.shared
-    @ObservedObject private var parallaxTracker = MotionParallaxTracker.shared
     @State private var isParallaxSubscribed = false
     @AppStorage("rpg_ascii_bg_mode_v4") private var storedModeRaw: String = ASCIIBackgroundMode.hybrid.rawValue
     @AppStorage("rpg_ascii_bg_look_v4") private var storedLookRaw: String = ASCIIBackgroundLook.ascii.rawValue
@@ -826,11 +854,16 @@ struct AnimatedBackgroundView: View {
     var body: some View {
         Group {
             if shouldRunTimeline {
-                TimelineView(.animation(minimumInterval: 1.0 / 12.0, paused: false)) { timeline in
-                    backgroundScene(time: timeline.date.timeIntervalSinceReferenceDate)
+                ParallaxDrivenBackgroundScene { parallaxOffset in
+                    TimelineView(.animation(minimumInterval: 1.0 / 12.0, paused: false)) { timeline in
+                        backgroundScene(
+                            time: timeline.date.timeIntervalSinceReferenceDate,
+                            parallaxOffset: parallaxOffset
+                        )
+                    }
                 }
             } else {
-                backgroundScene(time: 0)
+                backgroundScene(time: 0, parallaxOffset: .zero)
             }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: backgroundType)
@@ -852,20 +885,20 @@ struct AnimatedBackgroundView: View {
         guard active != isParallaxSubscribed else { return }
         isParallaxSubscribed = active
         if active {
-            parallaxTracker.registerActive()
+            MotionParallaxTracker.shared.registerActive()
         } else {
-            parallaxTracker.unregisterActive()
+            MotionParallaxTracker.shared.unregisterActive()
         }
     }
 
     @ViewBuilder
-    private func backgroundScene(time: TimeInterval) -> some View {
+    private func backgroundScene(time: TimeInterval, parallaxOffset: CGSize) -> some View {
         GeometryReader { geo in
             ZStack {
-                baseArtworkLayer(size: geo.size, time: time)
+                baseArtworkLayer(size: geo.size, time: time, parallaxOffset: parallaxOffset)
 
                 if activeMode != .classic {
-                    digitizedASCIILayer(size: geo.size, time: time)
+                    digitizedASCIILayer(size: geo.size, time: time, parallaxOffset: parallaxOffset)
                 }
 
                 if shouldRunTimeline {
@@ -891,10 +924,10 @@ struct AnimatedBackgroundView: View {
     }
 
     @ViewBuilder
-    private func baseArtworkLayer(size: CGSize, time: TimeInterval) -> some View {
+    private func baseArtworkLayer(size: CGSize, time: TimeInterval, parallaxOffset: CGSize) -> some View {
         let animateParallax = shouldRunTimeline
-        let panX: CGFloat = (animateParallax ? CGFloat(sin(time * 0.21) * 7.0) : 0) + parallaxTracker.offset.width * 0.6
-        let panY: CGFloat = (animateParallax ? CGFloat(cos(time * 0.16) * 5.0) : 0) + parallaxTracker.offset.height * 0.6
+        let panX: CGFloat = animateParallax ? (CGFloat(sin(time * 0.21) * 7.0) + parallaxOffset.width * 0.6) : 0
+        let panY: CGFloat = animateParallax ? (CGFloat(cos(time * 0.16) * 5.0) + parallaxOffset.height * 0.6) : 0
         let zoom: CGFloat = animateParallax ? CGFloat(1.06 + 0.012 * sin(time * 0.14)) : 1.03
 
         if let uiImage = cache.image(named: backgroundType.rawValue) {
@@ -935,10 +968,10 @@ struct AnimatedBackgroundView: View {
     }
 
     @ViewBuilder
-    private func digitizedASCIILayer(size: CGSize, time: TimeInterval) -> some View {
+    private func digitizedASCIILayer(size: CGSize, time: TimeInterval, parallaxOffset: CGSize) -> some View {
         let animateParallax = shouldRunTimeline
-        let panX: CGFloat = (animateParallax ? CGFloat(sin(time * 0.21) * 7.0) : 0) + parallaxTracker.offset.width * 1.3
-        let panY: CGFloat = (animateParallax ? CGFloat(cos(time * 0.16) * 5.0) : 0) + parallaxTracker.offset.height * 1.3
+        let panX: CGFloat = animateParallax ? (CGFloat(sin(time * 0.21) * 7.0) + parallaxOffset.width * 1.3) : 0
+        let panY: CGFloat = animateParallax ? (CGFloat(cos(time * 0.16) * 5.0) + parallaxOffset.height * 1.3) : 0
         let zoom: CGFloat = animateParallax ? CGFloat(1.06 + 0.012 * sin(time * 0.14)) : 1.03
 
         let _ = cache.clipRevision

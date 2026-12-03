@@ -66,12 +66,29 @@ final class DailyQuestStore: ObservableObject {
         }
     }
 
+    /// Read-only view of today's progress: returns an empty struct if the stored dateKey is stale,
+    /// NEVER mutating `@Published var todayProgress` during SwiftUI view evaluation.
+    private var activeTodayProgress: DailyQuestProgress {
+        let today = Self.currentDateKey
+        return todayProgress.dateKey == today ? todayProgress : DailyQuestProgress(dateKey: today)
+    }
+
     private func ensureToday() {
         let today = Self.currentDateKey
         if todayProgress.dateKey != today {
             todayProgress = DailyQuestProgress(dateKey: today)
             save()
         }
+    }
+
+    /// Explicit day-rollover entry point safe to call from `.onAppear`, `scenePhase == .active`, or mutations.
+    func rolloverIfNeeded() {
+        ensureToday()
+    }
+
+    /// Test helper to inject a progress snapshot (e.g., stale dateKey) without persisting to UserDefaults.
+    func applyProgressSnapshotForTesting(_ progress: DailyQuestProgress) {
+        todayProgress = progress
     }
 
     private func save() {
@@ -83,6 +100,9 @@ final class DailyQuestStore: ObservableObject {
     func resetForAccountSwitch() {
         todayProgress = DailyQuestProgress(dateKey: Self.currentDateKey)
         UserDefaults.standard.removeObject(forKey: storageKey)
+        UserDefaults.standard.removeObject(forKey: "dailyQuestProgressDate")
+        UserDefaults.standard.removeObject(forKey: "dailyQuestProgressCounts")
+        UserDefaults.standard.removeObject(forKey: "dailyQuestClaimedIds")
     }
 
     func recordReps(for cls: CharacterClass, count: Int) {
@@ -145,25 +165,43 @@ final class DailyQuestStore: ObservableObject {
         if changed { save() }
     }
 
+    func count(for type: DailyQuest.QuestType) -> Int {
+        let p = activeTodayProgress
+        switch type {
+        case .squats:     return p.squats
+        case .pushups:    return p.pushups
+        case .pullups:    return p.pullups
+        case .dips:       return p.dips
+        case .pvpMatch:   return p.pvpMatches
+        case .dungeonRun: return p.dungeonRuns
+        case .steps:      return p.steps
+        case .calories:   return p.calories
+        case .visitShop:  return p.shopVisits
+        case .equipItem:  return p.equipItemCount
+        case .goldEarned: return p.goldEarned
+        case .generic:    return 0
+        }
+    }
+
     func currentValue(for quest: DailyQuest) -> Int {
-        ensureToday()
+        let p = activeTodayProgress
         switch quest.questType {
-        case .squats:     return todayProgress.squats
-        case .pushups:    return todayProgress.pushups
-        case .pullups:    return todayProgress.pullups
-        case .dips:       return todayProgress.dips
-        case .pvpMatch:   return todayProgress.pvpMatches
-        case .dungeonRun: return todayProgress.dungeonRuns
-        case .steps:      return todayProgress.steps
-        case .calories:   return todayProgress.calories
-        case .visitShop:  return todayProgress.shopVisits
-        case .equipItem:  return todayProgress.equipItemCount
-        case .goldEarned: return todayProgress.goldEarned
+        case .squats:     return p.squats
+        case .pushups:    return p.pushups
+        case .pullups:    return p.pullups
+        case .dips:       return p.dips
+        case .pvpMatch:   return p.pvpMatches
+        case .dungeonRun: return p.dungeonRuns
+        case .steps:      return p.steps
+        case .calories:   return p.calories
+        case .visitShop:  return p.shopVisits
+        case .equipItem:  return p.equipItemCount
+        case .goldEarned: return p.goldEarned
         case .generic:
             if quest.id == "q_mix_20" {
-                return min(todayProgress.pushups, 10) + min(todayProgress.squats, 10)
+                return min(p.pushups, 10) + min(p.squats, 10)
             } else if quest.id == "q_earn_100g" {
-                return todayProgress.goldEarned
+                return p.goldEarned
             }
             return 0
         }
@@ -174,21 +212,28 @@ final class DailyQuestStore: ObservableObject {
         return min(Double(currentValue(for: quest)) / Double(quest.targetCount), 1.0)
     }
 
-    func isClaimed(_ questId: String) -> Bool {
-        ensureToday()
-        if let serverIds = FirebaseService.shared.currentCharacter?.claimedDailyQuests?[DailyQuestProgressStore.utcDayKey()],
+    func isClaimed(_ questId: String, character: Character? = nil) -> Bool {
+        let sourceChar = character ?? FirebaseService.shared.currentCharacter
+        if let serverIds = sourceChar?.claimedDailyQuests?[Self.currentDateKey],
            serverIds.contains(questId) {
             return true
         }
-        return todayProgress.claimedQuestIds.contains(questId)
+        let p = activeTodayProgress
+        if questId == "daily_bonus_chest" && p.bonusChestClaimed {
+            return true
+        }
+        return p.claimedQuestIds.contains(questId)
     }
 
     func markClaimed(_ questId: String) {
         ensureToday()
         if !todayProgress.claimedQuestIds.contains(questId) {
             todayProgress.claimedQuestIds.append(questId)
-            save()
         }
+        if questId == "daily_bonus_chest" {
+            todayProgress.bonusChestClaimed = true
+        }
+        save()
     }
 
     func unmarkClaimed(_ questId: String) {
@@ -236,25 +281,24 @@ final class DailyQuestStore: ObservableObject {
     }
 
     func canClaimAllQuestsBonusChest(quests: [DailyQuest]) -> Bool {
-        ensureToday()
         guard !isAllQuestsBonusClaimed() else { return false }
         return !quests.isEmpty && quests.allSatisfy { isClaimed($0.id) }
     }
 
     func isAllQuestsBonusClaimed() -> Bool {
-        ensureToday()
-        if let serverIds = FirebaseService.shared.currentCharacter?.claimedDailyQuests?[DailyQuestProgressStore.utcDayKey()],
+        if let serverIds = FirebaseService.shared.currentCharacter?.claimedDailyQuests?[Self.currentDateKey],
            serverIds.contains("daily_bonus_chest") {
             return true
         }
-        return todayProgress.bonusChestClaimed
+        let p = activeTodayProgress
+        return p.bonusChestClaimed || p.claimedQuestIds.contains("daily_bonus_chest")
     }
 
     @discardableResult
     func claimAllQuestsBonusChest(quests: [DailyQuest]) -> Bool {
+        ensureToday()
         guard canClaimAllQuestsBonusChest(quests: quests) else { return false }
-        todayProgress.bonusChestClaimed = true
-        save()
+        markClaimed("daily_bonus_chest")
         FirebaseService.shared.claimDailyBonusChest()
         return true
     }
@@ -334,31 +378,17 @@ struct DailyQuestEngine {
         DailyQuestStore.shared.progress(for: quest)
     }
 
+    @MainActor
     static func currentCount(for quest: DailyQuest) -> Int {
-        switch quest.questType {
-        case .squats:     return DailyQuestProgressStore.count(for: .squats)
-        case .pushups:    return DailyQuestProgressStore.count(for: .pushups)
-        case .pullups:    return DailyQuestProgressStore.count(for: .pullups)
-        case .dips:       return DailyQuestProgressStore.count(for: .dips)
-        case .pvpMatch:   return DailyQuestProgressStore.count(for: .pvpMatch)
-        case .dungeonRun: return DailyQuestProgressStore.count(for: .dungeonRun)
-        case .steps:      return DailyQuestProgressStore.count(for: .steps)
-        case .calories:   return DailyQuestProgressStore.count(for: .calories)
-        case .visitShop:  return DailyQuestProgressStore.count(for: .visitShop)
-        case .equipItem:  return DailyQuestProgressStore.count(for: .equipItem)
-        case .generic where quest.id == "q_mix_20":
-            return min(DailyQuestProgressStore.count(for: .pushups), 10) + min(DailyQuestProgressStore.count(for: .squats), 10)
-        case .generic where quest.id == "q_earn_100g":
-            return DailyQuestProgressStore.count(for: .goldEarned)
-        default:
-            return 0
-        }
+        DailyQuestStore.shared.currentValue(for: quest)
     }
 
+    @MainActor
     static func isComplete(_ quest: DailyQuest, character: Character) -> Bool {
         progress(for: quest, character: character) >= 1.0
     }
 
+    @MainActor
     static func canClaim(_ quest: DailyQuest, character: Character) -> Bool {
         isComplete(quest, character: character) && !DailyQuestProgressStore.isClaimed(questId: quest.id, character: character)
     }
@@ -371,37 +401,24 @@ struct DailyQuestEngine {
     }
 }
 
-// MARK: – Daily progress persistence (resets at local midnight)
+// MARK: – Daily progress persistence (unified facade delegating to DailyQuestStore.shared)
 
 enum DailyQuestProgressStore {
     static let progressChangedNotification = Notification.Name("DailyQuestProgressChanged")
 
-    private static let dateKey = "dailyQuestProgressDate"
-    private static let countsKey = "dailyQuestProgressCounts"
-    private static let claimedKey = "dailyQuestClaimedIds"
-
     static func record(_ type: DailyQuest.QuestType, amount: Int = 1) {
         guard amount > 0 else { return }
-        ensureToday()
-        var counts = UserDefaults.standard.dictionary(forKey: countsKey) as? [String: Int] ?? [:]
-        switch type {
-        case .steps, .calories:
-            // Cumulative daily Apple Health totals: take max so repeated syncs never double-count.
-            counts[type.rawValue] = max(counts[type.rawValue] ?? 0, amount)
-        default:
-            counts[type.rawValue, default: 0] += amount
-        }
-        UserDefaults.standard.set(counts, forKey: countsKey)
         if Thread.isMainThread {
             MainActor.assumeIsolated {
                 DailyQuestStore.shared.record(type, amount: amount)
             }
+            notifyChange()
         } else {
             Task { @MainActor in
                 DailyQuestStore.shared.record(type, amount: amount)
+                notifyChange()
             }
         }
-        notifyChange()
     }
 
     static func recordExercise(for characterClass: CharacterClass, amount: Int = 1) {
@@ -415,26 +432,23 @@ enum DailyQuestProgressStore {
         record(type, amount: amount)
     }
 
+    @MainActor
     static func count(for type: DailyQuest.QuestType) -> Int {
-        ensureToday()
-        let counts = UserDefaults.standard.dictionary(forKey: countsKey) as? [String: Int] ?? [:]
-        return counts[type.rawValue] ?? 0
+        DailyQuestStore.shared.count(for: type)
     }
 
     static func resetForAccountSwitch() {
-        UserDefaults.standard.removeObject(forKey: dateKey)
-        UserDefaults.standard.removeObject(forKey: countsKey)
-        UserDefaults.standard.removeObject(forKey: claimedKey)
         if Thread.isMainThread {
             MainActor.assumeIsolated {
                 DailyQuestStore.shared.resetForAccountSwitch()
             }
+            notifyChange()
         } else {
             Task { @MainActor in
                 DailyQuestStore.shared.resetForAccountSwitch()
+                notifyChange()
             }
         }
-        notifyChange()
     }
 
     static func utcDayKey(for date: Date = Date()) -> String {
@@ -446,55 +460,33 @@ enum DailyQuestProgressStore {
         return formatter.string(from: date)
     }
 
+    @MainActor
     static func isClaimed(questId: String, character: Character? = nil) -> Bool {
-        ensureToday()
-        if let serverIds = character?.claimedDailyQuests?[utcDayKey()],
-           serverIds.contains(questId) {
-            return true
-        }
-        return (UserDefaults.standard.stringArray(forKey: claimedKey) ?? []).contains(questId)
+        DailyQuestStore.shared.isClaimed(questId, character: character)
     }
 
     static func markClaimed(questId: String) {
-        ensureToday()
-        var claimed = UserDefaults.standard.stringArray(forKey: claimedKey) ?? []
-        if !claimed.contains(questId) {
-            claimed.append(questId)
-            UserDefaults.standard.set(claimed, forKey: claimedKey)
-        }
         if Thread.isMainThread {
             MainActor.assumeIsolated { DailyQuestStore.shared.markClaimed(questId) }
+            notifyChange()
         } else {
-            Task { @MainActor in DailyQuestStore.shared.markClaimed(questId) }
+            Task { @MainActor in
+                DailyQuestStore.shared.markClaimed(questId)
+                notifyChange()
+            }
         }
-        notifyChange()
     }
 
     static func unmarkClaimed(questId: String) {
-        ensureToday()
-        var claimed = UserDefaults.standard.stringArray(forKey: claimedKey) ?? []
-        claimed.removeAll { $0 == questId }
-        UserDefaults.standard.set(claimed, forKey: claimedKey)
         if Thread.isMainThread {
             MainActor.assumeIsolated { DailyQuestStore.shared.unmarkClaimed(questId) }
+            notifyChange()
         } else {
-            Task { @MainActor in DailyQuestStore.shared.unmarkClaimed(questId) }
+            Task { @MainActor in
+                DailyQuestStore.shared.unmarkClaimed(questId)
+                notifyChange()
+            }
         }
-        notifyChange()
-    }
-
-    private static func ensureToday() {
-        let defaults = UserDefaults.standard
-        let today = dayString(Date())
-        if defaults.string(forKey: dateKey) != today {
-            defaults.set(today, forKey: dateKey)
-            defaults.set([String: Int](), forKey: countsKey)
-            defaults.set([String](), forKey: claimedKey)
-        }
-    }
-
-    private static func dayString(_ date: Date) -> String {
-        utcDayKey(for: date)
     }
 
     private static func notifyChange() {

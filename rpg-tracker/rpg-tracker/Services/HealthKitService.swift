@@ -41,13 +41,30 @@ struct HealthSyncResult {
     }
 }
 
+enum HealthConnectionState: Equatable {
+    case unavailable
+    case notConnected
+    case linkedPendingData
+    case connected
+}
+
 @MainActor
 class HealthKitService: ObservableObject {
     static let shared = HealthKitService()
     
     @Published var isAuthorized: Bool = false
+    @Published var hasRequestedAuthorization: Bool = false
+    @Published var hasConfirmedHealthData: Bool = false
+    @Published var lastSyncReturnedZero: Bool = false
     @Published var isSyncing: Bool = false
     @Published var lastErrorMessage: String? = nil
+
+    var connectionState: HealthConnectionState {
+        guard isAvailable else { return .unavailable }
+        if hasConfirmedHealthData { return .connected }
+        if hasRequestedAuthorization { return .linkedPendingData }
+        return .notConnected
+    }
     
     private let healthStore = HKHealthStore()
 
@@ -67,11 +84,13 @@ class HealthKitService: ObservableObject {
         return HKHealthStore.isHealthDataAvailable()
     }
 
-    /// HealthKit does not expose read authorization status directly. We treat the user as connected
-    /// after they have completed the authorization prompt (`.unnecessary` request status).
+    /// HealthKit does not expose read authorization status directly. `hasRequestedAuthorization`
+    /// reflects `.unnecessary` (prompt shown), while `hasConfirmedHealthData` turns green only once
+    /// real non-zero data is observed (so a "Don't Allow" denial does not falsely claim CONNECTED).
     func refreshAuthorizationStatus() async {
         guard isAvailable else {
             isAuthorized = false
+            hasRequestedAuthorization = false
             return
         }
 
@@ -81,7 +100,8 @@ class HealthKitService: ObservableObject {
             }
         }
 
-        isAuthorized = status == .unnecessary
+        hasRequestedAuthorization = status == .unnecessary
+        isAuthorized = hasRequestedAuthorization
     }
     
     func requestAuthorization() async throws {
@@ -126,6 +146,14 @@ class HealthKitService: ObservableObject {
         let cumulativeDaySteps = max(totalSteps, (try? await daySteps) ?? totalSteps)
         let cumulativeDayCalories = max(totalCalories, (try? await dayCalories) ?? totalCalories)
         let (totalMins, newWorkoutUUIDs) = try await workoutSummary
+
+        let receivedAnyData = totalSteps > 0 || totalCalories > 0 || cumulativeDaySteps > 0 || cumulativeDayCalories > 0 || totalMins > 0
+        if receivedAnyData {
+            hasConfirmedHealthData = true
+            lastSyncReturnedZero = false
+        } else {
+            lastSyncReturnedZero = true
+        }
         
         // Preview capped to match server awardActivityRewards daily cap (server response is authoritative).
         let rawXP = Int(totalSteps / 10.0) + Int(totalCalories * 5.0) + (totalMins * 10)

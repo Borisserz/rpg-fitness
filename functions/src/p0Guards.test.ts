@@ -370,7 +370,8 @@ assert(normalizePvpBattleType(false) === "1v1 Duel", "1v1 canonical battle type"
       Mage: { level: 2, xp: 0 },
     },
   });
-  assert(player.maxHealth === 120 && player.health === 120, `expected Lv2 Mage 120 HP, got ${player.maxHealth}`);
+  // Lv2 Mage CP = floor(280*1.1) = 308 => HP = 140 + 2*15 + floor(308*0.25) = 247 (not Lv12 Archer HP)
+  assert(player.maxHealth === 247 && player.health === 247, `expected Lv2 Mage 247 HP, got ${player.maxHealth}`);
 }
 
 // P1-3: Friend Duel settlements are unranked (0 trophies) to stop zero-cost win-trading

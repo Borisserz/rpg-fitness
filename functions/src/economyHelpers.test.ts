@@ -325,8 +325,11 @@ assert(sBreak.currentStreak === 1 && sBreak.bestStreak === 2, "missed day resets
     tNow
   );
   assert(
-    fromDirect.ok && fromDirect.updates.energy === 90 && fromDirect.updates.lastEnergyRegenAt === tNow,
-    "direct deduction resets lastEnergyRegenAt so next regen cannot refund 10 energy for free"
+    fromDirect.ok
+      && fromDirect.updates.energy === 90
+      && typeof fromDirect.updates.lastEnergyRegenAt?.toMillis === "function"
+      && fromDirect.updates.lastEnergyRegenAt.toMillis() === tNow,
+    "direct deduction resets lastEnergyRegenAt (Firestore Timestamp) so next regen cannot refund 10 energy for free"
   );
 
   const fromLow = consumeOrDeductMatchEnergy({ energy: 5, maxEnergy: 100, lastEnergyRegenAt: tNow }, 10, tNow);

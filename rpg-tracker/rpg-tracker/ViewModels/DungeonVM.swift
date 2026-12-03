@@ -112,6 +112,12 @@ class DungeonVM: ObservableObject {
     @Published var xpEarned: Int = 0
     @Published var goldEarned: Int = 0
 
+    // Server-stamped PvE session & energy
+    @Published var activeSessionId: String? = nil
+    @Published var isStartingSession: Bool = false
+    @Published var startError: String? = nil
+    @Published var lastHitWasCrit: Bool = false
+
     nonisolated(unsafe) private var bossAttackTimer: AnyCancellable?
     nonisolated(unsafe) private var idleWarningTimer: AnyCancellable?
     private var lastRepTime: Date = .distantPast
@@ -132,7 +138,9 @@ class DungeonVM: ObservableObject {
 
     init() {
         if let char = FirebaseService.shared.currentCharacter {
-            let hp = 100 + char.level * 15
+            let clanHP = FirebaseService.shared.userClan?.bonusRaidHP ?? 0
+            let starHP = char.constellationBonuses.bonusMaxHP
+            let hp = 100 + char.level * 15 + clanHP + starHP
             playerMaxHP = hp
             playerHP = hp
             playerHPPercent = 1.0
@@ -148,11 +156,33 @@ class DungeonVM: ObservableObject {
         }
     }
 
+    func startDungeonSession(completion: ((Bool, String?) -> Void)? = nil) {
+        guard !isStartingSession else { return }
+        isStartingSession = true
+        startError = nil
+        let cls = FirebaseService.shared.currentCharacter?.selectedClass
+        FirebaseService.shared.startPvEBattle(mode: "dungeon", bossId: "dungeon", exerciseClass: cls) { [weak self] result in
+            guard let self else { return }
+            self.isStartingSession = false
+            switch result {
+            case .success(let sessionId):
+                self.activeSessionId = sessionId
+                self.startDungeon()
+                completion?(true, nil)
+            case .failure(let error):
+                self.startError = error.localizedDescription
+                completion?(false, error.localizedDescription)
+            }
+        }
+    }
+
     func startDungeon() {
         totalSessionReps = 0
         hasRecordedSessionReps = false
         if let char = FirebaseService.shared.currentCharacter {
-            playerMaxHP = 100 + char.level * 15
+            let clanHP = FirebaseService.shared.userClan?.bonusRaidHP ?? 0
+            let starHP = char.constellationBonuses.bonusMaxHP
+            playerMaxHP = 100 + char.level * 15 + clanHP + starHP
         }
         playerHP = playerMaxHP
         playerHPPercent = 1.0
@@ -189,9 +219,16 @@ class DungeonVM: ObservableObject {
         lastCombo = combo
         idleWarning = false
 
-        // Player damages boss (scaled by hero combat power & combo)
-        let powerMult = max(1.0, Double(FirebaseService.shared.currentCharacter?.combatPower ?? 100) / 100.0)
-        let dmg = Int(Double(b.repDamage) * powerMult * max(1.0, combo))
+        // Player damages boss (scaled by hero combat power, clan War Cry, constellation bonuses & combo)
+        let char = FirebaseService.shared.currentCharacter
+        let powerMult = max(1.0, Double(char?.combatPower ?? 100) / 100.0)
+        let clanDmgMult = FirebaseService.shared.userClan?.damageMultiplier ?? 1.0
+        let bonuses = char?.constellationBonuses ?? .zero
+        let starMult = 1.0 + bonuses.damageBonus + bonuses.bossDamageBonus
+        let didCrit = bonuses.critChance > 0 && Double.random(in: 0..<1) < bonuses.critChance
+        lastHitWasCrit = didCrit
+        let critMult = didCrit ? 1.45 : 1.0
+        let dmg = max(1, Int(Double(b.repDamage) * powerMult * clanDmgMult * starMult * critMult * max(1.0, combo)))
         b.currentHP = max(0, b.currentHP - dmg)
         repCount += 1
         totalSessionReps += 1
@@ -261,8 +298,11 @@ class DungeonVM: ObservableObject {
     }
 
     private func bossAttacksPlayer(damage: Int) {
-        let defenseMitigation = (FirebaseService.shared.currentCharacter?.totalDefense ?? 0) / 10
-        let mitigatedDamage = max(3, damage - defenseMitigation)
+        let char = FirebaseService.shared.currentCharacter
+        let defenseMitigation = (char?.totalDefense ?? 0) / 10
+        let starDR = char?.constellationBonuses.damageReduction ?? 0
+        let afterDefense = Double(max(3, damage - defenseMitigation))
+        let mitigatedDamage = max(2, Int((afterDefense * (1.0 - starDR)).rounded()))
         playerHP = max(0, playerHP - mitigatedDamage)
         playerHPPercent = Double(playerHP) / Double(max(1, playerMaxHP))
 
@@ -303,8 +343,18 @@ class DungeonVM: ObservableObject {
 
     private func grantVictoryRewards() {
         recordSessionRepsIfNeeded()
-        FirebaseService.shared.resolvePvEBattle(won: true, bossId: "dungeon") { result in
+        let cls = FirebaseService.shared.currentCharacter?.selectedClass
+        let reps = totalSessionReps
+        let sessionId = activeSessionId
+        FirebaseService.shared.resolvePvEBattle(
+            won: true,
+            bossId: "dungeon",
+            sessionId: sessionId,
+            reps: reps,
+            exerciseClass: cls
+        ) { [weak self] result in
             DispatchQueue.main.async {
+                guard let self else { return }
                 guard result.success else {
                     // Keep the cleared run recoverable via Retry instead of discarding all 3 waves to `.intro`.
                     self.xpEarned = 0
@@ -314,6 +364,7 @@ class DungeonVM: ObservableObject {
                     self.phase = .settlementFailed(message: msg)
                     return
                 }
+                self.activeSessionId = nil
                 self.xpEarned = result.xp
                 self.goldEarned = result.gold
                 if let id = result.droppedItemId,

@@ -10,7 +10,9 @@ import UIKit
 final class AppReviewManager {
     static let shared = AppReviewManager()
 
-    static let appStoreID = "6785639478"
+    static var appStoreID: String {
+        AppStoreConfig.bundledAppStoreID ?? "6785639478"
+    }
 
     @AppStorage("fitrpg_completed_milestones_count") private var completedMilestonesCount = 0
     @AppStorage("fitrpg_last_review_prompt_version") private var lastReviewPromptAppVersion = ""
@@ -46,9 +48,25 @@ final class AppReviewManager {
         #endif
     }
 
+    static func reviewURL(from baseURL: URL?) -> URL? {
+        guard let baseURL,
+              var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
+            return nil
+        }
+        var queryItems = components.queryItems ?? []
+        queryItems.removeAll { $0.name == "action" }
+        queryItems.append(URLQueryItem(name: "action", value: "write-review"))
+        components.queryItems = queryItems
+        return components.url
+    }
+
+    static func reviewURL(remoteConfig: RemoteConfigManager? = nil) -> URL? {
+        reviewURL(from: AppStoreConfig.appStoreURL(remoteConfig: remoteConfig))
+    }
+
     static func openAppStoreReview() {
         #if canImport(UIKit)
-        guard let url = URL(string: "https://apps.apple.com/app/id\(appStoreID)?action=write-review") else { return }
+        guard let url = reviewURL() else { return }
         UIApplication.shared.open(url, options: [:], completionHandler: nil)
         #endif
     }

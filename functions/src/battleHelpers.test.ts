@@ -158,11 +158,12 @@ const sanitized = sanitizeBattlePlayerFromUser(
   { username: "RealHero", selectedClass: "Mage", currentLevel: 5, avatarName: "avatar_mage" },
   { id: "u1", name: "Hacker", health: 999999, maxHealth: 999999, reps: 500 }
 );
+// Lv5 Mage CP = floor((100+140+40)*1.4) = 392 => HP = 140 + 5*15 + floor(392*0.25) + 0 = 313
 assert(
   sanitized.name === "RealHero"
     && sanitized.characterClass === "Mage"
-    && sanitized.health === 150
-    && sanitized.maxHealth === 150
+    && sanitized.health === 313
+    && sanitized.maxHealth === 313
     && sanitized.reps === 0,
   "battle player stats derived from server user doc with reps reset to 0"
 );

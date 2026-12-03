@@ -79,7 +79,10 @@ struct RPGShareReceiptGraphic: View {
                         .tracking(2.2)
                     Spacer()
                     if payload.streakDays > 0 {
-                        Label("\(payload.streakDays)d", systemImage: "flame.fill")
+                        Label(
+                            AppLanguageManager.shared.localizedFormat("%lldd", Int64(payload.streakDays)),
+                            systemImage: "flame.fill"
+                        )
                             .font(.system(size: 12, weight: .black, design: .monospaced))
                             .foregroundStyle(Theme.warning)
                     }
@@ -101,6 +104,9 @@ struct RPGShareReceiptGraphic: View {
                         .font(.system(size: 56, weight: .black, design: .rounded))
                         .foregroundStyle(payload.heroClass.themeColor)
                         .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.45)
+                        .padding(.horizontal, 12)
                     Text(LocalizedStringKey(payload.metricLabel))
                         .font(.system(size: 12, weight: .bold, design: .monospaced))
                         .foregroundStyle(Theme.textMuted)
@@ -109,6 +115,7 @@ struct RPGShareReceiptGraphic: View {
                     Text(LocalizedStringKey(payload.funComparison))
                         .font(.system(size: 13, weight: .bold, design: .rounded))
                         .foregroundStyle(Theme.kingdomGoldBright)
+                        .multilineTextAlignment(.center)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
                         .background(Theme.kingdomGold.opacity(0.16))
@@ -126,8 +133,16 @@ struct RPGShareReceiptGraphic: View {
                 )
 
                 HStack(spacing: 12) {
-                    statChip(icon: "star.fill", text: "+\(payload.xpGained) XP", color: Theme.success)
-                    statChip(icon: Theme.goldCoinIcon, text: "+\(payload.goldGained) G", color: Theme.kingdomGoldBright)
+                    statChip(
+                        icon: "star.fill",
+                        text: AppLanguageManager.shared.localizedFormat("+%lld XP", Int64(payload.xpGained)),
+                        color: Theme.success
+                    )
+                    statChip(
+                        icon: Theme.goldCoinIcon,
+                        text: AppLanguageManager.shared.localizedFormat("+%lld G", Int64(payload.goldGained)),
+                        color: Theme.kingdomGoldBright
+                    )
                 }
 
                 // Perforated monospace receipt separator
@@ -141,7 +156,7 @@ struct RPGShareReceiptGraphic: View {
                         Text(payload.heroName)
                             .font(.system(size: 15, weight: .black, design: .rounded))
                             .foregroundStyle(Theme.textPrimary)
-                        Text("LV \(payload.level) · \(AppLanguageManager.shared.localized(payload.heroClass.rawValue.uppercased()))")
+                        Text("\(AppLanguageManager.shared.localizedFormat("LV %lld", Int64(payload.level))) · \(AppLanguageManager.shared.localized(payload.heroClass.rawValue.uppercased()))")
                             .font(.system(size: 11, weight: .bold, design: .monospaced))
                             .foregroundStyle(payload.heroClass.themeColor)
                     }
@@ -166,9 +181,12 @@ struct RPGShareReceiptGraphic: View {
             Text(text)
                 .font(.system(size: 13, weight: .black, design: .monospaced))
                 .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
+        .padding(.horizontal, 8)
         .background(color.opacity(0.12))
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
@@ -180,6 +198,7 @@ struct RPGShareReceiptSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.locale) private var locale
     @State private var renderedImage: UIImage? = nil
+    @State private var renderFailed = false
     @State private var cardEntranceScale: CGFloat = 0.90
     @State private var cardEntranceTilt: Double = 8.0
     @State private var cardEntranceOpacity: Double = 0.0
@@ -224,6 +243,20 @@ struct RPGShareReceiptSheet: View {
                             }
                             .buttonStyle(KingdomGoldButtonStyle())
                             .padding(.horizontal, 24)
+                        } else if renderFailed {
+                            VStack(spacing: 10) {
+                                Text("Could not render share card. Please try again.")
+                                    .font(.system(.caption, design: .rounded))
+                                    .foregroundStyle(Theme.textSecondary)
+                                    .multilineTextAlignment(.center)
+                                Button("RETRY") {
+                                    HapticManager.selection()
+                                    renderShareImage()
+                                }
+                                .buttonStyle(KingdomGoldButtonStyle(verticalPadding: 11))
+                                .frame(maxWidth: 200)
+                            }
+                            .padding(.horizontal, 24)
                         }
                     }
                     .padding(.bottom, 30)
@@ -249,6 +282,12 @@ struct RPGShareReceiptSheet: View {
                 .environment(\.locale, locale)
         )
         renderer.scale = 3.0
-        renderedImage = renderer.uiImage
+        if let img = renderer.uiImage {
+            renderedImage = img
+            renderFailed = false
+        } else {
+            renderedImage = nil
+            renderFailed = true
+        }
     }
 }

@@ -10,20 +10,28 @@ import {
 } from "./accountSafety";
 import {
   isBattleWiped,
+  isClanWarBattleType,
   isValidDocId,
 } from "./battleHelpers";
-import { computeEffectiveCombatPower } from "./economyHelpers";
+import { computeConstellationBonuses } from "./constellationCatalog";
+import {
+  computeClanBuffMultipliers,
+  computeEffectiveCombatPower,
+  utcDayKey,
+} from "./economyHelpers";
 import {
   appendCombatLog,
   applyBotTick,
   applyPlayerStrike,
   botTickDamage,
+  computeModifiedStrikeDamage,
   cooldownReady,
   MAX_STRIKES_PER_BATTLE,
   BOT_TICK_MIN_INTERVAL_MS,
+  shouldAutoTickBots,
   STRIKE_MIN_INTERVAL_MS,
-  strikeDamage,
 } from "./battleStrike";
+import { readRewardBudget } from "./rewardFacts";
 import {
   addClanMember,
   addMemberReps,
@@ -83,6 +91,8 @@ function memberFromUser(uid: string, data: admin.firestore.DocumentData, role: s
   };
 }
 
+export const CLAN_DISBAND_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
 export async function handleCreateClan(db: DB, uid: string, data: Record<string, unknown>) {
   const name = validateClanName(data.name);
   if (!name.ok) throw httpsError("invalid-argument", "Clan name is not allowed.");
@@ -103,6 +113,10 @@ export async function handleCreateClan(db: DB, uid: string, data: Record<string,
     if (typeof user.clanId === "string" && user.clanId.length > 0) {
       throw httpsError("already-exists", "Leave your current clan first.");
     }
+    const lastDisbandAt = Number(user.fitrpgRewardBudget?.lastClanDisbandAt || 0);
+    if (Number.isFinite(lastDisbandAt) && lastDisbandAt > 0 && Date.now() - lastDisbandAt < CLAN_DISBAND_COOLDOWN_MS) {
+      throw httpsError("failed-precondition", "Wait 24 hours after disbanding a clan before creating a new one.");
+    }
     const member = memberFromUser(uid, user, "Leader");
     tx.set(clanRef, {
       id: clanId,
@@ -117,6 +131,7 @@ export async function handleCreateClan(db: DB, uid: string, data: Record<string,
       level: 1,
       xp: 0,
       treasuryGold: 0,
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
     });
     tx.update(userRef, { clanId });
   });
@@ -207,7 +222,10 @@ export async function handleKickClanMember(db: DB, uid: string, clanId: string, 
   const clanRef = db.collection("clans").doc(clanId);
   const targetRef = db.collection("users").doc(targetUid);
   await db.runTransaction(async (tx) => {
-    const clanSnap = await tx.get(clanRef);
+    const [clanSnap, targetSnap] = await Promise.all([
+      tx.get(clanRef),
+      tx.get(targetRef),
+    ]);
     if (!clanSnap.exists) throw httpsError("not-found", "Clan not found.");
     const kicked = kickClanMember(asMembership(clanSnap.data() || {}), uid, targetUid);
     if (!kicked.ok) throw httpsError("permission-denied", "Only the leader can remove another member.");
@@ -219,7 +237,9 @@ export async function handleKickClanMember(db: DB, uid: string, clanId: string, 
         leaderId: kicked.leaderId,
       });
     }
-    tx.set(targetRef, { clanId: admin.firestore.FieldValue.delete() }, { merge: true });
+    if (targetSnap.exists) {
+      tx.update(targetRef, { clanId: admin.firestore.FieldValue.delete() });
+    }
   });
   return { success: true };
 }
@@ -307,29 +327,46 @@ export async function handleAddClanReps(db: DB, uid: string, reps: unknown) {
 
 export async function handleDisbandClan(db: DB, uid: string) {
   const userRef = db.collection("users").doc(uid);
+  const nowMs = Date.now();
   await db.runTransaction(async (tx) => {
     const userSnap = await tx.get(userRef);
-    const clanId = userSnap.data()?.clanId;
+    const leaderData = userSnap.data() || {};
+    const clanId = leaderData.clanId;
     if (!clanId || typeof clanId !== "string" || !isValidDocId(clanId)) return;
     const clanRef = db.collection("clans").doc(clanId);
     const clanSnap = await tx.get(clanRef);
     if (!clanSnap.exists) {
-      tx.update(userRef, { clanId: admin.firestore.FieldValue.delete() });
+      if (userSnap.exists) {
+        tx.update(userRef, { clanId: admin.firestore.FieldValue.delete() });
+      }
       return;
     }
     const data = clanSnap.data() || {};
     if (data.leaderId !== uid) throw httpsError("permission-denied", "Only the leader can disband the clan.");
     const members = Array.isArray(data.members) ? data.members as ClanMemberRecord[] : [];
-    const seen = new Set<string>();
+    const otherMemberRefs: admin.firestore.DocumentReference[] = [];
+    const seen = new Set<string>([uid]);
     for (const member of members) {
-      if (!member?.id || seen.has(member.id)) continue;
+      if (!member?.id || seen.has(member.id) || !isValidDocId(member.id)) continue;
       seen.add(member.id);
-      tx.set(db.collection("users").doc(member.id), {
-        clanId: admin.firestore.FieldValue.delete(),
-      }, { merge: true });
+      otherMemberRefs.push(db.collection("users").doc(member.id));
     }
-    if (!seen.has(uid)) {
-      tx.update(userRef, { clanId: admin.firestore.FieldValue.delete() });
+    const otherMemberSnaps = await Promise.all(otherMemberRefs.map((ref) => tx.get(ref)));
+
+    for (let i = 0; i < otherMemberRefs.length; i++) {
+      if (otherMemberSnaps[i].exists) {
+        tx.update(otherMemberRefs[i], {
+          clanId: admin.firestore.FieldValue.delete(),
+        });
+      }
+    }
+    if (userSnap.exists) {
+      const budget = readRewardBudget(leaderData.fitrpgRewardBudget, utcDayKey(nowMs));
+      budget.lastClanDisbandAt = nowMs;
+      tx.update(userRef, {
+        clanId: admin.firestore.FieldValue.delete(),
+        fitrpgRewardBudget: budget,
+      });
     }
     tx.delete(clanRef);
   });
@@ -350,10 +387,13 @@ export async function handleRecordBattleRep(
   const battleRef = db.collection("battles").doc(battleId);
   const userRef = db.collection("users").doc(uid);
   return db.runTransaction(async (tx) => {
-    const battleSnap = await tx.get(battleRef);
-    const userSnap = await tx.get(userRef);
+    const [battleSnap, userSnap] = await Promise.all([
+      tx.get(battleRef),
+      tx.get(userRef),
+    ]);
     if (!battleSnap.exists) throw httpsError("not-found", "Battle not found.");
     const battle = battleSnap.data() || {};
+    const userData = userSnap.data() || {};
     if (battle.createdByServer !== true) return { applied: false, reason: "unstamped" };
     if (!battleActive(battle.status)) throw httpsError("failed-precondition", "Battle is not active.");
     if (typeof battle.surrenderedBy === "string" && battle.surrenderedBy.length > 0) {
@@ -375,13 +415,49 @@ export async function handleRecordBattleRep(
       return { applied: false, reason: "cooldown" };
     }
 
-    const damage = strikeDamage(computeEffectiveCombatPower(userSnap.data()), correctForm);
+    // Wire `war_valor` (+15% WAR PWR) clan buff for Clan War battles before any writes
+    let effectivePower = computeEffectiveCombatPower(userData);
+    if (
+      isClanWarBattleType(battle.type)
+      && typeof userData.clanId === "string"
+      && isValidDocId(userData.clanId)
+    ) {
+      const clanSnap = await tx.get(db.collection("clans").doc(userData.clanId));
+      if (clanSnap.exists) {
+        const cData = clanSnap.data() || {};
+        const buffs = computeClanBuffMultipliers(cData.activeBuffs, nowMs, Number(cData.level) || 1);
+        if (buffs.warPowerBonus > 0) {
+          effectivePower = Math.round(effectivePower * (1 + buffs.warPowerBonus));
+        }
+      }
+    }
+
+    const onLocal = local.some((p) => p?.id === uid);
+    const enemyTeam = onLocal ? opp : local;
+    const targetPlayer = enemyTeam.find((p) => (Number(p?.health) || 0) > 0);
+    const targetMaxHealth = Number(targetPlayer?.maxHealth) || Number(targetPlayer?.health) || 140;
+    const targetDamageReduction = Math.max(0, Math.min(0.30, Number(targetPlayer?.damageReduction) || 0));
+
+    const bonuses = computeConstellationBonuses(
+      userData.selectedClass,
+      userData.unlockedConstellationIds
+    );
+    const { damage, isCrit } = computeModifiedStrikeDamage({
+      basePower: effectivePower,
+      correctForm,
+      targetMaxHealth,
+      damageBonus: bonuses.damageBonus,
+      critChance: bonuses.critChance,
+      damageReduction: targetDamageReduction,
+    });
+
     const applied = applyPlayerStrike({
       localTeam: local,
       opponentTeam: opp,
       uid,
       damage,
       eventId: randomUUID(),
+      isCrit,
     });
     if (!applied.ok) {
       throw httpsError(
@@ -389,22 +465,68 @@ export async function handleRecordBattleRep(
         applied.reason === "dead" ? "Fallen hero cannot strike." : "No one left to hit."
       );
     }
-    const event = {
+
+    const nowTs = admin.firestore.Timestamp.now();
+    let nextLocalTeam = applied.localTeam;
+    let nextOppTeam = applied.opponentTeam;
+    let nextCombatLog = appendCombatLog(battle.combatLog, {
       ...applied.event,
-      timestamp: admin.firestore.Timestamp.now(),
-    };
+      timestamp: nowTs,
+    });
+
     const updatePayload: admin.firestore.UpdateData<admin.firestore.DocumentData> = {
-      localTeam: applied.localTeam,
-      opponentTeam: applied.opponentTeam,
-      combatLog: appendCombatLog(battle.combatLog, event),
-      lastStrikeAt: { ...lastMap, [uid]: admin.firestore.Timestamp.now() },
+      localTeam: nextLocalTeam,
+      opponentTeam: nextOppTeam,
+      combatLog: nextCombatLog,
+      lastStrikeAt: { ...lastMap, [uid]: nowTs },
       strikeCounts: { ...counts, [uid]: used + 1 },
     };
-    if (isBattleWiped(applied.localTeam, applied.opponentTeam)) {
+
+    // Server-side bot auto-tick: suppressing client tickBotCombat cannot freeze bots.
+    if (!isBattleWiped(nextLocalTeam, nextOppTeam)) {
+      const lastBotTickAtMs = battle.lastBotTickAt?.toMillis
+        ? battle.lastBotTickAt.toMillis()
+        : Number(battle.lastBotTickAt || 0);
+      const createdAtMs = battle.createdAt?.toMillis
+        ? battle.createdAt.toMillis()
+        : Number(battle.createdAt || 0);
+      if (
+        shouldAutoTickBots(
+          {
+            localTeam: nextLocalTeam,
+            opponentTeam: nextOppTeam,
+            lastBotTickAtMs,
+            createdAtMs,
+          },
+          nowMs
+        )
+      ) {
+        const ticked = applyBotTick({
+          localTeam: nextLocalTeam,
+          opponentTeam: nextOppTeam,
+          damage: botTickDamage(heroLevel(userData)),
+          rng: Math.random,
+          eventId: () => randomUUID(),
+        });
+        if (ticked.didHit) {
+          nextLocalTeam = ticked.localTeam;
+          nextOppTeam = ticked.opponentTeam;
+          for (const botEvent of ticked.events) {
+            nextCombatLog = appendCombatLog(nextCombatLog, { ...botEvent, timestamp: nowTs });
+          }
+          updatePayload.localTeam = nextLocalTeam;
+          updatePayload.opponentTeam = nextOppTeam;
+          updatePayload.combatLog = nextCombatLog;
+          updatePayload.lastBotTickAt = nowTs;
+        }
+      }
+    }
+
+    if (isBattleWiped(nextLocalTeam, nextOppTeam)) {
       updatePayload.status = "Finished";
     }
     tx.update(battleRef, updatePayload);
-    return { applied: true, damage };
+    return { applied: true, damage, isCrit };
   });
 }
 
@@ -563,6 +685,9 @@ export async function handleUpdateFitRPGUsername(db: DB, uid: string, rawUsernam
     if (!isFitRPGClass(data.selectedClass)) {
       throw httpsError("failed-precondition", "Create a hero first.");
     }
+    if (data.fitrpgModerationStatus === "hidden") {
+      throw httpsError("permission-denied", "Profile is under moderation review.");
+    }
     const clanId = typeof data.clanId === "string" && isValidDocId(data.clanId) ? data.clanId : null;
     const clanRef = clanId ? db.collection("clans").doc(clanId) : null;
     const clanSnap = clanRef ? await tx.get(clanRef) : null;
@@ -588,8 +713,12 @@ export async function handleUpdateFitRPGUsername(db: DB, uid: string, rawUsernam
 export async function handleSubmitFitRPGReport(
   db: DB,
   reporterUid: string,
-  data: Record<string, unknown>
+  data: Record<string, unknown>,
+  opts?: { isAnonymous?: boolean }
 ) {
+  if (opts?.isAnonymous === true) {
+    throw httpsError("permission-denied", "Sign in with an account to submit reports.");
+  }
   const targetType = String(data?.targetType || "player").toLowerCase();
   if (targetType !== "player" && targetType !== "clan") {
     throw httpsError("invalid-argument", "Invalid report target type.");

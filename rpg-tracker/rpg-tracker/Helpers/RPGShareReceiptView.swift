@@ -141,7 +141,7 @@ struct RPGShareReceiptGraphic: View {
                         Text(payload.heroName)
                             .font(.system(size: 15, weight: .black, design: .rounded))
                             .foregroundStyle(Theme.textPrimary)
-                        Text("LV \(payload.level) · \(payload.heroClass.rawValue.uppercased())")
+                        Text("LV \(payload.level) · \(AppLanguageManager.shared.localized(payload.heroClass.rawValue.uppercased()))")
                             .font(.system(size: 11, weight: .bold, design: .monospaced))
                             .foregroundStyle(payload.heroClass.themeColor)
                     }
@@ -191,7 +191,7 @@ struct RPGShareReceiptSheet: View {
             VStack(spacing: 20) {
                 HStack {
                     ASCIIScrambleText(
-                        text: "SHARE CHRONICLE",
+                        text: AppLanguageManager.shared.localized("SHARE CHRONICLE"),
                         triggerKey: payload.id.uuidString,
                         font: .system(size: 14, weight: .black, design: .monospaced),
                         color: Theme.kingdomGoldBright
@@ -218,7 +218,7 @@ struct RPGShareReceiptSheet: View {
                             let shareImage = Image(uiImage: img)
                             ShareLink(
                                 item: shareImage,
-                                preview: SharePreview(payload.headline, image: shareImage)
+                                preview: SharePreview(AppLanguageManager.shared.localized(payload.headline), image: shareImage)
                             ) {
                                 Label("SHARE STORY / CARD", systemImage: "square.and.arrow.up")
                             }

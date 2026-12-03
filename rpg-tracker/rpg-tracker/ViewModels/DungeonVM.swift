@@ -277,6 +277,7 @@ class DungeonVM: ObservableObject {
         if playerHP <= 0 {
             stopTimers()
             recordSessionRepsIfNeeded()
+            TrackingManager.shared.track(.pveBattleCompleted(mode: "dungeon", bossId: "dungeon", won: false))
             phase = .defeat
         }
     }
@@ -323,6 +324,7 @@ class DungeonVM: ObservableObject {
                 if result.gold > 0 {
                     DailyQuestProgressStore.record(.goldEarned, amount: result.gold)
                 }
+                TrackingManager.shared.track(.pveBattleCompleted(mode: "dungeon", bossId: "dungeon", won: true))
                 self.phase = .victory
             }
         }

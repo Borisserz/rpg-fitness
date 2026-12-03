@@ -244,7 +244,7 @@ struct BattleArenaView: View {
                             }
                         }
                         .toolbar(.hidden, for: .tabBar)
-                    } else if MultiplayerService.shared.isInTeamLobby && !showInviteSheet {
+                    } else if viewModel.isInTeamLobby && !showInviteSheet {
                         TeamLobbyView(onBattleStarted: { })
                             .environmentObject(MultiplayerService.shared)
                             .environmentObject(FirebaseService.shared)
@@ -337,7 +337,7 @@ struct BattleArenaView: View {
             // Header Segment Control (Hidden during active combat/searching/team lobby/story mode/setup step)
             if viewModel.activeBattle == nil
                 && !viewModel.isSearching
-                && !MultiplayerService.shared.isInTeamLobby
+                && !viewModel.isInTeamLobby
                 && !isStoryModeActive
                 && storySetupStep == nil {
                 VStack {
@@ -1040,6 +1040,7 @@ struct CombatArenaView: View {
     @State private var hitOverlayTask: Task<Void, Never>? = nil
     @State private var showHitOverlay: Bool = false
     @State private var showForfeitConfirm: Bool = false
+    @State private var hasStartedCountdown: Bool = false
     @StateObject private var vfxFeed = ORFXStrikeFeed()
 
     init(battle: Battle, viewModel: BattleVM) {
@@ -1067,329 +1068,31 @@ struct CombatArenaView: View {
 
     var body: some View {
         GeometryReader { geo in
+            let isLandscape = geo.size.width > geo.size.height
+            let splitLength = max(0, (isLandscape ? geo.size.width : geo.size.height) - 3)
             ZStack {
                 Color.black.ignoresSafeArea()
 
-                VStack(spacing: 0) {
-                    // BATTLE HUD (top 48%)
-                    ZStack {
-                        LinearGradient(
-                            colors: [
-                                Color.black,
-                                Color(red: 0.06, green: 0.04, blue: 0.10),
-                                Theme.tavernWoodDark.opacity(0.65)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-
+                Group {
+                    if isLandscape {
+                        HStack(spacing: 0) {
+                            battleHudPanel(geo: geo, isLandscape: true)
+                                .frame(width: splitLength * 0.45, height: geo.size.height)
+                            hammeredGoldArenaDivider(isLandscape: true)
+                            arenaCameraPanel(geo: geo)
+                                .frame(width: splitLength * 0.55, height: geo.size.height)
+                                .clipped()
+                        }
+                    } else {
                         VStack(spacing: 0) {
-                            HStack(spacing: 10) {
-                                Button(action: { showForfeitConfirm = true }) {
-                                    Image(systemName: "flag.fill")
-                                        .font(.system(size: 14, weight: .bold))
-                                        .foregroundStyle(Theme.danger)
-                                        .frame(width: 44, height: 44)
-                                        .background(Color.black.opacity(0.62))
-                                        .clipShape(Circle())
-                                        .overlay(Circle().stroke(Theme.danger.opacity(0.45), lineWidth: 1))
-                                }
-                                .buttonStyle(TactileButtonStyle())
-                                .accessibilityLabel("Forfeit Match")
-
-                                Text(battle.type == .bossRaid ? "BOSS RAID" : (battle.type == .clanWar ? "CLAN WAR" : (battle.type == .duel1v1 ? "1V1 DUEL" : "3V3 TEAM BATTLE")))
-                                    .font(.system(size: 11, weight: .black, design: .monospaced))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 8)
-                                    .background(Color.black.opacity(0.65))
-                                    .clipShape(Capsule())
-                                    .overlay(Capsule().stroke(Theme.kingdomGold.opacity(0.45), lineWidth: 1))
-
-                                Spacer()
-
-                                ZStack {
-                                    Circle()
-                                        .stroke(Color.white.opacity(0.14), lineWidth: 3.5)
-                                        .frame(width: 46, height: 46)
-                                    Circle()
-                                        .trim(from: 0.0, to: CGFloat(localSecondsRemaining) / 60.0)
-                                        .stroke(
-                                            localSecondsRemaining < 15 ? Theme.danger : Theme.kingdomGoldBright,
-                                            style: StrokeStyle(lineWidth: 3.5, lineCap: .round)
-                                        )
-                                        .frame(width: 46, height: 46)
-                                        .rotationEffect(.degrees(-90))
-                                    Text("\(localSecondsRemaining)")
-                                        .font(.system(size: 13, weight: .black, design: .monospaced))
-                                        .foregroundStyle(.white)
-                                        .monospacedDigit()
-                                }
-                            }
-                            .padding(.horizontal, 16)
-                            .padding(.top, max(geo.safeAreaInsets.top + 8, 16))
-
-                            Spacer(minLength: 6)
-
-                            if battle.type == .bossRaid {
-                                if let boss = BattleEngine.shared.activeBoss {
-                                    VStack(spacing: 8) {
-                                        Text(boss.name)
-                                            .font(.system(size: 15, weight: .black, design: .monospaced))
-                                            .foregroundStyle(Theme.danger)
-
-                                        Image(boss.avatarName)
-                                            .resizable()
-                                            .scaledToFit()
-                                            .frame(height: geo.size.height * 0.20)
-                                            .shadow(color: Theme.danger.opacity(0.4), radius: 14)
-
-                                        VStack(spacing: 4) {
-                                            HStack {
-                                                Text("BOSS HP")
-                                                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                                    .foregroundStyle(Theme.danger)
-                                                Spacer()
-                                                Text("\(boss.currentHealth) / \(boss.maxHealth)")
-                                                    .font(.system(size: 11, weight: .black, design: .monospaced))
-                                                    .foregroundStyle(.white)
-                                                    .monospacedDigit()
-                                            }
-                                            CombatHealthBarView(
-                                                currentHP: boss.currentHealth,
-                                                maxHP: max(1, boss.maxHealth),
-                                                colors: [Theme.danger, Color.orange],
-                                                height: 10,
-                                                showCriticalPulse: Double(boss.currentHealth) / Double(max(1, boss.maxHealth)) < 0.3
-                                            )
-                                        }
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 8)
-                                        .tavernCard(cornerRadius: 12, padding: 0, accentColor: Theme.danger, showMoss: false)
-                                        .padding(.horizontal, 20)
-                                    }
-                                }
-                            } else if battle.type == .duel1v1 || battle.type == .clanWar {
-                                if let opponent = battle.opponentTeam.first {
-                                    VStack(spacing: 10) {
-                                        HStack(spacing: 6) {
-                                            Text(opponent.name.uppercased())
-                                                .font(.system(size: 15, weight: .black, design: .monospaced))
-                                                .foregroundStyle(.white)
-                                            if !opponent.id.hasPrefix("bot_") && !opponent.id.contains("_bot_") {
-                                                PlayerSafetyMenu(
-                                                    targetUid: opponent.id,
-                                                    displayName: opponent.name,
-                                                    contextLabel: "Player"
-                                                )
-                                            }
-                                        }
-
-                                        Text(LocalizedStringKey(opponent.characterClass.rawValue.uppercased()))
-                                            .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                            .foregroundStyle(opponent.characterClass.themeColor)
-
-                                        CombatHealthBarView(
-                                            currentHP: max(0, opponent.health),
-                                            maxHP: max(1, opponent.maxHealth),
-                                            colors: [opponent.characterClass.themeColor, opponent.characterClass.themeColor.opacity(0.65)],
-                                            height: 11
-                                        )
-                                        .frame(maxWidth: 220)
-
-                                        Text("HP: \(max(0, opponent.health)) / \(opponent.maxHealth)")
-                                            .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                            .foregroundStyle(.white.opacity(0.88))
-                                            .monospacedDigit()
-
-                                        ZStack {
-                                            Circle()
-                                                .fill(opponent.characterClass.themeColor.opacity(0.14))
-                                                .frame(width: 96, height: 96)
-                                                .overlay(Circle().stroke(Theme.kingdomGoldBright, lineWidth: 2))
-
-                                            if let avatar = opponent.avatarName, let uiImage = loadLocalAvatar(named: avatar) {
-                                                Image(platformImage: uiImage)
-                                                    .resizable()
-                                                    .scaledToFill()
-                                                    .frame(width: 90, height: 90)
-                                                    .clipShape(Circle())
-                                            } else {
-                                                Image(systemName: opponent.characterClass.iconName)
-                                                    .font(.system(size: 40, weight: .bold))
-                                                    .foregroundStyle(opponent.characterClass.themeColor)
-                                            }
-
-                                            if showHitOverlay {
-                                                Circle()
-                                                    .fill(Color.red.opacity(0.45))
-                                                    .frame(width: 96, height: 96)
-                                            }
-                                        }
-                                        .scaleEffect(showHitOverlay && !reduceMotion ? 1.12 : 1.0)
-                                    }
-                                }
-                            } else {
-                                HStack(spacing: 8) {
-                                    VStack(spacing: 6) {
-                                        ForEach(battle.localTeam) { player in
-                                            ArenaTeamMemberRow(player: player, isLocal: player.id == FirebaseService.shared.currentCharacter?.id, alignment: .leading)
-                                        }
-                                    }
-                                    .frame(maxWidth: .infinity)
-
-                                    Image(systemName: "bolt.fill")
-                                        .font(.system(size: 16, weight: .black))
-                                        .foregroundStyle(Theme.kingdomGoldBright)
-
-                                    VStack(spacing: 6) {
-                                        ForEach(battle.opponentTeam) { player in
-                                            ArenaTeamMemberRow(player: player, isLocal: false, alignment: .trailing)
-                                        }
-                                    }
-                                    .frame(maxWidth: .infinity)
-                                }
-                                .padding(.horizontal, 12)
-                            }
-
-                            Spacer(minLength: 8)
+                            battleHudPanel(geo: geo, isLandscape: false)
+                                .frame(height: splitLength * 0.48)
+                            hammeredGoldArenaDivider(isLandscape: false)
+                            arenaCameraPanel(geo: geo)
+                                .frame(height: splitLength * 0.52)
+                                .clipped()
                         }
                     }
-                    .frame(height: max(0, geo.size.height - 3) * 0.48)
-
-                    // Hammered Gold Divider
-                    Rectangle()
-                        .fill(
-                            LinearGradient(
-                                colors: [Theme.kingdomBronze, Theme.kingdomGoldBright, Theme.kingdomBronze],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        )
-                        .frame(height: 3)
-
-                    // CAMERA FEED (bottom 52%)
-                    ZStack(alignment: .bottom) {
-                        RPGTacticalCameraSurface(
-                            cameraManager: cameraVM.cameraManager,
-                            characterClass: cameraVM.selectedClass,
-                            rawJoints: cameraVM.rawJoints,
-                            isPersonDetected: cameraVM.isPersonDetected,
-                            isCorrectForm: cameraVM.isCorrectForm,
-                            repCount: cameraVM.repCount,
-                            movementAmplitude: cameraVM.repAmplitude,
-                            comboMultiplier: cameraVM.activeCombo
-                        )
-
-                        if let player = localPlayer {
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack(spacing: 6) {
-                                    if let avatar = FirebaseService.shared.currentCharacter?.avatarName, let uiImage = loadLocalAvatar(named: avatar) {
-                                        Image(platformImage: uiImage)
-                                            .resizable()
-                                            .scaledToFill()
-                                            .frame(width: 30, height: 30)
-                                            .clipShape(Circle())
-                                    } else {
-                                        Image(systemName: cameraVM.selectedClass.iconName)
-                                            .font(.system(size: 16, weight: .bold))
-                                            .foregroundStyle(cameraVM.selectedClass.themeColor)
-                                            .frame(width: 30, height: 30)
-                                    }
-
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(player.name)
-                                            .font(.system(size: 10, weight: .bold))
-                                            .foregroundStyle(.white)
-                                        Text("HP: \(max(0, player.health))/\(player.maxHealth)")
-                                            .font(.system(size: 10, design: .monospaced))
-                                            .foregroundStyle(.white.opacity(0.85))
-                                            .monospacedDigit()
-                                    }
-                                }
-
-                                CombatHealthBarView(
-                                    currentHP: max(0, player.health),
-                                    maxHP: max(1, player.maxHealth),
-                                    colors: [cameraVM.selectedClass.themeColor, Theme.mossBright],
-                                    height: 5
-                                )
-                                .frame(width: 96)
-                            }
-                            .padding(8)
-                            .tavernCard(cornerRadius: 12, padding: 0, accentColor: cameraVM.selectedClass.themeColor, showMoss: false)
-                            .padding(.leading, 12)
-                            .padding(.top, 10)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        }
-
-                        VStack(spacing: 6) {
-                            Spacer()
-
-                            HStack(spacing: 8) {
-                                Circle()
-                                    .fill(cameraVM.isPersonDetected ? Theme.success : Theme.danger)
-                                    .frame(width: 8, height: 8)
-                                Text(LocalizedStringKey(cameraVM.feedbackMessage))
-                                    .font(.system(.caption, design: .monospaced).weight(.semibold))
-                                    .foregroundStyle(.white)
-                                    .lineLimit(1)
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 7)
-                            .background(Capsule().fill(Color.black.opacity(0.68)))
-
-                            HStack(alignment: .lastTextBaseline, spacing: 4) {
-                                Text("\(cameraVM.repCount)")
-                                    .font(.system(size: 60, weight: .black, design: .rounded))
-                                    .foregroundStyle(.white)
-                                    .monospacedDigit()
-                                    .contentTransition(.numericText())
-                                Text("REPS")
-                                    .font(.system(size: 14, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(.white.opacity(0.65))
-                            }
-
-                            Spacer()
-
-                            VStack(spacing: 5) {
-                                HStack {
-                                    Text("YOUR HP")
-                                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                        .foregroundStyle(localHPPercent < 0.25 ? Theme.danger : .white.opacity(0.75))
-                                    Spacer()
-                                    if let p = localPlayer {
-                                        Text("\(max(0, p.health)) / \(p.maxHealth)")
-                                            .font(.system(size: 11, weight: .black, design: .monospaced))
-                                            .foregroundStyle(.white)
-                                            .monospacedDigit()
-                                    }
-                                }
-
-                                CombatHealthBarView(
-                                    currentHP: max(0, localPlayer?.health ?? 0),
-                                    maxHP: max(1, localPlayer?.maxHealth ?? 1),
-                                    colors: localHPPercent < 0.25
-                                        ? [Theme.danger, Theme.warning]
-                                        : [cameraVM.selectedClass.themeColor, Theme.mossBright],
-                                    height: 11,
-                                    showCriticalPulse: localHPPercent < 0.25
-                                )
-                            }
-                            .padding(.horizontal, 16)
-                            .padding(.top, 8)
-                            .padding(.bottom, max(geo.safeAreaInsets.bottom + 8, 14))
-                            .background(
-                                LinearGradient(
-                                    colors: [.clear, Color.black.opacity(0.90)],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                            )
-                        }
-                    }
-                    .frame(height: max(0, geo.size.height - 3) * 0.52)
-                    .clipped()
                 }
                 .rpgImpactShake(trigger: shakeTrigger)
             }
@@ -1490,10 +1193,21 @@ struct CombatArenaView: View {
             localSecondsRemaining = max(1, battle.secondsRemaining)
             let participantClasses = (battle.localTeam + battle.opponentTeam).map(\.characterClass)
             vfxFeed.warmUp(forClasses: participantClasses.isEmpty ? [cameraVM.selectedClass] : participantClasses)
+            hasStartedCountdown = false
+            showCountdown = true
             cameraVM.isRepRegistrationPaused = true
             cameraVM.cameraManager.checkPermission()
             BattleEngine.shared.isCombatPaused = true
-            startCountdownThenBattleClock()
+            if cameraVM.cameraManager.isAuthorized || cameraVM.cameraManager.isSimulator {
+                hasStartedCountdown = true
+                startCountdownThenBattleClock()
+            }
+        }
+        .onReceive(cameraVM.cameraManager.$isAuthorized) { authorized in
+            if authorized && !hasStartedCountdown {
+                hasStartedCountdown = true
+                startCountdownThenBattleClock()
+            }
         }
         .onChange(of: showCountdown) { _, countingDown in
             cameraVM.isRepRegistrationPaused = countingDown
@@ -1557,6 +1271,330 @@ struct CombatArenaView: View {
                     }
                 }
                 .transition(.opacity)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func hammeredGoldArenaDivider(isLandscape: Bool) -> some View {
+        Rectangle()
+            .fill(
+                LinearGradient(
+                    colors: [Theme.kingdomBronze, Theme.kingdomGoldBright, Theme.kingdomBronze],
+                    startPoint: isLandscape ? .top : .leading,
+                    endPoint: isLandscape ? .bottom : .trailing
+                )
+            )
+            .frame(width: isLandscape ? 3 : nil, height: isLandscape ? nil : 3)
+    }
+
+    @ViewBuilder
+    private func battleHudPanel(geo: GeometryProxy, isLandscape: Bool) -> some View {
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color.black,
+                    Color(red: 0.06, green: 0.04, blue: 0.10),
+                    Theme.tavernWoodDark.opacity(0.65)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+
+            VStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    Button(action: { showForfeitConfirm = true }) {
+                        Image(systemName: "flag.fill")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(Theme.danger)
+                            .frame(width: 44, height: 44)
+                            .background(Color.black.opacity(0.62))
+                            .clipShape(Circle())
+                            .overlay(Circle().stroke(Theme.danger.opacity(0.45), lineWidth: 1))
+                    }
+                    .buttonStyle(TactileButtonStyle())
+                    .accessibilityLabel("Forfeit Match")
+
+                    Text(battle.type == .bossRaid ? "BOSS RAID" : (battle.type == .clanWar ? "CLAN WAR" : (battle.type == .duel1v1 ? "1V1 DUEL" : "3V3 TEAM BATTLE")))
+                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Color.black.opacity(0.65))
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(Theme.kingdomGold.opacity(0.45), lineWidth: 1))
+
+                    Spacer()
+
+                    ZStack {
+                        Circle()
+                            .stroke(Color.white.opacity(0.14), lineWidth: 3.5)
+                            .frame(width: 46, height: 46)
+                        Circle()
+                            .trim(from: 0.0, to: CGFloat(localSecondsRemaining) / 60.0)
+                            .stroke(
+                                localSecondsRemaining < 15 ? Theme.danger : Theme.kingdomGoldBright,
+                                style: StrokeStyle(lineWidth: 3.5, lineCap: .round)
+                            )
+                            .frame(width: 46, height: 46)
+                            .rotationEffect(.degrees(-90))
+                        Text("\(localSecondsRemaining)")
+                            .font(.system(size: 13, weight: .black, design: .monospaced))
+                            .foregroundStyle(.white)
+                            .monospacedDigit()
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, max(geo.safeAreaInsets.top + 8, 16))
+
+                Spacer(minLength: 6)
+
+                if battle.type == .bossRaid {
+                    if let boss = BattleEngine.shared.activeBoss {
+                        VStack(spacing: 8) {
+                            Text(boss.name)
+                                .font(.system(size: 15, weight: .black, design: .monospaced))
+                                .foregroundStyle(Theme.danger)
+
+                            Image(boss.avatarName)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(height: min(geo.size.height, geo.size.width) * (isLandscape ? 0.30 : 0.20))
+                                .shadow(color: Theme.danger.opacity(0.4), radius: 14)
+
+                            VStack(spacing: 4) {
+                                HStack {
+                                    Text("BOSS HP")
+                                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                        .foregroundStyle(Theme.danger)
+                                    Spacer()
+                                    Text("\(boss.currentHealth) / \(boss.maxHealth)")
+                                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                                        .foregroundStyle(.white)
+                                        .monospacedDigit()
+                                }
+                                CombatHealthBarView(
+                                    currentHP: boss.currentHealth,
+                                    maxHP: max(1, boss.maxHealth),
+                                    colors: [Theme.danger, Color.orange],
+                                    height: 10,
+                                    showCriticalPulse: Double(boss.currentHealth) / Double(max(1, boss.maxHealth)) < 0.3
+                                )
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .tavernCard(cornerRadius: 12, padding: 0, accentColor: Theme.danger, showMoss: false)
+                            .padding(.horizontal, 20)
+                        }
+                    }
+                } else if battle.type == .duel1v1 || battle.type == .clanWar {
+                    if let opponent = battle.opponentTeam.first {
+                        VStack(spacing: 10) {
+                            HStack(spacing: 6) {
+                                Text(opponent.name.uppercased())
+                                    .font(.system(size: 15, weight: .black, design: .monospaced))
+                                    .foregroundStyle(.white)
+                                if !opponent.id.hasPrefix("bot_") && !opponent.id.contains("_bot_") {
+                                    PlayerSafetyMenu(
+                                        targetUid: opponent.id,
+                                        displayName: opponent.name,
+                                        contextLabel: "Player"
+                                    )
+                                }
+                            }
+
+                            Text(LocalizedStringKey(opponent.characterClass.rawValue.uppercased()))
+                                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                .foregroundStyle(opponent.characterClass.themeColor)
+
+                            CombatHealthBarView(
+                                currentHP: max(0, opponent.health),
+                                maxHP: max(1, opponent.maxHealth),
+                                colors: [opponent.characterClass.themeColor, opponent.characterClass.themeColor.opacity(0.65)],
+                                height: 11
+                            )
+                            .frame(maxWidth: 220)
+
+                            Text("HP: \(max(0, opponent.health)) / \(opponent.maxHealth)")
+                                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                .foregroundStyle(.white.opacity(0.88))
+                                .monospacedDigit()
+
+                            ZStack {
+                                Circle()
+                                    .fill(opponent.characterClass.themeColor.opacity(0.14))
+                                    .frame(width: 96, height: 96)
+                                    .overlay(Circle().stroke(Theme.kingdomGoldBright, lineWidth: 2))
+
+                                if let avatar = opponent.avatarName, let uiImage = loadLocalAvatar(named: avatar) {
+                                    Image(platformImage: uiImage)
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(width: 90, height: 90)
+                                        .clipShape(Circle())
+                                } else {
+                                    Image(systemName: opponent.characterClass.iconName)
+                                        .font(.system(size: 40, weight: .bold))
+                                        .foregroundStyle(opponent.characterClass.themeColor)
+                                }
+
+                                if showHitOverlay {
+                                    Circle()
+                                        .fill(Color.red.opacity(0.45))
+                                        .frame(width: 96, height: 96)
+                                }
+                            }
+                            .scaleEffect(showHitOverlay && !reduceMotion ? 1.12 : 1.0)
+                        }
+                    }
+                } else {
+                    HStack(spacing: 8) {
+                        VStack(spacing: 6) {
+                            ForEach(battle.localTeam) { player in
+                                ArenaTeamMemberRow(player: player, isLocal: player.id == FirebaseService.shared.currentCharacter?.id, alignment: .leading)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+
+                        Image(systemName: "bolt.fill")
+                            .font(.system(size: 16, weight: .black))
+                            .foregroundStyle(Theme.kingdomGoldBright)
+
+                        VStack(spacing: 6) {
+                            ForEach(battle.opponentTeam) { player in
+                                ArenaTeamMemberRow(player: player, isLocal: false, alignment: .trailing)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .padding(.horizontal, 12)
+                }
+
+                Spacer(minLength: isLandscape ? max(geo.safeAreaInsets.bottom + 12, 18) : 8)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func arenaCameraPanel(geo: GeometryProxy) -> some View {
+        ZStack(alignment: .bottom) {
+            RPGTacticalCameraSurface(
+                cameraManager: cameraVM.cameraManager,
+                characterClass: cameraVM.selectedClass,
+                rawJoints: cameraVM.rawJoints,
+                isPersonDetected: cameraVM.isPersonDetected,
+                isCorrectForm: cameraVM.isCorrectForm,
+                repCount: cameraVM.repCount,
+                movementAmplitude: cameraVM.repAmplitude,
+                comboMultiplier: cameraVM.activeCombo,
+                isSessionPausedForOverlay: viewModel.duelFinished || showForfeitConfirm
+            )
+
+            if let player = localPlayer {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        if let avatar = FirebaseService.shared.currentCharacter?.avatarName, let uiImage = loadLocalAvatar(named: avatar) {
+                            Image(platformImage: uiImage)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 30, height: 30)
+                                .clipShape(Circle())
+                        } else {
+                            Image(systemName: cameraVM.selectedClass.iconName)
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(cameraVM.selectedClass.themeColor)
+                                .frame(width: 30, height: 30)
+                        }
+
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(player.name)
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(.white)
+                            Text("HP: \(max(0, player.health))/\(player.maxHealth)")
+                                .font(.system(size: 10, design: .monospaced))
+                                .foregroundStyle(.white.opacity(0.85))
+                                .monospacedDigit()
+                        }
+                    }
+
+                    CombatHealthBarView(
+                        currentHP: max(0, player.health),
+                        maxHP: max(1, player.maxHealth),
+                        colors: [cameraVM.selectedClass.themeColor, Theme.mossBright],
+                        height: 5
+                    )
+                    .frame(width: 96)
+                }
+                .padding(8)
+                .tavernCard(cornerRadius: 12, padding: 0, accentColor: cameraVM.selectedClass.themeColor, showMoss: false)
+                .padding(.leading, 12)
+                .padding(.top, 10)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+
+            VStack(spacing: 6) {
+                Spacer()
+
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(cameraVM.isPersonDetected ? Theme.success : Theme.danger)
+                        .frame(width: 8, height: 8)
+                    Text(LocalizedStringKey(cameraVM.feedbackMessage))
+                        .font(.system(.caption, design: .monospaced).weight(.semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(Capsule().fill(Color.black.opacity(0.68)))
+
+                HStack(alignment: .lastTextBaseline, spacing: 4) {
+                    Text("\(cameraVM.repCount)")
+                        .font(.system(size: 60, weight: .black, design: .rounded))
+                        .foregroundStyle(.white)
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                    Text("REPS")
+                        .font(.system(size: 14, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.65))
+                }
+
+                Spacer()
+
+                VStack(spacing: 5) {
+                    HStack {
+                        Text("YOUR HP")
+                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .foregroundStyle(localHPPercent < 0.25 ? Theme.danger : .white.opacity(0.75))
+                        Spacer()
+                        if let p = localPlayer {
+                            Text("\(max(0, p.health)) / \(p.maxHealth)")
+                                .font(.system(size: 11, weight: .black, design: .monospaced))
+                                .foregroundStyle(.white)
+                                .monospacedDigit()
+                        }
+                    }
+
+                    CombatHealthBarView(
+                        currentHP: max(0, localPlayer?.health ?? 0),
+                        maxHP: max(1, localPlayer?.maxHealth ?? 1),
+                        colors: localHPPercent < 0.25
+                            ? [Theme.danger, Theme.warning]
+                            : [cameraVM.selectedClass.themeColor, Theme.mossBright],
+                        height: 11,
+                        showCriticalPulse: localHPPercent < 0.25
+                    )
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, max(geo.safeAreaInsets.bottom + 8, 14))
+                .background(
+                    LinearGradient(
+                        colors: [.clear, Color.black.opacity(0.90)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
             }
         }
     }
@@ -1988,6 +2026,7 @@ struct DuelResultOverlay: View {
     var battle: Battle? = nil
     let closeAction: () -> Void
     @ObservedObject private var firebaseService = FirebaseService.shared
+    @ObservedObject private var multiplayerService = MultiplayerService.shared
     @State private var sharePayload: RPGShareCardPayload? = nil
 
     private var isClanWar: Bool {
@@ -2027,7 +2066,7 @@ struct DuelResultOverlay: View {
     private var xpText: String {
         if isClanWar {
             if firebaseService.lastClanWarSettlement?.battleId != (battle?.id ?? "") {
-                return "..."
+                return multiplayerService.clanWarSettlementFailed ? "—" : "..."
             }
             return "+\(xpNumeric) XP"
         }
@@ -2040,7 +2079,7 @@ struct DuelResultOverlay: View {
     private var goldText: String {
         if isClanWar {
             if firebaseService.lastClanWarSettlement?.battleId != (battle?.id ?? "") {
-                return "..."
+                return multiplayerService.clanWarSettlementFailed ? "—" : "..."
             }
             return "+\(goldNumeric) Gold"
         }
@@ -2092,6 +2131,13 @@ struct DuelResultOverlay: View {
                     }
                 }
                 .tavernCard(cornerRadius: 14, padding: 14, accentColor: accentColor, showMoss: false)
+
+                if isClanWar && multiplayerService.clanWarSettlementFailed {
+                    Text("Could not verify war battle result. Please try again.")
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Theme.warning)
+                        .multilineTextAlignment(.center)
+                }
 
                 Button(action: {
                     let char = FirebaseService.shared.currentCharacter
@@ -2823,7 +2869,7 @@ struct StoryStageTile: View {
                     VStack {
                         if isBoss {
                             VStack(spacing: 2) {
-                                Image(systemName: "skull.fill")
+                                Image(systemName: "flame.fill")
                                     .font(.system(size: 20, weight: .bold))
                                     .foregroundColor(isUnlocked ? Theme.danger : .white.opacity(0.7))
                                 Text("\(stage)")

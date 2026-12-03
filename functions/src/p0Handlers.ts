@@ -62,7 +62,11 @@ function asMembership(data: admin.firestore.DocumentData): ClanMembership {
 function heroLevel(data: admin.firestore.DocumentData): number {
   const selected = data.selectedClass;
   const prog = data.progressions?.[selected];
-  return Math.max(1, Math.floor(Number(data.currentLevel) || Number(prog?.level) || 1));
+  const progLevel = Number(prog?.level);
+  if (Number.isFinite(progLevel) && progLevel >= 1) {
+    return Math.floor(progLevel);
+  }
+  return Math.max(1, Math.floor(Number(data.currentLevel) || 1));
 }
 
 function memberFromUser(uid: string, data: admin.firestore.DocumentData, role: string): ClanMemberRecord {
@@ -148,7 +152,12 @@ export async function handleJoinClan(db: DB, uid: string, clanId: string) {
       }
     }
 
-    const joined = addClanMember(asMembership(clanSnap.data() || {}), memberFromUser(uid, user, "Member"));
+    const clanData = clanSnap.data() || {};
+    const memberRecord = {
+      ...memberFromUser(uid, user, "Member"),
+      joinedAtClanReps: Math.max(0, Math.floor(Number(clanData.totalReps) || 0)),
+    };
+    const joined = addClanMember(asMembership(clanData), memberRecord);
     if (!joined.ok && joined.reason === "already_member") {
       tx.update(userRef, { clanId });
       return;
@@ -515,7 +524,9 @@ export async function handleSwitchFitRPGClass(db: DB, uid: string, rawClass: unk
       const clanData = clanSnap.data() || {};
       const members = Array.isArray(clanData.members) ? clanData.members : [];
       const updatedMembers = members.map((m: ClanMemberRecord) =>
-        m?.id === uid ? { ...m, characterClass: built.selectedClass } : m
+        m?.id === uid
+          ? { ...m, characterClass: built.selectedClass, level: built.activeClassLevel }
+          : m
       );
       tx.update(clanRef, { members: updatedMembers });
     }
@@ -689,6 +700,13 @@ export async function handleSubmitFitRPGReport(
     });
     return { alreadyReported: false };
   });
+
+  if (!outcome.alreadyReported) {
+    console.warn(
+      "[FITRPG_MODERATION_ALERT_24H_SLA]",
+      JSON.stringify({ reportDocId, targetType, targetId, reporterUid, reason: cleanReason })
+    );
+  }
 
   return { success: true, alreadyReported: outcome.alreadyReported };
 }

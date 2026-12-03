@@ -97,8 +97,12 @@ struct ClassProgression: Codable {
     var storyStage: Int = 1
 }
 
-/// Subset of server-managed `fitrpgRewardBudget` decoded on the client for per-clan boss chest tracking.
-struct FitRPGRewardBudget: Codable {
+/// Subset of server-managed `fitrpgRewardBudget` decoded on the client for daily cap & per-clan boss chest tracking.
+struct FitRPGRewardBudget: Codable, Equatable {
+    var day: String? = nil
+    var workoutReps: Int? = nil
+    var workoutXp: Int? = nil
+    var workoutGold: Int? = nil
     var clanBossClaimedByClan: [String: Int]? = nil
 }
 
@@ -158,6 +162,20 @@ struct Character: Codable, Identifiable {
     var unwrappedStreak: Int { currentStreak ?? 0 }
     var unwrappedBestStreak: Int { max(bestStreak ?? 0, unwrappedStreak) }
     var unwrappedClaimedClanCycles: Int { claimedClanBossCycles ?? 0 }
+
+    /// Remaining free-training reps eligible for XP/Gold today according to the server reward budget.
+    func remainingFreeTrainingRepsToday(utcDayKey: String = DailyQuestProgressStore.utcDayKey()) -> Int {
+        guard let budget = fitrpgRewardBudget, budget.day == utcDayKey else {
+            return 50
+        }
+        let repsRoom = max(0, 50 - max(0, budget.workoutReps ?? 0))
+        let xpRoom = max(0, FitRPGEconomyCaps.activityXP - max(0, budget.workoutXp ?? 0))
+        let goldRoom = max(0, FitRPGEconomyCaps.activityGold - max(0, budget.workoutGold ?? 0))
+        if xpRoom <= 0 && goldRoom <= 0 {
+            return 0
+        }
+        return repsRoom
+    }
 
     /// Matches server `readClanBossClaimedCycles`: uses per-clan claim counts when present so switching clans stays accurate.
     func claimedClanBossCycles(for clanId: String) -> Int {

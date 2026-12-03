@@ -28,7 +28,7 @@ final class CameraManager: ObservableObject {
     private var activeDevice: AVCaptureDevice?
     private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
     private var previewRotationObservation: NSKeyValueObservation?
-    private var captureRotationObservation: NSKeyValueObservation?
+    private var runtimeRecoveryAttempts = 0
 
     init() {
         let center = NotificationCenter.default
@@ -49,9 +49,29 @@ final class CameraManager: ObservableObject {
             object: session,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.isInterrupted = false }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isInterrupted = false
+                self.runtimeRecoveryAttempts = 0
+            }
         }
-        interruptionObservers = [interrupted, resumed]
+        let runtimeError = center.addObserver(
+            forName: AVCaptureSession.runtimeErrorNotification,
+            object: session,
+            queue: .main
+        ) { [weak self] note in
+            let avError = note.userInfo?[AVCaptureSessionErrorKey] as? AVError
+            Task { @MainActor [weak self] in
+                guard let self, self.isSessionActive else { return }
+                let isMediaServicesReset = (avError?.code == .mediaServicesWereReset)
+                guard isMediaServicesReset || self.runtimeRecoveryAttempts < 3 else { return }
+                self.runtimeRecoveryAttempts += 1
+                try? await Task.sleep(for: .milliseconds(isMediaServicesReset ? 200 : 500))
+                guard self.isSessionActive else { return }
+                self.startOrConfigureSession()
+            }
+        }
+        interruptionObservers = [interrupted, resumed, runtimeError]
     }
 
     deinit {
@@ -77,33 +97,40 @@ final class CameraManager: ObservableObject {
 
     private func setupRotationCoordinator() {
         previewRotationObservation?.invalidate()
-        captureRotationObservation?.invalidate()
         previewRotationObservation = nil
-        captureRotationObservation = nil
         rotationCoordinator = nil
 
-        guard let device = activeDevice else { return }
-        let coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: previewLayer)
+        guard let device = activeDevice, let layer = previewLayer else { return }
+        let coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: layer)
         rotationCoordinator = coordinator
 
         let initialPreviewAngle = coordinator.videoRotationAngleForHorizonLevelPreview
-        let initialCaptureAngle = coordinator.videoRotationAngleForHorizonLevelCapture
+        let isFront = device.position == .front
         applyPreviewRotation(initialPreviewAngle)
-        applyCaptureRotation(initialCaptureAngle, isFront: device.position == .front)
+        applyCaptureRotation(initialPreviewAngle, isFront: isFront)
 
+        // Drive BOTH preview and capture from videoRotationAngleForHorizonLevelPreview so the
+        // Vision skeleton overlay stays aligned with the live preview across tilted iPhone and iPad orientations.
         previewRotationObservation = coordinator.observe(\.videoRotationAngleForHorizonLevelPreview, options: [.new]) { [weak self] coord, _ in
             let angle = coord.videoRotationAngleForHorizonLevelPreview
             Task { @MainActor [weak self] in
                 self?.applyPreviewRotation(angle)
-            }
-        }
-        let isFront = device.position == .front
-        captureRotationObservation = coordinator.observe(\.videoRotationAngleForHorizonLevelCapture, options: [.new]) { [weak self] coord, _ in
-            let angle = coord.videoRotationAngleForHorizonLevelCapture
-            Task { @MainActor [weak self] in
                 self?.applyCaptureRotation(angle, isFront: isFront)
             }
         }
+    }
+
+    private func initialPreviewAngle(for position: AVCaptureDevice.Position) -> CGFloat {
+        if let layer = previewLayer,
+           let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position)
+            ?? AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) {
+            return AVCaptureDevice.RotationCoordinator(device: device, previewLayer: layer)
+                .videoRotationAngleForHorizonLevelPreview
+        }
+        if previewLayer != nil, let coordinator = rotationCoordinator {
+            return coordinator.videoRotationAngleForHorizonLevelPreview
+        }
+        return 90
     }
 
     private func applyPreviewRotation(_ angle: CGFloat) {
@@ -150,6 +177,7 @@ final class CameraManager: ObservableObject {
     func switchCamera() {
         let targetFront = !isFrontCamera
         let desiredPosition: AVCaptureDevice.Position = targetFront ? .front : .back
+        let initialAngle = initialPreviewAngle(for: desiredPosition)
         let sessionRef = session
         let outputRef = videoOutput
         sessionQueue.async { [weak self] in
@@ -167,7 +195,7 @@ final class CameraManager: ObservableObject {
             if sessionRef.canAddInput(newInput) {
                 Self.configureHardwareFocus(for: newDevice)
                 sessionRef.addInput(newInput)
-                Self.configureVideoConnection(output: outputRef, isFront: targetFront, rotationAngle: 90)
+                Self.configureVideoConnection(output: outputRef, isFront: targetFront, rotationAngle: initialAngle)
                 switched = true
             } else {
                 for existing in existingInputs where sessionRef.canAddInput(existing) {
@@ -191,6 +219,7 @@ final class CameraManager: ObservableObject {
     private func startOrConfigureSession() {
         isInterrupted = false
         let desiredPosition: AVCaptureDevice.Position = isFrontCamera ? .front : .back
+        let initialAngle = initialPreviewAngle(for: desiredPosition)
         isSessionActive = true
         let delegate: CameraDelegate
         if let existing = cameraDelegate {
@@ -199,6 +228,9 @@ final class CameraManager: ObservableObject {
             let created = CameraDelegate { [weak self] newJoints, newConfs, aspect in
                 Task { @MainActor [weak self] in
                     guard let self, self.isSessionActive else { return }
+                    if self.runtimeRecoveryAttempts != 0 {
+                        self.runtimeRecoveryAttempts = 0
+                    }
                     if abs(self.videoAspectRatio - aspect) > 0.02 {
                         self.videoAspectRatio = aspect
                     }
@@ -254,7 +286,7 @@ final class CameraManager: ObservableObject {
 
             if sessionRef.canAddOutput(outputRef) {
                 sessionRef.addOutput(outputRef)
-                Self.configureVideoConnection(output: outputRef, isFront: videoDevice.position == .front, rotationAngle: 90)
+                Self.configureVideoConnection(output: outputRef, isFront: videoDevice.position == .front, rotationAngle: initialAngle)
             }
 
             sessionRef.commitConfiguration()
@@ -284,22 +316,26 @@ final class CameraManager: ObservableObject {
     }
 
     private nonisolated static func configureHardwareFocus(for device: AVCaptureDevice) {
-        try? device.lockForConfiguration()
-        if device.isFocusModeSupported(.continuousAutoFocus) {
-            device.focusMode = .continuousAutoFocus
+        do {
+            try device.lockForConfiguration()
+            defer { device.unlockForConfiguration() }
+            if device.isFocusModeSupported(.continuousAutoFocus) {
+                device.focusMode = .continuousAutoFocus
+            }
+            if device.isExposureModeSupported(.continuousAutoExposure) {
+                device.exposureMode = .continuousAutoExposure
+            }
+            // Cap sensor frame rate to 20 fps (15 fps under thermal stress) to reduce thermal/battery load.
+            let thermal = ProcessInfo.processInfo.thermalState
+            let targetFps: Double = (thermal == .serious || thermal == .critical) ? 15.0 : 20.0
+            if device.activeFormat.videoSupportedFrameRateRanges.contains(where: { $0.minFrameRate <= targetFps && targetFps <= $0.maxFrameRate }) {
+                let duration = CMTime(value: 1, timescale: CMTimeScale(targetFps))
+                device.activeVideoMinFrameDuration = duration
+                device.activeVideoMaxFrameDuration = duration
+            }
+        } catch {
+            return
         }
-        if device.isExposureModeSupported(.continuousAutoExposure) {
-            device.exposureMode = .continuousAutoExposure
-        }
-        // Cap sensor frame rate to 20 fps (15 fps under thermal stress) to reduce thermal/battery load.
-        let thermal = ProcessInfo.processInfo.thermalState
-        let targetFps: Double = (thermal == .serious || thermal == .critical) ? 15.0 : 20.0
-        if device.activeFormat.videoSupportedFrameRateRanges.contains(where: { $0.minFrameRate <= targetFps && targetFps <= $0.maxFrameRate }) {
-            let duration = CMTime(value: 1, timescale: CMTimeScale(targetFps))
-            device.activeVideoMinFrameDuration = duration
-            device.activeVideoMaxFrameDuration = duration
-        }
-        device.unlockForConfiguration()
     }
 
     private nonisolated static func configureVideoConnection(

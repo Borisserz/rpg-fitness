@@ -244,6 +244,7 @@ export type ActivityFactResult =
     capped?: boolean;
     advanceStoryTo?: number;
     questId?: string;
+    creditedReps?: number;
   }
   | { ok: false; reason: string };
 
@@ -267,7 +268,7 @@ export function activityRewardFromFacts(input: ActivityFactInput): ActivityFactR
     budget.workoutReps += reps;
     budget.workoutXp += xp;
     budget.workoutGold += gold;
-    return { ok: true, xp, gold, budget };
+    return { ok: true, xp, gold, budget, creditedReps: reps };
   }
 
   if (reason === "quest" || reason === "daily_quest" || reason.startsWith("quest_")) {
@@ -403,6 +404,7 @@ export function claimClanBossChest(opts: {
   todayKey: string;
   isMember: boolean;
   memberRepsContributed?: unknown;
+  joinedAtClanReps?: unknown;
 }):
   | { ok: true; xp: number; gold: number; claimedCycles: number; claimsToday: number; day: string }
   | { ok: false; reason: "not_member" | "nothing_to_claim" | "daily_cap" | "insufficient_contribution" } {
@@ -411,8 +413,11 @@ export function claimClanBossChest(opts: {
     return { ok: false, reason: "insufficient_contribution" };
   }
   const completed = Math.floor(nonNeg(opts.totalReps) / CLAN_BOSS_CYCLE_REPS);
-  const claimed = nonNeg(opts.claimedCycles);
-  if (claimed >= completed) return { ok: false, reason: "nothing_to_claim" };
+  const joinBaselineCycles = opts.joinedAtClanReps !== undefined
+    ? Math.floor(nonNeg(opts.joinedAtClanReps) / CLAN_BOSS_CYCLE_REPS)
+    : 0;
+  const effectiveClaimed = Math.max(nonNeg(opts.claimedCycles), joinBaselineCycles);
+  if (effectiveClaimed >= completed) return { ok: false, reason: "nothing_to_claim" };
   const sameDay = String(opts.claimDay || "") === opts.todayKey;
   const used = sameDay ? nonNeg(opts.claimsToday) : 0;
   if (used >= CLAN_BOSS_CHESTS_PER_DAY) return { ok: false, reason: "daily_cap" };
@@ -420,7 +425,7 @@ export function claimClanBossChest(opts: {
     ok: true,
     xp: Math.min(PVE_XP_CAP, CLAN_BOSS_CHEST_XP),
     gold: Math.min(PVE_GOLD_CAP, CLAN_BOSS_CHEST_GOLD),
-    claimedCycles: claimed + 1,
+    claimedCycles: effectiveClaimed + 1,
     claimsToday: used + 1,
     day: opts.todayKey,
   };

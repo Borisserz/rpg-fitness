@@ -223,8 +223,8 @@ struct CharacterProgressWidget: Widget {
         StaticConfiguration(kind: kind, provider: CharacterProgressProvider()) { entry in
             CharacterProgressWidgetEntryView(entry: entry)
         }
-        .configurationDisplayName("Character Progress")
-        .description("Track your FitRPG hero's level, XP, streak, and gold.")
+        .configurationDisplayName(LocalizedStringResource("Character Progress"))
+        .description(LocalizedStringResource("Track your FitRPG hero's level, XP, streak, and gold."))
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }

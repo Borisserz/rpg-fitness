@@ -358,258 +358,31 @@ private struct DungeonCombatView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let splitHeight = max(0, geo.size.height - 3)
+            let isLandscape = geo.size.width > geo.size.height
+            let splitLength = max(0, (isLandscape ? geo.size.width : geo.size.height) - 3)
             ZStack {
                 Color.black.ignoresSafeArea()
 
-                VStack(spacing: 0) {
-                    // BOSS ARENA (top 48%)
-                    ZStack {
-                        let bossColor = vm.boss?.color ?? Theme.danger
-                        LinearGradient(
-                            colors: [Color.black, bossColor.opacity(0.16), Color(hex: "0C0910")],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-
-                        if vm.idleWarning {
-                            Color.red.opacity(0.16).transition(.opacity)
+                Group {
+                    if isLandscape {
+                        HStack(spacing: 0) {
+                            dungeonBossArenaPanel(geo: geo, isLandscape: true)
+                                .frame(width: splitLength * 0.46, height: geo.size.height)
+                            hammeredGoldDungeonDivider(isLandscape: true)
+                            dungeonCameraPanel(geo: geo)
+                                .frame(width: splitLength * 0.54, height: geo.size.height)
+                                .clipped()
                         }
-
-                        if vm.playerFlash {
-                            Color.red.opacity(0.24).transition(.opacity)
-                        }
-
+                    } else {
                         VStack(spacing: 0) {
-                            // Top navigation bar
-                            HStack {
-                                Button(action: { showExitAlert = true }) {
-                                    Image(systemName: "xmark")
-                                        .font(.system(size: 15, weight: .bold))
-                                        .foregroundStyle(.white)
-                                        .frame(width: 44, height: 44)
-                                        .background(.black.opacity(0.6))
-                                        .clipShape(Circle())
-                                        .overlay(Circle().stroke(Theme.kingdomGold.opacity(0.4), lineWidth: 1))
-                                }
-                                .buttonStyle(TactileButtonStyle())
-                                .accessibilityLabel("Leave dungeon")
-
-                                Spacer()
-
-                                VStack(spacing: 4) {
-                                    if let boss = vm.boss {
-                                        HStack(spacing: 5) {
-                                            Image(systemName: "flame.fill")
-                                                .font(.system(size: 10))
-                                                .foregroundStyle(boss.color)
-                                            Text(LocalizedStringKey(boss.name.uppercased()))
-                                                .font(.system(size: 12, weight: .black, design: .monospaced))
-                                                .foregroundStyle(boss.color)
-                                        }
-                                    }
-                                    HStack(spacing: 4) {
-                                        ForEach(1...3, id: \.self) { w in
-                                            RoundedRectangle(cornerRadius: 2)
-                                                .fill(w <= wave ? Theme.kingdomGoldBright : Color.white.opacity(0.18))
-                                                .frame(width: 24, height: 5)
-                                        }
-                                    }
-                                }
-
-                                Spacer()
-
-                                if vm.idleWarning {
-                                    HStack(spacing: 4) {
-                                        Image(systemName: "exclamationmark.triangle.fill")
-                                            .font(.system(size: 11))
-                                        Text("MOVE!")
-                                            .font(.system(size: 10, weight: .black, design: .monospaced))
-                                    }
-                                    .foregroundStyle(Theme.danger)
-                                    .padding(.horizontal, 9)
-                                    .padding(.vertical, 5)
-                                    .background(Theme.danger.opacity(0.22))
-                                    .clipShape(Capsule())
-                                } else {
-                                    Color.clear.frame(width: 44, height: 44)
-                                }
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.top, max(geo.safeAreaInsets.top + 6, 14))
-
-                            Spacer(minLength: 4)
-
-                            if let boss = vm.boss {
-                                ZStack {
-                                    ZStack {
-                                        if vm.idleWarning {
-                                            Circle()
-                                                .fill(Theme.danger.opacity(0.28))
-                                                .frame(width: 210, height: 210)
-                                                .overlay(
-                                                    Circle().stroke(Theme.danger.opacity(0.72), lineWidth: 2)
-                                                )
-                                                .transition(.opacity)
-                                        }
-
-                                        Image(boss.imageName)
-                                            .resizable()
-                                            .scaledToFit()
-                                            .frame(height: geo.size.height * 0.25)
-                                            .shadow(color: (vm.idleWarning ? Theme.danger : boss.color).opacity(vm.bossHPPercent < 0.25 || vm.idleWarning ? 0.85 : 0.45), radius: 14)
-                                            .rpgImpactShake(trigger: bossHitTrigger)
-
-                                        BossDebuffOverlay(debuff: activeDebuff)
-                                            .frame(width: 180, height: geo.size.height * 0.25)
-                                    }
-                                    .animation(reduceMotion ? nil : Theme.Motion.snappy, value: vm.idleWarning)
-
-                                    ForEach(Array(vm.damageNumbers.filter(\.isBossDamage).enumerated()), id: \.element.id) { idx, dmg in
-                                        let offsetX = CGFloat(((idx * 37) % 70) - 35)
-                                        DamageFloater(value: dmg.value, color: Theme.mossBright)
-                                            .offset(x: offsetX)
-                                    }
-                                }
-                            }
-
-                            if let boss = vm.boss {
-                                VStack(spacing: 5) {
-                                    HStack {
-                                        Text("BOSS HP")
-                                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                            .foregroundStyle(boss.color)
-                                        Spacer()
-                                        Text("\(boss.currentHP) / \(boss.maxHP)")
-                                            .font(.system(size: 11, weight: .black, design: .monospaced))
-                                            .foregroundStyle(.white)
-                                            .monospacedDigit()
-                                    }
-
-                                    CombatHealthBarView(
-                                        currentHP: boss.currentHP,
-                                        maxHP: max(1, boss.maxHP),
-                                        colors: vm.bossHPPercent < 0.25
-                                            ? [Theme.danger, Theme.kingdomGoldBright]
-                                            : [boss.color, boss.color.opacity(0.65)],
-                                        height: 11,
-                                        showCriticalPulse: vm.bossHPPercent < 0.25
-                                    )
-                                }
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 10)
-                                .tavernCard(cornerRadius: 12, padding: 0, accentColor: boss.color, showMoss: false)
-                                .padding(.horizontal, 16)
-                                .padding(.bottom, 10)
-                            }
+                            dungeonBossArenaPanel(geo: geo, isLandscape: false)
+                                .frame(height: splitLength * 0.48)
+                            hammeredGoldDungeonDivider(isLandscape: false)
+                            dungeonCameraPanel(geo: geo)
+                                .frame(height: splitLength * 0.52)
+                                .clipped()
                         }
                     }
-                    .frame(height: splitHeight * 0.48)
-
-                    // Hammered Gold Divider
-                    Rectangle()
-                        .fill(
-                            LinearGradient(
-                                colors: [Theme.kingdomBronze, Theme.kingdomGoldBright, Theme.kingdomBronze],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        )
-                        .frame(height: 3)
-
-                    // CAMERA FEED (bottom 52%)
-                    ZStack(alignment: .bottom) {
-                        RPGTacticalCameraSurface(
-                            cameraManager: cameraVM.cameraManager,
-                            characterClass: selectedClass,
-                            rawJoints: cameraVM.rawJoints,
-                            isPersonDetected: cameraVM.isPersonDetected,
-                            isCorrectForm: cameraVM.isCorrectForm,
-                            repCount: vm.repCount,
-                            movementAmplitude: cameraVM.repAmplitude,
-                            comboMultiplier: cameraVM.activeCombo
-                        )
-
-                        // Render incoming player damage floaters visibly on camera half
-                        ForEach(Array(vm.damageNumbers.filter { !$0.isBossDamage }.enumerated()), id: \.element.id) { idx, dmg in
-                            let xOff = CGFloat(((idx * 43) % 80) - 40)
-                            DamageFloater(value: dmg.value, color: Theme.danger)
-                                .offset(x: xOff, y: -120)
-                        }
-
-                        VStack(spacing: 6) {
-                            Spacer()
-
-                            HStack(spacing: 8) {
-                                Image(systemName: "camera.fill")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(selectedClass.themeColor)
-                                Text("\(selectedClass.primaryExercise.uppercased()) = ATTACK")
-                                    .font(.system(size: 11, weight: .black, design: .monospaced))
-                                    .foregroundStyle(.white)
-                                Spacer()
-                                Circle()
-                                    .fill(cameraVM.isPersonDetected ? Theme.success : Theme.danger)
-                                    .frame(width: 8, height: 8)
-                                Text(LocalizedStringKey(cameraVM.isPersonDetected ? "TRACKING" : "POSITION IN FRAME"))
-                                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(cameraVM.isPersonDetected ? Theme.success : Theme.warning)
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(Color(hex: "111520").opacity(0.84))
-                            .clipShape(Capsule())
-                            .padding(.horizontal, 16)
-
-                            HStack(alignment: .lastTextBaseline, spacing: 5) {
-                                Text("\(vm.repCount)")
-                                    .font(.system(size: 58, weight: .black, design: .rounded))
-                                    .foregroundStyle(.white)
-                                    .monospacedDigit()
-                                    .contentTransition(.numericText())
-                                Text("REPS")
-                                    .font(.system(size: 14, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(.white.opacity(0.65))
-                            }
-
-                            Spacer()
-
-                            VStack(spacing: 5) {
-                                HStack {
-                                    Text("YOUR HP")
-                                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                        .foregroundStyle(vm.playerHPPercent < 0.25 ? Theme.danger : .white.opacity(0.75))
-                                    Spacer()
-                                    Text("\(vm.playerHP) / \(vm.playerMaxHP)")
-                                        .font(.system(size: 11, weight: .black, design: .monospaced))
-                                        .foregroundStyle(.white)
-                                        .monospacedDigit()
-                                }
-
-                                CombatHealthBarView(
-                                    currentHP: vm.playerHP,
-                                    maxHP: max(1, vm.playerMaxHP),
-                                    colors: vm.playerHPPercent < 0.25
-                                        ? [Theme.danger, Theme.warning]
-                                        : [selectedClass.themeColor, Theme.mossBright],
-                                    height: 11,
-                                    showCriticalPulse: vm.playerHPPercent < 0.25
-                                )
-                            }
-                            .padding(.horizontal, 16)
-                            .padding(.top, 8)
-                            .padding(.bottom, max(geo.safeAreaInsets.bottom + 8, 14))
-                            .background(
-                                LinearGradient(
-                                    colors: [.clear, Color.black.opacity(0.9)],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                            )
-                        }
-                    }
-                    .frame(height: splitHeight * 0.52)
-                    .clipped()
                 }
             }
             .onAppear {
@@ -635,6 +408,258 @@ private struct DungeonCombatView: View {
                 )
                 .zIndex(200)
                 .transition(.opacity)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func hammeredGoldDungeonDivider(isLandscape: Bool) -> some View {
+        Rectangle()
+            .fill(
+                LinearGradient(
+                    colors: [Theme.kingdomBronze, Theme.kingdomGoldBright, Theme.kingdomBronze],
+                    startPoint: isLandscape ? .top : .leading,
+                    endPoint: isLandscape ? .bottom : .trailing
+                )
+            )
+            .frame(width: isLandscape ? 3 : nil, height: isLandscape ? nil : 3)
+    }
+
+    @ViewBuilder
+    private func dungeonBossArenaPanel(geo: GeometryProxy, isLandscape: Bool) -> some View {
+        let bossArtHeight = min(geo.size.height, geo.size.width) * (isLandscape ? 0.34 : 0.25)
+        ZStack {
+            let bossColor = vm.boss?.color ?? Theme.danger
+            LinearGradient(
+                colors: [Color.black, bossColor.opacity(0.16), Color(hex: "0C0910")],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+
+            if vm.idleWarning {
+                Color.red.opacity(0.16).transition(.opacity)
+            }
+
+            if vm.playerFlash {
+                Color.red.opacity(0.24).transition(.opacity)
+            }
+
+            VStack(spacing: 0) {
+                HStack {
+                    Button(action: { showExitAlert = true }) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 44, height: 44)
+                            .background(.black.opacity(0.6))
+                            .clipShape(Circle())
+                            .overlay(Circle().stroke(Theme.kingdomGold.opacity(0.4), lineWidth: 1))
+                    }
+                    .buttonStyle(TactileButtonStyle())
+                    .accessibilityLabel("Leave dungeon")
+
+                    Spacer()
+
+                    VStack(spacing: 4) {
+                        if let boss = vm.boss {
+                            HStack(spacing: 5) {
+                                Image(systemName: "flame.fill")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(boss.color)
+                                Text(LocalizedStringKey(boss.name.uppercased()))
+                                    .font(.system(size: 12, weight: .black, design: .monospaced))
+                                    .foregroundStyle(boss.color)
+                            }
+                        }
+                        HStack(spacing: 4) {
+                            ForEach(1...3, id: \.self) { w in
+                                RoundedRectangle(cornerRadius: 2)
+                                    .fill(w <= wave ? Theme.kingdomGoldBright : Color.white.opacity(0.18))
+                                    .frame(width: 24, height: 5)
+                            }
+                        }
+                    }
+
+                    Spacer()
+
+                    if vm.idleWarning {
+                        HStack(spacing: 4) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 11))
+                            Text("MOVE!")
+                                .font(.system(size: 10, weight: .black, design: .monospaced))
+                        }
+                        .foregroundStyle(Theme.danger)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(Theme.danger.opacity(0.22))
+                        .clipShape(Capsule())
+                    } else {
+                        Color.clear.frame(width: 44, height: 44)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, max(geo.safeAreaInsets.top + 6, 14))
+
+                Spacer(minLength: 4)
+
+                if let boss = vm.boss {
+                    ZStack {
+                        ZStack {
+                            if vm.idleWarning {
+                                Circle()
+                                    .fill(Theme.danger.opacity(0.28))
+                                    .frame(width: bossArtHeight * 1.15, height: bossArtHeight * 1.15)
+                                    .overlay(
+                                        Circle().stroke(Theme.danger.opacity(0.72), lineWidth: 2)
+                                    )
+                                    .transition(.opacity)
+                            }
+
+                            Image(boss.imageName)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(height: bossArtHeight)
+                                .shadow(color: (vm.idleWarning ? Theme.danger : boss.color).opacity(vm.bossHPPercent < 0.25 || vm.idleWarning ? 0.85 : 0.45), radius: 14)
+                                .rpgImpactShake(trigger: bossHitTrigger)
+
+                            BossDebuffOverlay(debuff: activeDebuff)
+                                .frame(width: bossArtHeight, height: bossArtHeight)
+                        }
+                        .animation(reduceMotion ? nil : Theme.Motion.snappy, value: vm.idleWarning)
+
+                        ForEach(Array(vm.damageNumbers.filter(\.isBossDamage).enumerated()), id: \.element.id) { idx, dmg in
+                            let offsetX = CGFloat(((idx * 37) % 70) - 35)
+                            DamageFloater(value: dmg.value, color: Theme.mossBright)
+                                .offset(x: offsetX)
+                        }
+                    }
+                }
+
+                if let boss = vm.boss {
+                    VStack(spacing: 5) {
+                        HStack {
+                            Text("BOSS HP")
+                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                .foregroundStyle(boss.color)
+                            Spacer()
+                            Text("\(boss.currentHP) / \(boss.maxHP)")
+                                .font(.system(size: 11, weight: .black, design: .monospaced))
+                                .foregroundStyle(.white)
+                                .monospacedDigit()
+                        }
+
+                        CombatHealthBarView(
+                            currentHP: boss.currentHP,
+                            maxHP: max(1, boss.maxHP),
+                            colors: vm.bossHPPercent < 0.25
+                                ? [Theme.danger, Theme.kingdomGoldBright]
+                                : [boss.color, boss.color.opacity(0.65)],
+                            height: 11,
+                            showCriticalPulse: vm.bossHPPercent < 0.25
+                        )
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .tavernCard(cornerRadius: 12, padding: 0, accentColor: boss.color, showMoss: false)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, isLandscape ? max(geo.safeAreaInsets.bottom + 12, 18) : 10)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func dungeonCameraPanel(geo: GeometryProxy) -> some View {
+        ZStack(alignment: .bottom) {
+            RPGTacticalCameraSurface(
+                cameraManager: cameraVM.cameraManager,
+                characterClass: selectedClass,
+                rawJoints: cameraVM.rawJoints,
+                isPersonDetected: cameraVM.isPersonDetected,
+                isCorrectForm: cameraVM.isCorrectForm,
+                repCount: vm.repCount,
+                movementAmplitude: cameraVM.repAmplitude,
+                comboMultiplier: cameraVM.activeCombo,
+                isSessionPausedForOverlay: showExitAlert
+            )
+
+            // Render incoming player damage floaters visibly on camera half
+            ForEach(Array(vm.damageNumbers.filter { !$0.isBossDamage }.enumerated()), id: \.element.id) { idx, dmg in
+                let xOff = CGFloat(((idx * 43) % 80) - 40)
+                DamageFloater(value: dmg.value, color: Theme.danger)
+                    .offset(x: xOff, y: -120)
+            }
+
+            VStack(spacing: 6) {
+                Spacer()
+
+                HStack(spacing: 8) {
+                    Image(systemName: "camera.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(selectedClass.themeColor)
+                    Text("\(selectedClass.primaryExercise.uppercased()) = ATTACK")
+                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                        .foregroundStyle(.white)
+                    Spacer()
+                    Circle()
+                        .fill(cameraVM.isPersonDetected ? Theme.success : Theme.danger)
+                        .frame(width: 8, height: 8)
+                    Text(LocalizedStringKey(cameraVM.isPersonDetected ? "TRACKING" : "POSITION IN FRAME"))
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .foregroundStyle(cameraVM.isPersonDetected ? Theme.success : Theme.warning)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(Color(hex: "111520").opacity(0.84))
+                .clipShape(Capsule())
+                .padding(.horizontal, 16)
+
+                HStack(alignment: .lastTextBaseline, spacing: 5) {
+                    Text("\(vm.repCount)")
+                        .font(.system(size: 58, weight: .black, design: .rounded))
+                        .foregroundStyle(.white)
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                    Text("REPS")
+                        .font(.system(size: 14, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.65))
+                }
+
+                Spacer()
+
+                VStack(spacing: 5) {
+                    HStack {
+                        Text("YOUR HP")
+                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .foregroundStyle(vm.playerHPPercent < 0.25 ? Theme.danger : .white.opacity(0.75))
+                        Spacer()
+                        Text("\(vm.playerHP) / \(vm.playerMaxHP)")
+                            .font(.system(size: 11, weight: .black, design: .monospaced))
+                            .foregroundStyle(.white)
+                            .monospacedDigit()
+                    }
+
+                    CombatHealthBarView(
+                        currentHP: vm.playerHP,
+                        maxHP: max(1, vm.playerMaxHP),
+                        colors: vm.playerHPPercent < 0.25
+                            ? [Theme.danger, Theme.warning]
+                            : [selectedClass.themeColor, Theme.mossBright],
+                        height: 11,
+                        showCriticalPulse: vm.playerHPPercent < 0.25
+                    )
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, max(geo.safeAreaInsets.bottom + 8, 14))
+                .background(
+                    LinearGradient(
+                        colors: [.clear, Color.black.opacity(0.9)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
             }
         }
     }
@@ -979,7 +1004,7 @@ private struct DungeonDefeatView: View {
             VStack(spacing: 24) {
                 Spacer()
 
-                Image(systemName: "skull.fill")
+                Image(systemName: "xmark.shield.fill")
                     .font(.system(size: 64))
                     .foregroundStyle(Theme.danger)
                     .scaleEffect(appear ? 1 : 0.85)

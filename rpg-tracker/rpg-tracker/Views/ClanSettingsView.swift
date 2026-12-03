@@ -3,6 +3,7 @@ import SwiftUI
 struct ClanSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var viewModel: ClanVM
+    @ObservedObject private var firebaseService = FirebaseService.shared
     let clan: Clan
 
     private var liveClan: Clan {
@@ -37,15 +38,16 @@ struct ClanSettingsView: View {
                                 .foregroundStyle(Theme.textSecondary)
                                 .padding(.horizontal)
 
+                            let _ = firebaseService.blockedUsersRevision
                             ForEach(liveClan.members) { member in
                                 let isBlocked = BlockedUsersStore.isBlocked(member.id)
-                                let displayName = isBlocked ? "Blocked Player" : member.username
+                                let displayName = isBlocked ? AppLanguageManager.shared.localized("Blocked Player") : member.username
                                 HStack {
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(displayName)
                                             .font(.system(.body, design: .monospaced).weight(.bold))
                                             .foregroundStyle(isBlocked ? Theme.textMuted : Theme.textPrimary)
-                                        Text("Lvl \(member.level) • \(member.characterClass.rawValue)")
+                                        Text("\(AppLanguageManager.shared.localized("LVL")) \(member.level) • \(AppLanguageManager.shared.localized(member.characterClass.rawValue))")
                                             .font(.caption)
                                             .foregroundStyle(Theme.textSecondary)
                                     }

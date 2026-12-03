@@ -1,19 +1,20 @@
-# FitRPG Deploy Checklist
+# FitRPG Deploy Checklist (Shared Ecosystem `serzhanovich-ecosystem-ce700`)
 
-Short checklist before deploying Firebase changes.
+Short checklist before deploying Firebase changes from `rpg-fitness`.
 
 ## Cloud Functions
 
-- **Never deploy functions without shared exports present.** After stash merges, verify `functions/src/index.ts` still exports everything the client calls (`vertexProxy`, social, clan war, economy callables, etc.). A partial deploy can drop live endpoints.
-- **Prefer targeted deploys:** `firebase deploy --only functions:matchmakeClanWar,functions:declineFriendRequest` instead of redeploying the whole bundle when only a few functions changed.
-- **Test with the emulator when possible:** `firebase emulators:start --only functions,firestore` and point the iOS app or integration scripts at the emulator host before production deploy.
+- **ALWAYS deploy via [`scripts/deploy-fitrpg-safe.sh`](../scripts/deploy-fitrpg-safe.sh).**
+- **NEVER run bare `firebase deploy --only functions` from `rpg-fitness`.** Live `codebase: "default"` also hosts Wardrobe/Stylist (`tryonWorker`, `tagGarment`, `stylistChat`, `stylistSuggest`, `deleteUserData`) and shared Food/Workout functions (`vertexProxy`, `imageProxy`, `deleteAccount`, `moderateSharedWorkout`, `onReportCreated`). Local copies of `vertexProxy` / `moderateSharedWorkout` in this repo are legacy reference stubs and MUST NOT be deployed from here.
+- **For single-function hotfixes:** `firebase deploy --non-interactive --project serzhanovich-ecosystem-ce700 --only functions:recordClanWarAttack,functions:triggerOpponentBotFallback`
+- **Test with the emulator when possible:** `firebase emulators:start --only functions,firestore` before production deploy.
 
-## Firestore Rules
+## Firestore Rules & Indexes
 
-- **Never deploy rules without merging `yoga_*` from the Yoga1 branch.** Rule sets diverge easily; a deploy from main alone can break yoga collections or leave them unprotected.
-- Diff rules against Yoga1 before any rules deploy.
+- **`scripts/deploy-fitrpg-safe.sh` runs preflight checks** refusing deploy if any sibling ecosystem block (`users`, `reports`, `shared_workouts`, `premium_recipes`, `yoga_users`, `tryon_jobs`, `garments`, `autora_*`, `clans`, `battles`, `world_bosses`, `matchmaking`, `fitrpg_reports`) is missing.
+- Keep all 11 live composite indexes synced in `firestore.indexes.json` (including `autora_*`, `clans`, `matchmaking`, and `users`).
 
 ## General
 
-- Do not run full ecosystem deploys from a dirty worktree without reviewing `git diff functions/` and `firestore.rules`.
-- After deploy, smoke-test: friends (accept/decline), clan war start/score, equip item, world boss read path.
+- Never deploy from a dirty worktree without reviewing `git diff functions/ firestore.rules firestore.indexes.json`.
+- After deploy, smoke-test: friends (accept/decline), clan war start/score, equip item, world boss, and App Check token validation logs.

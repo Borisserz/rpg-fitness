@@ -7,6 +7,7 @@ export type ClanMemberRecord = {
   characterClass?: string;
   role?: string;
   repsContributed?: number;
+  joinedAtClanReps?: number;
   warAttacksUsed?: number;
   warScoreContributed?: number;
 };

@@ -5,6 +5,7 @@ struct WorldBossBattleView: View {
     @State private var phase: BossRaidPhase = .fighting
     @State private var raidResult: BossRaidResult? = nil
     @State private var isSubmittingDamage: Bool = false
+    @State private var hasSubmittedStrike: Bool = false
     @State private var pendingRetryReps: Int? = nil
     @State private var pendingBossMaxHP: Int = 1000
     @State private var submitErrorMessage: String? = nil
@@ -127,6 +128,8 @@ struct WorldBossBattleView: View {
             dismiss()
             return
         }
+        guard !isSubmittingDamage, !hasSubmittedStrike else { return }
+        hasSubmittedStrike = true
         isSubmittingDamage = true
         submitErrorMessage = nil
         pendingRetryReps = reps
@@ -148,6 +151,7 @@ struct WorldBossBattleView: View {
                     phase = .result
                 }
             } else {
+                hasSubmittedStrike = false
                 submitErrorMessage = FirebaseService.shared.lastActionError
                     ?? AppLanguageManager.shared.localized("Could not record World Boss damage. Check your connection.")
             }

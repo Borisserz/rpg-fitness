@@ -184,6 +184,84 @@ private final class ORFXFrameCacheBox: NSObject {
     }
 }
 
+private struct ORFXPreparedAudioBox: @unchecked Sendable {
+    let player: AVAudioPlayer
+}
+
+private final class ORFXBackgroundAudioLoader: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "com.fitrpg.orfx.audio", qos: .userInitiated)
+    private let wavDataCache: NSCache<NSString, NSData> = {
+        let cache = NSCache<NSString, NSData>()
+        cache.totalCostLimit = 4 * 1024 * 1024 // 4 MB ceiling
+        return cache
+    }()
+    private var didConfigureAudioSession = false
+
+    func resetSession() {
+        queue.async { [weak self] in
+            self?.didConfigureAudioSession = false
+        }
+    }
+
+    func clearCache() {
+        queue.async { [weak self] in
+            self?.wavDataCache.removeAllObjects()
+            self?.didConfigureAudioSession = false
+        }
+    }
+
+    func storeCachedWavPairs(_ pairs: [(String, Data)]) {
+        guard !pairs.isEmpty else { return }
+        queue.async { [weak self] in
+            guard let self else { return }
+            for (stem, data) in pairs {
+                self.wavDataCache.setObject(data as NSData, forKey: stem as NSString, cost: data.count)
+            }
+        }
+    }
+
+    func preparePlayer(stem: String, volume: Float) async -> ORFXPreparedAudioBox? {
+        await withCheckedContinuation { continuation in
+            queue.async { [weak self] in
+                guard let self else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                if !self.didConfigureAudioSession {
+                    self.didConfigureAudioSession = true
+                    try? AVAudioSession.sharedInstance().setCategory(
+                        .ambient,
+                        mode: .default,
+                        options: [.mixWithOthers]
+                    )
+                    try? AVAudioSession.sharedInstance().setActive(true)
+                }
+
+                let data: Data
+                if let cached = self.wavDataCache.object(forKey: stem as NSString) {
+                    data = cached as Data
+                } else if let url = Bundle.main.url(forResource: stem, withExtension: "m4a")
+                            ?? Bundle.main.url(forResource: stem, withExtension: "wav"),
+                          let loaded = try? Data(contentsOf: url) {
+                    self.wavDataCache.setObject(loaded as NSData, forKey: stem as NSString, cost: loaded.count)
+                    data = loaded
+                } else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+
+                guard let player = try? AVAudioPlayer(data: data) else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                player.volume = volume
+                player.prepareToPlay()
+                continuation.resume(returning: ORFXPreparedAudioBox(player: player))
+            }
+        }
+    }
+}
+
 @MainActor
 final class ORFXAssetStore {
     static let shared = ORFXAssetStore()
@@ -202,18 +280,15 @@ final class ORFXAssetStore {
         cache.totalCostLimit = 48 * 1024 * 1024 // 48 MB ceiling
         return cache
     }()
-    private let wavDataCache: NSCache<NSString, NSData> = {
-        let cache = NSCache<NSString, NSData>()
-        cache.totalCostLimit = 4 * 1024 * 1024 // 4 MB ceiling
-        return cache
-    }()
+    private let audioLoader = ORFXBackgroundAudioLoader()
     private var inFlightWarmups: Set<String> = []
     private var pendingWarmupQueue: [ORFXEffectCode] = []
     private var activeWarmupCount: Int = 0
     private var cacheGeneration: UInt64 = 0
     private var activePlayers: [ObjectIdentifier: AVAudioPlayer] = [:]
     private var activePlayerOrder: [ObjectIdentifier] = []
-    private var didConfigureAudioSession = false
+    private var pendingAudioTasks: [UUID: Task<Void, Never>] = [:]
+    private var activePlayerReleaseTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
     nonisolated(unsafe) private var memoryWarningObserver: NSObjectProtocol?
     nonisolated(unsafe) private var audioResetObserver: NSObjectProtocol?
     nonisolated(unsafe) private var audioInterruptionObserver: NSObjectProtocol?
@@ -242,7 +317,8 @@ final class ORFXAssetStore {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.didConfigureAudioSession = false
+                self?.audioLoader.resetSession()
+                self?.stopAllAudio()
             }
         }
         audioInterruptionObserver = NotificationCenter.default.addObserver(
@@ -251,10 +327,13 @@ final class ORFXAssetStore {
             queue: .main
         ) { [weak self] note in
             guard let typeVal = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-                  let type = AVAudioSession.InterruptionType(rawValue: typeVal),
-                  type == .ended else { return }
+                  let type = AVAudioSession.InterruptionType(rawValue: typeVal) else { return }
             Task { @MainActor [weak self] in
-                self?.didConfigureAudioSession = false
+                guard let self else { return }
+                self.audioLoader.resetSession()
+                if type == .began {
+                    self.stopAllAudio()
+                }
             }
         }
     }
@@ -274,9 +353,26 @@ final class ORFXAssetStore {
     func clearTransientCaches() {
         cacheGeneration &+= 1
         frameCache.removeAllObjects()
-        wavDataCache.removeAllObjects()
+        audioLoader.clearCache()
         inFlightWarmups.removeAll()
         pendingWarmupQueue.removeAll()
+        stopAllAudio()
+    }
+
+    func stopAllAudio() {
+        for (_, task) in pendingAudioTasks {
+            task.cancel()
+        }
+        pendingAudioTasks.removeAll()
+        for (_, task) in activePlayerReleaseTasks {
+            task.cancel()
+        }
+        activePlayerReleaseTasks.removeAll()
+        for (_, player) in activePlayers {
+            player.stop()
+        }
+        activePlayers.removeAll()
+        activePlayerOrder.removeAll()
     }
 
     func spec(for code: ORFXEffectCode) -> ORFXEffectManifestSpec? {
@@ -419,9 +515,7 @@ final class ORFXAssetStore {
                     if !decoded.isEmpty {
                         store.frameCache.setObject(ORFXFrameCacheBox(decoded), forKey: key as NSString, cost: cost)
                     }
-                    for (stem, data) in wavPairs {
-                        store.wavDataCache.setObject(data as NSData, forKey: stem as NSString, cost: data.count)
-                    }
+                    store.audioLoader.storeCachedWavPairs(wavPairs)
                     store.drainWarmupQueue()
                 }
             }
@@ -431,52 +525,34 @@ final class ORFXAssetStore {
     func playAudio(for code: ORFXEffectCode, volumeMultiplier: Float = 1.0) {
         let isEnabled = UserDefaults.standard.object(forKey: "orfxAudioEnabled") as? Bool ?? true
         guard isEnabled, let spec = spec(for: code), !spec.audioRoutes.isEmpty else { return }
-
-        if !didConfigureAudioSession {
-            didConfigureAudioSession = true
-            try? AVAudioSession.sharedInstance().setCategory(
-                .ambient,
-                mode: .default,
-                options: [.mixWithOthers]
-            )
-            try? AVAudioSession.sharedInstance().setActive(true)
-        }
+        let generation = cacheGeneration
 
         for route in spec.audioRoutes {
             let delayMs = max(0, route.startMs)
             let stem = route.wavStem
             let volume = min(1.0, max(0.08, Float(route.gain) * volumeMultiplier))
+            let taskId = UUID()
 
-            Task { @MainActor [weak self] in
+            pendingAudioTasks[taskId] = Task { @MainActor [weak self] in
+                defer { self?.pendingAudioTasks.removeValue(forKey: taskId) }
                 if delayMs >= 8 {
                     try? await Task.sleep(for: .milliseconds(Int(delayMs)))
                 }
-                guard let self, !Task.isCancelled else { return }
-                self.triggerSingleWav(stem: stem, volume: volume)
+                guard let self, !Task.isCancelled, self.cacheGeneration == generation else { return }
+                await self.triggerSingleWav(stem: stem, volume: volume, generation: generation)
             }
         }
     }
 
-    private func triggerSingleWav(stem: String, volume: Float) {
-        let data: Data
-        if let cached = wavDataCache.object(forKey: stem as NSString) {
-            data = cached as Data
-        } else if let url = Bundle.main.url(forResource: stem, withExtension: "m4a")
-                    ?? Bundle.main.url(forResource: stem, withExtension: "wav"),
-                  let loaded = try? Data(contentsOf: url) {
-            wavDataCache.setObject(loaded as NSData, forKey: stem as NSString, cost: loaded.count)
-            data = loaded
-        } else {
-            return
-        }
-
-        guard let player = try? AVAudioPlayer(data: data) else { return }
-        player.volume = volume
-        player.prepareToPlay()
+    private func triggerSingleWav(stem: String, volume: Float, generation: UInt64) async {
+        guard let box = await audioLoader.preparePlayer(stem: stem, volume: volume) else { return }
+        guard !Task.isCancelled, cacheGeneration == generation else { return }
+        let player = box.player
 
         // Evict oldest active player if we hit the simultaneous cap to prevent clipping / channel exhaustion.
         while activePlayers.count >= Self.maxConcurrentAudioPlayers, !activePlayerOrder.isEmpty {
             let oldestKey = activePlayerOrder.removeFirst()
+            activePlayerReleaseTasks.removeValue(forKey: oldestKey)?.cancel()
             if let oldest = activePlayers.removeValue(forKey: oldestKey) {
                 oldest.stop()
             }
@@ -489,8 +565,10 @@ final class ORFXAssetStore {
         activePlayerOrder.append(key)
 
         let releaseMs = Int((player.duration * 1000.0) + 180.0)
-        Task { @MainActor [weak self] in
+        activePlayerReleaseTasks[key] = Task { @MainActor [weak self] in
+            defer { self?.activePlayerReleaseTasks.removeValue(forKey: key) }
             try? await Task.sleep(for: .milliseconds(max(250, releaseMs)))
+            guard !Task.isCancelled else { return }
             self?.activePlayers.removeValue(forKey: key)
             self?.activePlayerOrder.removeAll { $0 == key }
         }

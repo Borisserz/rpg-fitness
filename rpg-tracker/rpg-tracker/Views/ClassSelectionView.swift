@@ -69,6 +69,7 @@ struct ClassSelectionView: View {
 
                     // Name Input Forge Plaque (only for brand-new hero creation)
                     if !viewModel.isSwitchingExistingCharacter {
+                        let isReducedMotion = reduceMotion
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
                                 Text("HERO NAME")
@@ -126,7 +127,7 @@ struct ClassSelectionView: View {
                         }
                         .padding(.horizontal, 20)
                         .keyframeAnimator(initialValue: CGFloat(0), trigger: nameShakeTrigger) { content, offset in
-                            content.offset(x: reduceMotion ? 0 : offset)
+                            content.offset(x: isReducedMotion ? 0 : offset)
                         } keyframes: { _ in
                             KeyframeTrack {
                                 LinearKeyframe(-8, duration: 0.05)

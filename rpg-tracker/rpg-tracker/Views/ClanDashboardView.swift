@@ -233,150 +233,151 @@ struct CreateClanSheetView: View {
     ]
     
     var body: some View {
-        VStack(spacing: 24) {
-            Text("FOUND A NEW CLAN")
-                .font(.system(.headline, design: .monospaced))
-                .fontWeight(.black)
-                .foregroundColor(Theme.textPrimary)
-                .tracking(1.5)
-                .padding(.top, 24)
-            
-            // Name Input
-            VStack(alignment: .leading, spacing: 8) {
-                Text("CLAN NAME")
-                    .font(.system(size: 10, design: .monospaced))
-                    .fontWeight(.bold)
-                    .foregroundColor(Theme.textSecondary)
-                
-                TextField("Enter clan name...", text: $viewModel.clanNameInput)
-                    .padding()
-                    .background(Theme.secondaryCard)
-                    .cornerRadius(10)
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 24) {
+                Text("FOUND A NEW CLAN")
+                    .font(.system(.headline, design: .monospaced))
+                    .fontWeight(.black)
                     .foregroundColor(Theme.textPrimary)
+                    .tracking(1.5)
+                    .padding(.top, 24)
+                
+                // Name Input
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("CLAN NAME")
+                        .font(.system(size: 10, design: .monospaced))
+                        .fontWeight(.bold)
+                        .foregroundColor(Theme.textSecondary)
+                    
+                    TextField("Enter clan name...", text: $viewModel.clanNameInput)
+                        .padding()
+                        .background(Theme.secondaryCard)
+                        .cornerRadius(10)
+                        .foregroundColor(Theme.textPrimary)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10)
+                                .stroke(Theme.border, lineWidth: 1)
+                        )
+                }
+                .padding(.horizontal)
+                
+                // Description Input
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("CLAN DESCRIPTION")
+                            .font(.system(size: 10, design: .monospaced))
+                            .fontWeight(.bold)
+                            .foregroundColor(Theme.textSecondary)
+                        Spacer()
+                        Text("\(viewModel.clanDescriptionInput.count)/200")
+                            .font(.system(size: 9, design: .monospaced))
+                            .foregroundColor(viewModel.clanDescriptionInput.count > 200 ? Theme.danger : Theme.textMuted)
+                    }
+                    
+                    ZStack(alignment: .topLeading) {
+                        if viewModel.clanDescriptionInput.isEmpty {
+                            Text("Describe your clan's goals, requirements, and style...")
+                                .font(.caption)
+                                .foregroundColor(Theme.textMuted)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 12)
+                        }
+                        
+                        TextEditor(text: Binding(
+                            get: { viewModel.clanDescriptionInput },
+                            set: { if $0.count <= 200 { viewModel.clanDescriptionInput = $0 } }
+                        ))
+                        .font(.caption)
+                        .foregroundColor(Theme.textPrimary)
+                        .padding(8)
+                        .frame(height: 84)
+                        .scrollContentBackground(.hidden)
+                        .background(Theme.secondaryCard)
+                        .cornerRadius(10)
+                    }
                     .overlay(
                         RoundedRectangle(cornerRadius: 10)
                             .stroke(Theme.border, lineWidth: 1)
                     )
-            }
-            .padding(.horizontal)
-            
-            // Description Input
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("CLAN DESCRIPTION")
+                }
+                .padding(.horizontal)
+                
+                // Emblem Selection Grid
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("SELECT CLAN EMBLEM")
                         .font(.system(size: 10, design: .monospaced))
                         .fontWeight(.bold)
                         .foregroundColor(Theme.textSecondary)
-                    Spacer()
-                    Text("\(viewModel.clanDescriptionInput.count)/150")
-                        .font(.system(size: 9, design: .monospaced))
-                        .foregroundColor(viewModel.clanDescriptionInput.count > 150 ? Theme.danger : Theme.textMuted)
-                }
-                
-                ZStack(alignment: .topLeading) {
-                    if viewModel.clanDescriptionInput.isEmpty {
-                        Text("Describe your clan's goals, requirements, and style...")
-                            .font(.caption)
-                            .foregroundColor(Theme.textMuted)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 12)
-                    }
-                    
-                    TextEditor(text: Binding(
-                        get: { viewModel.clanDescriptionInput },
-                        set: { if $0.count <= 150 { viewModel.clanDescriptionInput = $0 } }
-                    ))
-                    .font(.caption)
-                    .foregroundColor(Theme.textPrimary)
-                    .padding(8)
-                    .frame(height: 72)
-                    .scrollContentBackground(.hidden)
-                    .background(Theme.secondaryCard)
-                    .cornerRadius(10)
-                }
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .stroke(Theme.border, lineWidth: 1)
-                )
-            }
-            .padding(.horizontal)
-            
-            // Emblem Selection Grid
-            VStack(alignment: .leading, spacing: 12) {
-                Text("SELECT CLAN EMBLEM")
-                    .font(.system(size: 10, design: .monospaced))
-                    .fontWeight(.bold)
-                    .foregroundColor(Theme.textSecondary)
-                    .padding(.horizontal)
-                
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 16) {
-                    ForEach(emblems, id: \.self) { emblem in
-                        let isSelected = viewModel.clanEmblemInput == emblem
-                        Button(action: {
-                            viewModel.clanEmblemInput = emblem
-                        }) {
-                            ClanEmblemView(emblem: emblem, size: 54, isSelected: isSelected)
-                        }
-                        .buttonStyle(TactileButtonStyle())
-                    }
-                }
-                .padding(.horizontal)
-            }
-            
-            Spacer()
-            
-            VStack(spacing: 12) {
-                if let validationError {
-                    Text(validationError)
-                        .font(.caption.weight(.semibold))
-                        .foregroundColor(Theme.danger)
-                        .multilineTextAlignment(.center)
                         .padding(.horizontal)
-                }
-
-                Button(action: {
-                    guard let cleanedName = UGCText.clanName(viewModel.clanNameInput) else {
-                        validationError = "Use 2–24 letters or numbers. No links or offensive words."
-                        return
+                    
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 16) {
+                        ForEach(emblems, id: \.self) { emblem in
+                            let isSelected = viewModel.clanEmblemInput == emblem
+                            Button(action: {
+                                viewModel.clanEmblemInput = emblem
+                            }) {
+                                ClanEmblemView(emblem: emblem, size: 54, isSelected: isSelected)
+                            }
+                            .buttonStyle(TactileButtonStyle())
+                        }
                     }
-                    viewModel.clanNameInput = cleanedName
-                    let rawDesc = viewModel.clanDescriptionInput.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !rawDesc.isEmpty {
-                        guard let cleanedDesc = UGCText.clanDescription(rawDesc) else {
-                            validationError = "Description must be under 200 characters with no links or offensive words."
+                    .padding(.horizontal)
+                }
+                
+                VStack(spacing: 12) {
+                    if let validationError {
+                        Text(LocalizedStringKey(validationError))
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(Theme.danger)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal)
+                    }
+
+                    Button(action: {
+                        guard let cleanedName = UGCText.clanName(viewModel.clanNameInput) else {
+                            validationError = "Use 2–24 letters or numbers. No links or offensive words."
                             return
                         }
-                        viewModel.clanDescriptionInput = cleanedDesc
+                        viewModel.clanNameInput = cleanedName
+                        let rawDesc = viewModel.clanDescriptionInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !rawDesc.isEmpty {
+                            guard let cleanedDesc = UGCText.clanDescription(rawDesc) else {
+                                validationError = "Description must be under 200 characters with no links or offensive words."
+                                return
+                            }
+                            viewModel.clanDescriptionInput = cleanedDesc
+                        }
+                        validationError = nil
+                        viewModel.createClan()
+                        dismiss()
+                    }) {
+                        Text("ESTABLISH CLAN")
+                            .fontWeight(.bold)
+                            .frame(maxWidth: .infinity)
+                            .padding()
+                            .background(Theme.primary)
+                            .foregroundColor(.white)
+                            .cornerRadius(12)
                     }
-                    validationError = nil
-                    viewModel.createClan()
-                    dismiss()
-                }) {
-                    Text("ESTABLISH CLAN")
-                        .fontWeight(.bold)
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                        .background(Theme.primary)
-                        .foregroundColor(.white)
-                        .cornerRadius(12)
+                    .buttonStyle(TactileButtonStyle())
+                    .disabled(viewModel.clanNameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .opacity(viewModel.clanNameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.6 : 1.0)
+                    
+                    Button(action: {
+                        dismiss()
+                    }) {
+                        Text("CANCEL")
+                            .font(.caption)
+                            .foregroundColor(Theme.danger)
+                            .padding(.top, 4)
+                    }
+                    .buttonStyle(PlainButtonStyle())
                 }
-                .buttonStyle(TactileButtonStyle())
-                .disabled(viewModel.clanNameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .opacity(viewModel.clanNameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.6 : 1.0)
-                
-                Button(action: {
-                    dismiss()
-                }) {
-                    Text("CANCEL")
-                        .font(.caption)
-                        .foregroundColor(Theme.danger)
-                        .padding(.top, 4)
-                }
-                .buttonStyle(PlainButtonStyle())
+                .padding(.horizontal)
+                .padding(.bottom, 24)
             }
-            .padding(.horizontal)
-            .padding(.bottom, 24)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(
             ZStack {
                 AnimatedBackgroundView(backgroundType: .clanHall, isAnimated: false)
@@ -706,7 +707,18 @@ struct ActiveClanView: View {
                                 Spacer()
                                 Text("VS").font(.caption).foregroundStyle(Theme.textMuted)
                                 Spacer()
-                                Text(war.opponentClanName?.uppercased() ?? "UNKNOWN").font(.system(.caption, design: .monospaced).weight(.black))
+                                HStack(spacing: 4) {
+                                    Text(war.opponentClanName?.uppercased() ?? "UNKNOWN").font(.system(.caption, design: .monospaced).weight(.black))
+                                    if let oppId = war.opponentClanId, !oppId.isEmpty, !oppId.hasPrefix("bot_") {
+                                        PlayerSafetyMenu(
+                                            targetUid: "",
+                                            displayName: war.opponentClanName ?? "Clan",
+                                            contextLabel: "Clan",
+                                            targetType: "clan",
+                                            targetClanId: oppId
+                                        )
+                                    }
+                                }
                             }
                             .foregroundStyle(Theme.textPrimary)
 
@@ -721,7 +733,18 @@ struct ActiveClanView: View {
                                 Spacer()
                                 Text("VS").font(.caption).foregroundStyle(Theme.textMuted)
                                 Spacer()
-                                Text(war.opponentClanName?.uppercased() ?? "UNKNOWN").font(.system(.caption, design: .monospaced).weight(.black))
+                                HStack(spacing: 4) {
+                                    Text(war.opponentClanName?.uppercased() ?? "UNKNOWN").font(.system(.caption, design: .monospaced).weight(.black))
+                                    if let oppId = war.opponentClanId, !oppId.isEmpty, !oppId.hasPrefix("bot_") {
+                                        PlayerSafetyMenu(
+                                            targetUid: "",
+                                            displayName: war.opponentClanName ?? "Clan",
+                                            contextLabel: "Clan",
+                                            targetType: "clan",
+                                            targetClanId: oppId
+                                        )
+                                    }
+                                }
                             }
                             .foregroundStyle(Theme.textPrimary)
 
@@ -1255,31 +1278,21 @@ struct WarResultOverlay: View {
 struct LiveCountdownView: View {
     let targetDate: Date
     let prefix: String
-    
-    @State private var timeRemaining: TimeInterval = 0
-    let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
-    
+
     var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "clock")
-                .font(.caption2)
-            Text("\(prefix) \(formatTime(timeRemaining))")
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
-        }
-        .foregroundColor(timeRemaining < 3600 ? Theme.danger : Theme.textSecondary)
-        .onAppear {
-            updateTime()
-        }
-        .onReceive(timer) { _ in
-            updateTime()
+        TimelineView(.periodic(from: .now, by: 1.0)) { context in
+            let remaining = max(0, targetDate.timeIntervalSince(context.date))
+            HStack(spacing: 4) {
+                Image(systemName: "clock")
+                    .font(.caption2)
+                Text("\(AppLanguageManager.shared.localized(prefix)) \(formatTime(remaining))")
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .monospacedDigit()
+            }
+            .foregroundColor(remaining < 3600 ? Theme.danger : Theme.textSecondary)
         }
     }
-    
-    private func updateTime() {
-        let remaining = targetDate.timeIntervalSince(Date())
-        timeRemaining = max(0, remaining)
-    }
-    
+
     private func formatTime(_ interval: TimeInterval) -> String {
         if interval <= 0 { return "00:00:00" }
         let h = Int(interval) / 3600
@@ -1746,8 +1759,10 @@ struct TavernFireplace: View {
 struct ClanTavernSceneCard: View {
     let clan: Clan
     @Binding var selectedMember: ClanMember?
-    
+    @ObservedObject private var firebaseService = FirebaseService.shared
+
     var body: some View {
+        let _ = firebaseService.blockedUsersRevision
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Image(systemName: "house.fill")
@@ -1838,7 +1853,7 @@ struct ClanTavernSceneCard: View {
                                     .background(Circle().fill(Color.black))
                             }
                             
-                            Text(BlockedUsersStore.isBlocked(member.id) ? "Blocked Player" : member.username)
+                            Text(BlockedUsersStore.isBlocked(member.id) ? AppLanguageManager.shared.localized("Blocked Player") : member.username)
                                 .font(.system(size: 7, weight: .bold))
                                 .foregroundColor(Theme.textPrimary)
                                 .lineLimit(1)
@@ -1867,7 +1882,7 @@ struct ClanTavernSceneCard: View {
                                     .offset(x: 4, y: -4)
                             }
                             
-                            Text(BlockedUsersStore.isBlocked(member.id) ? "Blocked Player" : member.username)
+                            Text(BlockedUsersStore.isBlocked(member.id) ? AppLanguageManager.shared.localized("Blocked Player") : member.username)
                                 .font(.system(size: 7))
                                 .foregroundColor(Theme.textSecondary)
                                 .lineLimit(1)

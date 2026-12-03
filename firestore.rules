@@ -42,18 +42,22 @@ rules_version = '2';
 //   - users/{userId}:
 //       Shared user doc (<= 140 keys). Owner-only read (FitRPG public profile
 //       lookups use getPublicProfiles / searchPlayers / getLeaderboards CFs;
-//       zero cross-app PII/fcmToken exposure). FitRPG hero creation is
+//       zero cross-app PII/fcmToken exposure). If present, `id` must equal
+//       `userId` on create and update. FitRPG hero creation is
 //       server-authoritative via `createFitRPGHero` (Admin SDK); client create
 //       is restricted to sibling-app fields only (no gold, energy, selectedClass,
 //       or fitrpgProtectedKeys). Updates cannot introduce or increase gold/energy,
-//       cannot touch any protected keys, lock selectedClass (switchFitRPGClass CF
-//       only; non-FitRPG docs cannot introduce selectedClass), validate stats rep
-//       counts when modified, and enforce Unicode-safe username shape when
-//       username or usernameLower is modified. Delete is CF-only.
+//       cannot touch any protected keys (including lastPvEResolveAt), lock
+//       selectedClass (switchFitRPGClass CF only; non-FitRPG docs cannot
+//       introduce selectedClass), validate stats rep counts when modified, and
+//       enforce Unicode-safe username shape when username or usernameLower is
+//       modified. Delete is CF-only.
 //   - users/{userId}/notifications/{notifId}:
 //       Owner read/update(isRead)/delete; any signed-in user may create a
-//       strictly validated unread notification with createdAt within ±5m of
-//       request.time (cross-user restricted to DUEL/CLAN or friendRequest SYSTEM).
+//       strictly validated unread notification (title <= 120, message <= 300,
+//       createdAt within ±5m of request.time, bounded allowlisted actionData
+//       string keys). Cross-user notifications require non-blocked sender,
+//       actionData.senderUid == auth.uid, and DUEL/CLAN or friendRequest SYSTEM.
 //   - users/{userId}/{subcollection}/{document=**}:
 //       Owner-only for other subcollections (e.g. Stepper workouts), excluding
 //       `blocked`, `fitrpg_blocked`, and `notifications` so their validators
@@ -70,10 +74,12 @@ rules_version = '2';
 //       rewardsSettled/winnerId/createdByServer immutable and preventing surrender
 //       overwrite. Delete is denied.
 //   - matchmaking/{ticketId}:
-//       Signed-in read; owner create (required timestamp createdAt within ±5m of
-//       request.time)/update (uid and createdAt immutable)/delete; invited friend
-//       (`targetUid` or in `pendingInvites`) may only update `status` to a valid
-//       enum value.
+//       Signed-in read; owner-only create (status in searchingOpponent/
+//       searchingTeammates/waitingForFriend, serverTimestamp createdAt, validated
+//       teamType/battleId/targetUid and team size 1..3), owner-only update (uid,
+//       createdAt, and battleId immutable; status cannot transition to matched),
+//       and owner-only delete. All invite accept/decline/join/match actions use
+//       Admin SDK Cloud Functions.
 //
 // Yoga:
 //   - yoga_users/{userId}, yoga_leaderboard/{entryId}: owner-scoped.
@@ -358,7 +364,7 @@ service cloud.firestore {
         'claimedClanBossCycles', 'fitrpgRewardBudget',
         'fitrpgReportCount', 'fitrpgModerationStatus',
         'unlockedConstellationIds', 'currentStreak', 'bestStreak', 'lastWorkoutDate',
-        'pveResolveCount', 'pveResolveWindowStart',
+        'pveResolveCount', 'pveResolveWindowStart', 'lastPvEResolveAt',
         'pvpResolveCount', 'pvpResolveWindowStart',
         'worldBossAttackCount', 'worldBossAttackWindowStart',
         'activityRewardCount', 'activityRewardWindowStart',
@@ -429,8 +435,9 @@ service cloud.firestore {
     // Client-side users/{uid} creation is strictly for sibling apps (FoodTracker,
     // WorkoutTracker, Stepper, Wardrobe). FitRPG hero creation goes through the
     // server-authoritative createFitRPGHero callable (Admin SDK merge: true).
-    function isValidUserCreate(data) {
+    function isValidUserCreate(data, userId) {
       return data.keys().size() <= 140
+        && (!('id' in data) || data.id == userId)
         && !('gold' in data)
         && !('energy' in data)
         && !('selectedClass' in data)
@@ -473,14 +480,31 @@ service cloud.firestore {
 
     // Unified owner update validator supporting both sibling-app partial merges
     // and FitRPG profile/character updates while blocking all economy/protected tampering.
-    function isValidUserUpdate() {
+    function isValidUserUpdate(userId) {
       return request.resource.data.keys().size() <= 140
+        && (!('id' in request.resource.data) || request.resource.data.id == userId)
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(fitrpgProtectedKeys())
         && fitrpgSelectedClassLocked()
         && fitrpgEnergyNotIncreased()
         && fitrpgGoldNotIncreased()
         && fitrpgStatsOnUpdateOk()
         && fitrpgUsernameOnUpdateOk();
+    }
+
+    function isValidNotificationActionData(actionData) {
+      return actionData is map
+        && actionData.keys().size() <= 10
+        && actionData.keys().hasOnly([
+             'type', 'senderUid', 'ticketId', 'duelId', 'battleId', 'clanId'
+           ])
+        && isValidOptionalString(actionData, 'type', 1, 32)
+        && (!('senderUid' in actionData)
+            || (actionData.senderUid is string
+                && actionData.senderUid == request.auth.uid))
+        && isValidOptionalString(actionData, 'ticketId', 1, 128)
+        && isValidOptionalString(actionData, 'duelId', 1, 128)
+        && isValidOptionalString(actionData, 'battleId', 1, 128)
+        && isValidOptionalString(actionData, 'clanId', 1, 128);
     }
 
     function isValidNotificationCreate(data, userId) {
@@ -493,37 +517,34 @@ service cloud.firestore {
            ])
         && data.userId is string
         && data.userId == userId
-        && validStringLength(data, 'title', 1, 200)
-        && validStringLength(data, 'message', 1, 1000)
+        && validStringLength(data, 'title', 1, 120)
+        && validStringLength(data, 'message', 1, 300)
         && data.type is string
         && (
           (request.auth.uid == userId
-           && data.type in ['DUEL', 'CLAN', 'SYSTEM', 'REWARD'])
+           && data.type in ['DUEL', 'CLAN', 'SYSTEM', 'REWARD']
+           && (!('actionData' in data)
+               || data.actionData == null
+               || isValidNotificationActionData(data.actionData)))
           || (request.auth.uid != userId
               && !exists(/databases/$(database)/documents/users/$(userId)/fitrpg_blocked/$(request.auth.uid))
               && !exists(/databases/$(database)/documents/users/$(userId)/blocked/$(request.auth.uid))
+              && 'actionData' in data
+              && isValidNotificationActionData(data.actionData)
+              && 'senderUid' in data.actionData
+              && data.actionData.senderUid == request.auth.uid
               && (data.type in ['DUEL', 'CLAN']
                   // Preserve live v1.0/v2.0 FirebaseService.sendFriendRequest in-app notification
                   // while still blocking arbitrary SYSTEM and all REWARD spoofing from strangers.
                   || (data.type == 'SYSTEM'
                       && data.title == 'New Friend Request!'
-                      && 'actionData' in data
-                      && data.actionData is map
                       && data.actionData.keys().hasOnly(['type', 'senderUid'])
                       && 'type' in data.actionData
-                      && data.actionData.type == 'friendRequest'
-                      && 'senderUid' in data.actionData
-                      && data.actionData.senderUid == request.auth.uid)))
+                      && data.actionData.type == 'friendRequest')))
         )
         && data.isRead is bool
         && data.isRead == false
-        && isWithinFiveMinutesOfNow(data.createdAt)
-        && (!('actionData' in data)
-            || data.actionData == null
-            || (data.actionData is map
-                && data.actionData.keys().size() <= 10
-                && (!('senderUid' in data.actionData)
-                    || data.actionData.senderUid == request.auth.uid)));
+        && isWithinFiveMinutesOfNow(data.createdAt);
     }
 
     function isValidNotificationUpdate() {
@@ -577,33 +598,63 @@ service cloud.firestore {
         );
     }
 
-    function isValidMatchmakingCreate(data) {
+    function isValidMatchmakingTicketBase(data) {
       return data.keys().size() <= 30
         && 'uid' in data
         && data.uid is string
-        && data.uid == request.auth.uid
-        && 'createdAt' in data
-        && data.createdAt is timestamp
-        && isWithinFiveMinutesOfNow(data.createdAt)
+        && 'status' in data
+        && data.status is string
+        && data.status in ['searchingOpponent', 'searchingTeammates', 'waitingForFriend']
+        && (!('teamType' in data)
+            || data.teamType == null
+            || (data.teamType is string
+                && data.teamType in ['1v1 Duel', '3v3 Team Battle', '1v1', 'team3v3', 'friendDuel']))
+        && (!('battleId' in data)
+            || data.battleId == null
+            || (data.battleId is string
+                && data.battleId.size() > 0
+                && data.battleId.size() <= 128))
+        && (!('targetUid' in data)
+            || data.targetUid == null
+            || (data.targetUid is string
+                && data.targetUid.size() > 0
+                && data.targetUid.size() <= 128))
         && (!('team' in data)
             || (data.team is list
                 && data.team.size() >= 1
-                && data.team.size() <= 3));
+                && data.team.size() <= 3))
+        && (!('pendingInvites' in data)
+            || data.pendingInvites == null
+            || (data.pendingInvites is list
+                && data.pendingInvites.size() <= 10))
+        && isValidOptionalString(data, 'playerName', 0, 64)
+        && isValidOptionalString(data, 'playerAvatar', 0, 128)
+        && (!('playerClass' in data)
+            || isFitRPGClassValue(data.playerClass))
+        && (!('playerLevel' in data)
+            || (data.playerLevel is int
+                && data.playerLevel >= 1
+                && data.playerLevel <= 1000));
+    }
+
+    function isValidMatchmakingCreate(data) {
+      return isValidMatchmakingTicketBase(data)
+        && data.uid == request.auth.uid
+        && 'createdAt' in data
+        && isServerTimestamp(data, 'createdAt');
     }
 
     function isValidMatchmakingUpdate() {
       let affected = request.resource.data.diff(resource.data).affectedKeys();
-      // Owner only (accept/decline/join actions use Admin SDK CFs);
-      // uid and createdAt are immutable and team size stays bounded to 1..3.
+      // Owner only (accept/decline/join/match actions use Admin SDK CFs);
+      // uid, createdAt, and battleId are immutable; status stays in client-allowed queue states.
       return resource.data.uid == request.auth.uid
-        && request.resource.data.keys().size() <= 30
-        && 'uid' in request.resource.data
+        && isValidMatchmakingTicketBase(request.resource.data)
         && request.resource.data.uid == resource.data.uid
         && !('createdAt' in affected)
-        && (!('team' in request.resource.data)
-            || (request.resource.data.team is list
-                && request.resource.data.team.size() >= 1
-                && request.resource.data.team.size() <= 3));
+        && (!('createdAt' in resource.data)
+            || request.resource.data.createdAt == resource.data.createdAt)
+        && !('battleId' in affected);
     }
 
     // Users Collection (and all its subcollections like notifications)
@@ -615,13 +666,14 @@ service cloud.firestore {
 
       // Create user doc for sibling apps only (FitRPG hero creation uses createFitRPGHero CF).
       allow create: if isUser(userId)
-                    && isValidUserCreate(request.resource.data);
+                    && isValidUserCreate(request.resource.data, userId);
 
       // Owner may update profile / sibling-app fields — cannot introduce/increase gold or
-      // energy, cannot touch protected keys (including clanId), cannot mutate/delete/bootstrap
-      // selectedClass, and cannot mutate username/usernameLower on existing FitRPG heroes.
+      // energy, cannot touch protected keys (including clanId & lastPvEResolveAt), cannot
+      // mutate/delete/bootstrap selectedClass, cannot spoof id, and cannot mutate
+      // username/usernameLower on existing FitRPG heroes.
       allow update: if isUser(userId)
-                    && isValidUserUpdate();
+                    && isValidUserUpdate(userId);
 
       // Account wipe of shared user doc is CF-only (cross-app safety).
       allow delete: if false;

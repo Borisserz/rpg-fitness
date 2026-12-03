@@ -181,11 +181,8 @@ class FirebaseService: ObservableObject {
                                 self.pendingFCMToken = nil
                                 self.updateFCMToken(pendingToken)
                             }
-                            
-                            // Migration: only touch client-writable usernameLower if missing
-                            if rawData["usernameLower"] == nil {
-                                self.syncCharacter(char)
-                            }
+                            TrackingManager.shared.setUserProperty(name: "hero_class", value: char.selectedClass.rawValue)
+                            TrackingManager.shared.setUserProperty(name: "hero_level", value: "\(char.level)")
                             
                             // Manage Clan Listener
                             if let clanId = char.clanId {
@@ -238,14 +235,17 @@ class FirebaseService: ObservableObject {
                         DispatchQueue.main.async {
                             // Check if user is still in the clan (self-healing if kicked/left offline)
                             if let char = self.currentCharacter, !clan.members.contains(where: { $0.id == char.id }) {
-                                // User was kicked or clan was bugged
+                                // User was kicked or clan was bugged — clear server-owned clanId via leaveClan CF
                                 self.clanListener?.remove()
                                 self.currentListenedClanId = nil
                                 self.userClan = nil
                                 
                                 var updatedChar = char
                                 updatedChar.clanId = nil
-                                self.syncCharacter(updatedChar)
+                                self.currentCharacter = updatedChar
+                                Task {
+                                    _ = try? await Functions.functions().httpsCallable("leaveClan").call([:])
+                                }
                             } else {
                                 self.userClan = clan
                             }
@@ -256,16 +256,18 @@ class FirebaseService: ObservableObject {
                         #endif
                     }
                 } else {
-                    // Clan was disbanded or deleted
+                    // Clan was disbanded or deleted — clear server-owned clanId via leaveClan CF
                     DispatchQueue.main.async {
                         self.clanListener?.remove()
                         self.currentListenedClanId = nil
                         self.userClan = nil
                         
-                        if let char = self.currentCharacter {
-                            var updatedChar = char
-                            updatedChar.clanId = nil
-                            self.syncCharacter(updatedChar)
+                        if var char = self.currentCharacter {
+                            char.clanId = nil
+                            self.currentCharacter = char
+                            Task {
+                                _ = try? await Functions.functions().httpsCallable("leaveClan").call([:])
+                            }
                         }
                     }
                 }
@@ -340,6 +342,7 @@ class FirebaseService: ObservableObject {
                         self.currentCharacter = live
                         self.writeWidgetSnapshot(from: live)
                     }
+                    TrackingManager.shared.track(.classSwitched(toClass: newClass.rawValue))
                     completion?(true, nil)
                 }
             } catch {
@@ -470,16 +473,21 @@ class FirebaseService: ObservableObject {
                     self.lastPvPSettlement = PvPSettlementResult(
                         status: .settled(outcome: outcome, xp: xp, gold: gold)
                     )
+                    if gold > 0 {
+                        DailyQuestProgressStore.record(.goldEarned, amount: gold)
+                    }
                     if outcome == "win" {
                         DailyQuestProgressStore.record(.pvpMatch)
                         AppReviewManager.shared.recordPositiveMilestone()
                     }
+                    TrackingManager.shared.track(.pvpMatchCompleted(mode: "pvp", outcome: outcome, surrendered: false))
                 }
             } catch {
                 await MainActor.run {
                     self.lastPvPSettlement = PvPSettlementResult(status: .failed)
-                    self.lastActionError = "Couldn't settle PvP rewards."
+                    self.lastActionError = AppLanguageManager.shared.localized("Couldn't settle PvP rewards.")
                 }
+                TrackingManager.shared.recordError(error, context: "resolvePvPBattle")
                 #if DEBUG
                 print("resolvePvPBattle failed: \(error)")
                 #endif
@@ -534,6 +542,7 @@ class FirebaseService: ObservableObject {
                     if awardedGold > 0 {
                         DailyQuestProgressStore.record(.goldEarned, amount: awardedGold)
                     }
+                    TrackingManager.shared.track(.pveBattleCompleted(mode: "story", bossId: "stage_\(stage)", won: true))
                     completion((awardedXP, awardedGold))
                 }
             } catch {
@@ -558,28 +567,32 @@ class FirebaseService: ObservableObject {
         exerciseClass: CharacterClass? = nil,
         completion: @escaping (_ xp: Int, _ gold: Int, _ energy: Int, _ succeeded: Bool) -> Void
     ) {
-        guard var char = currentCharacter, reps > 0 else {
+        guard let char = currentCharacter, reps > 0 else {
             completion(0, 0, 0, true)
             return
         }
 
         let originalUid = char.id
         let performedClass = exerciseClass ?? char.selectedClass
-        let used = CameraTrackingVM.freeTrainingRepsUsedToday()
-        let remaining = max(0, CameraTrackingVM.freeTrainingDailyCapPublic - used)
+        let localRemaining = max(0, CameraTrackingVM.freeTrainingDailyCapPublic - CameraTrackingVM.freeTrainingRepsUsedToday())
+        let serverRemaining = char.remainingFreeTrainingRepsToday()
+        let remaining = min(localRemaining, serverRemaining)
         let cappedReps = min(reps, remaining, 50)
         if cappedReps <= 0 {
-            lastActionError = AppLanguageManager.shared.localized("Daily practice limit reached (50 reps).")
-            completion(0, 0, 0, false)
+            // Practice mode: daily XP/Gold cap already reached — still record lifetime exercise stats cleanly.
+            if var live = self.currentCharacter, live.id == originalUid {
+                let statReps = min(reps, 200)
+                switch performedClass {
+                case .archer: live.stats.totalSquats += statReps
+                case .mage: live.stats.totalPushups += statReps
+                case .swordsman: live.stats.totalPullups += statReps
+                case .healer: live.stats.totalDips += statReps
+                }
+                self.syncCharacter(live)
+            }
+            TrackingManager.shared.track(.workoutCompleted(exerciseClass: performedClass.rawValue, reps: reps, capped: true))
+            completion(0, 0, 0, true)
             return
-        }
-
-        let prevChar = char
-        switch performedClass {
-        case .archer: char.stats.totalSquats += cappedReps
-        case .mage: char.stats.totalPushups += cappedReps
-        case .swordsman: char.stats.totalPullups += cappedReps
-        case .healer: char.stats.totalDips += cappedReps
         }
 
         Task {
@@ -600,22 +613,32 @@ class FirebaseService: ObservableObject {
                 }
                 activitySucceeded = true
             } catch {
-                await MainActor.run {
-                    if self.currentCharacter?.id == originalUid {
-                        self.currentCharacter = prevChar
-                        self.writeWidgetSnapshot(from: prevChar)
+                let errMsg = error.localizedDescription.lowercased()
+                if errMsg.contains("daily_cap") || errMsg.contains("daily practice") {
+                    // Server cap already reached on another device or via Story replay — treat as graceful Practice Mode.
+                    activitySucceeded = true
+                } else {
+                    await MainActor.run {
+                        self.lastActionError = Self.userFacingCallableError(
+                            error,
+                            fallback: AppLanguageManager.shared.localized("Couldn't save workout rewards.")
+                        )
                     }
-                    self.lastActionError = Self.userFacingCallableError(
-                        error,
-                        fallback: AppLanguageManager.shared.localized("Couldn't save workout rewards.")
-                    )
+                    TrackingManager.shared.recordError(error, context: "awardWorkoutRewards")
+                    #if DEBUG
+                    print("awardWorkoutRewards CF failed: \(error)")
+                    #endif
                 }
-                #if DEBUG
-                print("awardWorkoutRewards CF failed: \(error)")
-                #endif
             }
 
             if activitySucceeded {
+                TrackingManager.shared.track(
+                    .workoutCompleted(
+                        exerciseClass: performedClass.rawValue,
+                        reps: cappedReps,
+                        capped: confirmedXP == 0 && confirmedGold == 0
+                    )
+                )
                 await MainActor.run {
                     if var live = self.currentCharacter, live.id == originalUid {
                         switch performedClass {
@@ -720,6 +743,7 @@ class FirebaseService: ObservableObject {
         guard !uid.isEmpty, uid != currentCharacter?.id else { return }
         BlockedUsersStore.block(uid)
         blockedUsersRevision += 1
+        TrackingManager.shared.track(.ugcBlocked)
         // Remove friendship server-side via removeFriend CF if currently friends
         if var char = currentCharacter, char.unwrappedFriends.contains(uid) {
             char.friends = char.unwrappedFriends.filter { $0 != uid }
@@ -754,13 +778,21 @@ class FirebaseService: ObservableObject {
                     if serverDamage > 0 {
                         self.lastWorldBossDamage = serverDamage
                     }
-                    // Credit exercise reps to daily quests and clan reps alongside server attack.
-                    if let cls = self.currentCharacter?.selectedClass {
-                        DailyQuestProgressStore.recordExercise(for: cls, amount: clampedReps)
+                    // Credit lifetime exercise stats, daily quests, and clan reps alongside server attack.
+                    if var live = self.currentCharacter {
+                        switch live.selectedClass {
+                        case .archer: live.stats.totalSquats += clampedReps
+                        case .mage: live.stats.totalPushups += clampedReps
+                        case .swordsman: live.stats.totalPullups += clampedReps
+                        case .healer: live.stats.totalDips += clampedReps
+                        }
+                        self.syncCharacter(live)
+                        DailyQuestProgressStore.recordExercise(for: live.selectedClass, amount: clampedReps)
                     }
                     if self.currentCharacter?.clanId != nil {
                         self.addClanReps(clampedReps)
                     }
+                    TrackingManager.shared.track(.worldBossAttacked(reps: clampedReps, damage: serverDamage))
                     completion?(serverDamage > 0 ? serverDamage : nil)
                 }
             } catch {
@@ -806,6 +838,7 @@ class FirebaseService: ObservableObject {
                     updated.clanId = clanId
                     self.syncCharacter(updated)
                     self.startListeningToClan(clanId: clanId)
+                    TrackingManager.shared.track(.clanAction(action: "create"))
                 }
             } catch {
                 await MainActor.run {
@@ -1226,6 +1259,10 @@ class FirebaseService: ObservableObject {
             #endif
         }
 
+        await MainActor.run {
+            TrackingManager.shared.track(.healthSyncCompleted(succeeded: !didFail))
+        }
+
         return HealthSyncResult(
             steps: result.steps,
             activeCalories: result.activeCalories,
@@ -1350,25 +1387,22 @@ class FirebaseService: ObservableObject {
     
     func joinClan(_ clan: Clan) {
         guard let char = currentCharacter else { return }
-        if clan.members.contains(where: { $0.id == char.id }) {
-            var updatedChar = char
-            updatedChar.clanId = clan.id
-            syncCharacter(updatedChar)
-            startListeningToClan(clanId: clan.id)
-            return
-        }
         Task {
             do {
                 _ = try await Functions.functions().httpsCallable("joinClan").call(["clanId": clan.id])
                 await MainActor.run {
                     var updated = self.currentCharacter ?? char
                     updated.clanId = clan.id
-                    self.syncCharacter(updated)
+                    self.currentCharacter = updated
                     self.startListeningToClan(clanId: clan.id)
+                    TrackingManager.shared.track(.clanAction(action: "join"))
                 }
             } catch {
                 await MainActor.run {
-                    self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't join that clan.")
+                    self.lastActionError = Self.userFacingCallableError(
+                        error,
+                        fallback: AppLanguageManager.shared.localized("Couldn't join that clan.")
+                    )
                 }
             }
         }
@@ -1420,6 +1454,7 @@ class FirebaseService: ObservableObject {
                         updated.clanId = nil
                         self.currentCharacter = updated
                     }
+                    TrackingManager.shared.track(.clanAction(action: "disband"))
                 }
             } catch {
                 await MainActor.run {
@@ -1442,6 +1477,7 @@ class FirebaseService: ObservableObject {
                         updated.clanId = nil
                         self.syncCharacter(updated)
                     }
+                    TrackingManager.shared.track(.clanAction(action: "leave"))
                 }
             } catch {
                 await MainActor.run {
@@ -1546,11 +1582,6 @@ class FirebaseService: ObservableObject {
         }
     }
 
-    func contributeWarScore(points: Int) {
-        guard points > 0 else { return }
-        recordClanWarAttack(won: true)
-    }
-
     func recordClanWarAttack(won: Bool, battleId: String? = nil) {
         Task {
             do {
@@ -1566,6 +1597,7 @@ class FirebaseService: ObservableObject {
                 let gold = Self.intValue(dict?["gold"])
                 let scoreAdded = Self.intValue(dict?["scoreAdded"])
                 await MainActor.run {
+                    MultiplayerService.shared.clanWarSettlementFailed = false
                     self.lastClanWarSettlement = ClanWarSettlementResult(
                         battleId: battleId ?? "",
                         won: serverWon,
@@ -1576,12 +1608,15 @@ class FirebaseService: ObservableObject {
                     if gold > 0 {
                         DailyQuestProgressStore.record(.goldEarned, amount: gold)
                     }
+                    TrackingManager.shared.track(.clanAction(action: serverWon ? "war_win" : "war_loss"))
                 }
             } catch {
                 #if DEBUG
                 print("Error recording clan war attack: \(error.localizedDescription)")
                 #endif
+                TrackingManager.shared.recordError(error, context: "recordClanWarAttack")
                 await MainActor.run {
+                    MultiplayerService.shared.clanWarSettlementFailed = true
                     self.lastActionError = Self.userFacingCallableError(
                         error,
                         fallback: AppLanguageManager.shared.localized("War attack failed. No score was recorded — try again.")
@@ -1764,7 +1799,10 @@ class FirebaseService: ObservableObject {
                 if goldForQuest > 0 {
                     DailyQuestProgressStore.record(.goldEarned, amount: goldForQuest)
                 }
-                await MainActor.run { completion?(true) }
+                await MainActor.run {
+                    TrackingManager.shared.track(.dailyQuestClaimed(questId: quest.id))
+                    completion?(true)
+                }
             } catch {
                 await MainActor.run {
                     if var live = self.currentCharacter {
@@ -1810,7 +1848,10 @@ class FirebaseService: ObservableObject {
                 ])
                 let awardedGold = Self.intValue((res.data as? [String: Any])?["gold"])
                 DailyQuestProgressStore.record(.goldEarned, amount: awardedGold > 0 ? awardedGold : bonusGold)
-                await MainActor.run { completion?(true) }
+                await MainActor.run {
+                    TrackingManager.shared.track(.dailyQuestClaimed(questId: "daily_bonus_chest"))
+                    completion?(true)
+                }
             } catch {
                 await MainActor.run {
                     if var live = self.currentCharacter {
@@ -1846,6 +1887,7 @@ class FirebaseService: ObservableObject {
                 ])
                 await MainActor.run {
                     DailyQuestProgressStore.record(.equipItem)
+                    TrackingManager.shared.track(.itemEquipped(itemId: itemId, unequip: false))
                     completion?(true, nil)
                 }
             } catch {
@@ -1884,7 +1926,10 @@ class FirebaseService: ObservableObject {
                     "slot": slot.rawValue,
                     "unequip": true
                 ])
-                await MainActor.run { completion?(true, nil) }
+                await MainActor.run {
+                    TrackingManager.shared.track(.itemEquipped(itemId: slot.rawValue, unequip: true))
+                    completion?(true, nil)
+                }
             } catch {
                 await MainActor.run {
                     if var rolled = self.currentCharacter {
@@ -1942,6 +1987,10 @@ class FirebaseService: ObservableObject {
                 let data = result.data as? [String: Any]
                 let already = data?["alreadyOwned"] as? Bool ?? false
                 await MainActor.run {
+                    if !already {
+                        let cost = EquipmentItem.findItem(by: itemId)?.cost ?? 0
+                        TrackingManager.shared.track(.itemPurchased(itemId: itemId, cost: cost))
+                    }
                     completion(true, already ? "Already owned" : "Purchase complete!")
                 }
             } catch {
@@ -1966,7 +2015,7 @@ class FirebaseService: ObservableObject {
         let ns = error as NSError
         let desc = ns.localizedDescription.lowercased()
         if desc.contains("gold") {
-            return "Not enough gold!"
+            return AppLanguageManager.localizedString("Not enough gold!")
         }
         // enforceAppCheck rejects Simulator/DEBUG until the debug token is registered.
         if ns.domain == FunctionsErrorDomain {
@@ -1975,7 +2024,7 @@ class FirebaseService: ObservableObject {
                 #if DEBUG
                 return "App Check blocked this action. Register the Simulator debug token in Firebase Console."
                 #else
-                return "Secure connection failed. Try again."
+                return AppLanguageManager.localizedString("Secure connection failed. Try again.")
                 #endif
             }
         }
@@ -1983,10 +2032,10 @@ class FirebaseService: ObservableObject {
             #if DEBUG
             return "App Check blocked this action. Register the Simulator debug token in Firebase Console."
             #else
-            return "Secure connection failed. Try again."
+            return AppLanguageManager.localizedString("Secure connection failed. Try again.")
             #endif
         }
-        return fallback
+        return AppLanguageManager.localizedString(fallback)
     }
 
     /// FitRPG UGC report via `submitFitRPGReport` CF (isolated `fitrpg_reports`, supports players & clans, idempotent).
@@ -2019,6 +2068,7 @@ class FirebaseService: ObservableObject {
                 ])
                 let already = (res.data as? [String: Any])?["alreadyReported"] as? Bool ?? false
                 await MainActor.run {
+                    TrackingManager.shared.track(.ugcReported(targetType: targetType))
                     if already {
                         completion(true, AppLanguageManager.shared.localized("You already reported this."))
                     } else {
@@ -2133,8 +2183,9 @@ class FirebaseService: ObservableObject {
     func deleteAccountAndData() async throws -> String? {
         let appleAuthCode = try await SocialAuthService.shared.reauthenticateForDeletion()
         let uid = currentCharacter?.id ?? Auth.auth().currentUser?.uid ?? ""
-        let authDeleteSafe = try await deleteFitRPGAccountData(uid: uid)
-        if authDeleteSafe {
+        let cleanup = try await deleteFitRPGAccountData(uid: uid)
+        TrackingManager.shared.track(.accountDeleted(sharedAccount: !cleanup.authDeleteSafe))
+        if cleanup.authDeleteSafe {
             // Only clear shared `users/{uid}.fcmToken` when no sibling ecosystem app shares this account.
             await clearFCMTokenForSignOut()
             let revocationWarning = await SocialAuthService.shared.revokeAppleTokenBestEffort(appleAuthCode)
@@ -2142,18 +2193,22 @@ class FirebaseService: ObservableObject {
                 SocialAuthService.shared.clearLocalProvidersForAccountChange(for: uid)
                 resetSessionForSignOut(clearDeviceCaches: true)
             }
-            do {
-                try await AuthManager.shared.deleteCurrentUser()
-            } catch {
-                // Ensure no zombie Auth session remains if Auth delete raced or failed after data cleanup.
+            if cleanup.authDeletedOnServer {
+                // Server already deleted Firebase Auth atomically; clear local Auth session cache.
                 try? Auth.auth().signOut()
+            } else {
+                do {
+                    try await AuthManager.shared.deleteCurrentUser()
+                } catch {
+                    // Ensure no zombie Auth session remains if Auth delete raced or failed after data cleanup.
+                    try? Auth.auth().signOut()
+                }
             }
             return revocationWarning
         } else {
-            try await SocialAuthService.shared.signOut()
-            await MainActor.run {
-                resetSessionForSignOut(clearDeviceCaches: true)
-            }
+            // Shared ecosystem account (FoodTracker / WorkoutTracker / etc.):
+            // NEVER delete shared `users/{uid}.fcmToken` so sibling app notifications stay intact.
+            try await SocialAuthService.shared.signOut(clearRemoteFCMToken: false, clearDeviceCaches: true)
             return nil
         }
     }
@@ -2216,7 +2271,12 @@ class FirebaseService: ObservableObject {
             UserDefaults.standard.removeObject(forKey: "lastEnergyRegenAt_\(prevUid)")
         }
         if clearDeviceCaches {
-            UserDefaults.standard.removeObject(forKey: "preferred_starter_class")
+            let defaults = UserDefaults.standard
+            defaults.removeObject(forKey: "preferred_starter_class")
+            defaults.removeObject(forKey: "hasCompletedOnboarding")
+            defaults.removeObject(forKey: "training_rep_goal")
+            defaults.removeObject(forKey: "fitrpg_completed_milestones_count")
+            defaults.removeObject(forKey: "fitrpg_last_review_prompt_version")
         }
     }
 
@@ -2247,10 +2307,12 @@ class FirebaseService: ObservableObject {
     /// Removes FitRPG game data via CF (scoped). Does not wipe sibling-app fields or Auth.
     /// Does not clear `currentCharacter` until Auth delete/sign-out finishes so ProfileView can display any errors.
     /// Returns whether this uid has no sibling-app data, so Auth.user.delete() is safe.
-    func deleteFitRPGAccountData(uid: String) async throws -> Bool {
+    func deleteFitRPGAccountData(uid: String) async throws -> (authDeleteSafe: Bool, authDeletedOnServer: Bool) {
         let result = try await Functions.functions().httpsCallable("cleanupFitRPGAccount").call([:])
-        let authDeleteSafe = (result.data as? [String: Any])?["authDeleteSafe"] as? Bool ?? false
+        let dict = result.data as? [String: Any]
+        let authDeleteSafe = dict?["authDeleteSafe"] as? Bool ?? false
+        let authDeletedOnServer = dict?["authDeletedOnServer"] as? Bool ?? false
         _ = uid
-        return authDeleteSafe
+        return (authDeleteSafe, authDeletedOnServer)
     }
 }

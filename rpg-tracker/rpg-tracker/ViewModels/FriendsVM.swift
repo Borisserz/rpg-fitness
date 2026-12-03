@@ -2,6 +2,12 @@ import Foundation
 import Combine
 import SwiftUI
 
+private struct FriendsSyncSignature: Equatable {
+    let id: String?
+    let friends: [String]
+    let friendRequests: [String]
+}
+
 @MainActor
 class FriendsVM: ObservableObject {
     @Published var friends: [Character] = []
@@ -21,9 +27,17 @@ class FriendsVM: ObservableObject {
     
     init() {
         FirebaseService.shared.$currentCharacter
+            .map { char -> FriendsSyncSignature in
+                FriendsSyncSignature(
+                    id: char?.id,
+                    friends: char?.unwrappedFriends ?? [],
+                    friendRequests: char?.unwrappedFriendRequests ?? []
+                )
+            }
+            .removeDuplicates()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] char in
-                guard let self = self, let char = char else { return }
+            .sink { [weak self] _ in
+                guard let self = self, let char = FirebaseService.shared.currentCharacter else { return }
                 self.fetchData(for: char)
             }
             .store(in: &cancellables)

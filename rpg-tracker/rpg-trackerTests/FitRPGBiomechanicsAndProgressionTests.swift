@@ -89,11 +89,25 @@ final class FitRPGBiomechanicsAndProgressionTests: XCTestCase {
     }
 
     private func pullupJoints(wristOffsetFactor: Double) -> [AgnosticJointName: CGPoint] {
-        // Torso height = 0.25; projectionY(wrist, shoulder) = 0.25 * wristOffsetFactor
+        // Real pull-up: wrists stay anchored on the bar (y = 0.15) while shoulder & hip rise/lower.
+        let torso = 0.25
+        let wristY = 0.15
+        let shoulderY = wristY + torso * wristOffsetFactor
         return [
-            .shoulder: CGPoint(x: 0.5, y: 0.4),
-            .hip: CGPoint(x: 0.5, y: 0.65),
-            .wrist: CGPoint(x: 0.5, y: 0.4 - (0.25 * wristOffsetFactor)),
+            .wrist: CGPoint(x: 0.5, y: wristY),
+            .shoulder: CGPoint(x: 0.5, y: shoulderY),
+            .hip: CGPoint(x: 0.5, y: shoulderY + torso),
+        ]
+    }
+
+    private func standingHandWaveJoints(wristOffsetFactor: Double) -> [AgnosticJointName: CGPoint] {
+        // Exploit attempt: torso stays static while hands wave up overhead and down to chest.
+        let torso = 0.25
+        let shoulderY = 0.45
+        return [
+            .shoulder: CGPoint(x: 0.5, y: shoulderY),
+            .hip: CGPoint(x: 0.5, y: shoulderY + torso),
+            .wrist: CGPoint(x: 0.5, y: shoulderY - torso * wristOffsetFactor),
         ]
     }
 
@@ -146,9 +160,42 @@ final class FitRPGBiomechanicsAndProgressionTests: XCTestCase {
         var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .swordsman))
         let armsDownFactors: [Double] = [-1.2, -1.2, -0.5, -0.1, -0.1, -0.5, -1.2, -1.2]
         for factor in armsDownFactors {
-            _ = tracker.process(joints: pullupJoints(wristOffsetFactor: factor))
+            _ = tracker.process(joints: standingHandWaveJoints(wristOffsetFactor: factor))
         }
         XCTAssertEqual(tracker.state.repsCount, 0, "Arms down at sides waving up/down must NEVER count as a pull-up")
+    }
+
+    func testPullupStandingHandWaveRejected() {
+        // Raising hands overhead then lowering them to chest while standing still must NOT count as a pull-up.
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .swordsman))
+        let waveFactors: [Double] = [1.1, 1.1, 0.7, 0.2, 0.2, 0.7, 1.1, 1.1]
+        for factor in waveFactors {
+            _ = tracker.process(joints: standingHandWaveJoints(wristOffsetFactor: factor))
+        }
+        XCTAssertEqual(tracker.state.repsCount, 0, "Standing hand-wave with fixed shoulders must NOT count as a pull-up")
+    }
+
+    func testSquatSecondaryToPrimaryAnkleFlickerPreservesRep() {
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .archer))
+        func hipOnlySquatJoints(hipAngleDeg: Double) -> [AgnosticJointName: CGPoint] {
+            let rad = hipAngleDeg * .pi / 180.0
+            let hip = CGPoint(x: 0.5, y: 0.55)
+            return [
+                .shoulder: CGPoint(x: 0.5, y: 0.30),
+                .hip: hip,
+                .knee: CGPoint(x: hip.x + 0.22 * sin(rad), y: hip.y - 0.22 * cos(rad)),
+            ]
+        }
+        // Enter secondary fallback (5+ frames without ankle) and reach contracted squat
+        for angle in [170.0, 170.0, 170.0, 170.0, 170.0, 170.0, 170.0, 130.0, 88.0, 88.0] {
+            _ = tracker.process(joints: hipOnlySquatJoints(hipAngleDeg: angle))
+        }
+        // 1-frame ankle flicker while at bottom must NOT wipe in-progress rep back to primary
+        _ = tracker.process(joints: squatJoints(kneeAngleDeg: 88.0))
+        for angle in [120.0, 150.0, 170.0, 170.0] {
+            _ = tracker.process(joints: hipOnlySquatJoints(hipAngleDeg: angle))
+        }
+        XCTAssertEqual(tracker.state.repsCount, 1, "Single-frame ankle flicker mid-squat must preserve secondary hip-fallback rep")
     }
 
     func testPullupWithoutHipTriggersOcclusionInsteadOfRawFallback() {
@@ -422,5 +469,40 @@ final class FitRPGBiomechanicsAndProgressionTests: XCTestCase {
         let act = FitRPGEconomyCaps.clampActivity(xp: 500, gold: 500)
         XCTAssertEqual(act.xp, FitRPGEconomyCaps.activityXP)
         XCTAssertEqual(act.gold, FitRPGEconomyCaps.activityGold)
+    }
+
+    func testCharacterRemainingFreeTrainingRepsToday() {
+        let today = DailyQuestProgressStore.utcDayKey()
+        var hero = Character(id: "u_cap", username: "Tester", selectedClass: .archer)
+        XCTAssertEqual(hero.remainingFreeTrainingRepsToday(utcDayKey: today), 50)
+
+        hero.fitrpgRewardBudget = FitRPGRewardBudget(day: today, workoutReps: 35, workoutXp: 150, workoutGold: 55)
+        XCTAssertEqual(hero.remainingFreeTrainingRepsToday(utcDayKey: today), 15)
+
+        hero.fitrpgRewardBudget = FitRPGRewardBudget(day: today, workoutReps: 32, workoutXp: 200, workoutGold: 80)
+        XCTAssertEqual(hero.remainingFreeTrainingRepsToday(utcDayKey: today), 0, "Exhausted XP & Gold cap yields 0 remaining reward reps")
+
+        hero.fitrpgRewardBudget = FitRPGRewardBudget(day: "1999-01-01", workoutReps: 50, workoutXp: 200, workoutGold: 80)
+        XCTAssertEqual(hero.remainingFreeTrainingRepsToday(utcDayKey: today), 50, "Prior UTC day budget resets to 50")
+    }
+
+    func testVersionManagerForceRequiredRespectsLatestVersion() {
+        XCTAssertEqual(
+            VersionManager.evaluateRequirement(current: "2.0", minimum: "1.0", latest: "2.0", forceRequired: true),
+            .noUpdate,
+            "forceRequired must never lock out users already on the latest version"
+        )
+        XCTAssertEqual(
+            VersionManager.evaluateRequirement(current: "1.9", minimum: "1.0", latest: "2.0", forceRequired: true),
+            .hardUpdate,
+            "forceRequired escalates outdated clients below latestVersion to hardUpdate"
+        )
+    }
+
+    func testUGCTextCyrillicHomoglyphProfanityRejected() {
+        XCTAssertNil(UGCText.heroName("рornKing"))
+        XCTAssertNil(UGCText.heroName("fаggоt"))
+        XCTAssertNil(UGCText.clanName("сuntSquad"))
+        XCTAssertEqual(UGCText.heroName("Борис99"), "Борис99")
     }
 }

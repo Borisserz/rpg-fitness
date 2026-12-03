@@ -28,10 +28,19 @@ import {
   FITRPG_DOC_KEYS,
   fitrpgAuthDeleteSafe,
   fitrpgCleanupFieldNames,
+  hasFitRPGHeroData,
   isFitRpgPlayerReport,
   isSearchableFitRPGPlayer,
   moderationAfterReport,
 } from "./accountSafety";
+import {
+  normalizePvpBattleType,
+  resolveBotFallbackBattleTarget,
+  sanitizeBattlePlayerFromUser,
+  stripUserForPublic,
+} from "./battleHelpers";
+import { rewardsForPvpOutcome } from "./economyHelpers";
+import { activityRewardFromFacts, claimClanBossChest } from "./rewardFacts";
 import {
   handleJoinClan,
   handleKickClanMember,
@@ -320,6 +329,130 @@ async function testClanDocIdGuards() {
   await expectInvalidArg(() => handleSetClanRole(fakeDb, "u1", "clan1", "", "Officer"), "handleSetClanRole empty targetUid");
   await expectInvalidArg(() => handleUpdateClanDescription(fakeDb, "u1", "../clans", "hi"), "handleUpdateClanDescription traversal");
 }
+
+// --- Sprint 0-1 P0/P1 TDD Regression Guards ---
+
+// P0-1: triggerOpponentBotFallback must NEVER overwrite server-stamped, finished, or foreign battles
+assert(
+  resolveBotFallbackBattleTarget({ createdByServer: true, status: "Active Combat", localTeam: [{ id: "u1" }] }, "u1").reuseExisting === false,
+  "must not overwrite active server-stamped battle even if caller is participant"
+);
+assert(
+  resolveBotFallbackBattleTarget({ createdByServer: false, status: "Finished", localTeam: [{ id: "u1" }] }, "u1").reuseExisting === false,
+  "must not overwrite finished battle"
+);
+assert(
+  resolveBotFallbackBattleTarget({ createdByServer: false, status: "Searching...", localTeam: [{ id: "other" }] }, "u1").reuseExisting === false,
+  "must not hijack another player's unstamped lobby battle"
+);
+assert(
+  resolveBotFallbackBattleTarget({ createdByServer: false, status: "Searching...", localTeam: [{ id: "u1" }] }, "u1").reuseExisting === true,
+  "host's own unstamped Searching... lobby battle can be promoted"
+);
+assert(normalizePvpBattleType(true) === "3v3 Team Battle", "3v3 canonical battle type");
+assert(normalizePvpBattleType(false) === "1v1 Duel", "1v1 canonical battle type");
+
+// P1-2: Public profile canonical doc ID cannot be spoofed by user-writable data.id
+{
+  const stripped = stripUserForPublic({ id: "victimUid", username: "Attacker", selectedClass: "Archer" }, "attackerUid");
+  assert(stripped.id === "attackerUid", "canonical doc id must override spoofed data.id");
+}
+
+// P1-2 (Gameplay): sanitizeBattlePlayerFromUser uses active selectedClass progression level, not higher alt currentLevel
+{
+  const player = sanitizeBattlePlayerFromUser("u1", {
+    username: "Switcher",
+    selectedClass: "Mage",
+    currentLevel: 12,
+    progressions: {
+      Archer: { level: 12, xp: 0 },
+      Mage: { level: 2, xp: 0 },
+    },
+  });
+  assert(player.maxHealth === 120 && player.health === 120, `expected Lv2 Mage 120 HP, got ${player.maxHealth}`);
+}
+
+// P1-3: Friend Duel settlements are unranked (0 trophies) to stop zero-cost win-trading
+{
+  const rankedWin = rewardsForPvpOutcome("win");
+  assert(rankedWin.trophies === 50, "ranked PvP win awards 50 trophies");
+  const friendWin = rewardsForPvpOutcome("win", { isFriendDuel: true });
+  assert(friendWin.trophies === 0 && friendWin.xp > 0 && friendWin.gold > 0, "friend duel win awards XP/gold with 0 trophies");
+  const friendLoss = rewardsForPvpOutcome("loss", { isFriendDuel: true });
+  assert(friendLoss.trophies === 0, "friend duel loss loses 0 trophies");
+}
+
+// P1-5: awardActivityRewards creditedReps must be capped to workout reps and 0 for non-workout reasons
+{
+  const questGrant = activityRewardFromFacts({
+    reason: "quest",
+    questId: "daily_bonus_chest",
+    reps: 200,
+    todayKey: "2026-12-03",
+  });
+  assert(questGrant.ok && (questGrant.creditedReps ?? 0) === 0, "quest claim must not credit fake reps");
+
+  const workoutGrant = activityRewardFromFacts({
+    reason: "workout",
+    reps: 150,
+    todayKey: "2026-12-03",
+    budget: { day: "2026-12-03", workoutReps: 40, workoutXp: 0, workoutGold: 0, healthXp: 0, healthGold: 0, chestClaims: 0 },
+  });
+  assert(workoutGrant.ok && workoutGrant.creditedReps === 10, "workout creditedReps must be capped to remaining daily room");
+}
+
+// P1-7: cleanupFitRPGAccount must detect non-FitRPG sibling accounts and skip destructive field deletion
+assert(hasFitRPGHeroData({ selectedClass: "Archer" }) === true, "FitRPG class counts as hero data");
+assert(hasFitRPGHeroData({ fitrpgHeroInitializedAt: 123 }) === true, "init timestamp counts as hero data");
+assert(hasFitRPGHeroData({ dailyStepGoal: 10000, username: "FoodUser" }) === false, "sibling-only doc is not FitRPG hero");
+
+// P1-9: Clan-hopping cannot claim historical Clan Boss chests from reps earned before joining
+{
+  const hopAttempt = claimClanBossChest({
+    totalReps: 5000,
+    claimedCycles: 0,
+    claimsToday: 0,
+    claimDay: "2026-12-03",
+    todayKey: "2026-12-03",
+    isMember: true,
+    memberRepsContributed: 15,
+    joinedAtClanReps: 5000,
+  });
+  assert(!hopAttempt.ok && hopAttempt.reason === "nothing_to_claim", "new joiner cannot claim cycles completed before joining");
+
+  const earnedAfterJoin = claimClanBossChest({
+    totalReps: 5500,
+    claimedCycles: 0,
+    claimsToday: 0,
+    claimDay: "2026-12-03",
+    todayKey: "2026-12-03",
+    isMember: true,
+    memberRepsContributed: 15,
+    joinedAtClanReps: 5000,
+  });
+  assert(earnedAfterJoin.ok && earnedAfterJoin.claimedCycles === 11, "member can claim cycle completed after joining");
+}
+
+// P1 UGC: Cyrillic homoglyph lookalikes caught by profanity filter
+assert(findBlockedTerm("рorn") !== null, "Cyrillic р + orn caught");
+assert(findBlockedTerm("fаggоt") !== null, "Cyrillic а/о lookalikes caught");
+assert(findBlockedTerm("сunt") !== null, "Cyrillic с lookalike caught");
+
+// P1 Class Switch: returns active class level for ClanMember sync
+{
+  const sw = buildFitRPGClassSwitchPayload("Mage", {
+    selectedClass: "Swordsman",
+    ownedEquipmentIds: ["w_mage_1", "a_mage_1"],
+    progressions: {
+      Swordsman: { level: 9, xp: 0, totalReps: 0, storyStage: 1 },
+      Mage: { level: 3, xp: 10, totalReps: 5, storyStage: 1 },
+    },
+  });
+  assert(sw.ok && sw.activeClassLevel === 3, "class switch payload includes activeClassLevel");
+}
+
+// P1 Rules Parity: lastPvEResolveAt MUST be protected in firestore.rules
+assert(protectedKeys.includes("lastPvEResolveAt"), "firestore.rules fitrpgProtectedKeys() must include lastPvEResolveAt");
 
 testClanDocIdGuards().then(() => {
   console.log("p0Guards.test.ts: OK");

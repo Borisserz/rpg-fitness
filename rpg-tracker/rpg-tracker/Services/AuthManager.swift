@@ -13,12 +13,14 @@ final class AuthManager: ObservableObject {
     static let shared = AuthManager()
 
     private var authStateHandle: AuthStateDidChangeListenerHandle?
+    /// Lease flag preventing automatic anonymous sign-in from racing interactive Apple/Google sign-in or account switching (FoodTracker pattern).
+    var isInteractiveSignInInFlight: Bool = false
 
     private init() {
         authStateHandle = Auth.auth().addStateDidChangeListener { [weak self] _, user in
             guard let self = self else { return }
             self.applyUserState(user)
-            if user == nil {
+            if user == nil && !self.isInteractiveSignInInFlight {
                 self.signInAnonymously()
             }
         }
@@ -73,8 +75,7 @@ final class AuthManager: ObservableObject {
     }
 
     func signOut() async throws {
-        try Auth.auth().signOut()
+        try await SocialAuthService.shared.signOut()
         self.currentUser = nil
-        // A new anonymous user will be created by the state listener since currentUser is nil
     }
 }

@@ -38,6 +38,7 @@ class CameraTrackingVM: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
     private var lastRepTimestamp: Date? = nil
     private var hasTriggeredCompletion = false
+    nonisolated(unsafe) private var completionTask: Task<Void, Never>?
     
     private var bossName: String?
     private var bossImage: String?
@@ -78,13 +79,15 @@ class CameraTrackingVM: ObservableObject {
             self.targetReps = targetReps
         }
         
-        let duration = BattleEngine.shared.activeBattle?.secondsRemaining ?? 60
+        let duration = BattleEngine.shared.activeBattle?.secondsRemaining
+            ?? MultiplayerService.shared.activeBattle?.secondsRemaining
+            ?? 60
         self.endDate = Date().addingTimeInterval(TimeInterval(duration))
         
         engine.setExercise(selectedClass)
         
         setupBindings()
-        if maxHP > 0 || BattleEngine.shared.activeBattle != nil {
+        if maxHP > 0 || BattleEngine.shared.activeBattle != nil || MultiplayerService.shared.activeBattle != nil {
             startLiveActivity()
         }
     }
@@ -194,10 +197,11 @@ class CameraTrackingVM: ObservableObject {
         
         // Record reps to character profile — skip PvP logic in dungeon mode
         if !isDungeonMode {
-            if BattleEngine.shared.activeBattle != nil || MultiplayerService.shared.activeBattle != nil {
-                let isCritical = activeCombo >= 1.5
-                BattleEngine.shared.registerPlayerRepetition(isCorrectForm: self.isCorrectForm, isCritical: isCritical)
+            let isCritical = activeCombo >= 1.5
+            if MultiplayerService.shared.activeBattle != nil {
                 MultiplayerService.shared.registerRepetition(isCorrectForm: self.isCorrectForm, isCritical: isCritical)
+            } else if BattleEngine.shared.activeBattle != nil {
+                BattleEngine.shared.registerPlayerRepetition(isCorrectForm: self.isCorrectForm, isCritical: isCritical)
             }
             // Free-train: quests + daily cap advanced once on FINISH via awardWorkoutRewards.
         }
@@ -207,21 +211,31 @@ class CameraTrackingVM: ObservableObject {
             if bossMaxHP > 0 {
                 if bossCurrentHP <= 0 {
                     hasTriggeredCompletion = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-                        guard let self = self else { return }
-                        self.onComplete?(self.repCount)
-                    }
+                    scheduleCompletionCallback()
                 }
             } else if let target = targetReps, repCount >= target {
                 hasTriggeredCompletion = true
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-                    guard let self = self else { return }
-                    self.onComplete?(self.repCount)
-                }
+                scheduleCompletionCallback()
             }
         }
         
         updateLiveActivity()
+    }
+
+    func stopCompletion() {
+        completionTask?.cancel()
+        completionTask = nil
+    }
+
+    private func scheduleCompletionCallback() {
+        isRepRegistrationPaused = true
+        completionTask?.cancel()
+        let completedReps = repCount
+        completionTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard let self, !Task.isCancelled else { return }
+            self.onComplete?(completedReps)
+        }
     }
     
     /// Advance daily free-train counter once at FINISH (aligned to UTC day key matching server budget).
@@ -283,6 +297,7 @@ class CameraTrackingVM: ObservableObject {
     }
     
     nonisolated deinit {
+        completionTask?.cancel()
         let activityId = ownedLiveActivityId
         guard activityId != nil else { return }
         Task { @MainActor in

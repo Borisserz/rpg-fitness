@@ -1030,20 +1030,26 @@ struct RPGTacticalCameraSurface: View {
                     Text("Camera Access Required")
                         .font(.system(.headline, design: .rounded).weight(.bold))
                         .foregroundStyle(Theme.textPrimary)
-                    Text("Enable Camera permission in Settings so AI Pose Tracking can count your reps.")
+                    Text(LocalizedStringKey(
+                        cameraManager.authorizationStatus == .restricted
+                            ? "Camera access is restricted on this device (Screen Time or device policy)."
+                            : "Enable Camera permission in Settings so AI Pose Tracking can count your reps."
+                    ))
                         .font(.system(.caption, design: .rounded))
                         .foregroundStyle(Theme.textSecondary)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 28)
 
                     #if canImport(UIKit)
-                    Button("Open Settings") {
-                        if let url = URL(string: UIApplication.openSettingsURLString) {
-                            openURL(url)
+                    if cameraManager.authorizationStatus == .denied {
+                        Button("Open Settings") {
+                            if let url = URL(string: UIApplication.openSettingsURLString) {
+                                openURL(url)
+                            }
                         }
+                        .buttonStyle(KingdomGoldButtonStyle(verticalPadding: 11))
+                        .frame(maxWidth: 210)
                     }
-                    .buttonStyle(KingdomGoldButtonStyle(verticalPadding: 11))
-                    .frame(maxWidth: 210)
                     #endif
                 }
                 .padding(20)
@@ -1128,11 +1134,28 @@ struct RPGTacticalCameraSurface: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
-                if !cameraManager.isSimulator && !isSessionPausedForOverlay {
+                let activeCamera = !cameraManager.isSimulator && !isSessionPausedForOverlay
+                #if canImport(UIKit)
+                UIApplication.shared.isIdleTimerDisabled = !isSessionPausedForOverlay
+                #endif
+                if activeCamera {
                     cameraManager.checkPermission()
                 }
             } else {
+                #if canImport(UIKit)
+                UIApplication.shared.isIdleTimerDisabled = false
+                #endif
                 cameraManager.stopSession()
+            }
+        }
+        .onChange(of: isSessionPausedForOverlay) { _, paused in
+            #if canImport(UIKit)
+            UIApplication.shared.isIdleTimerDisabled = (scenePhase == .active && !paused)
+            #endif
+            if paused {
+                cameraManager.stopSession()
+            } else if scenePhase == .active && !cameraManager.isSimulator {
+                cameraManager.checkPermission()
             }
         }
     }

@@ -46,13 +46,14 @@ class ClassSelectionVM: ObservableObject {
         }
 
         guard let cleanName = UGCText.heroName(username) else {
-            errorMessage = "Use 2–18 letters or numbers. No links or slurs."
+            errorMessage = AppLanguageManager.shared.localized("Use 2–18 letters or numbers. No links or slurs.")
             showError = true
+            completion(false)
             return
         }
 
         guard let uid = Auth.auth().currentUser?.uid else {
-            errorMessage = "Not connected to server. Please check your internet connection."
+            errorMessage = AppLanguageManager.shared.localized("Not connected to server. Please check your internet connection.")
             showError = true
             completion(false)
             return
@@ -91,19 +92,20 @@ class ClassSelectionVM: ObservableObject {
                 }
                 FirebaseService.shared.isLoadingCharacter = false
                 FirebaseService.shared.startListeningToCharacter(uid: uid)
+                TrackingManager.shared.track(.heroCreated(characterClass: self.selectedClass.rawValue))
                 self.isSubmitting = false
                 completion(true)
             } catch let error as NSError {
                 self.isSubmitting = false
                 let code = FunctionsErrorCode(rawValue: error.code)
                 if code == .alreadyExists {
-                    self.errorMessage = "This name is already taken. Please choose another."
+                    self.errorMessage = AppLanguageManager.shared.localized("This name is already taken. Please choose another.")
                 } else if code == .invalidArgument {
-                    self.errorMessage = "Use 2–18 letters or numbers. No links or slurs."
+                    self.errorMessage = AppLanguageManager.shared.localized("Use 2–18 letters or numbers. No links or slurs.")
                 } else {
                     self.errorMessage = FirebaseService.userFacingCallableError(
                         error,
-                        fallback: "Failed to save your character. Please try again."
+                        fallback: AppLanguageManager.shared.localized("Failed to save your character. Please try again.")
                     )
                 }
                 self.showError = true

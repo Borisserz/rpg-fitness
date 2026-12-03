@@ -48,6 +48,46 @@
         { "fieldPath": "targetUid", "order": "ASCENDING" },
         { "fieldPath": "status", "order": "ASCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "users",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "selectedClass", "order": "ASCENDING" },
+        { "fieldPath": "level", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "users",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "selectedClass", "order": "ASCENDING" },
+        { "fieldPath": "stats.totalSquats", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "users",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "selectedClass", "order": "ASCENDING" },
+        { "fieldPath": "stats.totalPushups", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "users",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "selectedClass", "order": "ASCENDING" },
+        { "fieldPath": "stats.totalPullups", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "users",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "selectedClass", "order": "ASCENDING" },
+        { "fieldPath": "stats.totalDips", "order": "DESCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

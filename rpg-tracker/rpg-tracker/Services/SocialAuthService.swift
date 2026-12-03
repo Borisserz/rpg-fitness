@@ -13,6 +13,7 @@ final class SocialAuthService {
 
     private var currentNonce: String?
     private var lastNonceGeneratedAt: Date?
+    private var isAuthorizationInFlight: Bool = false
 
     /// Returns true when the user intentionally dismissed the Apple or Google sign-in sheet.
     /// Approved sibling pattern (FoodTracker / WorkoutTracker): never display raw `error 1001`.
@@ -33,10 +34,19 @@ final class SocialAuthService {
 
     // MARK: - Apple Sign In
     func signInWithApple(forceExistingSignIn: Bool = false) async throws {
+        guard !isAuthorizationInFlight else { return }
+        isAuthorizationInFlight = true
+        AuthManager.shared.isInteractiveSignInInFlight = true
+        defer {
+            isAuthorizationInFlight = false
+            AuthManager.shared.isInteractiveSignInInFlight = false
+            currentNonce = nil
+            lastNonceGeneratedAt = nil
+        }
+
         let nonce = Self.randomNonce()
         currentNonce = nonce
         lastNonceGeneratedAt = Date()
-        defer { currentNonce = nil; lastNonceGeneratedAt = nil }
 
         let credential = try await performAppleAuthorization(nonce: nonce)
         try await finishAppleCredential(credential, nonce: nonce, forceExistingSignIn: forceExistingSignIn)
@@ -94,6 +104,14 @@ final class SocialAuthService {
 
     // MARK: - Google Sign In
     func signInWithGoogle(forceExistingSignIn: Bool = false) async throws {
+        guard !isAuthorizationInFlight else { return }
+        isAuthorizationInFlight = true
+        AuthManager.shared.isInteractiveSignInInFlight = true
+        defer {
+            isAuthorizationInFlight = false
+            AuthManager.shared.isInteractiveSignInInFlight = false
+        }
+
         guard let clientID = FirebaseApp.app()?.options.clientID else {
             throw AuthError.missingGoogleClientID
         }
@@ -121,16 +139,30 @@ final class SocialAuthService {
         providerName: String,
         forceExistingSignIn: Bool
     ) async throws {
+        AuthManager.shared.isInteractiveSignInInFlight = true
+        defer { AuthManager.shared.isInteractiveSignInInFlight = false }
+
         if forceExistingSignIn {
             // Reset current local/listener state BEFORE switching directly from UID_A -> UID_B
             // so guest quests, HealthKit UUIDs, clan state, and listeners never leak across accounts.
             let prevUid = Auth.auth().currentUser?.uid
             FirebaseService.shared.resetSessionForSignOut(preserveLoadingState: true)
             clearLocalProvidersForAccountChange(for: prevUid)
-            let authResult = try await Auth.auth().signIn(with: credential)
-            _ = try? await authResult.user.getIDTokenResult(forcingRefresh: true)
-            AuthManager.shared.refreshCurrentUserState()
-            return
+            do {
+                let authResult = try await Auth.auth().signIn(with: credential)
+                _ = try? await authResult.user.getIDTokenResult(forcingRefresh: true)
+                AuthManager.shared.refreshCurrentUserState()
+                TrackingManager.shared.track(.accountLinked(provider: providerName.lowercased()))
+                return
+            } catch {
+                // Recover previous session so MainHubView never deadlocks on TavernLoadingStateView.
+                if let prevUid, !prevUid.isEmpty {
+                    FirebaseService.shared.startListeningToCharacter(uid: prevUid)
+                } else {
+                    FirebaseService.shared.isLoadingCharacter = false
+                }
+                throw error
+            }
         }
 
         if let user = Auth.auth().currentUser {
@@ -140,6 +172,7 @@ final class SocialAuthService {
                 try? await authResult.user.reload()
                 _ = try? await authResult.user.getIDTokenResult(forcingRefresh: true)
                 AuthManager.shared.refreshCurrentUserState()
+                TrackingManager.shared.track(.accountLinked(provider: providerName.lowercased()))
             } catch let error as NSError {
                 let code = AuthErrorCode(rawValue: error.code)
                 if code == .providerAlreadyLinked {
@@ -156,6 +189,7 @@ final class SocialAuthService {
             let authResult = try await Auth.auth().signIn(with: credential)
             _ = try? await authResult.user.getIDTokenResult(forcingRefresh: true)
             AuthManager.shared.refreshCurrentUserState()
+            TrackingManager.shared.track(.accountLinked(provider: providerName.lowercased()))
         }
     }
 
@@ -305,11 +339,14 @@ final class SocialAuthService {
         BlockedUsersStore.clearLocalCache(for: uid)
     }
 
-    func signOut() async throws {
+    func signOut(clearRemoteFCMToken: Bool = true, clearDeviceCaches: Bool = false) async throws {
         let prevUid = Auth.auth().currentUser?.uid
-        await FirebaseService.shared.clearFCMTokenForSignOut()
+        if clearRemoteFCMToken {
+            await FirebaseService.shared.clearFCMTokenForSignOut()
+        }
         clearLocalProvidersForAccountChange(for: prevUid)
-        FirebaseService.shared.resetSessionForSignOut()
+        FirebaseService.shared.resetSessionForSignOut(clearDeviceCaches: clearDeviceCaches)
+        TrackingManager.shared.track(.accountSignedOut)
         try Auth.auth().signOut()
     }
 }

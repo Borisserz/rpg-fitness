@@ -188,11 +188,6 @@ class ClanVM: ObservableObject {
         }
     }
     
-    func contributeWarScore() {
-        // Server-authoritative score via recordClanWarAttack (+100 on win during active phase)
-        firebaseService.contributeWarScore(points: 5)
-    }
-    
     nonisolated(unsafe) private var clansListener: ListenerRegistration?
     
     func fetchClans(completion: (() -> Void)? = nil) {

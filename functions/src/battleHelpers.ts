@@ -107,13 +107,20 @@ export const PUBLIC_PLAYER_FIELDS = [
   "progressions",
 ] as const;
 
-export function stripUserForPublic(data: Record<string, any> | undefined | null): Record<string, any> {
+export function stripUserForPublic(
+  data: Record<string, any> | undefined | null,
+  canonicalId?: string
+): Record<string, any> {
   if (!data) return {};
   const out: Record<string, any> = {};
   for (const key of PUBLIC_PLAYER_FIELDS) {
     if (key in data) out[key] = data[key];
   }
-  if (data.id) out.id = data.id;
+  if (canonicalId) {
+    out.id = canonicalId;
+  } else if (data.id) {
+    out.id = data.id;
+  }
   const lastActiveMs = typeof data.lastActive?.toMillis === "function"
     ? data.lastActive.toMillis()
     : (typeof data.lastActive === "number" && Number.isFinite(data.lastActive) ? data.lastActive : null);
@@ -208,23 +215,49 @@ export function canSettlePvPBattle(
   return statusDone;
 }
 
+export function normalizePvpBattleType(isTeam3v3: boolean): "3v3 Team Battle" | "1v1 Duel" {
+  return isTeam3v3 ? "3v3 Team Battle" : "1v1 Duel";
+}
+
+/**
+ * Decides whether `triggerOpponentBotFallback` may reuse an existing battle doc referenced by
+ * `ticket.battleId` (e.g. a host's unstamped 3v3 Searching lobby) or MUST allocate a fresh battle ID.
+ * Blocks loss-dodging/re-settlement overwrites of active/finished server-stamped battles and cross-player hijacks.
+ */
+export function resolveBotFallbackBattleTarget(
+  existingBattle: Record<string, any> | undefined | null,
+  uid: string
+): { reuseExisting: boolean } {
+  if (!existingBattle) return { reuseExisting: true };
+  if (existingBattle.createdByServer === true) return { reuseExisting: false };
+  const status = String(existingBattle.status || "");
+  if (status !== "Searching...") return { reuseExisting: false };
+  if (!isBattleParticipant(existingBattle, uid)) return { reuseExisting: false };
+  return { reuseExisting: true };
+}
+
 /**
  * Build a server-authoritative battle participant entry from the user's Firestore doc.
  * Ignores client-supplied HP/maxHealth/reps to block 999999-HP and pre-filled-reps exploits.
+ * Uses active `progressions[selectedClass].level` first so switching to a lower-level alt class
+ * doesn't spawn higher-level HP or bots.
  */
 export function sanitizeBattlePlayerFromUser(
   uid: string,
   userData: Record<string, any> | undefined | null,
   fallback?: Record<string, any> | null
 ): { id: string; name: string; characterClass: string; avatarName: string; health: number; maxHealth: number; reps: number; isBot: boolean; [key: string]: any } {
-  const rawLevel = Number(userData?.currentLevel);
+  const rawClass = String(userData?.selectedClass || fallback?.characterClass || "Swordsman");
+  const validClasses = new Set(["Archer", "Mage", "Swordsman", "Healer"]);
+  const characterClass = validClasses.has(rawClass) ? rawClass : "Swordsman";
+  const progLevel = Number(userData?.progressions?.[characterClass]?.level);
+  const rawLevel = Number.isFinite(progLevel) && progLevel >= 1
+    ? progLevel
+    : Number(userData?.currentLevel);
   const level = Number.isFinite(rawLevel) && rawLevel >= 1 ? Math.min(999, Math.floor(rawLevel)) : 1;
   const maxHealth = 100 + level * 10;
   const rawName = String(userData?.username || fallback?.name || "Hero").trim().slice(0, 32);
   const name = rawName.length > 0 ? rawName : "Hero";
-  const rawClass = String(userData?.selectedClass || fallback?.characterClass || "Swordsman");
-  const validClasses = new Set(["Archer", "Mage", "Swordsman", "Healer"]);
-  const characterClass = validClasses.has(rawClass) ? rawClass : "Swordsman";
   const avatarName = String(userData?.avatarName || fallback?.avatarName || "");
 
   return {

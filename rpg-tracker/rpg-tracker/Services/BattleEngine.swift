@@ -197,6 +197,10 @@ class BattleEngine: ObservableObject {
                     return
                 }
                 self.raidRewardSettlement = .settled(xp: result.xp, gold: result.gold)
+                if result.gold > 0 {
+                    DailyQuestProgressStore.record(.goldEarned, amount: result.gold)
+                }
+                TrackingManager.shared.track(.pveBattleCompleted(mode: "boss_raid", bossId: boss.id, won: true))
                 if let id = result.droppedItemId, let item = EquipmentItem.findItem(by: id) {
                     self.droppedLoot = item
                 }

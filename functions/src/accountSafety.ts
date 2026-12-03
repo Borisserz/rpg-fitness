@@ -58,6 +58,16 @@ export const FITRPG_DOC_KEYS = new Set<string>([
 // FitRPG uses its own isolated `fitrpg_blocked` subcollection + `notifications`.
 const FITRPG_ONLY_SUBS = new Set(["notifications", "fitrpg_blocked"]);
 
+/** Returns true only when `users/{uid}` actually contains a FitRPG hero profile. */
+export function hasFitRPGHeroData(data: Record<string, unknown> | undefined | null): boolean {
+  if (!data) return false;
+  return (
+    isFitRPGClass(data.selectedClass)
+    || Boolean(data.fitrpgHeroInitializedAt)
+    || (Array.isArray(data.ownedEquipmentIds) && data.ownedEquipmentIds.length > 0)
+  );
+}
+
 /**
  * Auth.user.delete() is safe ONLY when:
  * - this uid has a FitRPG hero,
@@ -210,6 +220,7 @@ export type ClassSwitchResult =
     equippedArmorId: string | null;
     progressions: Record<string, any>;
     pvpTrophies: number;
+    activeClassLevel: number;
   }
   | { ok: false; reason: "invalid_class" | "no_hero" };
 
@@ -261,6 +272,7 @@ export function buildFitRPGClassSwitchPayload(
     ? (existing.classTrophies as Record<string, unknown>)
     : {};
   const nextTrophies = Math.max(0, Math.floor(Number(classTrophies[nextClass]) || 0));
+  const activeClassLevel = Math.max(1, Math.floor(Number(progressions[nextClass]?.level) || 1));
 
   return {
     ok: true,
@@ -269,6 +281,7 @@ export function buildFitRPGClassSwitchPayload(
     equippedArmorId: nextArmor,
     progressions,
     pvpTrophies: nextTrophies,
+    activeClassLevel,
   };
 }
 

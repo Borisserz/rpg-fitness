@@ -114,8 +114,15 @@ export function pvpOutcomeForPlayer(
   return "loss";
 }
 
-export function rewardsForPvpOutcome(outcome: PvpOutcome) {
-  return PVP_REWARDS[outcome];
+export function rewardsForPvpOutcome(
+  outcome: PvpOutcome,
+  opts?: { isFriendDuel?: boolean }
+) {
+  const base = PVP_REWARDS[outcome];
+  if (opts?.isFriendDuel) {
+    return { xp: base.xp, gold: base.gold, trophies: 0 };
+  }
+  return base;
 }
 
 export function clampInt(value: unknown, min: number, max: number, fallback = 0): number {

@@ -66,6 +66,8 @@ enum PostureValidationRule: Sendable {
     case pushupHorizontalTorso
     /// Blocks overhead/horizontal air curls when hip is visible: torso must be upright and wrist below shoulder.
     case dipUprightTorso
+    /// Validates anchored bar pull-ups across the rep cycle: shoulders must rise meaningfully while wrists stay stationary on the bar.
+    case pullupAnchoredBar
 }
 
 // MARK: - Side Selector
@@ -216,7 +218,8 @@ enum RPGExerciseRegistry: Sendable {
                 metric: .normalizedProjectionY(.wrist, .shoulder),
                 thresholds: PhaseThresholds(relaxed: 0.85, contracted: 0.25, hysteresis: 0.15),
                 maxOccludedFrames: 8,
-                texts: PhaseTexts(contracting: "Pull up!", contracted: "Chin over bar!", extending: "Lower down slowly", relaxed: "Hang straight"))
+                texts: PhaseTexts(contracting: "Pull up!", contracted: "Chin over bar!", extending: "Lower down slowly", relaxed: "Hang straight"),
+                postureRule: .pullupAnchoredBar)
         case .healer:
             // Dips
             return BiomechanicsProfile(exerciseName: "Dips",
@@ -247,6 +250,11 @@ struct TrackingState: Sendable {
     fileprivate var lastRepTimestamp: TimeInterval? = nil
     fileprivate var usingSecondaryFallback: Bool = false
     fileprivate var secondaryFallbackStreak: Int = 0
+    fileprivate var primaryReturnStreak: Int = 0
+    fileprivate var repStartShoulderY: Double? = nil
+    fileprivate var repStartWristY: Double? = nil
+    fileprivate var maxShoulderRiseRatio: Double = 0.0
+    fileprivate var maxWristShiftRatio: Double = 0.0
 }
 
 // MARK: - RepetitionTracker
@@ -278,29 +286,52 @@ struct RepetitionTracker {
             return handleOcclusion()
         }
 
+        var effectiveMetricValue = rawMetricValue
         if usedFallback != state.usingSecondaryFallback {
             if usedFallback {
                 // Require multiple consecutive primary-missing frames before switching to secondary fallback
-                // so a 1-2 frame ankle drop mid-squat does not wipe an in-progress rep.
+                // so a 1-4 frame ankle drop mid-squat does not wipe an in-progress rep.
                 state.secondaryFallbackStreak += 1
+                state.primaryReturnStreak = 0
                 if state.secondaryFallbackStreak < secondaryFallbackSwitchFrames {
                     return handleOcclusion()
                 }
+                state.secondaryFallbackStreak = 0
+                state.usingSecondaryFallback = true
+                state.smoothedMetricValue = nil
+                state.recentRawMetrics.removeAll()
+                state.phase = .unknown
+                resetPullupAnchorBaseline()
+            } else {
+                // Symmetric hysteresis on secondary -> primary return so a brief 1-4 frame ankle flicker
+                // mid-squat preserves the active secondary hip-fallback cycle instead of wiping `phase`.
+                state.primaryReturnStreak += 1
+                state.secondaryFallbackStreak = 0
+                if state.primaryReturnStreak < secondaryFallbackSwitchFrames {
+                    if let secondaryValue = extractSecondaryMetricValue(profile.metric, from: joints, aspectRatio: aspectRatio) {
+                        effectiveMetricValue = secondaryValue
+                    } else {
+                        return handleOcclusion()
+                    }
+                } else {
+                    state.primaryReturnStreak = 0
+                    state.usingSecondaryFallback = false
+                    state.smoothedMetricValue = nil
+                    state.recentRawMetrics.removeAll()
+                    state.phase = .unknown
+                    resetPullupAnchorBaseline()
+                }
             }
-            state.secondaryFallbackStreak = 0
-            state.usingSecondaryFallback = usedFallback
-            state.smoothedMetricValue = nil
-            state.recentRawMetrics.removeAll()
-            state.phase = .unknown
         } else {
             state.secondaryFallbackStreak = 0
+            state.primaryReturnStreak = 0
         }
 
         state.missingFramesCount = 0
-        state.lastValidMetricValue = rawMetricValue
+        state.lastValidMetricValue = effectiveMetricValue
 
         // 3-frame median pre-filter blocks single-frame Vision spikes before EMA smoothing.
-        state.recentRawMetrics.append(rawMetricValue)
+        state.recentRawMetrics.append(effectiveMetricValue)
         if state.recentRawMetrics.count > 3 {
             state.recentRawMetrics.removeFirst()
         }
@@ -308,7 +339,7 @@ struct RepetitionTracker {
         if state.recentRawMetrics.count == 3 {
             filteredValue = state.recentRawMetrics.sorted()[1]
         } else {
-            filteredValue = rawMetricValue
+            filteredValue = effectiveMetricValue
         }
 
         let smoothed: Double
@@ -326,7 +357,8 @@ struct RepetitionTracker {
             contracted: profile.thresholds.contracted
         )
 
-        updatePhase(with: smoothed, timestamp: timestamp)
+        updatePullupAnchorsBeforePhase(joints: joints, aspectRatio: aspectRatio)
+        updatePhase(with: smoothed, joints: joints, aspectRatio: aspectRatio, timestamp: timestamp)
         return state
     }
 
@@ -367,6 +399,54 @@ struct RepetitionTracker {
             if dy <= 0 || dy / torso < 0.45 { return false }
             if let wrist = joints[.wrist], wrist.y < sh.y - (0.08 * torso) { return false }
             return true
+        case .pullupAnchoredBar:
+            return true
+        }
+    }
+
+    private mutating func resetPullupAnchorBaseline() {
+        state.repStartShoulderY = nil
+        state.repStartWristY = nil
+        state.maxShoulderRiseRatio = 0.0
+        state.maxWristShiftRatio = 0.0
+    }
+
+    private mutating func seedPullupAnchorBaseline(joints: [AgnosticJointName: CGPoint]) {
+        guard profile.postureRule == .pullupAnchoredBar,
+              let sh = joints[.shoulder],
+              let wrist = joints[.wrist] else { return }
+        state.repStartShoulderY = sh.y
+        state.repStartWristY = wrist.y
+        state.maxShoulderRiseRatio = 0.0
+        state.maxWristShiftRatio = 0.0
+    }
+
+    private mutating func updatePullupAnchorsBeforePhase(joints: [AgnosticJointName: CGPoint], aspectRatio: Double) {
+        guard profile.postureRule == .pullupAnchoredBar,
+              let sh = joints[.shoulder],
+              let wrist = joints[.wrist],
+              let torso = BiomechanicsMath.torsoHeight(joints: joints, aspectRatio: aspectRatio),
+              torso > 0 else { return }
+
+        guard let startShY = state.repStartShoulderY,
+              let startWristY = state.repStartWristY else {
+            return
+        }
+
+        // If user relaxes slightly deeper into a dead hang while still relaxed, lower the hang floor baseline.
+        if state.phase == .relaxed && sh.y > startShY {
+            state.repStartShoulderY = sh.y
+            state.repStartWristY = wrist.y
+            return
+        }
+
+        let shoulderRise = (startShY - sh.y) / torso
+        let wristShift = abs(wrist.y - startWristY) / torso
+        if shoulderRise > state.maxShoulderRiseRatio {
+            state.maxShoulderRiseRatio = shoulderRise
+        }
+        if wristShift > state.maxWristShiftRatio {
+            state.maxWristShiftRatio = wristShift
         }
     }
 
@@ -378,11 +458,17 @@ struct RepetitionTracker {
             state.lastValidMetricValue = nil
             state.smoothedMetricValue = nil
             state.recentRawMetrics.removeAll()
+            resetPullupAnchorBaseline()
         }
         return state
     }
 
-    private mutating func updatePhase(with value: Double, timestamp: TimeInterval?) {
+    private mutating func updatePhase(
+        with value: Double,
+        joints: [AgnosticJointName: CGPoint],
+        aspectRatio: Double,
+        timestamp: TimeInterval?
+    ) {
         let t = profile.thresholds
         let isDecreasing = t.contracted < t.relaxed
 
@@ -398,6 +484,7 @@ struct RepetitionTracker {
             // Must observe a true relaxed starting position before tracking a rep
             if reachedRelaxed {
                 state.phase = .relaxed
+                seedPullupAnchorBaseline(joints: joints)
             }
         case .relaxed:
             if !reachedRelaxed {
@@ -408,19 +495,28 @@ struct RepetitionTracker {
                 state.phase = .contracted
             } else if reachedRelaxed {
                 state.phase = .relaxed
+                seedPullupAnchorBaseline(joints: joints)
             }
         case .contracted:
             if !reachedContracted { state.phase = .extending }
         case .extending:
             if reachedRelaxed {
                 state.phase = .relaxed
+                let allowedByPosture: Bool
+                if profile.postureRule == .pullupAnchoredBar {
+                    allowedByPosture = state.maxShoulderRiseRatio >= 0.15 && state.maxWristShiftRatio <= 0.35
+                } else {
+                    allowedByPosture = true
+                }
+                seedPullupAnchorBaseline(joints: joints)
+
                 let allowedByDebounce: Bool
                 if let now = timestamp, let last = state.lastRepTimestamp {
                     allowedByDebounce = (now - last) >= minRepInterval
                 } else {
                     allowedByDebounce = true
                 }
-                if allowedByDebounce {
+                if allowedByPosture && allowedByDebounce {
                     state.repsCount += 1
                     if let now = timestamp {
                         state.lastRepTimestamp = now
@@ -430,6 +526,16 @@ struct RepetitionTracker {
                 state.phase = .contracted
             }
         }
+    }
+
+    private func extractSecondaryMetricValue(
+        _ metric: MovementMetric,
+        from joints: [AgnosticJointName: CGPoint],
+        aspectRatio: Double
+    ) -> Double? {
+        guard case .fallback(_, let secondary) = metric else { return nil }
+        var unused = false
+        return extractMetricValue(secondary, from: joints, aspectRatio: aspectRatio, usedSecondary: &unused)
     }
 
     private func extractMetricValue(

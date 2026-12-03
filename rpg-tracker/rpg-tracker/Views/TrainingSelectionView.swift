@@ -91,13 +91,25 @@ struct TrainingSelectionView: View {
                                         .foregroundStyle(activeHeroClass.themeColor)
                                 }
 
-                                let previewXP = min(FitRPGEconomyCaps.activityXP, 10 + safeGoal * 6)
-                                let previewGold = min(FitRPGEconomyCaps.activityGold, 3 + Int(Double(safeGoal) * 1.5))
-                                Text("+\(previewXP) XP · +\(previewGold) G")
-                                    .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(Theme.kingdomGoldBright)
-                                    .monospacedDigit()
-                                    .contentTransition(.numericText())
+                                let localRemaining = max(0, CameraTrackingVM.freeTrainingDailyCapPublic - CameraTrackingVM.freeTrainingRepsUsedToday())
+                                let serverRemaining = firebaseService.currentCharacter?.remainingFreeTrainingRepsToday()
+                                    ?? CameraTrackingVM.freeTrainingDailyCapPublic
+                                let remainingRewardReps = min(localRemaining, serverRemaining)
+                                let rewardableReps = min(safeGoal, remainingRewardReps)
+                                if rewardableReps > 0 {
+                                    let previewXP = min(FitRPGEconomyCaps.activityXP, 10 + rewardableReps * 6)
+                                    let previewGold = min(FitRPGEconomyCaps.activityGold, 3 + Int(Double(rewardableReps) * 1.5))
+                                    Text("+\(previewXP) XP · +\(previewGold) G")
+                                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                        .foregroundStyle(Theme.kingdomGoldBright)
+                                        .monospacedDigit()
+                                        .contentTransition(.numericText())
+                                } else {
+                                    Text("Daily XP/Gold cap reached (50/50) — Practice Mode")
+                                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                        .foregroundStyle(Theme.warning)
+                                        .lineLimit(2)
+                                }
                             }
 
                             Spacer()

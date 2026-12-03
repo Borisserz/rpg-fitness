@@ -3,6 +3,22 @@ import SwiftUI
 import UIKit
 #endif
 
+private enum HubSheet: Identifiable, Equatable {
+    case classSelection
+    case profile
+    case notifications
+    case friends
+
+    var id: String {
+        switch self {
+        case .classSelection: return "classSelection"
+        case .profile: return "profile"
+        case .notifications: return "notifications"
+        case .friends: return "friends"
+        }
+    }
+}
+
 struct MainHubView: View {
     @ObservedObject var firebaseService = FirebaseService.shared
     @ObservedObject var multiplayerService = MultiplayerService.shared
@@ -10,12 +26,10 @@ struct MainHubView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var currentTab: Int = 0
-    @State private var showClassSelection: Bool = false
-    @State private var showProfile: Bool = false
-    @State private var showFriends: Bool = false
+    @State private var activeSheet: HubSheet? = nil
+    @State private var queuedSheet: HubSheet? = nil
     @State private var toastMessage: String? = nil
     @State private var showDungeonRun: Bool = false
-    @State private var showNotifications: Bool = false
     @State private var levelUpBannerDismissTask: Task<Void, Never>? = nil
 
     private var hideBottomNavBar: Bool {
@@ -29,10 +43,29 @@ struct MainHubView: View {
     private var shouldAnimateBackground: Bool {
         !hideBottomNavBar
             && !showDungeonRun
-            && !showProfile
-            && !showFriends
-            && !showNotifications
-            && !showClassSelection
+            && activeSheet == nil
+    }
+
+    private func sheetBinding(for sheet: HubSheet) -> Binding<Bool> {
+        Binding(
+            get: { activeSheet == sheet },
+            set: { isPresented in
+                if isPresented {
+                    presentSheet(sheet)
+                } else if activeSheet == sheet {
+                    activeSheet = nil
+                }
+            }
+        )
+    }
+
+    private func presentSheet(_ sheet: HubSheet) {
+        if activeSheet == nil {
+            activeSheet = sheet
+        } else if activeSheet != sheet {
+            queuedSheet = sheet
+            activeSheet = nil
+        }
     }
 
     var body: some View {
@@ -58,7 +91,7 @@ struct MainHubView: View {
                         TavernLoadingStateView()
                     } else {
                         ClassSelectionView {
-                            showClassSelection = false
+                            activeSheet = nil
                         }
                     }
                 } else {
@@ -67,11 +100,11 @@ struct MainHubView: View {
                             switch currentTab {
                             case 0:
                                 HomeDashboardView(
-                                    showClassSelection: $showClassSelection,
-                                    showProfile: $showProfile,
-                                    showFriends: $showFriends,
+                                    showClassSelection: sheetBinding(for: .classSelection),
+                                    showProfile: sheetBinding(for: .profile),
+                                    showFriends: sheetBinding(for: .friends),
                                     toastMessage: $toastMessage,
-                                    showNotifications: $showNotifications
+                                    showNotifications: sheetBinding(for: .notifications)
                                 )
                             case 1:
                                 TrainingSelectionView()
@@ -83,11 +116,11 @@ struct MainHubView: View {
                                 WorldBossDashboardView(currentTab: $currentTab)
                             default:
                                 HomeDashboardView(
-                                    showClassSelection: $showClassSelection,
-                                    showProfile: $showProfile,
-                                    showFriends: $showFriends,
+                                    showClassSelection: sheetBinding(for: .classSelection),
+                                    showProfile: sheetBinding(for: .profile),
+                                    showFriends: sheetBinding(for: .friends),
                                     toastMessage: $toastMessage,
-                                    showNotifications: $showNotifications
+                                    showNotifications: sheetBinding(for: .notifications)
                                 )
                             }
                         }
@@ -175,7 +208,7 @@ struct MainHubView: View {
                                 .font(.system(.title3, design: .rounded).weight(.black))
                                 .foregroundStyle(Theme.textPrimary)
                                 .multilineTextAlignment(.center)
-                            Text("\(duelTicket.playerClass.rawValue) · Level \(duelTicket.playerLevel)")
+                            Text("\(AppLanguageManager.shared.localized(duelTicket.playerClass.rawValue)) · Level \(duelTicket.playerLevel)")
                                 .font(.system(.caption, design: .monospaced))
                                 .foregroundStyle(Theme.textSecondary)
                         }
@@ -234,7 +267,7 @@ struct MainHubView: View {
                                 .font(.system(.title3, design: .rounded).weight(.black))
                                 .foregroundStyle(Theme.textPrimary)
                                 .multilineTextAlignment(.center)
-                            Text("\(teamTicket.playerClass.rawValue) · Level \(teamTicket.playerLevel)")
+                            Text("\(AppLanguageManager.shared.localized(teamTicket.playerClass.rawValue)) · Level \(teamTicket.playerLevel)")
                                 .font(.system(.caption, design: .monospaced))
                                 .foregroundStyle(Theme.textSecondary)
                         }
@@ -262,18 +295,33 @@ struct MainHubView: View {
                 }
             }
             .hideNavigationBar()
-            .sheet(isPresented: $showClassSelection) {
-                ClassSelectionView {
-                    showClassSelection = false
+            .sheet(item: $activeSheet, onDismiss: {
+                if let next = queuedSheet {
+                    queuedSheet = nil
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(120))
+                        if activeSheet == nil {
+                            activeSheet = next
+                        }
+                    }
                 }
-            }
-            .sheet(isPresented: $showProfile) {
-                if let char = firebaseService.currentCharacter {
-                    PlayerProfileView(character: char)
+            }) { sheet in
+                switch sheet {
+                case .classSelection:
+                    ClassSelectionView {
+                        activeSheet = nil
+                    }
+                case .profile:
+                    if let char = firebaseService.currentCharacter {
+                        PlayerProfileView(character: char)
+                    }
+                case .notifications:
+                    NotificationCenterView()
+                case .friends:
+                    FriendsView()
+                        .environmentObject(FirebaseService.shared)
+                        .environmentObject(MultiplayerService.shared)
                 }
-            }
-            .sheet(isPresented: $showNotifications) {
-                NotificationCenterView()
             }
             .task {
                 MultiplayerService.shared.listenForIncomingDuels()
@@ -339,12 +387,18 @@ struct MainHubView: View {
                 guard let link else { return }
                 switch link {
                 case "hub":
+                    queuedSheet = nil
+                    activeSheet = nil
                     currentTab = 0
                 case "duel", "arena":
+                    queuedSheet = nil
+                    activeSheet = nil
                     currentTab = 2
                 case "friends":
-                    showFriends = true
+                    presentSheet(.friends)
                 case "clanwar":
+                    queuedSheet = nil
+                    activeSheet = nil
                     currentTab = 3
                 default:
                     break
@@ -370,11 +424,6 @@ struct MainHubView: View {
             }
             .fullScreenCover(isPresented: $showDungeonRun) {
                 DungeonRunView()
-            }
-            .sheet(isPresented: $showFriends) {
-                FriendsView()
-                    .environmentObject(FirebaseService.shared)
-                    .environmentObject(MultiplayerService.shared)
             }
         }
     }
@@ -495,7 +544,7 @@ struct FriendDuelCountdownOverlay: View {
                     .foregroundStyle(Theme.textSecondary)
                     .tracking(4)
 
-                Text(countdown > 0 ? "\(countdown)" : "FIGHT!")
+                (countdown > 0 ? Text("\(countdown)") : Text("FIGHT!"))
                     .font(.system(size: countdown > 0 ? 84 : 50, weight: .black, design: .rounded))
                     .foregroundStyle(
                         LinearGradient(
@@ -726,7 +775,7 @@ struct DashboardNavBar: View {
                     .overlay(Circle().stroke(Theme.kingdomGold.opacity(0.8), lineWidth: 2))
 
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("LV \(char.level) · \(char.selectedClass.rawValue.uppercased())")
+                        Text("LV \(char.level) · \(AppLanguageManager.shared.localized(char.selectedClass.rawValue.uppercased()))")
                             .font(.system(size: 11, weight: .black, design: .monospaced))
                             .foregroundStyle(char.selectedClass.themeColor)
                             .lineLimit(1)
@@ -1138,7 +1187,7 @@ private struct HomeHealthSyncStrip: View {
 
     private var syncStatusText: String {
         guard let date = char.lastHealthSyncDate else {
-            return "Sync steps & calories for XP & Gold"
+            return AppLanguageManager.shared.localized("Sync steps & calories for XP & Gold")
         }
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .short
@@ -1330,11 +1379,13 @@ private struct DailyBonusChestCard: View {
                 Text("ROYAL BOUNTY CHEST")
                     .font(.system(size: 13, weight: .black, design: .rounded))
                     .foregroundStyle(isClaimed ? Theme.success : Theme.kingdomGoldBright)
-                Text(
-                    isClaimed
-                    ? "Bonus Chest claimed today!"
-                    : "Claim all \(totalCount) missions (\(claimedCount)/\(totalCount)) · +250 XP · +100g"
-                )
+                Group {
+                    if isClaimed {
+                        Text("Bonus Chest claimed today!")
+                    } else {
+                        Text("Claim all \(totalCount) missions (\(claimedCount)/\(totalCount)) · +250 XP · +100g")
+                    }
+                }
                 .font(.system(size: 11, design: .rounded))
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(2)

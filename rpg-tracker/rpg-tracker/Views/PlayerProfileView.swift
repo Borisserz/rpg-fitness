@@ -1,6 +1,35 @@
 import SwiftUI
 import AuthenticationServices
 import FirebaseAuth
+import UserNotifications
+#if canImport(UIKit)
+import UIKit
+#endif
+
+private enum ProfileAlert: Identifiable {
+    case signOut
+    case deleteStep1
+    case deleteStep2
+    case switchAccount(provider: String)
+
+    var id: String {
+        switch self {
+        case .signOut: return "signOut"
+        case .deleteStep1: return "deleteStep1"
+        case .deleteStep2: return "deleteStep2"
+        case .switchAccount(let provider): return "switchAccount_\(provider)"
+        }
+    }
+
+    var titleKey: LocalizedStringKey {
+        switch self {
+        case .signOut: return "Sign Out?"
+        case .deleteStep1: return "Delete Account?"
+        case .deleteStep2: return "Confirm Permanent Deletion"
+        case .switchAccount: return "Existing Cloud Account Found"
+        }
+    }
+}
 
 struct PlayerProfileView: View {
     @ObservedObject var firebaseService = FirebaseService.shared
@@ -27,11 +56,7 @@ struct PlayerProfileView: View {
     // Account Linking & Deletion State
     @State private var isAuthBusy = false
     @State private var authErrorMessage: String? = nil
-    @State private var pendingExistingAccountProvider: String? = nil
-    @State private var showSwitchAccountConfirm = false
-    @State private var showSignOutConfirm = false
-    @State private var showDeleteStep1 = false
-    @State private var showDeleteStep2 = false
+    @State private var activeAlert: ProfileAlert? = nil
 
     @AppStorage("rpg_ascii_bg_mode_v4") private var asciiModeRaw: String = ASCIIBackgroundMode.hybrid.rawValue
     @AppStorage("rpg_ascii_bg_look_v4") private var asciiLookRaw: String = ASCIIBackgroundLook.ascii.rawValue
@@ -631,8 +656,8 @@ struct PlayerProfileView: View {
                             performSocialLink { try await SocialAuthService.shared.handleAppleButtonCompletion(result) }
                         },
                         onGoogleSignIn: { performSocialLink { try await SocialAuthService.shared.signInWithGoogle() } },
-                        onSignOut: { showSignOutConfirm = true },
-                        onDeleteAccount: { showDeleteStep1 = true }
+                        onSignOut: { activeAlert = .signOut },
+                        onDeleteAccount: { activeAlert = .deleteStep1 }
                     )
                     .padding(.horizontal)
 
@@ -647,7 +672,18 @@ struct PlayerProfileView: View {
                             if !notificationManager.isAuthorized {
                                 Button {
                                     HapticManager.selection()
-                                    notificationManager.requestAuthorization()
+                                    Task { @MainActor in
+                                        let settings = await UNUserNotificationCenter.current().notificationSettings()
+                                        if settings.authorizationStatus == .denied {
+                                            #if canImport(UIKit)
+                                            if let url = URL(string: UIApplication.openSettingsURLString) {
+                                                openURL(url)
+                                            }
+                                            #endif
+                                        } else {
+                                            notificationManager.requestAuthorization()
+                                        }
+                                    }
                                 } label: {
                                     HStack(spacing: 12) {
                                         Image(systemName: "bell.badge.fill")
@@ -851,54 +887,66 @@ struct PlayerProfileView: View {
                 }
             }
         }
-        .alert("Sign Out?", isPresented: $showSignOutConfirm) {
-            Button("Sign Out", role: .destructive) {
-                Task {
-                    isAuthBusy = true
-                    defer { isAuthBusy = false }
-                    do {
-                        try await SocialAuthService.shared.signOut()
-                        dismiss()
-                    } catch {
-                        authErrorMessage = error.localizedDescription
+        .alert(
+            activeAlert?.titleKey ?? "",
+            isPresented: Binding(
+                get: { activeAlert != nil },
+                set: { if !$0 { activeAlert = nil } }
+            ),
+            presenting: activeAlert
+        ) { alert in
+            switch alert {
+            case .signOut:
+                Button("Sign Out", role: .destructive) {
+                    Task {
+                        isAuthBusy = true
+                        defer { isAuthBusy = false }
+                        do {
+                            try await SocialAuthService.shared.signOut()
+                            dismiss()
+                        } catch {
+                            authErrorMessage = error.localizedDescription
+                        }
                     }
                 }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("You will be signed out of your linked account on this device.")
-        }
-        .alert("Delete Account?", isPresented: $showDeleteStep1) {
-            Button("Continue", role: .destructive) {
-                showDeleteStep2 = true
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("This permanently removes your hero, inventory, quest history, and clan membership.")
-        }
-        .alert("Confirm Permanent Deletion", isPresented: $showDeleteStep2) {
-            Button("Delete Forever", role: .destructive) {
-                performAccountDeletion()
-            }
-            Button("Keep Hero", role: .cancel) {}
-        } message: {
-            Text("You may be asked to re-verify your Apple or Google account before deletion completes.")
-        }
-        .alert("Existing Cloud Account Found", isPresented: $showSwitchAccountConfirm) {
-            Button("Switch Account", role: .destructive) {
-                let provider = pendingExistingAccountProvider
-                pendingExistingAccountProvider = nil
-                if provider == "Apple" {
-                    performSocialLink { try await SocialAuthService.shared.signInWithApple(forceExistingSignIn: true) }
-                } else if provider == "Google" {
-                    performSocialLink { try await SocialAuthService.shared.signInWithGoogle(forceExistingSignIn: true) }
+                Button("Cancel", role: .cancel) {}
+
+            case .deleteStep1:
+                Button("Continue", role: .destructive) {
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(180))
+                        activeAlert = .deleteStep2
+                    }
                 }
+                Button("Cancel", role: .cancel) {}
+
+            case .deleteStep2:
+                Button("Delete Forever", role: .destructive) {
+                    performAccountDeletion()
+                }
+                Button("Keep Hero", role: .cancel) {}
+
+            case .switchAccount(let provider):
+                Button("Switch Account", role: .destructive) {
+                    if provider == "Apple" {
+                        performSocialLink { try await SocialAuthService.shared.signInWithApple(forceExistingSignIn: true) }
+                    } else if provider == "Google" {
+                        performSocialLink { try await SocialAuthService.shared.signInWithGoogle(forceExistingSignIn: true) }
+                    }
+                }
+                Button("Keep Guest Hero", role: .cancel) {}
             }
-            Button("Keep Guest Hero", role: .cancel) {
-                pendingExistingAccountProvider = nil
+        } message: { alert in
+            switch alert {
+            case .signOut:
+                Text("You will be signed out of your linked account on this device.")
+            case .deleteStep1:
+                Text("This permanently removes your hero, inventory, quest history, and clan membership.")
+            case .deleteStep2:
+                Text("You may be asked to re-verify your Apple or Google account before deletion completes.")
+            case .switchAccount:
+                Text("This account already exists in the cloud. Switching will sign you into your existing cloud account and replace the current guest hero on this device.")
             }
-        } message: {
-            Text("This account already exists in the cloud. Switching will sign you into your existing cloud account and replace the current guest hero on this device.")
         }
     }
 
@@ -938,8 +986,7 @@ struct PlayerProfileView: View {
             } catch AuthError.accountAlreadyExists(let provider, let wasAnonymous) {
                 HapticManager.warning()
                 if wasAnonymous {
-                    pendingExistingAccountProvider = provider
-                    showSwitchAccountConfirm = true
+                    activeAlert = .switchAccount(provider: provider)
                 } else {
                     authErrorMessage = AuthError.accountAlreadyExists(provider: provider, wasAnonymous: false).localizedDescription
                 }

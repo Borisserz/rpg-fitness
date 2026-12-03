@@ -168,9 +168,26 @@ struct TeamSlotCard: View {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.title3)
                     .foregroundStyle(Theme.success)
+            } else if let safetyTarget = humanSlotTarget {
+                PlayerSafetyMenu(
+                    targetUid: safetyTarget.uid,
+                    displayName: safetyTarget.name,
+                    contextLabel: "Player"
+                )
             }
         }
         .tavernCard(cornerRadius: 16, padding: 16, accentColor: statusColor, showMoss: false)
+    }
+
+    private var humanSlotTarget: (uid: String, name: String)? {
+        switch slot.state {
+        case .invited(let uid, let name):
+            return (uid, name)
+        case .joined(let uid, let name, _):
+            return (uid, name)
+        case .me, .bot:
+            return nil
+        }
     }
 
     private var statusColor: Color {
@@ -193,10 +210,15 @@ struct TeamSlotCard: View {
 
     private var statusLabel: String {
         switch slot.state {
-        case .me: return "YOU • READY"
-        case .invited(_, let name): return "WAITING FOR \(name.uppercased())…"
-        case .joined(_, _, let cls): return "JOINED • \(cls.rawValue.uppercased())"
-        case .bot: return "BOT ALLY"
+        case .me:
+            return AppLanguageManager.shared.localized("YOU • READY")
+        case .invited(_, let name):
+            return AppLanguageManager.shared.localizedFormat("WAITING FOR %@…", name.uppercased())
+        case .joined(_, _, let cls):
+            let clsLabel = AppLanguageManager.shared.localized(cls.rawValue).uppercased()
+            return AppLanguageManager.shared.localizedFormat("JOINED • %@", clsLabel)
+        case .bot:
+            return AppLanguageManager.shared.localized("BOT ALLY")
         }
     }
 }

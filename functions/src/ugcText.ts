@@ -47,17 +47,33 @@ function normalizeForProfanityCheck(text: string): string {
     "@": "a",
     "$": "s",
   };
+  const cyrillicToLatin: Record<string, string> = {
+    "а": "a",
+    "е": "e",
+    "о": "o",
+    "р": "p",
+    "с": "c",
+    "у": "y",
+    "х": "x",
+    "к": "k",
+    "м": "m",
+    "т": "t",
+    "і": "i",
+    "ѕ": "s",
+  };
   return text
     .toLowerCase()
     .replace(/[013457@$]/g, (ch) => leet[ch] || ch)
+    .replace(/[аеорсухкмтіѕ]/g, (ch) => cyrillicToLatin[ch] || ch)
     .replace(/[\s._-]+/g, "");
 }
 
 export function findBlockedTerm(text: string): string | null {
   const lower = text.toLowerCase();
   const compact = normalizeForProfanityCheck(text);
+  const compactRaw = lower.replace(/[\s._-]+/g, "");
   for (const term of BLOCKED_TERMS) {
-    if (lower.includes(term) || compact.includes(term)) return term;
+    if (lower.includes(term) || compactRaw.includes(term) || compact.includes(term)) return term;
   }
   return null;
 }

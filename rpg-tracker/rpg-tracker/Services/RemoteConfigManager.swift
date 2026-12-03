@@ -21,30 +21,37 @@ final class RemoteConfigManager: ObservableObject {
         static let legacyStoreID = "rpg_ios_app_store_id"
     }
 
-    private let remoteConfig = RemoteConfig.remoteConfig()
+    private var didConfigureRemoteConfig = false
 
-    private init() {
-        let settings = RemoteConfigSettings()
-        #if DEBUG
-        settings.minimumFetchInterval = 0
-        #else
-        settings.minimumFetchInterval = 3600
-        #endif
-        remoteConfig.configSettings = settings
-        remoteConfig.setDefaults([
-            Keys.minVersion: NSString(string: ""),
-            Keys.latestVersion: NSString(string: ""),
-            Keys.updateRequired: NSNumber(value: false),
-            Keys.updateTitle: NSString(string: "Update Available"),
-            Keys.updateMessage: NSString(string: "A new version of FitRPG is available with improvements and fixes."),
-            Keys.updateURL: NSString(string: ""),
-            Keys.appStoreID: NSString(string: AppStoreConfig.bundledAppStoreID ?? ""),
-        ] as [String: NSObject])
+    private init() {}
+
+    private func configuredRemoteConfig() -> RemoteConfig {
+        let rc = RemoteConfig.remoteConfig()
+        if !didConfigureRemoteConfig {
+            didConfigureRemoteConfig = true
+            let settings = RemoteConfigSettings()
+            #if DEBUG
+            settings.minimumFetchInterval = 0
+            #else
+            settings.minimumFetchInterval = 3600
+            #endif
+            rc.configSettings = settings
+            rc.setDefaults([
+                Keys.minVersion: NSString(string: ""),
+                Keys.latestVersion: NSString(string: ""),
+                Keys.updateRequired: NSNumber(value: false),
+                Keys.updateTitle: NSString(string: "Update Available"),
+                Keys.updateMessage: NSString(string: "A new version of FitRPG is available with improvements and fixes."),
+                Keys.updateURL: NSString(string: ""),
+                Keys.appStoreID: NSString(string: AppStoreConfig.bundledAppStoreID ?? ""),
+            ] as [String: NSObject])
+        }
+        return rc
     }
 
     func fetchCloudValues() async {
         do {
-            let status = try await remoteConfig.fetchAndActivate()
+            let status = try await configuredRemoteConfig().fetchAndActivate()
             if status == .successFetchedFromRemote || status == .successUsingPreFetchedData {
                 #if DEBUG
                 print("RemoteConfig successfully fetched and activated.")
@@ -57,12 +64,25 @@ final class RemoteConfigManager: ObservableObject {
         }
     }
 
+    /// Bypasses minimumFetchInterval so users on `UpdateRequiredView` can re-check immediately (FoodTracker pattern).
+    func forceRefresh() async {
+        let rc = configuredRemoteConfig()
+        do {
+            _ = try await rc.fetch(withExpirationDuration: 0)
+            _ = try await rc.activate()
+        } catch {
+            #if DEBUG
+            print("RemoteConfig forceRefresh failed: \(error)")
+            #endif
+        }
+    }
+
     func getString(forKey key: String) -> String {
-        remoteConfig.configValue(forKey: key).stringValue
+        configuredRemoteConfig().configValue(forKey: key).stringValue
     }
 
     func getBool(forKey key: String) -> Bool {
-        remoteConfig.configValue(forKey: key).boolValue
+        configuredRemoteConfig().configValue(forKey: key).boolValue
     }
 
     /// Hard gate version (empty = no hard gate).

@@ -8,13 +8,15 @@ enum AppStoreConfig {
     static let remoteConfigKey = RemoteConfigManager.Keys.appStoreID
     static let legacyRemoteConfigKey = RemoteConfigManager.Keys.legacyStoreID
 
-    static func appStoreURL(remoteConfig: RemoteConfigManager = .shared) -> URL? {
-        let remoteID = remoteConfig.getString(forKey: remoteConfigKey)
+    @MainActor
+    static func appStoreURL(remoteConfig: RemoteConfigManager? = nil) -> URL? {
+        let resolvedConfig = remoteConfig ?? .shared
+        let remoteID = resolvedConfig.getString(forKey: remoteConfigKey)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if !remoteID.isEmpty {
             return URL(string: "https://apps.apple.com/app/id\(remoteID)")
         }
-        let legacyID = remoteConfig.getString(forKey: legacyRemoteConfigKey)
+        let legacyID = resolvedConfig.getString(forKey: legacyRemoteConfigKey)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if !legacyID.isEmpty {
             return URL(string: "https://apps.apple.com/app/id\(legacyID)")

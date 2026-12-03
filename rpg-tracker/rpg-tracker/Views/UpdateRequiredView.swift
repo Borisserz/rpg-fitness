@@ -5,6 +5,7 @@ struct UpdateRequiredView: View {
     @ObservedObject private var remoteConfig = RemoteConfigManager.shared
     @Environment(\.openURL) var openURL
     @State private var urlUnavailableNotice = false
+    @State private var isCheckingAgain = false
 
     private var appStoreURL: URL? {
         let remoteURL = remoteConfig.updateURLString
@@ -98,6 +99,31 @@ struct UpdateRequiredView: View {
                             }
                         }
                         .buttonStyle(KingdomGoldButtonStyle())
+
+                        Button(action: {
+                            guard !isCheckingAgain else { return }
+                            HapticManager.selection()
+                            isCheckingAgain = true
+                            Task { @MainActor in
+                                await RemoteConfigManager.shared.forceRefresh()
+                                await versionManager.checkVersion()
+                                isCheckingAgain = false
+                            }
+                        }) {
+                            HStack(spacing: 8) {
+                                if isCheckingAgain {
+                                    ProgressView()
+                                        .tint(Theme.kingdomGoldBright)
+                                        .scaleEffect(0.85)
+                                    Text("CHECKING...")
+                                } else {
+                                    Image(systemName: "arrow.clockwise")
+                                    Text("Check Again")
+                                }
+                            }
+                        }
+                        .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.kingdomGoldBright, biome: .royalKingdom))
+                        .disabled(isCheckingAgain)
 
                         if !isHardUpdate {
                             Button(action: {

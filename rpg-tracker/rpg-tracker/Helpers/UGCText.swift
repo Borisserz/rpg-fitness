@@ -56,7 +56,11 @@ enum UGCText {
 
     private static func compactProfanityKey(_ value: String) -> String {
         let leetMap: [Swift.Character: Swift.Character] = [
-            "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s"
+            "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s",
+            // Cyrillic homoglyph lookalikes normalized to Latin to match functions/src/ugcText.ts
+            "а": "a", "е": "e", "о": "o", "р": "p", "с": "c",
+            "у": "y", "х": "x", "к": "k", "м": "m", "т": "t",
+            "і": "i", "ѕ": "s"
         ]
         var out = ""
         out.reserveCapacity(value.count)
@@ -69,8 +73,9 @@ enum UGCText {
 
     private static func isBlocked(_ value: String) -> Bool {
         let lower = value.lowercased()
+        let compactRaw = String(lower.filter { !($0.isWhitespace || $0 == "." || $0 == "_" || $0 == "-") })
         let compact = compactProfanityKey(value)
-        return blockedTerms.contains { lower.contains($0) || compact.contains($0) }
+        return blockedTerms.contains { lower.contains($0) || compactRaw.contains($0) || compact.contains($0) }
     }
 }
 
@@ -87,10 +92,11 @@ struct PlayerSafetyMenu: View {
         let isClanReport = targetType == "clan" && (targetClanId?.isEmpty == false)
         if isClanReport || (!targetUid.isEmpty && targetUid != myUid) {
             Menu {
+                let reportTitleKey = contextLabel == "Clan" ? "Report Clan" : "Report Player"
                 Button {
                     submitReport(reason: "Inappropriate \(contextLabel.lowercased()) name or content (\(displayName))")
                 } label: {
-                    Label("Report \(contextLabel)", systemImage: "flag.fill")
+                    Label(LocalizedStringKey(reportTitleKey), systemImage: "flag.fill")
                 }
 
                 Button {

@@ -13,13 +13,34 @@ class NotificationManager: NSObject, ObservableObject, UNUserNotificationCenterD
     @Published var pendingDeepLink: String? = nil
     
     private var listenerRegistration: ListenerRegistration?
-    private let db = Firestore.firestore()
+    private var cancellables = Set<AnyCancellable>()
+    private var db: Firestore { Firestore.firestore() }
     /// Skip local banners for the initial historical snapshot.
     private var notificationsWarm = false
     
     private override init() {
         super.init()
         UNUserNotificationCenter.current().delegate = self
+        FirebaseService.shared.$blockedUsersRevision
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.purgeBlockedNotifications()
+            }
+            .store(in: &cancellables)
+    }
+
+    func purgeBlockedNotifications() {
+        let blocked = BlockedUsersStore.blockedUIDs
+        guard !blocked.isEmpty else { return }
+        let filtered = inAppNotifications.filter { note in
+            guard let senderUid = note.actionData?["senderUid"] else { return true }
+            return !blocked.contains(senderUid)
+        }
+        if filtered.count != inAppNotifications.count {
+            inAppNotifications = filtered
+            syncBadgeCount()
+        }
     }
     
     func refreshAuthorizationAndScheduleIfGranted() {
@@ -301,6 +322,8 @@ class NotificationManager: NSObject, ObservableObject, UNUserNotificationCenterD
                 switch actionType {
                 case "duel", "teamInvite":
                     self.pendingDeepLink = "duel"
+                case "arena":
+                    self.pendingDeepLink = "arena"
                 case "friendRequest":
                     self.pendingDeepLink = "friends"
                 case "clan", "clanWar", "clanwar":

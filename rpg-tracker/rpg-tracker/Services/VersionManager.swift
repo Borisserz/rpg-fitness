@@ -32,7 +32,7 @@ final class VersionManager: ObservableObject {
         // Allow local debugging even if RC force flag is on; still honor version gates when set.
         #endif
 
-        let newRequirement = evaluateRequirement(
+        let newRequirement = Self.evaluateRequirement(
             current: currentVersion,
             minimum: minVersion,
             latest: latestVersion,
@@ -44,16 +44,18 @@ final class VersionManager: ObservableObject {
         }
     }
 
-    private func evaluateRequirement(
+    static func evaluateRequirement(
         current: String,
         minimum: String,
         latest: String,
         forceRequired: Bool
     ) -> UpdateRequirement {
-        if forceRequired {
+        if !minimum.isEmpty && isVersion(current, lessThan: minimum) {
             return .hardUpdate
         }
-        if !minimum.isEmpty && isVersion(current, lessThan: minimum) {
+        // Only escalate forceRequired to a hard gate when a newer version is actually published
+        // so flipping the flag in Remote Config can never lock out the latest release or App Review.
+        if forceRequired && !latest.isEmpty && isVersion(current, lessThan: latest) {
             return .hardUpdate
         }
         if !latest.isEmpty && isVersion(current, lessThan: latest) {
@@ -62,7 +64,7 @@ final class VersionManager: ObservableObject {
         return .noUpdate
     }
 
-    private func isVersion(_ v1: String, lessThan v2: String) -> Bool {
+    static func isVersion(_ v1: String, lessThan v2: String) -> Bool {
         let v1Components = v1.split(separator: ".").compactMap { Int($0) }
         let v2Components = v2.split(separator: ".").compactMap { Int($0) }
         let maxCount = max(v1Components.count, v2Components.count)

@@ -13,6 +13,7 @@ struct FriendsView: View {
     @State private var playerToReport: Character? = nil
     @State private var playerToBlock: Character? = nil
     @State private var ugcToast: String? = nil
+    @State private var ugcToastTask: Task<Void, Never>? = nil
     @FocusState private var searchFocused: Bool
 
     var isEmbedded: Bool = false
@@ -161,7 +162,7 @@ struct FriendsView: View {
                 if let target = playerToBlock {
                     firebaseService.blockUser(uid: target.id)
                     HapticManager.warning()
-                    showUgcToast("Blocked \(target.username)")
+                    showUgcToast(AppLanguageManager.shared.localizedFormat("Blocked %@.", target.username))
                 }
                 playerToBlock = nil
             }
@@ -192,11 +193,13 @@ struct FriendsView: View {
     }
 
     private func showUgcToast(_ message: String) {
+        ugcToastTask?.cancel()
         withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
             ugcToast = message
         }
-        Task { @MainActor in
+        ugcToastTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(2.6))
+            guard !Task.isCancelled else { return }
             if ugcToast == message {
                 withAnimation(reduceMotion ? nil : Theme.Motion.easeOut) {
                     ugcToast = nil

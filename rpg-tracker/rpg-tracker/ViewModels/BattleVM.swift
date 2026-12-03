@@ -3,6 +3,7 @@ import Combine
 
 class BattleVM: ObservableObject {
     @Published var isSearching: Bool = false
+    @Published var isInTeamLobby: Bool = false
     @Published var activeBattle: Battle?
     @Published var duelFinished: Bool = false
     @Published var winnerName: String = ""
@@ -159,6 +160,13 @@ class BattleVM: ObservableObject {
                 // caused the matchmaking queue view to never appear if the type
                 // hadn't been set yet when the update arrived.
                 self?.isSearching = searching
+            }
+            .store(in: &cancellables)
+
+        MultiplayerService.shared.$isInTeamLobby
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] inLobby in
+                self?.isInTeamLobby = inLobby
             }
             .store(in: &cancellables)
     }

@@ -12,17 +12,24 @@ import GoogleSignIn
 import FirebaseMessaging
 #endif
 
-class AppDelegate: NSObject, UIApplicationDelegate {
-    func application(_ application: UIApplication,
-                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey : Any]? = nil) -> Bool {
-        
+@MainActor
+enum FitRPGFirebaseBootstrap {
+    static func configureIfNeeded() {
+        guard FirebaseApp.app() == nil else { return }
         #if DEBUG
         AppCheck.setAppCheckProviderFactory(AppCheckDebugProviderFactory())
         #else
         AppCheck.setAppCheckProviderFactory(FitRPGAppCheckProviderFactory())
         #endif
-        
         FirebaseApp.configure()
+    }
+}
+
+class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey : Any]? = nil) -> Bool {
+
+        FitRPGFirebaseBootstrap.configureIfNeeded()
 
         // Assign notification center delegate before didFinishLaunchingWithOptions returns
         // so cold-launch push notification deep links are never dropped by iOS.
@@ -83,6 +90,10 @@ struct FitRPGApp: App {
     @StateObject private var versionManager = VersionManager.shared
     @StateObject private var networkMonitor = NetworkMonitor.shared
     @StateObject private var languageManager = AppLanguageManager.shared
+
+    init() {
+        FitRPGFirebaseBootstrap.configureIfNeeded()
+    }
     
     @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding: Bool = false
     @Environment(\.scenePhase) private var scenePhase
@@ -118,6 +129,7 @@ struct FitRPGApp: App {
                 #if DEBUG
                 if previewRoute != nil { return }
                 #endif
+                TrackingManager.shared.track(.appOpened(source: "launch"))
                 await RemoteConfigManager.shared.fetchCloudValues()
                 await versionManager.checkVersion()
             }
@@ -161,12 +173,23 @@ struct FitRPGApp: App {
                 #if DEBUG
                 if previewRoute != nil { return }
                 #endif
+                firebaseService.applyEnergyRegenIfNeeded()
                 let now = Date()
                 guard now.timeIntervalSince(lastForegroundConfigCheckAt) >= 15 * 60 else { return }
                 lastForegroundConfigCheckAt = now
                 Task {
                     await RemoteConfigManager.shared.fetchCloudValues()
                     await versionManager.checkVersion()
+                    let healthService = HealthKitService.shared
+                    await healthService.refreshAuthorizationStatus()
+                    if healthService.isAuthorized,
+                       let char = firebaseService.currentCharacter {
+                        let recentlySynced = char.lastHealthSyncDate.map { Date().timeIntervalSince($0) < 900 } ?? false
+                        if !recentlySynced,
+                           let result = try? await healthService.syncHealthData(since: char.lastHealthSyncDate) {
+                            _ = await firebaseService.handleHealthSync(result: result)
+                        }
+                    }
                 }
             }
             .onOpenURL { url in
@@ -200,6 +223,7 @@ struct FitRPGApp: App {
                     .transition(.opacity)
             } else if !hasCompletedOnboarding {
                 RPGOnboardingView {
+                    TrackingManager.shared.track(.onboardingCompleted)
                     withAnimation(Theme.Motion.card) {
                         hasCompletedOnboarding = true
                     }
@@ -213,32 +237,7 @@ struct FitRPGApp: App {
             }
 
             if !networkMonitor.isConnected {
-                if MultiplayerService.shared.activeBattle != nil || BattleEngine.shared.activeBattle != nil {
-                    // Never bury an active camera PvP battle underneath a full-screen offline cover;
-                    // show a non-blocking banner while preserving live combat & retrying settlement on reconnect.
-                    VStack {
-                        HStack(spacing: 8) {
-                            Image(systemName: "wifi.slash")
-                                .font(.caption.bold())
-                            Text("Connection lost — reconnecting...")
-                                .font(.system(.caption, design: .monospaced).weight(.bold))
-                        }
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(Theme.danger.opacity(0.92))
-                        .clipShape(Capsule())
-                        .padding(.top, 52)
-                        Spacer()
-                    }
-                    .allowsHitTesting(false)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                    .zIndex(1000)
-                } else {
-                    NoInternetView()
-                        .transition(.opacity)
-                        .zIndex(1000)
-                }
+                FitRPGOfflineBannerHost()
             }
 
             if versionManager.updateRequirement == .hardUpdate ||
@@ -459,6 +458,40 @@ private struct FitRPGConnectingView: View {
             withAnimation(.linear(duration: 8.0).repeatForever(autoreverses: false)) {
                 ringRotation = 360
             }
+        }
+    }
+}
+
+private struct FitRPGOfflineBannerHost: View {
+    @ObservedObject private var multiplayerService = MultiplayerService.shared
+    @ObservedObject private var battleEngine = BattleEngine.shared
+
+    var body: some View {
+        if multiplayerService.activeBattle != nil || battleEngine.activeBattle != nil {
+            // Never bury an active camera PvP battle underneath a full-screen offline cover;
+            // show a non-blocking banner while preserving live combat & retrying settlement on reconnect.
+            VStack {
+                HStack(spacing: 8) {
+                    Image(systemName: "wifi.slash")
+                        .font(.caption.bold())
+                    Text("Connection lost — reconnecting...")
+                        .font(.system(.caption, design: .monospaced).weight(.bold))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(Theme.danger.opacity(0.92))
+                .clipShape(Capsule())
+                .padding(.top, 52)
+                Spacer()
+            }
+            .allowsHitTesting(false)
+            .transition(.move(edge: .top).combined(with: .opacity))
+            .zIndex(1000)
+        } else {
+            NoInternetView()
+                .transition(.opacity)
+                .zIndex(1000)
         }
     }
 }

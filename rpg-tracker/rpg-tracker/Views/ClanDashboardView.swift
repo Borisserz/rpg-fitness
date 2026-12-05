@@ -378,12 +378,7 @@ struct CreateClanSheetView: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(
-            ZStack {
-                AnimatedBackgroundView(backgroundType: .clanHall, isAnimated: false)
-                Color.black.opacity(0.45).ignoresSafeArea()
-            }
-        )
+        .background(Color.black.opacity(0.24).ignoresSafeArea())
     }
 }
 

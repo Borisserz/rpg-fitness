@@ -821,4 +821,35 @@ final class FitRPGCoreTests: XCTestCase {
         char.worldBossAttackWindowStart = now.addingTimeInterval(-3700)
         XCTAssertEqual(char.worldBossAttacksRemaining(now: now), Character.worldBossAttacksPerHour)
     }
+
+    func testLivingBackgroundAssetRoutingAndBurstBus() {
+        XCTAssertEqual(BackgroundType.mountain.artworkAssetName, "rpg_bg_wilderness")
+        XCTAssertEqual(BackgroundType.castle.artworkAssetName, "bg_clan_hall")
+        XCTAssertEqual(BackgroundType.village.artworkAssetName, "bg_tavern")
+        XCTAssertEqual(BackgroundType.forest.artworkAssetName, "bg_green_forest")
+        XCTAssertEqual(BackgroundType.tavern.artworkAssetName, "bg_tavern")
+
+        let bus = ASCIIBackgroundEventBus.shared
+        bus.triggerBurst(.forgeHammer, intensity: 4.0)
+        XCTAssertEqual(bus.burstKind, .forgeHammer)
+        XCTAssertEqual(bus.burstIntensity, 2.0, accuracy: 0.001)
+
+        bus.triggerBurst(.windGust, intensity: 0.1)
+        XCTAssertEqual(bus.burstKind, .windGust)
+        XCTAssertEqual(bus.burstIntensity, 0.6, accuracy: 0.001)
+    }
+
+    func testTabCompanionProfilesCoverAllFiveTabs() {
+        var seenAssets: Set<String> = []
+        for tab in 0..<5 {
+            let profile = TabCompanionProfile.profile(for: tab)
+            XCTAssertEqual(profile.tabIndex, tab)
+            XCTAssertFalse(profile.assetName.isEmpty)
+            XCTAssertFalse(profile.hintsEN.isEmpty)
+            XCTAssertFalse(profile.hintsRU.isEmpty)
+            XCTAssertEqual(profile.hintsEN.count, profile.hintsRU.count)
+            seenAssets.insert(profile.assetName)
+        }
+        XCTAssertEqual(seenAssets.count, 5)
+    }
 }

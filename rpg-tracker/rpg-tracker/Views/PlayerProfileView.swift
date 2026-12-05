@@ -58,7 +58,7 @@ struct PlayerProfileView: View {
     @State private var authErrorMessage: String? = nil
     @State private var activeAlert: ProfileAlert? = nil
 
-    @AppStorage("rpg_ascii_bg_mode_v4") private var asciiModeRaw: String = ASCIIBackgroundMode.hybrid.rawValue
+    @AppStorage("rpg_ascii_bg_mode_v5") private var asciiModeRaw: String = ASCIIBackgroundMode.classic.rawValue
     @AppStorage("rpg_ascii_bg_look_v4") private var asciiLookRaw: String = ASCIIBackgroundLook.ascii.rawValue
     @AppStorage("orfxAudioEnabled") private var orfxAudioEnabled: Bool = true
 
@@ -115,8 +115,8 @@ struct PlayerProfileView: View {
     private var asciiModeIndexBinding: Binding<Int> {
         Binding(
             get: {
-                let current = ASCIIBackgroundMode(rawValue: asciiModeRaw) ?? .hybrid
-                return ASCIIBackgroundMode.allCases.firstIndex(of: current) ?? 1
+                let current = ASCIIBackgroundMode(rawValue: asciiModeRaw) ?? .classic
+                return ASCIIBackgroundMode.allCases.firstIndex(of: current) ?? 0
             },
             set: { idx in
                 guard ASCIIBackgroundMode.allCases.indices.contains(idx) else { return }
@@ -572,11 +572,11 @@ struct PlayerProfileView: View {
                     .uberEntrance(index: 4)
                     .uberScrollDepth()
 
-                    // ASCII Magic Backdrop Style
+                    // Backdrop Mode Style (Living Painted Artwork by default, optional Hybrid / ASCII)
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(spacing: 6) {
-                            UbernaturalPulseBeacon(color: Theme.cyan, size: 6)
-                            Text("ASCII BACKDROP (ASCII MAGIC)")
+                            UbernaturalPulseBeacon(color: Theme.mossBright, size: 6)
+                            Text("BACKDROP STYLE")
                                 .font(.system(.caption, design: .monospaced).weight(.bold))
                                 .foregroundStyle(Theme.textSecondary)
                                 .tracking(1)

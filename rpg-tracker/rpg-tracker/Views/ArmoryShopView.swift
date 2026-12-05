@@ -23,7 +23,7 @@ struct ArmoryShopView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            AnimatedBackgroundView(backgroundType: .shop, isAnimated: false)
+            AnimatedBackgroundView(backgroundType: .shop)
 
             VStack(spacing: 0) {
                 ArmoryHeaderView(
@@ -109,6 +109,7 @@ struct ArmoryShopView: View {
                         showToast(AppLanguageManager.shared.localized("Already owned"), success: false)
                     } else {
                         HapticManager.success()
+                        ASCIIBackgroundEventBus.shared.triggerBurst(.forgeHammer, intensity: 1.6)
                         showToast(AppLanguageManager.shared.localizedFormat("Purchased %@!", AppLanguageManager.shared.localized(item.name)), success: true)
                         // Server purchaseItem CF already auto-equips empty class-compatible slots.
                         if canAutoEquip && slotIsEmpty {

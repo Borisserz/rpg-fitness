@@ -922,6 +922,7 @@ struct CameraTrackingView: View {
         isSubmittingWorkout = true
         UIApplication.shared.isIdleTimerDisabled = false
         viewModel.cameraManager.stopSession()
+        ASCIIBackgroundEventBus.shared.triggerBurst(.windGust, intensity: 1.5)
         FirebaseService.shared.awardWorkoutRewards(
             reps: viewModel.repCount,
             exerciseClass: viewModel.selectedClass

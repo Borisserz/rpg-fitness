@@ -276,8 +276,10 @@ struct BattleArenaView: View {
                         )
                     } else {
                         ZStack {
-                            AnimatedBackgroundView(backgroundType: .arena, isAnimated: false)
-                            Color.black.opacity(0.32)
+                            if initialPvPType != nil {
+                                AnimatedBackgroundView(backgroundType: .arena)
+                            }
+                            Color.black.opacity(0.18)
                                 .ignoresSafeArea()
                             
                             PvPModeSelectorView(

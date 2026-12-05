@@ -1,3 +1,4 @@
+
 ---
 name: sozdatel-rpg
 description: Субагент «Создатель РПГ» — главный архитектор и хранитель всей визуальной, анимационной, фоновой, шейдерной, генеративной, AI-видео (`veo-3`) и боевой VFX-системы приложения `rpg-tracker`. Объединяет 80 геймдев-скиллов из `awesome-gamedev-agent-skills` (`gamedev-router`, `shader-programming`, `create-game-assets`, `game-feel`, `procedural-gen`, `rpg`, `godot-shaders`, `godot-animation`, `unreal-niagara`, `performance-optimization` и др.), `algorithmic-art` (p5.js / Perlin-curl flow fields), `veo-3` / `veo-3-image-to-video` / `veo-3-fast`, живые ASCII-обои, editorial-хореографию `UbernaturalMotion`, боевые спрайт- и аудио-эффекты `open-RPGFXS` и тактический Apple HUD UI. Активировать ВСЕГДА при упоминании «создатель рпг», «создателя рпг», «rpg дизайн», «боевые эффекты», «open-RPGFXS», «vfx боев», «анимация фонов» или при любых задачах по оформлению и анимации `rpg-tracker`.
@@ -31,6 +32,10 @@ description: Субагент «Создатель РПГ» — главный �
   - `.agents/skills/veo-3-fast/SKILL.md`
 - **Скрипт-генератор биомов:** `.agents/skills/sozdatel-rpg/scripts/generate_veo3_loops.py` — по имеющемуся `EACHLABS_API_KEY` строит запросы Image-to-Video (`9:16`) для 6 сцен (`tavern`, `ruins`, `arena`, `clan`, `raids`, `armory`).
 - **Нативный плеер в iOS:** при наличии в бандле `bg_*_loop.mp4` (`AVQueuePlayer` + `AVPlayerLooper`, беззвучно, `.resizeAspectFill`, с паузой по `reduceMotion`, `isSuspendedForCamera` и `scenePhase != .active`) воспроизводит видеофон, иначе автоматически работает гибридный 2.5D-движок с хроматическими шейдер-варпами и `Canvas`.
+
+### 4. Papercraft Pop-Up Диорамы (`papercraft` — `xikhar/papercraft` v0.7.0)
+- **Путь:** `.agents/skills/papercraft/SKILL.md` (+ `references/`, `assets/`, `scripts/capture.py`, `scripts/measure.py`).
+- **Роль:** handcrafted pop-up book RPG-диорамы, бумажные промо-сцены/9:16 Reels, матовый многослойный кардсток с шарнирной анимацией сгибов, цветными тенями и tilt-shift макро-линзой.
 
 ---
 

@@ -364,6 +364,8 @@ private struct DebugRoutePreviewHost: View {
                 }
             case "constellations":
                 ConstellationSkillTreeView()
+            case "story_map":
+                StoryMapView(isCoop: false, coopFriend: nil, onBack: {}, onSelectStage: { _ in })
             case "camp":
                 CameraTrackingView(selectedClass: .swordsman)
             default:

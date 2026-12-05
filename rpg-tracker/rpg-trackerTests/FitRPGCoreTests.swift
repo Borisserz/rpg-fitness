@@ -864,5 +864,17 @@ final class FitRPGCoreTests: XCTestCase {
         let flameSword = EquipmentItem.findWeapon(by: "wpn_epi_3")
         XCTAssertEqual(flameSword?.getAssetImageName(), "pixel_weapon_flame_sword")
         XCTAssertEqual(flameSword?.isPixelArtIcon, true)
+
+        // Verify 40-stage meadow winding road climbs bottom -> top and all 8 mob species are wired
+        let p1 = MeadowWorldGeometry.stagePoint(for: 1, width: 400)
+        let p40 = MeadowWorldGeometry.stagePoint(for: 40, width: 400)
+        XCTAssertGreaterThan(p1.y, p40.y)
+        XCTAssertEqual(MeadowMobSpecies.allCases.count, 8)
+        for sp in MeadowMobSpecies.allCases {
+            XCTAssertFalse(sp.idleFrames.isEmpty)
+            XCTAssertFalse(sp.phrasesRU.isEmpty)
+            XCTAssertFalse(sp.phrasesEN.isEmpty)
+        }
+        XCTAssertGreaterThanOrEqual(MeadowMobPlacement.allPlacements.count, 20)
     }
 }

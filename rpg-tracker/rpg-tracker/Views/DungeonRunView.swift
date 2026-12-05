@@ -868,6 +868,8 @@ private struct DungeonVictoryView: View {
     @State private var chestOpen: Bool = false
     @State private var showLootCard: Bool = false
     @State private var sharePayload: RPGShareCardPayload? = nil
+    @State private var chestSparkToken: Int = 0
+    @State private var chestSparkTier: ChestSparkTier = .tapCrack
 
     var body: some View {
         ZStack {
@@ -890,12 +892,19 @@ private struct DungeonVictoryView: View {
                     ZStack {
                         RarityPixelChestView(
                             rarity: vm.droppedLoot?.rarity ?? .legendary,
-                            stage: chestOpen ? .open : .closed,
+                            stage: chestOpen ? .open : (chestSparkToken > 0 ? .cracked : .closed),
                             size: 142,
                             shakeAngle: chestRotation
                         )
                         .scaleEffect(chestScale)
                         .offset(y: chestOffset)
+
+                        ChestTapSparkBurstView(
+                            rarity: vm.droppedLoot?.rarity ?? .legendary,
+                            burstToken: chestSparkToken,
+                            burstTier: chestSparkTier
+                        )
+                        .frame(width: 280, height: 280)
 
                         if chestOpen && !reduceMotion {
                             GoldCoinParticleEmitter(count: 14)
@@ -983,11 +992,15 @@ private struct DungeonVictoryView: View {
                 chestOffset = 0
             }
             try? await Task.sleep(for: .milliseconds(350))
+            chestSparkTier = .tapCrack
+            chestSparkToken += 1
             withAnimation(.linear(duration: 0.06).repeatCount(5, autoreverses: true)) {
                 chestRotation = 5.0
             }
             try? await Task.sleep(for: .milliseconds(360))
             chestRotation = 0
+            chestSparkTier = .finalOpen
+            chestSparkToken += 1
             withAnimation(Theme.Motion.celebration) {
                 chestOpen = true
             }

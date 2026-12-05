@@ -373,6 +373,8 @@ private struct DebugRoutePreviewHost: View {
                     goldEarned: 185,
                     droppedItem: EquipmentItem.findWeapon(by: "wpn_epi_3"),
                     initialOpened: false,
+                    forcedBackdropIndex: 4, // bg_loot_05 Arcane Crystal Cavern
+                    previewFrozenSparkProgress: 0.28,
                     onEquip: { _ in },
                     onDismiss: {}
                 )
@@ -383,6 +385,19 @@ private struct DebugRoutePreviewHost: View {
                     goldEarned: 320,
                     droppedItem: EquipmentItem.findWeapon(by: "wpn_leg_3"),
                     initialOpened: true,
+                    forcedBackdropIndex: 0, // bg_loot_01 Torchlit Royal Vault
+                    previewFrozenSparkProgress: 0.32,
+                    onEquip: { _ in },
+                    onDismiss: {}
+                )
+            case "boss_chest_rare":
+                BossLootChestOverlay(
+                    bossName: "Mossbound Warden",
+                    xpEarned: 290,
+                    goldEarned: 120,
+                    droppedItem: EquipmentItem.findWeapon(by: "wpn_rar_5"),
+                    initialOpened: true,
+                    forcedBackdropIndex: 1, // bg_loot_02 Emerald Deepwoods
                     onEquip: { _ in },
                     onDismiss: {}
                 )

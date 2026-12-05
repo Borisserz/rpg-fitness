@@ -877,7 +877,8 @@ final class FitRPGCoreTests: XCTestCase {
         }
         XCTAssertGreaterThanOrEqual(MeadowMobPlacement.allPlacements.count, 20)
 
-        // Verify all 5 rarity pixel chests (closed/cracked/open) and 4 Awakened Cat presenter poses
+        // Verify all 5 rarity pixel chests (closed/cracked/open), spark palettes, 20 RPG backdrops, and 4 Awakened Cat poses
+        var distinctSparkHexes: Set<String> = []
         for rarity in ItemRarity.allCases {
             for stage in [BossChestStage.closed, .cracked, .open] {
                 let name = BossLootChestSpec.chestAssetName(rarity: rarity, stage: stage)
@@ -885,6 +886,20 @@ final class FitRPGCoreTests: XCTestCase {
             }
             let catPose = BossLootChestSpec.catPresenterAsset(rarity: rarity)
             XCTAssertTrue(catPose.hasPrefix("cat_loot_presenter_"))
+
+            let sparkPalette = ChestTapSparkPalette.palette(for: rarity)
+            XCTAssertFalse(sparkPalette.primaryHex.isEmpty)
+            distinctSparkHexes.insert(sparkPalette.primaryHex)
+
+            let bgIdx = BossLootBackdropCatalog.backdropIndex(for: "Infernal Titan", rarity: rarity, seedOffset: 2)
+            XCTAssertTrue(BossLootBackdropCatalog.all.indices.contains(bgIdx))
         }
+        XCTAssertEqual(distinctSparkHexes.count, ItemRarity.allCases.count)
+        XCTAssertEqual(BossLootBackdropCatalog.all.count, 20)
+        XCTAssertEqual(Set(BossLootBackdropCatalog.all.map(\.assetName)).count, 20)
+        XCTAssertGreaterThan(ChestSparkTier.finalOpen.particleCount, ChestSparkTier.tapCrack.particleCount)
+        XCTAssertEqual(BossLootChestSpec.cardBiome(for: .common), .tavernMoss)
+        XCTAssertEqual(BossLootChestSpec.cardBiome(for: .rare), .tavernMoss)
+        XCTAssertEqual(BossLootChestSpec.cardBiome(for: .legendary), .royalKingdom)
     }
 }

@@ -876,5 +876,15 @@ final class FitRPGCoreTests: XCTestCase {
             XCTAssertFalse(sp.phrasesEN.isEmpty)
         }
         XCTAssertGreaterThanOrEqual(MeadowMobPlacement.allPlacements.count, 20)
+
+        // Verify all 5 rarity pixel chests (closed/cracked/open) and 4 Awakened Cat presenter poses
+        for rarity in ItemRarity.allCases {
+            for stage in [BossChestStage.closed, .cracked, .open] {
+                let name = BossLootChestSpec.chestAssetName(rarity: rarity, stage: stage)
+                XCTAssertTrue(name.hasPrefix("chest_pixel_"))
+            }
+            let catPose = BossLootChestSpec.catPresenterAsset(rarity: rarity)
+            XCTAssertTrue(catPose.hasPrefix("cat_loot_presenter_"))
+        }
     }
 }

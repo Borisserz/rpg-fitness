@@ -366,6 +366,26 @@ private struct DebugRoutePreviewHost: View {
                 ConstellationSkillTreeView()
             case "story_map":
                 StoryMapView(isCoop: false, coopFriend: nil, onBack: {}, onSelectStage: { _ in })
+            case "boss_chest":
+                BossLootChestOverlay(
+                    bossName: "Obsidian Golem",
+                    xpEarned: 420,
+                    goldEarned: 185,
+                    droppedItem: EquipmentItem.findWeapon(by: "wpn_epi_3"),
+                    initialOpened: false,
+                    onEquip: { _ in },
+                    onDismiss: {}
+                )
+            case "boss_chest_open":
+                BossLootChestOverlay(
+                    bossName: "Infernal Titan",
+                    xpEarned: 680,
+                    goldEarned: 320,
+                    droppedItem: EquipmentItem.findWeapon(by: "wpn_leg_3"),
+                    initialOpened: true,
+                    onEquip: { _ in },
+                    onDismiss: {}
+                )
             case "camp":
                 CameraTrackingView(selectedClass: .swordsman)
             default:

@@ -888,20 +888,30 @@ private struct DungeonVictoryView: View {
                     .opacity(showLootCard ? 1 : 0)
 
                     ZStack {
-                        if !chestOpen {
-                            MagicRuneCircle()
-                        }
-
-                        InteractiveTreasureChest(isOpen: chestOpen, rotation: chestRotation)
-                            .scaleEffect(chestScale)
-                            .offset(y: chestOffset)
+                        RarityPixelChestView(
+                            rarity: vm.droppedLoot?.rarity ?? .legendary,
+                            stage: chestOpen ? .open : .closed,
+                            size: 142,
+                            shakeAngle: chestRotation
+                        )
+                        .scaleEffect(chestScale)
+                        .offset(y: chestOffset)
 
                         if chestOpen && !reduceMotion {
-                            GoldCoinParticleEmitter(count: 18)
+                            GoldCoinParticleEmitter(count: 14)
                                 .frame(width: 140, height: 140)
                         }
                     }
-                    .frame(height: 190)
+                    .frame(height: 196)
+
+                    if showLootCard {
+                        Image(BossLootChestSpec.catPresenterAsset(rarity: vm.droppedLoot?.rarity ?? .legendary))
+                            .resizable()
+                            .scaledToFit()
+                            .frame(height: 132)
+                            .shadow(color: Color.black.opacity(0.55), radius: 8, y: 5)
+                            .transition(.scale(scale: 0.9).combined(with: .opacity))
+                    }
 
                     HStack(spacing: 14) {
                         rewardCard(value: "+\(vm.xpEarned)", label: "XP", icon: "star.fill", color: Theme.success)
@@ -1064,24 +1074,15 @@ private struct DungeonDefeatView: View {
 struct InteractiveTreasureChest: View {
     let isOpen: Bool
     let rotation: Double
+    var rarity: ItemRarity = .legendary
 
     var body: some View {
-        ZStack {
-            if isOpen {
-                Image("chest_open")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 140, height: 140)
-                    .transition(.opacity)
-            } else {
-                Image("chest_closed")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 140, height: 140)
-                    .transition(.opacity)
-            }
-        }
-        .rotationEffect(.degrees(rotation))
+        RarityPixelChestView(
+            rarity: rarity,
+            stage: isOpen ? .open : .closed,
+            size: 140,
+            shakeAngle: rotation
+        )
     }
 }
 

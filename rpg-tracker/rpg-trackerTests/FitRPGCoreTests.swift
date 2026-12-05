@@ -901,5 +901,18 @@ final class FitRPGCoreTests: XCTestCase {
         XCTAssertEqual(BossLootChestSpec.cardBiome(for: .common), .tavernMoss)
         XCTAssertEqual(BossLootChestSpec.cardBiome(for: .rare), .tavernMoss)
         XCTAssertEqual(BossLootChestSpec.cardBiome(for: .legendary), .royalKingdom)
+
+        // Verify Clash-style chest physics curves settle strictly to rest with zero scale/offset drift
+        let dropStart = ClashChestMotionCurve.dropTransform(progress: 0.0)
+        XCTAssertLessThan(dropStart.scaleX, 0.5)
+        XCTAssertEqual(ClashChestMotionCurve.dropTransform(progress: 1.0), .rest)
+        XCTAssertEqual(ClashChestMotionCurve.crackBounceTransform(progress: 1.0), .rest)
+        XCTAssertEqual(ClashChestMotionCurve.openPopTransform(progress: 1.0), .rest)
+
+        let rumble = ClashChestMotionCurve.chargeRumbleTransform(progress: 0.85)
+        XCTAssertGreaterThan(rumble.scaleX, 1.15)
+        XCTAssertLessThan(rumble.scaleY, 0.85)
+        XCTAssertEqual(ClashChestMotionCurve.cardSpinAngle(progress: 0.0), 0.0, accuracy: 0.001)
+        XCTAssertEqual(ClashChestMotionCurve.cardSpinAngle(progress: 1.0), 1080.0, accuracy: 0.001)
     }
 }

@@ -378,6 +378,19 @@ private struct DebugRoutePreviewHost: View {
                     onEquip: { _ in },
                     onDismiss: {}
                 )
+            case "boss_chest_spin":
+                BossLootChestOverlay(
+                    bossName: "Infernal Titan",
+                    xpEarned: 680,
+                    goldEarned: 320,
+                    droppedItem: EquipmentItem.findWeapon(by: "wpn_leg_3"),
+                    initialOpened: false,
+                    forcedBackdropIndex: 0, // bg_loot_01 Torchlit Royal Vault
+                    previewFrozenSparkProgress: 0.28,
+                    previewFrozenSpinProgress: 0.42,
+                    onEquip: { _ in },
+                    onDismiss: {}
+                )
             case "boss_chest_open":
                 BossLootChestOverlay(
                     bossName: "Infernal Titan",

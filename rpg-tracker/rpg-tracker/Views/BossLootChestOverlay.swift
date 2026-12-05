@@ -8,6 +8,204 @@ enum BossChestStage: String, Sendable {
     case open
 }
 
+/// Lifecycle of the Clash-style chest opening choreography.
+enum BossChestPhase: Equatable, Sendable {
+    case dropping       // Parabolic fly-in arc -> heavy landing slam -> elastic settle
+    case readyClosed    // Idle anticipation breathing waiting for Tap 1
+    case readyCracked   // Cracked lid leaking rarity glow + tight pressure tremor waiting for Tap 2
+    case chargingOpen   // High-frequency escalating squash & rumble right before lid snaps open
+    case revealingCard  // Lid burst open + glowing chest mouth + 3D spinning Mystery (?) Relic Card + speed-lines
+    case revealed       // Final reveal: Awakened Cat + unveiled pixel item + Unified RPG Trophy Plaque
+}
+
+/// Pure deterministic animation curves modeled on Clash Royale's Legendary Chest choreography.
+/// All curves strictly guarantee exact rest values at completion (zero scale/offset drift).
+struct ClashChestPose: Equatable, Sendable {
+    let scaleX: CGFloat
+    let scaleY: CGFloat
+    let offsetX: CGFloat
+    let offsetY: CGFloat
+    let angleDegrees: Double
+
+    static let rest = ClashChestPose(scaleX: 1.0, scaleY: 1.0, offsetX: 0, offsetY: 0, angleDegrees: 0)
+}
+
+enum ClashChestMotionCurve {
+    /// Parabolic fly-in arc (`0.00..0.52`), heavy landing slam (`0.52..0.68`), elastic rebound (`0.68..1.00`).
+    static func dropTransform(progress rawT: Double) -> ClashChestPose {
+        let t = max(0.0, min(1.0, rawT))
+        if t >= 1.0 { return .rest }
+
+        if t < 0.52 {
+            // Arc up and forward from small into center
+            let p = t / 0.52
+            let scale = 0.24 + 0.84 * sin(p * .pi * 0.5)
+            let arcY = -108.0 * sin(p * .pi) + 26.0 * (1.0 - p)
+            let tilt = -8.0 * sin(p * .pi)
+            return ClashChestPose(
+                scaleX: CGFloat(scale * (1.0 - 0.06 * sin(p * .pi))),
+                scaleY: CGFloat(scale * (1.0 + 0.08 * sin(p * .pi))),
+                offsetX: 0,
+                offsetY: CGFloat(arcY),
+                angleDegrees: tilt
+            )
+        } else if t < 0.68 {
+            // Heavy ground impact squash
+            let p = (t - 0.52) / 0.16
+            let squash = sin(p * .pi)
+            return ClashChestPose(
+                scaleX: CGFloat(1.0 + 0.24 * squash),
+                scaleY: CGFloat(1.0 - 0.24 * squash),
+                offsetX: 0,
+                offsetY: CGFloat(8.0 * squash),
+                angleDegrees: 0
+            )
+        } else {
+            // Elastic recoil hop -> damped settle to exact rest
+            let p = (t - 0.68) / 0.32
+            let decay = pow(1.0 - p, 1.7)
+            let bounce = sin(p * .pi * 1.5) * decay
+            return ClashChestPose(
+                scaleX: CGFloat(1.0 - 0.09 * bounce),
+                scaleY: CGFloat(1.0 + 0.11 * bounce),
+                offsetX: 0,
+                offsetY: CGFloat(-16.0 * max(0.0, sin(p * .pi)) * decay),
+                angleDegrees: 2.5 * sin(p * .pi * 2.0) * decay
+            )
+        }
+    }
+
+    /// Tap 1 crack recoil: deep coiled squash (`0..0.18`), vertical pop + rapid side-to-side rattle (`0.18..1.0`).
+    static func crackBounceTransform(progress rawT: Double) -> ClashChestPose {
+        let t = max(0.0, min(1.0, rawT))
+        if t >= 1.0 { return .rest }
+
+        if t < 0.18 {
+            let p = t / 0.18
+            let s = sin(p * .pi * 0.5)
+            return ClashChestPose(
+                scaleX: CGFloat(1.0 + 0.22 * s),
+                scaleY: CGFloat(1.0 - 0.22 * s),
+                offsetX: 0,
+                offsetY: CGFloat(7.0 * s),
+                angleDegrees: -3.5 * s
+            )
+        } else {
+            let p = (t - 0.18) / 0.82
+            let decay = pow(1.0 - p, 1.35)
+            let hop = sin(min(1.0, p * 1.6) * .pi) * (p < 0.625 ? 1.0 : 0.0)
+            let rattle = sin(p * .pi * 7.0) * decay
+            let sx = 1.0 - 0.13 * hop + 0.07 * sin(p * .pi * 3.0) * decay
+            let sy = 1.0 + 0.16 * hop - 0.07 * sin(p * .pi * 3.0) * decay
+            return ClashChestPose(
+                scaleX: CGFloat(sx),
+                scaleY: CGFloat(sy),
+                offsetX: CGFloat(rattle * 6.5),
+                offsetY: CGFloat(-24.0 * hop),
+                angleDegrees: rattle * 11.5
+            )
+        }
+    }
+
+    /// Tap 2 escalating charge-up rumble right before lid snaps open (`0..1`): deepens squash & raises vibration frequency.
+    static func chargeRumbleTransform(progress rawT: Double) -> ClashChestPose {
+        let t = max(0.0, min(1.0, rawT))
+        let build = pow(t, 0.85)
+        // Frequency accelerates from ~14 Hz to ~28 Hz for unmistakable pre-burst tension
+        let phase = t * 24.0 + t * t * 18.0
+        let vib = sin(phase)
+        let sx = 1.0 + 0.25 * build + 0.03 * vib * build
+        let sy = 1.0 - 0.24 * build - 0.03 * vib * build
+        return ClashChestPose(
+            scaleX: CGFloat(sx),
+            scaleY: CGFloat(sy),
+            offsetX: CGFloat(vib * (2.5 + 5.5 * build)),
+            offsetY: CGFloat(9.5 * build),
+            angleDegrees: vib * (4.0 + 8.5 * build)
+        )
+    }
+
+    /// Explosive lid-open pop (`0..1`): vertical burst stretch -> landing squash -> exact rest.
+    static func openPopTransform(progress rawT: Double) -> ClashChestPose {
+        let t = max(0.0, min(1.0, rawT))
+        if t >= 1.0 { return .rest }
+
+        if t < 0.36 {
+            let p = t / 0.36
+            let up = sin(p * .pi)
+            return ClashChestPose(
+                scaleX: CGFloat(1.0 - 0.16 * up),
+                scaleY: CGFloat(1.0 + 0.22 * up),
+                offsetX: 0,
+                offsetY: CGFloat(-28.0 * up),
+                angleDegrees: 0
+            )
+        } else {
+            let p = (t - 0.36) / 0.64
+            let decay = pow(1.0 - p, 1.8)
+            let bounce = sin(p * .pi * 2.0) * decay
+            return ClashChestPose(
+                scaleX: CGFloat(1.0 + 0.14 * bounce),
+                scaleY: CGFloat(1.0 - 0.13 * bounce),
+                offsetX: 0,
+                offsetY: CGFloat(5.0 * max(0.0, bounce)),
+                angleDegrees: 0
+            )
+        }
+    }
+
+    /// Subtle idle anticipation heartbeat & tremor while waiting for player tap.
+    static func idleAnticipationTransform(time t: Double, cracked: Bool) -> ClashChestPose {
+        if cracked {
+            // Tight, impatient pressurized rattle pulses every ~0.85s
+            let cycle = t.truncatingRemainder(dividingBy: 0.85) / 0.85
+            let burst = cycle < 0.38 ? sin((cycle / 0.38) * .pi) : 0.0
+            let shake = sin(t * 44.0) * burst
+            let breath = sin(t * 5.2) * 0.035
+            return ClashChestPose(
+                scaleX: CGFloat(1.0 + breath + 0.04 * burst),
+                scaleY: CGFloat(1.0 - breath - 0.03 * burst),
+                offsetX: CGFloat(shake * 3.0),
+                offsetY: CGFloat(-2.5 * burst),
+                angleDegrees: shake * 5.5
+            )
+        } else {
+            // Periodic playful "hop-wiggle" every ~1.8s like Clash Royale chest waiting for tap
+            let cycle = t.truncatingRemainder(dividingBy: 1.85) / 1.85
+            if cycle < 0.28 {
+                let p = cycle / 0.28
+                let env = sin(p * .pi)
+                let wiggle = sin(p * .pi * 3.0) * env
+                return ClashChestPose(
+                    scaleX: CGFloat(1.0 - 0.05 * env),
+                    scaleY: CGFloat(1.0 + 0.06 * env),
+                    offsetX: 0,
+                    offsetY: CGFloat(-7.0 * env),
+                    angleDegrees: wiggle * 5.0
+                )
+            }
+            let breathe = sin(t * 2.6) * 0.02
+            return ClashChestPose(
+                scaleX: CGFloat(1.0 + breathe),
+                scaleY: CGFloat(1.0 - breathe),
+                offsetX: 0,
+                offsetY: 0,
+                angleDegrees: 0
+            )
+        }
+    }
+
+    /// 3D Mystery Relic Card Y-axis spin angle (`0° -> 1080°`, 3 full dramatic spins ending strictly face-on at 0° mod 360°).
+    static func cardSpinAngle(progress rawT: Double) -> Double {
+        let t = max(0.0, min(1.0, rawT))
+        // Slow launch -> fast dizzying spin -> crisp deceleration into face-on reveal
+        let eased = t < 0.5
+            ? 2.0 * t * t
+            : 1.0 - pow(-2.0 * t + 2.0, 2.2) / 2.0
+        return eased * 1080.0
+    }
+}
+
 enum ChestSparkTier: Int, Sendable {
     case tapCrack = 1
     case finalOpen = 2
@@ -248,7 +446,7 @@ struct ChestTapSparkBurstView: View {
             let rect = CGRect(x: cx - flareW * 0.5, y: cy - flareH * 0.5 - 4, width: flareW, height: flareH)
             ctx.fill(
                 Path(ellipseIn: rect),
-                with: .color(palette.core.opacity(ft * (tier == .finalOpen ? 0.58 : 0.40)))
+                with: .color(palette.core.opacity(ft * (tier == .finalOpen ? 0.62 : 0.42)))
             )
         }
 
@@ -259,7 +457,6 @@ struct ChestTapSparkBurstView: View {
             let h2 = abs((waveId &* 53) &+ (i &* 193) &+ 41)
             let baseAngle = (Double(i) / Double(max(1, fastCount))) * (.pi * 2.0)
             let jitter = (Double(h1 % 100) / 100.0 - 0.5) * 0.36
-            // Bias slightly upward so sparks fan dramatically outward & past the chest edges
             let angle = baseAngle + jitter - 0.25
             let startRadius = 22.0 + Double(h1 % 22)
             let speed = (185.0 + Double(h2 % 145)) * speedBoost
@@ -292,15 +489,13 @@ struct ChestTapSparkBurstView: View {
             sub.rotate(by: .radians(velAngle))
 
             let sparkColor = (i % 3 == 0) ? palette.core : (i % 3 == 1 ? palette.primary : palette.ember)
-            // Soft outer halo in chest rarity color
             var halo = sub
             halo.scaleBy(x: 1.5, y: 1.9)
             halo.fill(sparkPath, with: .color(palette.primary.opacity(lifeFade * 0.34)))
-            // Crisp hot spark body
             sub.fill(sparkPath, with: .color(sparkColor.opacity(lifeFade * 0.96)))
         }
 
-        // 3. Secondary floating ember petals / foil sparks on final chest open
+        // 3. Secondary floating ember petals / twinkling star-sparks on final chest open
         if tier == .finalOpen {
             let emberCount = count - fastCount
             for j in 0..<emberCount {
@@ -310,7 +505,7 @@ struct ChestTapSparkBurstView: View {
                 let rise = (74.0 + Double((h / 7) % 86)) * pow(t, 0.72)
                 let px = cx + CGFloat(spreadX * (0.35 + 0.65 * t) + sway)
                 let py = cy + 6 - CGFloat(rise)
-                let alpha = sin(min(1.0, t) * .pi) * 0.92
+                let alpha = sin(min(1.0, t) * .pi) * 0.94
                 let sz = CGFloat(3.4 + Double(j % 3) * 1.4) * CGFloat(max(0.4, 1.0 - t * 0.45))
 
                 var sub = ctx
@@ -324,11 +519,142 @@ struct ChestTapSparkBurstView: View {
     }
 }
 
+// MARK: - Clash-Style Spinning Mystery Relic Card & Radial Speed-Lines
+
+/// Radiant speed-lines streaking outward behind the 3D spinning Mystery (?) Relic Card (inspired by Clash Royale Legendary reveal).
+private struct MysteryCardSpeedLinesView: View {
+    let rarity: ItemRarity
+    let progress: Double
+
+    private var palette: ChestTapSparkPalette {
+        ChestTapSparkPalette.palette(for: rarity)
+    }
+
+    var body: some View {
+        Canvas { ctx, size in
+            let cx = size.width * 0.5
+            let cy = size.height * 0.5
+            let intensity = sin(min(1.0, max(0.0, progress)) * .pi)
+            guard intensity > 0.02 else { return }
+
+            let rayCount = 16
+            for i in 0..<rayCount {
+                let seed = Double(i * 47 + 19)
+                let angle = (Double(i) / Double(rayCount)) * (.pi * 2.0) + sin(seed) * 0.14
+                let cycle = (progress * 2.6 + Double(i) * 0.17).truncatingRemainder(dividingBy: 1.0)
+                let innerR = 36.0 + cycle * 42.0
+                let len = 26.0 + (1.0 - cycle) * 48.0
+                let alpha = sin(cycle * .pi) * intensity * 0.85
+
+                let x0 = cx + CGFloat(cos(angle) * innerR)
+                let y0 = cy + CGFloat(sin(angle) * innerR)
+                let x1 = cx + CGFloat(cos(angle) * (innerR + len))
+                let y1 = cy + CGFloat(sin(angle) * (innerR + len))
+
+                var p = Path()
+                p.move(to: CGPoint(x: x0, y: y0))
+                p.addLine(to: CGPoint(x: x1, y: y1))
+                let col = (i % 3 == 0) ? palette.core : palette.primary
+                ctx.stroke(p, with: .color(col.opacity(alpha)), style: StrokeStyle(lineWidth: i.isMultiple(of: 2) ? 2.4 : 1.4, lineCap: .round))
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Faceted RPG Mystery Relic Card (`?`) that shoots out of the opened chest mouth and spins in 3D before flashing into the dropped item.
+private struct ClashSpinningMysteryCardView: View {
+    let rarity: ItemRarity
+    let spinProgress: Double
+    let flashOpacity: Double
+
+    private var accent: Color {
+        BossLootChestSpec.accentColor(for: rarity)
+    }
+
+    private var palette: ChestTapSparkPalette {
+        ChestTapSparkPalette.palette(for: rarity)
+    }
+
+    var body: some View {
+        let angle = ClashChestMotionCurve.cardSpinAngle(progress: spinProgress)
+        let launchT = min(1.0, spinProgress / 0.28)
+        let easeOut = 1.0 - pow(1.0 - launchT, 3.0)
+        let cardScale = 0.28 + 0.78 * easeOut + 0.06 * sin(spinProgress * .pi)
+
+        ZStack {
+            MysteryCardSpeedLinesView(rarity: rarity, progress: spinProgress)
+                .frame(width: 300, height: 260)
+
+            // Soft rarity halo behind the spinning card
+            Circle()
+                .fill(
+                    RadialGradient(
+                        colors: [palette.core.opacity(0.45), accent.opacity(0.28), Color.clear],
+                        center: .center,
+                        startRadius: 8,
+                        endRadius: 86
+                    )
+                )
+                .frame(width: 176, height: 176)
+
+            // 3D Faceted Mystery Card (`?`)
+            ZStack {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [Theme.royalPlum, Theme.royalObsidian, accent.opacity(0.32)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .frame(width: 98, height: 122)
+                    .overlay(
+                        RoyalFiligreeOverlay(cornerRadius: 20, goldColor: Theme.kingdomGoldBright)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .stroke(
+                                LinearGradient(
+                                    colors: [palette.core, accent, Theme.kingdomGold],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                ),
+                                lineWidth: 2.6
+                            )
+                    )
+                    .shadow(color: accent.opacity(0.55), radius: 16, y: 6)
+
+                Text("?")
+                    .font(.system(size: 52, weight: .black, design: .rounded))
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [palette.core, Theme.kingdomGoldBright, accent],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .shadow(color: Color.black.opacity(0.7), radius: 4, y: 2)
+
+                // White-gold climax flash right before item swap
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(palette.core)
+                    .frame(width: 98, height: 122)
+                    .opacity(flashOpacity)
+            }
+            .rotation3DEffect(.degrees(angle), axis: (x: 0, y: 1, z: 0), perspective: 0.45)
+            .scaleEffect(cardScale)
+        }
+    }
+}
+
 // MARK: - 20 RPG Atmospheric Backdrop Layer
 
 struct BossLootAtmosphereBackdropView: View {
     let backdrop: BossLootBackdrop
     let rarity: ItemRarity
+    var edgePulseOpacity: Double = 0.0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -387,6 +713,13 @@ struct BossLootAtmosphereBackdropView: View {
                     startRadius: 12,
                     endRadius: geo.size.height * 0.45
                 )
+
+                // Restrained Clash-style rarity rim pulse during card spin climax
+                if edgePulseOpacity > 0.01 {
+                    RoundedRectangle(cornerRadius: 0)
+                        .strokeBorder(accent.opacity(edgePulseOpacity * 0.55), lineWidth: 16)
+                        .blur(radius: 18)
+                }
             }
         }
         .ignoresSafeArea()
@@ -399,6 +732,7 @@ struct BossLootAtmosphereBackdropView: View {
 struct RestrainedChestAuraView: View {
     let rarity: ItemRarity
     let stage: BossChestStage
+    var chargeBoost: Double = 0.0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -410,13 +744,14 @@ struct RestrainedChestAuraView: View {
         TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: reduceMotion)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
             let breath = reduceMotion ? 0.5 : (0.5 + 0.5 * sin(t * 2.1))
-            let intensity: Double = {
+            let baseIntensity: Double = {
                 switch stage {
                 case .closed:  return 0.18 + breath * 0.06
-                case .cracked: return 0.30 + breath * 0.08
-                case .open:    return 0.44 + breath * 0.08
+                case .cracked: return 0.34 + breath * 0.10
+                case .open:    return 0.46 + breath * 0.08
                 }
             }()
+            let intensity = min(0.85, baseIntensity + chargeBoost * 0.35)
 
             ZStack {
                 // Warm grounded floor light pool underneath the chest
@@ -425,7 +760,7 @@ struct RestrainedChestAuraView: View {
                         RadialGradient(
                             colors: [
                                 tint.opacity(intensity * 0.95),
-                                Color(hex: "EFE3D3").opacity(intensity * 0.32),
+                                Color(hex: "EFE3D3").opacity(intensity * 0.34),
                                 Color.clear
                             ],
                             center: .center,
@@ -442,8 +777,8 @@ struct RestrainedChestAuraView: View {
                     .fill(
                         RadialGradient(
                             colors: [
-                                Color(hex: "EFE3D3").opacity(intensity * 0.55),
-                                tint.opacity(intensity * 0.48),
+                                Color(hex: "EFE3D3").opacity(intensity * 0.58),
+                                tint.opacity(intensity * 0.50),
                                 Color.clear
                             ],
                             center: .center,
@@ -455,17 +790,17 @@ struct RestrainedChestAuraView: View {
                     .blur(radius: 16)
 
                 // Soft vertical treasure beam rising out of the cracked/opened lid
-                if stage != .closed {
+                if stage != .closed || chargeBoost > 0.05 {
                     LinearGradient(
                         colors: [
-                            Color(hex: "FEF3C7").opacity(stage == .open ? 0.36 : 0.20),
-                            tint.opacity(stage == .open ? 0.24 : 0.10),
+                            Color(hex: "FEF3C7").opacity((stage == .open ? 0.42 : 0.24) + chargeBoost * 0.28),
+                            tint.opacity((stage == .open ? 0.26 : 0.12) + chargeBoost * 0.20),
                             Color.clear
                         ],
                         startPoint: .bottom,
                         endPoint: .top
                     )
-                    .frame(width: stage == .open ? 104 : 68, height: stage == .open ? 156 : 78)
+                    .frame(width: stage == .open ? 108 : 74, height: stage == .open ? 164 : 92)
                     .mask(
                         LinearGradient(
                             colors: [.clear, .white, .white, .clear],
@@ -473,7 +808,7 @@ struct RestrainedChestAuraView: View {
                             endPoint: .trailing
                         )
                     )
-                    .offset(y: stage == .open ? -58 : -26)
+                    .offset(y: stage == .open ? -60 : -28)
                     .blur(radius: 10)
                     .transition(.opacity)
                 }
@@ -506,7 +841,7 @@ struct RestrainedChestAuraView: View {
     }
 }
 
-// MARK: - Crisp RPG Pixel Chest Sprite View
+// MARK: - Crisp RPG Pixel Chest Sprite View (with Clash-Style Ground Shadow & Seam Light Leak)
 
 struct RarityPixelChestView: View {
     let rarity: ItemRarity
@@ -515,22 +850,72 @@ struct RarityPixelChestView: View {
     var shakeAngle: Double = 0
     var scaleX: CGFloat = 1.0
     var scaleY: CGFloat = 1.0
+    var offsetX: CGFloat = 0
+    var offsetY: CGFloat = 0
+    var seamGlowIntensity: Double = 0.0
+
+    private var palette: ChestTapSparkPalette {
+        ChestTapSparkPalette.palette(for: rarity)
+    }
 
     var body: some View {
         let auraScale = max(0.55, min(1.15, size / 144.0))
+        // Ground contact shadow shrinks and softens as the chest hops into the air
+        let airFactor = max(0.0, min(1.0, Double(-offsetY) / 95.0))
 
-        Image(BossLootChestSpec.chestAssetName(rarity: rarity, stage: stage))
-            .interpolation(.none)
-            .resizable()
-            .scaledToFit()
-            .frame(width: size, height: size)
+        ZStack {
+            // Grounded oval contact shadow (stays anchored on the floor while chest hops above it)
+            Ellipse()
+                .fill(Color.black.opacity(0.62 * (1.0 - airFactor * 0.45)))
+                .frame(width: size * CGFloat(0.76 - airFactor * 0.24), height: size * CGFloat(0.18 - airFactor * 0.04))
+                .offset(y: size * 0.44)
+                .blur(radius: CGFloat(4.0 + airFactor * 5.0))
+
+            // Pixel chest sprite with full Clash-style squash/stretch, tilt & hop transform
+            ZStack {
+                Image(BossLootChestSpec.chestAssetName(rarity: rarity, stage: stage))
+                    .interpolation(.none)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: size, height: size)
+
+                // Glowing rarity light pouring directly out of the cracked / wide-open chest mouth
+                if seamGlowIntensity > 0.02 {
+                    Ellipse()
+                        .fill(
+                            RadialGradient(
+                                colors: [
+                                    palette.core.opacity(min(1.0, seamGlowIntensity * 0.95)),
+                                    palette.primary.opacity(min(0.85, seamGlowIntensity * 0.72)),
+                                    Color.clear
+                                ],
+                                center: .center,
+                                startRadius: 4,
+                                endRadius: size * (stage == .open ? 0.56 : 0.42)
+                            )
+                        )
+                        .frame(
+                            width: size * (stage == .open ? 1.10 : 0.92),
+                            height: size * (stage == .open ? 0.62 : 0.28)
+                        )
+                        .offset(y: stage == .open ? -size * 0.06 : -size * 0.02)
+                        .blur(radius: stage == .open ? 7 : 5)
+                        .allowsHitTesting(false)
+                }
+            }
             .scaleEffect(x: scaleX, y: scaleY, anchor: .bottom)
             .rotationEffect(.degrees(shakeAngle))
+            .offset(x: offsetX, y: offsetY)
             .shadow(color: Color.black.opacity(0.68), radius: 10, x: 0, y: 8)
             .background(
-                RestrainedChestAuraView(rarity: rarity, stage: stage)
-                    .scaleEffect(auraScale)
+                RestrainedChestAuraView(
+                    rarity: rarity,
+                    stage: stage,
+                    chargeBoost: seamGlowIntensity
+                )
+                .scaleEffect(auraScale)
             )
+        }
     }
 }
 
@@ -547,7 +932,7 @@ private struct CatSpeechPointerTriangle: Shape {
     }
 }
 
-// MARK: - Full Boss Victory Chest, Rarity Sparks, 20 RPG Backdrops & Unified RPG Trophy Plaque
+// MARK: - Full Boss Victory Chest (Clash Royale Physics + Rarity Sparks + 20 RPG Backdrops + Unified RPG Trophy Plaque)
 
 struct BossLootChestOverlay: View {
     let bossName: String
@@ -558,25 +943,31 @@ struct BossLootChestOverlay: View {
     var forcedPoseSeed: Int = 0
     var forcedBackdropIndex: Int? = nil
     var previewFrozenSparkProgress: Double? = nil
+    /// Optional preview override (`0...1`) to freeze the Clash-style spinning Mystery (?) Relic Card mid-burst for Simulator QA.
+    var previewFrozenSpinProgress: Double? = nil
     let onEquip: ((EquipmentItem) -> Void)?
     let onDismiss: () -> Void
 
     @ObservedObject private var languageManager = AppLanguageManager.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @State private var phase: BossChestPhase = .dropping
     @State private var tapsCount: Int = 0
     @State private var stage: BossChestStage = .closed
-    @State private var shakeAngle: Double = 0
-    @State private var chestScaleX: CGFloat = 1.0
-    @State private var chestScaleY: CGFloat = 1.0
-    @State private var dropInOffset: CGFloat = -70
-    @State private var dropInOpacity: Double = 0
+
+    // Driven smoothly by 60fps TimelineView based on active choreography phase start time
+    @State private var phaseStartTime: TimeInterval = 0
+    @State private var crackAnimStartTime: TimeInterval? = nil
+    @State private var openPopStartTime: TimeInterval? = nil
+    @State private var animationTask: Task<Void, Never>? = nil
+
     @State private var itemPopped: Bool = false
     @State private var catVisible: Bool = false
     @State private var didEquip: Bool = false
     @State private var sparkBurstToken: Int = 0
     @State private var sparkBurstTier: ChestSparkTier = .tapCrack
     @State private var backdropIndex: Int = 0
+    @State private var revealFlashOpacity: Double = 0.0
 
     private var chestRarity: ItemRarity {
         droppedItem?.rarity ?? .legendary
@@ -642,46 +1033,118 @@ struct BossLootChestOverlay: View {
 
     var body: some View {
         ZStack {
-            // 20 Curated Dark-Fantasy RPG Backdrops
-            BossLootAtmosphereBackdropView(backdrop: currentBackdrop, rarity: chestRarity)
+            // 20 Curated Dark-Fantasy RPG Backdrops (+ subtle rarity rim pulse during spinning card reveal)
+            BossLootAtmosphereBackdropView(
+                backdrop: currentBackdrop,
+                rarity: chestRarity,
+                edgePulseOpacity: phase == .revealingCard ? 0.72 : 0.0
+            )
 
             VStack(spacing: 12) {
-                // Top Heraldic Banner + Compact 1-Tap Backdrop Switcher (cycles all 20 RPG backgrounds)
                 heraldicTopBar
                     .padding(.top, 8)
                     .padding(.horizontal, 16)
 
-                if stage != .open {
-                    // PHASE 1 & 2: Interactive Pixel Chest Drop + Rarity Color Sparks on Tap
-                    Spacer(minLength: 10)
+                if phase != .revealed {
+                    // CLASH-STYLE INTERACTIVE CHEST ARENA (Drop -> Idle Anticipation -> Crack Shake -> Charge Rumble -> Lid Burst + 3D Spinning Mystery Card)
+                    clashChestInteractiveStage
+                } else {
+                    // FINAL REVEAL: Awakened Cat + Unveiled Pixel Relic + Opened Chest + Unified RPG Trophy Plaque
+                    Spacer(minLength: 4)
 
-                    ZStack {
-                        Button(action: handleChestTap) {
-                            RarityPixelChestView(
-                                rarity: chestRarity,
-                                stage: stage,
-                                size: 158,
-                                shakeAngle: shakeAngle,
-                                scaleX: chestScaleX,
-                                scaleY: chestScaleY
-                            )
-                            .offset(y: dropInOffset)
-                            .opacity(dropInOpacity)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(isRussian ? "Открыть сундук босса" : "Open boss chest")
+                    openedShowcaseHeader
 
-                        ChestTapSparkBurstView(
+                    unifiedRPGTrophyPlaque
+                        .padding(.horizontal, 16)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+
+                    Spacer(minLength: 8)
+                }
+            }
+            .readableContainer()
+
+            // Brief crisp white-gold flash right on the instant the 3D card unveils the dropped item
+            if revealFlashOpacity > 0.01 && !reduceMotion {
+                ChestTapSparkPalette.palette(for: chestRarity).core
+                    .opacity(revealFlashOpacity * 0.28)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+            }
+        }
+        .onAppear(perform: configureInitialState)
+        .onDisappear {
+            animationTask?.cancel()
+            animationTask = nil
+        }
+    }
+
+    // MARK: - Clash-Style Interactive Chest Stage (60fps Procedural Physics)
+
+    private var clashChestInteractiveStage: some View {
+        let shouldTick = !reduceMotion && previewFrozenSpinProgress == nil && previewFrozenSparkProgress == nil
+
+        return TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !shouldTick)) { timeline in
+            let now = timeline.date.timeIntervalSinceReferenceDate
+            let pose = evaluateChestPose(at: now)
+            let seamGlow = evaluateSeamGlow(at: now)
+            let spinProgress = evaluateSpinProgress(at: now)
+
+            VStack(spacing: 10) {
+                Spacer(minLength: 8)
+
+                ZStack {
+                    // Spinning Mystery Relic Card (?) bursting straight UP out of the opened chest mouth
+                    if phase == .revealingCard {
+                        let riseEase = 1.0 - pow(1.0 - min(1.0, spinProgress / 0.30), 3.0)
+                        let cardY = 20.0 - 148.0 * riseEase
+                        let cardFlash = spinProgress > 0.86 ? ((spinProgress - 0.86) / 0.14) : 0.0
+
+                        ClashSpinningMysteryCardView(
                             rarity: chestRarity,
-                            burstToken: sparkBurstToken,
-                            burstTier: sparkBurstTier,
-                            previewFrozenProgress: previewFrozenSparkProgress
+                            spinProgress: spinProgress,
+                            flashOpacity: cardFlash
                         )
-                        .frame(width: 320, height: 320)
+                        .offset(y: CGFloat(cardY))
+                        .zIndex(5)
                     }
-                    .frame(height: 250)
 
-                    // Forged Lock Seals + Tap Instruction Plaque
+                    // Interactive Pixel Chest with full Clash Royale squash/stretch, hop & shake
+                    Button(action: handleInteractiveStageTap) {
+                        RarityPixelChestView(
+                            rarity: chestRarity,
+                            stage: stage,
+                            size: 162,
+                            shakeAngle: pose.angleDegrees,
+                            scaleX: pose.scaleX,
+                            scaleY: pose.scaleY,
+                            offsetX: pose.offsetX,
+                            offsetY: pose.offsetY + (phase == .revealingCard ? 54 : 0),
+                            seamGlowIntensity: seamGlow
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(isRussian ? "Открыть сундук босса" : "Open boss chest")
+                    .zIndex(3)
+
+                    // 60fps Rarity Color Sparks radiating from chest lock & mouth
+                    ChestTapSparkBurstView(
+                        rarity: chestRarity,
+                        burstToken: sparkBurstToken,
+                        burstTier: sparkBurstTier,
+                        previewFrozenProgress: previewFrozenSparkProgress
+                    )
+                    .frame(width: 340, height: 340)
+                    .offset(y: phase == .revealingCard ? 54 : 0)
+                    .zIndex(4)
+                }
+                .frame(height: 310)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    handleInteractiveStageTap()
+                }
+
+                // Bottom Forged Lock Seals & Tap Prompt (hides cleanly during final card spin burst)
+                if phase == .readyClosed || phase == .readyCracked || phase == .dropping {
                     VStack(spacing: 9) {
                         let remaining = max(1, 2 - tapsCount)
                         Text(isRussian
@@ -708,60 +1171,285 @@ struct BossLootChestOverlay: View {
                                     .stroke(Theme.kingdomGold.opacity(0.32), lineWidth: 1)
                             )
                     )
-
-                    Spacer(minLength: 24)
-                } else {
-                    // PHASE 3: Awakened Cat (left) + Relic Pedestal rising out of Opened Chest (right) + Unified RPG Trophy Plaque
-                    Spacer(minLength: 4)
-
-                    openedShowcaseHeader
-
-                    unifiedRPGTrophyPlaque
-                        .padding(.horizontal, 16)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-
-                    Spacer(minLength: 8)
+                    .transition(.opacity)
+                } else if phase == .revealingCard {
+                    Text(isRussian ? "НАЖМИ, ЧТОБЫ ОТКРЫТЬ СРАЗУ" : "TAP TO REVEAL")
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .foregroundStyle(Theme.kingdomGoldBright.opacity(0.65))
+                        .tracking(1.3)
+                        .padding(.top, 12)
                 }
+
+                Spacer(minLength: 20)
             }
-            .readableContainer()
         }
-        .onAppear {
-            if let forced = forcedBackdropIndex {
-                backdropIndex = forced
-            } else {
-                let randomSalt = Int.random(in: 0..<BossLootBackdropCatalog.all.count)
-                backdropIndex = BossLootBackdropCatalog.backdropIndex(
-                    for: bossName,
-                    rarity: chestRarity,
-                    seedOffset: randomSalt
-                )
-            }
+    }
 
-            if initialOpened {
-                tapsCount = 2
-                stage = .open
-                dropInOffset = 0
-                dropInOpacity = 1
+    private func evaluateChestPose(at now: TimeInterval) -> ClashChestPose {
+        guard !reduceMotion else { return .rest }
+
+        if previewFrozenSpinProgress != nil {
+            return ClashChestMotionCurve.openPopTransform(progress: 0.28)
+        }
+        if previewFrozenSparkProgress != nil && phase == .readyCracked {
+            return ClashChestMotionCurve.crackBounceTransform(progress: 0.34)
+        }
+
+        switch phase {
+        case .dropping:
+            let p = (now - phaseStartTime) / 0.72
+            return ClashChestMotionCurve.dropTransform(progress: p)
+
+        case .readyClosed:
+            return ClashChestMotionCurve.idleAnticipationTransform(time: now - phaseStartTime, cracked: false)
+
+        case .readyCracked:
+            if let crackStart = crackAnimStartTime {
+                let p = (now - crackStart) / 0.46
+                if p < 1.0 {
+                    return ClashChestMotionCurve.crackBounceTransform(progress: p)
+                }
+            }
+            return ClashChestMotionCurve.idleAnticipationTransform(time: now - phaseStartTime, cracked: true)
+
+        case .chargingOpen:
+            let p = (now - phaseStartTime) / 0.36
+            return ClashChestMotionCurve.chargeRumbleTransform(progress: p)
+
+        case .revealingCard:
+            if let popStart = openPopStartTime {
+                let p = (now - popStart) / 0.48
+                if p < 1.0 {
+                    return ClashChestMotionCurve.openPopTransform(progress: p)
+                }
+            }
+            return .rest
+
+        case .revealed:
+            return .rest
+        }
+    }
+
+    private func evaluateSeamGlow(at now: TimeInterval) -> Double {
+        if let frozenSpin = previewFrozenSpinProgress {
+            return max(0.35, 1.0 - frozenSpin * 0.45)
+        }
+        if previewFrozenSparkProgress != nil && phase == .readyCracked {
+            return 0.72
+        }
+
+        switch phase {
+        case .dropping, .readyClosed:
+            return 0.0
+        case .readyCracked:
+            let pulse = reduceMotion ? 0.5 : (0.5 + 0.5 * sin((now - phaseStartTime) * 6.0))
+            return 0.45 + 0.25 * pulse
+        case .chargingOpen:
+            let p = max(0.0, min(1.0, (now - phaseStartTime) / 0.36))
+            return 0.65 + 0.35 * p
+        case .revealingCard:
+            let p = max(0.0, min(1.0, (now - phaseStartTime) / 1.15))
+            return max(0.30, 1.05 - p * 0.70)
+        case .revealed:
+            return 0.28
+        }
+    }
+
+    private func evaluateSpinProgress(at now: TimeInterval) -> Double {
+        if let frozen = previewFrozenSpinProgress {
+            return max(0.0, min(1.0, frozen))
+        }
+        guard phase == .revealingCard else { return 0.0 }
+        return max(0.0, min(1.0, (now - phaseStartTime) / 1.15))
+    }
+
+    // MARK: - Choreography State Machine
+
+    private func configureInitialState() {
+        if let forced = forcedBackdropIndex {
+            backdropIndex = forced
+        } else {
+            let randomSalt = Int.random(in: 0..<BossLootBackdropCatalog.all.count)
+            backdropIndex = BossLootBackdropCatalog.backdropIndex(
+                for: bossName,
+                rarity: chestRarity,
+                seedOffset: randomSalt
+            )
+        }
+
+        let now = Date().timeIntervalSinceReferenceDate
+
+        if let frozenSpin = previewFrozenSpinProgress {
+            tapsCount = 2
+            stage = .open
+            phase = .revealingCard
+            phaseStartTime = now - frozenSpin * 1.15
+            openPopStartTime = now - 0.14
+            sparkBurstToken = 2
+            sparkBurstTier = .finalOpen
+            return
+        }
+
+        if initialOpened {
+            tapsCount = 2
+            stage = .open
+            phase = .revealed
+            itemPopped = true
+            catVisible = true
+            if previewFrozenSparkProgress != nil {
+                sparkBurstToken = 2
+                sparkBurstTier = .finalOpen
+            }
+            return
+        }
+
+        if previewFrozenSparkProgress != nil {
+            tapsCount = 1
+            stage = .cracked
+            phase = .readyCracked
+            phaseStartTime = now
+            crackAnimStartTime = now - 0.16
+            sparkBurstToken = 1
+            sparkBurstTier = .tapCrack
+            return
+        }
+
+        if reduceMotion {
+            phase = .readyClosed
+            phaseStartTime = now
+            return
+        }
+
+        // Launch Clash Royale parabolic fly-in arc & heavy landing slam!
+        phase = .dropping
+        phaseStartTime = now
+        animationTask?.cancel()
+        animationTask = Task { @MainActor in
+            // Heavy landing slam haptic right at t = 0.56 * 0.72s (~400ms)
+            try? await Task.sleep(for: .milliseconds(390))
+            guard !Task.isCancelled else { return }
+            HapticManager.heavy()
+            try? await Task.sleep(for: .milliseconds(330))
+            guard !Task.isCancelled else { return }
+            if phase == .dropping {
+                phase = .readyClosed
+                phaseStartTime = Date().timeIntervalSinceReferenceDate
+            }
+        }
+    }
+
+    private func handleInteractiveStageTap() {
+        switch phase {
+        case .dropping:
+            // Allow impatient tap during drop-in to immediately fire Tap 1 crack!
+            animationTask?.cancel()
+            triggerTapOneCrack()
+
+        case .readyClosed:
+            triggerTapOneCrack()
+
+        case .readyCracked:
+            triggerTapTwoChargeAndOpen()
+
+        case .chargingOpen:
+            // Already bursting open in <0.35s — let the climax hit
+            break
+
+        case .revealingCard:
+            // Instant skip to final unveiled item & Trophy Plaque (never block impatient input)
+            animationTask?.cancel()
+            transitionToFinalReveal()
+
+        case .revealed:
+            break
+        }
+    }
+
+    private func triggerTapOneCrack() {
+        let now = Date().timeIntervalSinceReferenceDate
+        tapsCount = 1
+        stage = .cracked
+        phase = .readyCracked
+        phaseStartTime = now
+        crackAnimStartTime = now
+        sparkBurstTier = .tapCrack
+        sparkBurstToken += 1
+        HapticManager.medium()
+    }
+
+    private func triggerTapTwoChargeAndOpen() {
+        tapsCount = 2
+        animationTask?.cancel()
+
+        if reduceMotion {
+            stage = .open
+            HapticManager.success()
+            transitionToFinalReveal()
+            return
+        }
+
+        // 1. Escalating Clash-style charge-up squash & high-frequency rumble (360ms)
+        phase = .chargingOpen
+        phaseStartTime = Date().timeIntervalSinceReferenceDate
+        HapticManager.light()
+
+        animationTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
+            HapticManager.medium()
+
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
+            HapticManager.medium()
+
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
+
+            // 2. EXPLOSIVE LID BURST + 34 RARITY SPARKS + 3D SPINNING MYSTERY CARD (?)
+            let burstNow = Date().timeIntervalSinceReferenceDate
+            stage = .open
+            phase = .revealingCard
+            phaseStartTime = burstNow
+            openPopStartTime = burstNow
+            sparkBurstTier = .finalOpen
+            sparkBurstToken += 1
+            HapticManager.heavy()
+
+            // Subtle spin rhythm ticks while card whips around
+            try? await Task.sleep(for: .milliseconds(420))
+            guard !Task.isCancelled else { return }
+            HapticManager.light()
+
+            try? await Task.sleep(for: .milliseconds(730))
+            guard !Task.isCancelled else { return }
+
+            // 3. CLIMAX WHITE-GOLD REVEAL FLASH -> UNVEIL ITEM + AWAKENED CAT + TROPHY PLAQUE!
+            transitionToFinalReveal()
+        }
+    }
+
+    private func transitionToFinalReveal() {
+        stage = .open
+        HapticManager.success()
+
+        if !reduceMotion {
+            revealFlashOpacity = 1.0
+            withAnimation(.easeOut(duration: 0.34)) {
+                revealFlashOpacity = 0.0
+            }
+        }
+
+        withAnimation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.72)) {
+            phase = .revealed
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
+            withAnimation(reduceMotion ? nil : .spring(response: 0.50, dampingFraction: 0.64)) {
                 itemPopped = true
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) {
+            withAnimation(reduceMotion ? nil : .spring(response: 0.48, dampingFraction: 0.78)) {
                 catVisible = true
-                if previewFrozenSparkProgress != nil {
-                    sparkBurstToken = 2
-                    sparkBurstTier = .finalOpen
-                }
-            } else {
-                if previewFrozenSparkProgress != nil {
-                    tapsCount = 1
-                    stage = .cracked
-                    sparkBurstToken = 1
-                    sparkBurstTier = .tapCrack
-                    dropInOffset = 0
-                    dropInOpacity = 1
-                } else {
-                    withAnimation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.72)) {
-                        dropInOffset = 0
-                        dropInOpacity = 1
-                    }
-                }
             }
         }
     }
@@ -931,7 +1619,8 @@ struct BossLootChestOverlay: View {
                         RarityPixelChestView(
                             rarity: chestRarity,
                             stage: .open,
-                            size: 74
+                            size: 74,
+                            seamGlowIntensity: 0.30
                         )
 
                         // Faceted Rarity Crest Pill
@@ -971,7 +1660,6 @@ struct BossLootChestOverlay: View {
 
     private var unifiedRPGTrophyPlaque: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Upward speech pointer aligned directly under the Awakened Cat on the left
             CatSpeechPointerTriangle()
                 .fill(isRoyalTier ? Theme.royalPlum : Theme.tavernWood)
                 .frame(width: 18, height: 9)
@@ -984,7 +1672,6 @@ struct BossLootChestOverlay: View {
                 .zIndex(2)
 
             VStack(spacing: 13) {
-                // 1. Awakened Cat Companion Quote Plaque (emerald gem matches cat's pendant)
                 HStack(spacing: 9) {
                     diamondStud(color: Color(hex: "10B981"), size: 7)
                         .shadow(color: Color(hex: "10B981").opacity(0.75), radius: 4)
@@ -1014,7 +1701,6 @@ struct BossLootChestOverlay: View {
                         )
                 )
 
-                // 2. Dropped Relic Details + Forged 1-Tap EQUIP Button
                 if let item = droppedItem {
                     HStack(alignment: .center, spacing: 12) {
                         VStack(alignment: .leading, spacing: 6) {
@@ -1089,10 +1775,8 @@ struct BossLootChestOverlay: View {
                     }
                 }
 
-                // 3. Ornamental Hammered-Brass RPG Divider
                 ornamentalBrassDivider
 
-                // 4. Recessed Treasure Bounty Sockets (+XP & +GOLD)
                 HStack(spacing: 11) {
                     treasureBountySocket(
                         icon: "star.fill",
@@ -1109,7 +1793,6 @@ struct BossLootChestOverlay: View {
                     )
                 }
 
-                // 5. Signature Hammered-Gold RPG Primary CTA (Royal Kingdom Gold + Filigree + Specular Sheen)
                 Button {
                     HapticManager.medium()
                     onDismiss()
@@ -1142,7 +1825,6 @@ struct BossLootChestOverlay: View {
                         showMoss: !isRoyalTier
                     )
 
-                    // Unified RPG Craft: wood grain & iron rivets on Common/Rare, gilded royal filigree on ALL tiers
                     if !isRoyalTier {
                         WeatheredWoodTextureOverlay(cornerRadius: 22, showRivets: true)
                             .opacity(0.70)
@@ -1286,72 +1968,5 @@ struct BossLootChestOverlay: View {
                         )
                 )
         )
-    }
-
-    // MARK: - Interactive Tap Choreography (Sparks + Squash/Stretch + Reveal)
-
-    private func handleChestTap() {
-        guard stage != .open else { return }
-        tapsCount += 1
-
-        if tapsCount == 1 {
-            HapticManager.medium()
-            stage = .cracked
-            sparkBurstTier = .tapCrack
-            sparkBurstToken += 1
-            runAnticipationShake()
-        } else {
-            HapticManager.heavy()
-            HapticManager.success()
-            sparkBurstTier = .finalOpen
-            sparkBurstToken += 1
-            // Brief anticipation squash before lid pops open
-            if !reduceMotion {
-                withAnimation(.easeIn(duration: 0.05)) {
-                    chestScaleX = 1.16
-                    chestScaleY = 0.84
-                }
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0.0 : 0.05)) {
-                withAnimation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.66)) {
-                    stage = .open
-                    chestScaleX = 1.0
-                    chestScaleY = 1.0
-                    shakeAngle = 0
-                }
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) {
-                withAnimation(reduceMotion ? nil : .spring(response: 0.52, dampingFraction: 0.64)) {
-                    itemPopped = true
-                }
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
-                withAnimation(reduceMotion ? nil : .spring(response: 0.48, dampingFraction: 0.78)) {
-                    catVisible = true
-                }
-            }
-        }
-    }
-
-    private func runAnticipationShake() {
-        guard !reduceMotion else { return }
-        withAnimation(.easeInOut(duration: 0.07)) {
-            chestScaleX = 1.14; chestScaleY = 0.86; shakeAngle = -8
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.07) {
-            withAnimation(.easeInOut(duration: 0.07)) {
-                chestScaleX = 0.93; chestScaleY = 1.09; shakeAngle = 8
-            }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
-            withAnimation(.easeInOut(duration: 0.07)) {
-                chestScaleX = 1.06; chestScaleY = 0.95; shakeAngle = -4
-            }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.21) {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.65)) {
-                chestScaleX = 1.0; chestScaleY = 1.0; shakeAngle = 0
-            }
-        }
     }
 }

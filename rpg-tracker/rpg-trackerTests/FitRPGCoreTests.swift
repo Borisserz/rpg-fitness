@@ -851,5 +851,18 @@ final class FitRPGCoreTests: XCTestCase {
             seenAssets.insert(profile.assetName)
         }
         XCTAssertEqual(seenAssets.count, 5)
+        XCTAssertEqual(TabCompanionProfile.profile(for: 1).frameAssets.count, 3)
+        XCTAssertEqual(TabCompanionProfile.profile(for: 2).frameAssets.count, 4)
+        XCTAssertEqual(TabCompanionProfile.profile(for: 4).frameAssets.count, 4)
+
+        for kind in SubscreenCompanionKind.allCases {
+            XCTAssertGreaterThanOrEqual(kind.frameAssets.count, 2)
+            XCTAssertFalse(kind.hintsEN.isEmpty)
+            XCTAssertEqual(kind.hintsEN.count, kind.hintsRU.count)
+        }
+
+        let flameSword = EquipmentItem.findWeapon(by: "wpn_epi_3")
+        XCTAssertEqual(flameSword?.getAssetImageName(), "pixel_weapon_flame_sword")
+        XCTAssertEqual(flameSword?.isPixelArtIcon, true)
     }
 }

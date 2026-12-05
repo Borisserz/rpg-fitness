@@ -77,6 +77,9 @@ struct ArmoryShopView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .zIndex(200)
             }
+
+            SubscreenPixelCompanionView(kind: .shopHero, bottomPadding: 22)
+                .zIndex(150)
         }
     }
 

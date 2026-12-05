@@ -837,6 +837,9 @@ struct PlayerProfileView: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
                 .zIndex(100)
             }
+
+            SubscreenPixelCompanionView(kind: .profileSlimePotion, bottomPadding: 24)
+                .zIndex(80)
         }
         .sheet(isPresented: $showArmoryShop) {
             ArmoryShopView()

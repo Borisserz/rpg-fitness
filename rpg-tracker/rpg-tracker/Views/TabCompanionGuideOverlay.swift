@@ -15,6 +15,7 @@ enum TabCompanionMotionStyle: Sendable {
 struct TabCompanionProfile: Identifiable, Sendable {
     let tabIndex: Int
     let assetName: String
+    let frameAssets: [String]
     let accentHex: String
     let motionStyle: TabCompanionMotionStyle
     let nameEN: String
@@ -24,12 +25,48 @@ struct TabCompanionProfile: Identifiable, Sendable {
 
     var id: Int { tabIndex }
 
+    func activeFrameAsset(at time: TimeInterval, isHinting: Bool) -> String {
+        guard frameAssets.count > 1 else { return assetName }
+        switch motionStyle {
+        case .sageBreath:
+            // Periodically raise staff (f1) and point forward at buttons (f2)
+            let cycle = isHinting ? 2.8 : 5.6
+            let u = (time.truncatingRemainder(dividingBy: cycle) + cycle).truncatingRemainder(dividingBy: cycle) / cycle
+            if isHinting {
+                if u < 0.16 { return frameAssets[1] }
+                if u < 0.78 { return frameAssets[2] }
+                return frameAssets[0]
+            } else {
+                if u > 0.62 && u < 0.70 { return frameAssets[1] }
+                if u >= 0.70 && u < 0.94 { return frameAssets[2] }
+                return frameAssets[0]
+            }
+        case .flameFlicker, .slimeBounce:
+            // Periodically roll pixel eyes (right -> up -> left -> down -> right)
+            let cycle = isHinting ? 2.2 : 4.8
+            let u = (time.truncatingRemainder(dividingBy: cycle) + cycle).truncatingRemainder(dividingBy: cycle) / cycle
+            if isHinting {
+                let idx = Int(u * Double(frameAssets.count)) % frameAssets.count
+                return frameAssets[idx]
+            } else {
+                if u < 0.56 { return frameAssets[0] }
+                let rollProgress = (u - 0.56) / 0.44
+                let idx = min(frameAssets.count - 1, Int(rollProgress * Double(frameAssets.count)))
+                return frameAssets[idx]
+            }
+        case .wizardFloat:
+            let idx = Int(time * 3.0) % frameAssets.count
+            return frameAssets[idx]
+        }
+    }
+
     static func profile(for tab: Int) -> TabCompanionProfile {
         switch tab {
         case 0:
             return TabCompanionProfile(
                 tabIndex: 0,
                 assetName: "companion_wizard_blue",
+                frameAssets: ["companion_wizard_blue"],
                 accentHex: "60A5FA",
                 motionStyle: .wizardFloat,
                 nameEN: "ARCANE GUIDE",
@@ -49,6 +86,7 @@ struct TabCompanionProfile: Identifiable, Sendable {
             return TabCompanionProfile(
                 tabIndex: 1,
                 assetName: "companion_sage_green",
+                frameAssets: ["companion_sage_green_f0", "companion_sage_green_f1", "companion_sage_green_f2"],
                 accentHex: "10B981",
                 motionStyle: .sageBreath,
                 nameEN: "FOREST SAGE",
@@ -68,6 +106,7 @@ struct TabCompanionProfile: Identifiable, Sendable {
             return TabCompanionProfile(
                 tabIndex: 2,
                 assetName: "companion_flame_spirit",
+                frameAssets: ["companion_flame_spirit_f0", "companion_flame_spirit_f1", "companion_flame_spirit_f2", "companion_flame_spirit_f3"],
                 accentHex: "FBBF24",
                 motionStyle: .flameFlicker,
                 nameEN: "IGNIS",
@@ -87,6 +126,7 @@ struct TabCompanionProfile: Identifiable, Sendable {
             return TabCompanionProfile(
                 tabIndex: 3,
                 assetName: "companion_wizard_royal",
+                frameAssets: ["companion_wizard_royal"],
                 accentHex: "F87171",
                 motionStyle: .wizardFloat,
                 nameEN: "GUILD HERALD",
@@ -106,6 +146,7 @@ struct TabCompanionProfile: Identifiable, Sendable {
             return TabCompanionProfile(
                 tabIndex: 4,
                 assetName: "companion_slime_cyan",
+                frameAssets: ["companion_slime_cyan_f0", "companion_slime_cyan_f1", "companion_slime_cyan_f2", "companion_slime_cyan_f3"],
                 accentHex: "22D3EE",
                 motionStyle: .slimeBounce,
                 nameEN: "FROST SLIME",
@@ -473,15 +514,17 @@ struct TabCompanionGuideOverlay: View {
                         .allowsHitTesting(false)
                     }
 
-                    // Crisp 16x16 nearest-neighbor pixel sprite
-                    Image(profile.assetName)
+                    // Crisp 16x16 nearest-neighbor pixel sprite (multi-frame eye-roll & staff-point)
+                    let currentFrame = reduceMotion ? profile.assetName : profile.activeFrameAsset(at: t, isHinting: isHintVisible)
+                    let isPointingForward = currentFrame.hasSuffix("_f2") && profile.motionStyle == .sageBreath
+                    Image(currentFrame)
                         .interpolation(.none)
                         .resizable()
                         .scaledToFit()
                         .frame(width: 48, height: 48)
                         .scaleEffect(x: motion.scaleX, y: motion.scaleY, anchor: .bottom)
-                        .rotationEffect(.degrees(motion.tiltDeg))
-                        .offset(y: motion.offsetY)
+                        .rotationEffect(.degrees(isPointingForward ? -5.0 : motion.tiltDeg))
+                        .offset(x: isPointingForward ? -3.0 : 0.0, y: motion.offsetY)
                         .shadow(color: Color.black.opacity(0.55), radius: 3, x: 0, y: 2)
                 }
                 .frame(width: 60, height: 60)
@@ -565,6 +608,289 @@ struct TabCompanionGuideOverlay: View {
                 tiltDeg: sin(t * 1.8) * 2.0,
                 shadowScale: CGFloat(max(0.68, 1.0 - lift * 0.04))
             )
+        }
+    }
+}
+
+// MARK: - Sub-screen Animated Multi-Frame Pixel Companions (Shop, Skill Tree, Story Map, Profile)
+
+enum SubscreenCompanionKind: String, CaseIterable, Sendable {
+    case shopHero
+    case constellationWisp
+    case campaignWen
+    case profileSlimePotion
+
+    var frameAssets: [String] {
+        switch self {
+        case .shopHero:
+            return ["sprite_hero_f0", "sprite_hero_f1", "sprite_hero_f2", "sprite_hero_f3"]
+        case .constellationWisp:
+            return ["sprite_wisp_f0", "sprite_wisp_f1", "sprite_wisp_f2", "sprite_wisp_f3"]
+        case .campaignWen:
+            return ["sprite_wen_f0", "sprite_wen_f1", "sprite_wen_f2"]
+        case .profileSlimePotion:
+            return ["sprite_slime_potion_f0", "sprite_slime_potion_f1"]
+        }
+    }
+
+    var fps: Double {
+        switch self {
+        case .shopHero: return 4.5
+        case .constellationWisp: return 5.5
+        case .campaignWen: return 4.0
+        case .profileSlimePotion: return 2.8
+        }
+    }
+
+    var accentHex: String {
+        switch self {
+        case .shopHero: return "FBBF24"
+        case .constellationWisp: return "22D3EE"
+        case .campaignWen: return "10B981"
+        case .profileSlimePotion: return "34D399"
+        }
+    }
+
+    var nameEN: String {
+        switch self {
+        case .shopHero: return "ARMORY MERCHANT"
+        case .constellationWisp: return "STAR WISP"
+        case .campaignWen: return "ISLAND SCOUT"
+        case .profileSlimePotion: return "ELIXIR FLASK"
+        }
+    }
+
+    var nameRU: String {
+        switch self {
+        case .shopHero: return "ТОРГОВЕЦ ЛАВКИ"
+        case .constellationWisp: return "ЗВЁЗДНЫЙ ДУХ"
+        case .campaignWen: return "СЛЕДОПЫТ ОСТРОВОВ"
+        case .profileSlimePotion: return "АЛХИМИК-ЭЛИКСИР"
+        }
+    }
+
+    var hintsEN: [String] {
+        switch self {
+        case .shopHero:
+            return [
+                "Switch tabs above for Weapons, Armor, Rings & Amulets!",
+                "Toggle MY CLASS at the top to see gear built for your hero."
+            ]
+        case .constellationWisp:
+            return [
+                "Tap any glowing star node to unlock permanent passive perks!",
+                "Spend spare SP on Direct Stat Training below the constellation."
+            ]
+        case .campaignWen:
+            return [
+                "Tap the glowing unlocked island to battle the next stage boss!",
+                "Climb higher up the map — every island boosts your rewards!"
+            ]
+        case .profileSlimePotion:
+            return [
+                "Open Armory, Inventory, or Constellations to power up your hero!",
+                "Tap your avatar above to customize your hero portrait."
+            ]
+        }
+    }
+
+    var hintsRU: [String] {
+        switch self {
+        case .shopHero:
+            return [
+                "Переключай вкладки сверху: Оружие, Броня, Кольца и Амулеты!",
+                "Включи MY CLASS сверху, чтобы видеть вещи своего класса."
+            ]
+        case .constellationWisp:
+            return [
+                "Нажми на светящуюся звезду, чтобы открыть пассивный перк!",
+                "Свободные очки SP можно вложить в характеристики ниже."
+            ]
+        case .campaignWen:
+            return [
+                "Жми на открытый остров, чтобы сразиться со следующим боссом!",
+                "Поднимайся выше по карте — награды растут с каждым уровнем!"
+            ]
+        case .profileSlimePotion:
+            return [
+                "Загляни в Лавку, Инвентарь или Созвездия для усиления героя!",
+                "Нажми на аватар сверху, чтобы сменить портрет персонажа."
+            ]
+        }
+    }
+}
+
+struct SubscreenPixelCompanionView: View {
+    let kind: SubscreenCompanionKind
+    var bottomPadding: CGFloat = 24
+
+    @ObservedObject private var languageManager = AppLanguageManager.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var isHintVisible: Bool = false
+    @State private var hintIndex: Int = 0
+    @State private var lastInteractionDate: Date = Date()
+
+    private var isRussian: Bool {
+        languageManager.selectedOption.languageCode == "ru"
+    }
+
+    private var activeHints: [String] {
+        isRussian ? kind.hintsRU : kind.hintsEN
+    }
+
+    private var currentHint: String {
+        let h = activeHints
+        return h.isEmpty ? "" : h[hintIndex % h.count]
+    }
+
+    private var accentColor: Color {
+        Color(hex: kind.accentHex)
+    }
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 8) {
+            if isHintVisible {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(accentColor)
+                            .frame(width: 7, height: 7)
+                        Text(isRussian ? kind.nameRU : kind.nameEN)
+                            .font(.system(size: 10, weight: .black, design: .monospaced))
+                            .foregroundStyle(Color(hex: "EFE3D3"))
+                            .tracking(1.1)
+                        Spacer(minLength: 8)
+                        Button {
+                            lastInteractionDate = Date()
+                            HapticManager.light()
+                            withAnimation(reduceMotion ? nil : Theme.Motion.easeOut) {
+                                isHintVisible = false
+                            }
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(Color(hex: "EFE3D3").opacity(0.65))
+                                .frame(width: 22, height: 22)
+                                .background(Color(hex: "121317").opacity(0.9))
+                                .clipShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    HStack(alignment: .top, spacing: 7) {
+                        Image(systemName: "hand.tap.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(accentColor)
+                            .padding(.top, 2)
+                        Text(currentHint)
+                            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                            .foregroundStyle(Color.white.opacity(0.94))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .frame(maxWidth: 236, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        .fill(Color(hex: "17181D").opacity(0.95))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        .stroke(Color(hex: "EFE3D3").opacity(0.24), lineWidth: 1.0)
+                )
+                .shadow(color: Color.black.opacity(0.45), radius: 10, x: 0, y: 6)
+                .onTapGesture {
+                    lastInteractionDate = Date()
+                    HapticManager.light()
+                    withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
+                        hintIndex = (hintIndex + 1) % max(1, activeHints.count)
+                    }
+                }
+                .transition(reduceMotion ? .opacity : .scale(scale: 0.88, anchor: .bottomTrailing).combined(with: .opacity))
+            }
+
+            Button {
+                lastInteractionDate = Date()
+                HapticManager.light()
+                withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
+                    if isHintVisible {
+                        hintIndex = (hintIndex + 1) % max(1, activeHints.count)
+                    } else {
+                        isHintVisible = true
+                    }
+                }
+            } label: {
+                TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: reduceMotion)) { timeline in
+                    let t = timeline.date.timeIntervalSinceReferenceDate
+                    let frames = kind.frameAssets
+                    let idx = reduceMotion ? 0 : (Int(t * kind.fps) % max(1, frames.count))
+                    let bob = reduceMotion ? 0.0 : sin(t * 2.6) * 2.8
+
+                    ZStack {
+                        Circle()
+                            .fill(accentColor.opacity(isHintVisible ? 0.22 : 0.11))
+                            .frame(width: 52, height: 52)
+                            .blur(radius: 6)
+
+                        Ellipse()
+                            .fill(Color.black.opacity(0.45))
+                            .frame(width: 28, height: 7)
+                            .offset(y: 22)
+                            .blur(radius: 1.5)
+
+                        Image(frames[idx])
+                            .interpolation(.none)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 46, height: 46)
+                            .offset(y: CGFloat(bob))
+                            .shadow(color: Color.black.opacity(0.55), radius: 3, x: 0, y: 2)
+                    }
+                    .frame(width: 58, height: 58)
+                    .background(
+                        Circle()
+                            .fill(Color(hex: "17181D").opacity(0.80))
+                            .overlay(
+                                Circle()
+                                    .stroke(
+                                        isHintVisible ? accentColor.opacity(0.75) : Color(hex: "EFE3D3").opacity(0.26),
+                                        lineWidth: isHintVisible ? 1.5 : 1.0
+                                    )
+                            )
+                            .frame(width: 54, height: 54)
+                    )
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isRussian ? kind.nameRU : kind.nameEN)
+        }
+        .padding(.trailing, 14)
+        .padding(.bottom, bottomPadding)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        .task {
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-preview_companion_hint") {
+                try? await Task.sleep(for: .seconds(1.2))
+                if !Task.isCancelled {
+                    withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
+                        isHintVisible = true
+                    }
+                }
+                return
+            }
+            #endif
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1.0))
+                guard !Task.isCancelled, !isHintVisible else { continue }
+                if Date().timeIntervalSince(lastInteractionDate) >= 15.0 {
+                    HapticManager.light()
+                    withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
+                        isHintVisible = true
+                    }
+                }
+            }
         }
     }
 }

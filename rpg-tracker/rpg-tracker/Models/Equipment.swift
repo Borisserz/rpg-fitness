@@ -69,9 +69,37 @@ struct EquipmentItem: Codable, Identifiable, Hashable {
         }
     }
 
-    /// Painted assets for shop/armory icons. Weapons are class-specific; armor / ring / amulet
-    /// use rarity-tier art in Assets.xcassets (`shop_<slot>_<rarity>`). SF Symbol only if missing.
+    /// Returns true when the resolved icon is crisp pixel art that should render with `.interpolation(.none)`.
+    var isPixelArtIcon: Bool {
+        getAssetImageName()?.hasPrefix("pixel_") == true
+    }
+
+    /// Painted & crisp pixel-art assets for shop/armory icons.
     func getAssetImageName() -> String? {
+        switch id {
+        case "wpn_com_1", "wpn_leg_3":
+            return "pixel_weapon_gold_blade"
+        case "wpn_com_5", "wpn_rar_5":
+            return "pixel_weapon_emerald_blade"
+        case "wpn_com_3", "w_mage_1":
+            return "pixel_weapon_druid_staff"
+        case "wpn_rar_2", "wpn_epi_2", "wpn_epi_4":
+            return "pixel_weapon_arcane_scepter"
+        case "wpn_com_4", "wpn_myt_3":
+            return "pixel_weapon_shroom_staff"
+        case "wpn_rar_3", "wpn_myt_1":
+            return "pixel_weapon_ember_axe"
+        case "wpn_rar_4":
+            return "pixel_weapon_gold_hammer"
+        case "wpn_epi_3", "w_swor_1":
+            return "pixel_weapon_flame_sword"
+        case "amu_rar_2", "amu_leg_2":
+            return "pixel_item_gold_potion"
+        case "amu_leg_1", "rng_leg_2":
+            return "pixel_item_royal_crown"
+        default:
+            break
+        }
         switch slot {
         case .weapon:
             switch classRestriction {
@@ -505,12 +533,31 @@ struct ItemIconView: View {
         if let item = item {
             if let assetName = item.getAssetImageName(),
                let uiImage = BattleAvatar.loadPlatformImage(named: assetName) {
-                Image(platformImage: uiImage)
-                    .resizable()
-                    .renderingMode(.original)
-                    .scaledToFill()
-                    .clipped()
+                if item.isPixelArtIcon {
+                    ZStack {
+                        Color(hex: "121317")
+                        RadialGradient(
+                            colors: [item.rarity.color.opacity(0.24), Color.clear],
+                            center: .center,
+                            startRadius: 2,
+                            endRadius: 26
+                        )
+                        Image(platformImage: uiImage)
+                            .interpolation(.none)
+                            .resizable()
+                            .renderingMode(.original)
+                            .scaledToFit()
+                            .padding(5)
+                    }
                     .accessibilityLabel(item.name)
+                } else {
+                    Image(platformImage: uiImage)
+                        .resizable()
+                        .renderingMode(.original)
+                        .scaledToFill()
+                        .clipped()
+                        .accessibilityLabel(item.name)
+                }
             } else {
                 Image(systemName: item.getIconName())
                     .resizable()

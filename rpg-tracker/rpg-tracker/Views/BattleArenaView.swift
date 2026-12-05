@@ -2819,6 +2819,9 @@ struct StoryMapView: View {
 
                 Spacer()
             }
+
+            SubscreenPixelCompanionView(kind: .campaignWen, bottomPadding: 24)
+                .zIndex(80)
         }
     }
 }

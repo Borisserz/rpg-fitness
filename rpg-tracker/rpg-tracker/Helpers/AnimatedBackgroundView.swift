@@ -1373,69 +1373,23 @@ private final class BackgroundAssetCache: ObservableObject {
         colorCache.reserveCapacity(512)
 
         for frameIndex in 0..<frameCount {
-            autoreleasepool {
-                let phase = (Double(frameIndex) / Double(frameCount)) * 2.0 * .pi
-                let frameImage = renderer.image { ctx in
-                    UIColor.clear.setFill()
-                    ctx.fill(CGRect(origin: .zero, size: canvasSize))
-
-                    var attrs: [NSAttributedString.Key: Any] = [.font: font]
-                    for y in 0..<rowCount {
-                        let gRow = scene.glyphRows[y]
-                        let cRow = y < scene.rgbRows.count ? scene.rgbRows[y] : []
-                        let colCount = min(scene.cols, gRow.count)
-                        let ny = Double(y) / Double(max(1, scene.rows))
-                        let scan: CGFloat = y.isMultiple(of: 2) ? 0.90 : 1.08
-                        let py = CGFloat(y) * cellH
-
-                        for x in 0..<colCount {
-                            guard let baseRank = asciiRampRank(for: gRow[x]) else { continue }
-                            let nx = Double(x) / Double(max(1, scene.cols))
-                            let wave = asciiWaveOffset(nx: nx, ny: ny, phase: phase, type: type)
-                            let animRank = max(0, min(maxRank, Int((Double(baseRank) + wave * 1.45).rounded())))
-
-                            let rgb = x < cRow.count ? cRow[x] : ASCIIRGB(r: 0.2, g: 0.25, b: 0.35)
-                            let resolvedRGB: ASCIIRGB
-                            if look == .cashmere {
-                                switch animRank {
-                                case 6...7: resolvedRGB = ASCIIRGB(r: 0.937, g: 0.890, b: 0.827) // #EFE3D3 Oat highlight
-                                case 4...5: resolvedRGB = ASCIIRGB(r: 0.984, g: 0.749, b: 0.141) // #FBBF24 Warm amber
-                                case 2...3: resolvedRGB = ASCIIRGB(r: 0.063, g: 0.725, b: 0.506) // #10B981 Athletic emerald
-                                default:    resolvedRGB = ASCIIRGB(r: 0.42,  g: 0.45,  b: 0.52)  // Slate midtone
-                                }
-                            } else {
-                                resolvedRGB = rgb
-                            }
-                            let glint = CGFloat(0.88 + 0.26 * (0.5 + 0.5 * sin(phase + nx * 5.0 - ny * 4.0)))
-                            let gain = scan * glint
-                            let isBright = animRank >= 5
-                            let rQ = Int((min(1.0, max(0.0, resolvedRGB.r * gain)) * 31.0).rounded())
-                            let gQ = Int((min(1.0, max(0.0, resolvedRGB.g * gain)) * 31.0).rounded())
-                            let bQ = Int((min(1.0, max(0.0, resolvedRGB.b * gain)) * 31.0).rounded())
-                            let colorKey = (rQ << 11) | (gQ << 6) | (bQ << 1) | (isBright ? 1 : 0)
-
-                            let color: UIColor
-                            if let cached = colorCache[colorKey] {
-                                color = cached
-                            } else {
-                                let created = UIColor(
-                                    red: CGFloat(rQ) / 31.0,
-                                    green: CGFloat(gQ) / 31.0,
-                                    blue: CGFloat(bQ) / 31.0,
-                                    alpha: isBright ? 0.98 : 0.88
-                                )
-                                colorCache[colorKey] = created
-                                color = created
-                            }
-
-                            attrs[.foregroundColor] = color
-                            let point = CGPoint(x: CGFloat(x) * cellW + 0.5, y: py)
-                            rampStrings[animRank].draw(at: point, withAttributes: attrs)
-                        }
-                    }
-                }
-                frames.append(frameImage)
-            }
+            let phase = (Double(frameIndex) / Double(frameCount)) * 2.0 * .pi
+            let frameImage = renderASCIIFrameImage(
+                renderer: renderer,
+                canvasSize: canvasSize,
+                scene: scene,
+                type: type,
+                look: look,
+                font: font,
+                rampStrings: rampStrings,
+                rowCount: rowCount,
+                maxRank: maxRank,
+                cellW: cellW,
+                cellH: cellH,
+                phase: phase,
+                colorCache: &colorCache
+            )
+            frames.append(frameImage)
         }
         let bytesPerFrame = Int(canvasSize.width * spec.renderScale) * Int(canvasSize.height * spec.renderScale) * 4
         return (frames, max(1, bytesPerFrame * frames.count))
@@ -1443,6 +1397,94 @@ private final class BackgroundAssetCache: ObservableObject {
         return ([], 0)
         #endif
     }
+
+    #if canImport(UIKit)
+    nonisolated private static func resolvedASCIIColorRGB(
+        look: ASCIIBackgroundLook,
+        animRank: Int,
+        fallback: ASCIIRGB
+    ) -> ASCIIRGB {
+        guard look == .cashmere else { return fallback }
+        switch animRank {
+        case 6...7: return ASCIIRGB(r: 0.937, g: 0.890, b: 0.827) // #EFE3D3 Oat highlight
+        case 4...5: return ASCIIRGB(r: 0.984, g: 0.749, b: 0.141) // #FBBF24 Warm amber
+        case 2...3: return ASCIIRGB(r: 0.063, g: 0.725, b: 0.506) // #10B981 Athletic emerald
+        default:    return ASCIIRGB(r: 0.42,  g: 0.45,  b: 0.52)  // Slate midtone
+        }
+    }
+
+    nonisolated private static func quantizeASCIIChannel(_ value: CGFloat) -> Int {
+        let clamped: CGFloat = min(1.0, max(0.0, value))
+        return Int((clamped * 31.0).rounded())
+    }
+
+    nonisolated private static func renderASCIIFrameImage(
+        renderer: UIGraphicsImageRenderer,
+        canvasSize: CGSize,
+        scene: DecodedASCIIScene,
+        type: BackgroundType,
+        look: ASCIIBackgroundLook,
+        font: UIFont,
+        rampStrings: [NSString],
+        rowCount: Int,
+        maxRank: Int,
+        cellW: CGFloat,
+        cellH: CGFloat,
+        phase: Double,
+        colorCache: inout [Int: UIColor]
+    ) -> PlatformImage {
+        let image: UIImage = renderer.image { ctx in
+            UIColor.clear.setFill()
+            ctx.fill(CGRect(origin: .zero, size: canvasSize))
+
+            var attrs: [NSAttributedString.Key: Any] = [.font: font]
+            for y in 0..<rowCount {
+                let gRow = scene.glyphRows[y]
+                let cRow: [ASCIIRGB] = y < scene.rgbRows.count ? scene.rgbRows[y] : []
+                let colCount = min(scene.cols, gRow.count)
+                let ny = Double(y) / Double(max(1, scene.rows))
+                let scan: CGFloat = y.isMultiple(of: 2) ? 0.90 : 1.08
+                let py = CGFloat(y) * cellH
+
+                for x in 0..<colCount {
+                    guard let baseRank = asciiRampRank(for: gRow[x]) else { continue }
+                    let nx = Double(x) / Double(max(1, scene.cols))
+                    let wave = asciiWaveOffset(nx: nx, ny: ny, phase: phase, type: type)
+                    let animRank = max(0, min(maxRank, Int((Double(baseRank) + wave * 1.45).rounded())))
+
+                    let rawRGB = x < cRow.count ? cRow[x] : ASCIIRGB(r: 0.2, g: 0.25, b: 0.35)
+                    let resolvedRGB = resolvedASCIIColorRGB(look: look, animRank: animRank, fallback: rawRGB)
+                    let glintValue = 0.88 + 0.26 * (0.5 + 0.5 * sin(phase + nx * 5.0 - ny * 4.0))
+                    let gain: CGFloat = scan * CGFloat(glintValue)
+                    let isBright = animRank >= 5
+                    let rQ = quantizeASCIIChannel(resolvedRGB.r * gain)
+                    let gQ = quantizeASCIIChannel(resolvedRGB.g * gain)
+                    let bQ = quantizeASCIIChannel(resolvedRGB.b * gain)
+                    let colorKey = (rQ << 11) | (gQ << 6) | (bQ << 1) | (isBright ? 1 : 0)
+
+                    let color: UIColor
+                    if let cached = colorCache[colorKey] {
+                        color = cached
+                    } else {
+                        let created = UIColor(
+                            red: CGFloat(rQ) / 31.0,
+                            green: CGFloat(gQ) / 31.0,
+                            blue: CGFloat(bQ) / 31.0,
+                            alpha: isBright ? 0.98 : 0.88
+                        )
+                        colorCache[colorKey] = created
+                        color = created
+                    }
+
+                    attrs[.foregroundColor] = color
+                    let point = CGPoint(x: CGFloat(x) * cellW + 0.5, y: py)
+                    rampStrings[animRank].draw(at: point, withAttributes: attrs)
+                }
+            }
+        }
+        return image
+    }
+    #endif
 
     private static func makeParticles(for type: BackgroundType) -> [AmbientSeed] {
         let count: Int

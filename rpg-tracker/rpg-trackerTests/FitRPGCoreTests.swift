@@ -821,4 +821,98 @@ final class FitRPGCoreTests: XCTestCase {
         char.worldBossAttackWindowStart = now.addingTimeInterval(-3700)
         XCTAssertEqual(char.worldBossAttacksRemaining(now: now), Character.worldBossAttacksPerHour)
     }
+
+    func testLivingBackgroundAssetRoutingAndBurstBus() {
+        XCTAssertEqual(BackgroundType.mountain.artworkAssetName, "rpg_bg_wilderness")
+        XCTAssertEqual(BackgroundType.castle.artworkAssetName, "bg_clan_hall")
+        XCTAssertEqual(BackgroundType.village.artworkAssetName, "bg_tavern")
+        XCTAssertEqual(BackgroundType.forest.artworkAssetName, "bg_green_forest")
+        XCTAssertEqual(BackgroundType.tavern.artworkAssetName, "bg_tavern")
+
+        let bus = ASCIIBackgroundEventBus.shared
+        bus.triggerBurst(.forgeHammer, intensity: 4.0)
+        XCTAssertEqual(bus.burstKind, .forgeHammer)
+        XCTAssertEqual(bus.burstIntensity, 2.0, accuracy: 0.001)
+
+        bus.triggerBurst(.windGust, intensity: 0.1)
+        XCTAssertEqual(bus.burstKind, .windGust)
+        XCTAssertEqual(bus.burstIntensity, 0.6, accuracy: 0.001)
+    }
+
+    func testTabCompanionProfilesCoverAllFiveTabs() {
+        var seenAssets: Set<String> = []
+        for tab in 0..<5 {
+            let profile = TabCompanionProfile.profile(for: tab)
+            XCTAssertEqual(profile.tabIndex, tab)
+            XCTAssertFalse(profile.assetName.isEmpty)
+            XCTAssertFalse(profile.hintsEN.isEmpty)
+            XCTAssertFalse(profile.hintsRU.isEmpty)
+            XCTAssertEqual(profile.hintsEN.count, profile.hintsRU.count)
+            seenAssets.insert(profile.assetName)
+        }
+        XCTAssertEqual(seenAssets.count, 5)
+        XCTAssertEqual(TabCompanionProfile.profile(for: 1).frameAssets.count, 3)
+        XCTAssertEqual(TabCompanionProfile.profile(for: 2).frameAssets.count, 4)
+        XCTAssertEqual(TabCompanionProfile.profile(for: 4).frameAssets.count, 4)
+
+        for kind in SubscreenCompanionKind.allCases {
+            XCTAssertGreaterThanOrEqual(kind.frameAssets.count, 2)
+            XCTAssertFalse(kind.hintsEN.isEmpty)
+            XCTAssertEqual(kind.hintsEN.count, kind.hintsRU.count)
+        }
+
+        let flameSword = EquipmentItem.findWeapon(by: "wpn_epi_3")
+        XCTAssertEqual(flameSword?.getAssetImageName(), "pixel_weapon_flame_sword")
+        XCTAssertEqual(flameSword?.isPixelArtIcon, true)
+
+        // Verify 40-stage meadow winding road climbs bottom -> top and all 8 mob species are wired
+        let p1 = MeadowWorldGeometry.stagePoint(for: 1, width: 400)
+        let p40 = MeadowWorldGeometry.stagePoint(for: 40, width: 400)
+        XCTAssertGreaterThan(p1.y, p40.y)
+        XCTAssertEqual(MeadowMobSpecies.allCases.count, 8)
+        for sp in MeadowMobSpecies.allCases {
+            XCTAssertFalse(sp.idleFrames.isEmpty)
+            XCTAssertFalse(sp.phrasesRU.isEmpty)
+            XCTAssertFalse(sp.phrasesEN.isEmpty)
+        }
+        XCTAssertGreaterThanOrEqual(MeadowMobPlacement.allPlacements.count, 20)
+
+        // Verify all 5 rarity pixel chests (closed/cracked/open), spark palettes, 20 RPG backdrops, and 4 Awakened Cat poses
+        var distinctSparkHexes: Set<String> = []
+        for rarity in ItemRarity.allCases {
+            for stage in [BossChestStage.closed, .cracked, .open] {
+                let name = BossLootChestSpec.chestAssetName(rarity: rarity, stage: stage)
+                XCTAssertTrue(name.hasPrefix("chest_pixel_"))
+            }
+            let catPose = BossLootChestSpec.catPresenterAsset(rarity: rarity)
+            XCTAssertTrue(catPose.hasPrefix("cat_loot_presenter_"))
+
+            let sparkPalette = ChestTapSparkPalette.palette(for: rarity)
+            XCTAssertFalse(sparkPalette.primaryHex.isEmpty)
+            distinctSparkHexes.insert(sparkPalette.primaryHex)
+
+            let bgIdx = BossLootBackdropCatalog.backdropIndex(for: "Infernal Titan", rarity: rarity, seedOffset: 2)
+            XCTAssertTrue(BossLootBackdropCatalog.all.indices.contains(bgIdx))
+        }
+        XCTAssertEqual(distinctSparkHexes.count, ItemRarity.allCases.count)
+        XCTAssertEqual(BossLootBackdropCatalog.all.count, 20)
+        XCTAssertEqual(Set(BossLootBackdropCatalog.all.map(\.assetName)).count, 20)
+        XCTAssertGreaterThan(ChestSparkTier.finalOpen.particleCount, ChestSparkTier.tapCrack.particleCount)
+        XCTAssertEqual(BossLootChestSpec.cardBiome(for: .common), .tavernMoss)
+        XCTAssertEqual(BossLootChestSpec.cardBiome(for: .rare), .tavernMoss)
+        XCTAssertEqual(BossLootChestSpec.cardBiome(for: .legendary), .royalKingdom)
+
+        // Verify Clash-style chest physics curves settle strictly to rest with zero scale/offset drift
+        let dropStart = ClashChestMotionCurve.dropTransform(progress: 0.0)
+        XCTAssertLessThan(dropStart.scaleX, 0.5)
+        XCTAssertEqual(ClashChestMotionCurve.dropTransform(progress: 1.0), .rest)
+        XCTAssertEqual(ClashChestMotionCurve.crackBounceTransform(progress: 1.0), .rest)
+        XCTAssertEqual(ClashChestMotionCurve.openPopTransform(progress: 1.0), .rest)
+
+        let rumble = ClashChestMotionCurve.chargeRumbleTransform(progress: 0.85)
+        XCTAssertGreaterThan(rumble.scaleX, 1.15)
+        XCTAssertLessThan(rumble.scaleY, 0.85)
+        XCTAssertEqual(ClashChestMotionCurve.cardSpinAngle(progress: 0.0), 0.0, accuracy: 0.001)
+        XCTAssertEqual(ClashChestMotionCurve.cardSpinAngle(progress: 1.0), 1080.0, accuracy: 0.001)
+    }
 }

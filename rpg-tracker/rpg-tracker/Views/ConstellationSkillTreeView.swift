@@ -245,6 +245,9 @@ struct ConstellationSkillTreeView: View {
                     .readableContainer()
                 }
             }
+
+            SubscreenPixelCompanionView(kind: .constellationWisp, bottomPadding: 22)
+                .zIndex(80)
         }
         .onAppear {
             generateStarsIfNeeded()

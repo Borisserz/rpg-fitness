@@ -265,8 +265,10 @@ struct BattleArenaView: View {
                         )
                     } else {
                         ZStack {
-                            AnimatedBackgroundView(backgroundType: .arena, isAnimated: false)
-                            Color.black.opacity(0.32)
+                            if initialPvPType != nil {
+                                AnimatedBackgroundView(backgroundType: .arena)
+                            }
+                            Color.black.opacity(0.18)
                                 .ignoresSafeArea()
                             
                             PvPModeSelectorView(
@@ -2506,53 +2508,35 @@ struct StoryMapView: View {
     }
 
     private func stageCoordinate(for stage: Int, width: CGFloat) -> CGPoint {
-        let clampedW = max(280, width)
-        let leftX = clampedW * 0.30
-        let rightX = clampedW * 0.70
-        let xOffset: CGFloat = stage % 2 == 0 ? rightX : leftX
-        let yPos: CGFloat = CGFloat(41 - stage) * 110
-        return CGPoint(x: xOffset, y: yPos)
+        MeadowWorldGeometry.stagePoint(for: stage, width: max(280, width))
     }
 
     var body: some View {
         ZStack {
-            AnimatedBackgroundView(backgroundType: .mountain, isAnimated: false)
-                .ignoresSafeArea()
-            Color.black.opacity(0.32)
-                .ignoresSafeArea()
+            Color(hex: "1B311B").ignoresSafeArea()
 
             GeometryReader { mapGeo in
                 let contentWidth = min(mapGeo.size.width, 520)
+                let totalMapHeight = MeadowWorldGeometry.totalHeight(for: contentWidth)
                 let coords = (1...40).map { stageCoordinate(for: $0, width: contentWidth) }
 
                 ScrollViewReader { scrollProxy in
                     ScrollView(.vertical, showsIndicators: false) {
                         VStack(spacing: 0) {
                             ZStack(alignment: .top) {
-                                VStack(spacing: 0) {
-                                    Spacer().frame(height: 55)
-                                    ForEach(0..<40, id: \.self) { index in
-                                        let stage = 40 - index
-                                        Color.clear
-                                            .frame(width: 10, height: 110)
-                                            .id(stage)
-                                    }
-                                    Spacer().frame(height: 55)
+                                // 4-chunk crisp Wang-autotiled meadow road, wildflowers & curved ponds
+                                MeadowTiledMapBackdrop(width: contentWidth)
+
+                                // Invisible scroll anchors aligned to every stage row
+                                ForEach(1...40, id: \.self) { stage in
+                                    let pt = coords[stage - 1]
+                                    Color.clear
+                                        .frame(width: 10, height: 10)
+                                        .position(x: pt.x, y: pt.y)
+                                        .id(stage)
                                 }
 
-                                // Faint unvisited trail
-                                Path { path in
-                                    if !coords.isEmpty {
-                                        path.move(to: coords[0])
-                                        for i in 1..<coords.count {
-                                            path.addLine(to: coords[i])
-                                        }
-                                    }
-                                }
-                                .stroke(style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round, dash: [10, 8]))
-                                .foregroundStyle(Theme.border)
-
-                                // Animated golden ink path up to active stage
+                                // Subtle golden unlocked trail along the winding dirt road
                                 let unlockedCount = min(coords.count, max(1, activeStage))
                                 Path { path in
                                     if unlockedCount > 1 {
@@ -2565,20 +2549,15 @@ struct StoryMapView: View {
                                 .trim(from: 0, to: reduceMotion ? 1.0 : routeDrawProgress)
                                 .stroke(
                                     LinearGradient(
-                                        colors: [Theme.mossBright, Theme.kingdomGoldBright],
+                                        colors: [Theme.mossBright.opacity(0.85), Theme.kingdomGoldBright.opacity(0.9)],
                                         startPoint: .bottom,
                                         endPoint: .top
                                     ),
-                                    style: StrokeStyle(lineWidth: 4.5, lineCap: .round, lineJoin: .round)
+                                    style: StrokeStyle(lineWidth: 4.0, lineCap: .round, lineJoin: .round, dash: [8, 6])
                                 )
 
-                                MapDecoratorView(x: contentWidth * 0.16, y: 3900, icon: "tree.fill")
-                                MapDecoratorView(x: contentWidth * 0.84, y: 3600, icon: "mountain.2.fill")
-                                MapDecoratorView(x: contentWidth * 0.16, y: 3000, icon: "tree.fill")
-                                MapDecoratorView(x: contentWidth * 0.85, y: 2400, icon: "tent.fill")
-                                MapDecoratorView(x: contentWidth * 0.20, y: 1800, icon: "tree.fill")
-                                MapDecoratorView(x: contentWidth * 0.82, y: 1200, icon: "bonfire.fill")
-                                MapDecoratorView(x: contentWidth * 0.16, y: 600, icon: "tree.fill")
+                                // Living animated meadow mobs (swimming pufferfish, grazing boars, scarecrows, yetis, bees...) + speech bubbles
+                                MeadowLivingMobsLayer(width: contentWidth)
 
                                 ForEach(1...40, id: \.self) { stage in
                                     let isUnlocked = stage <= activeStage
@@ -2598,7 +2577,7 @@ struct StoryMapView: View {
                                     .position(x: coord.x, y: coord.y)
                                 }
                             }
-                            .frame(width: contentWidth, height: 4510)
+                            .frame(width: contentWidth, height: totalMapHeight)
                             .frame(maxWidth: .infinity)
 
                             Color.clear.frame(height: 115)
@@ -2661,6 +2640,9 @@ struct StoryMapView: View {
 
                 Spacer()
             }
+
+            SubscreenPixelCompanionView(kind: .campaignWen, bottomPadding: 24)
+                .zIndex(80)
         }
     }
 }

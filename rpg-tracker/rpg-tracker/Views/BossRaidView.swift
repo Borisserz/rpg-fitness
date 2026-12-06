@@ -1273,6 +1273,8 @@ struct BossRaidResultScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appear = false
     @State private var sharePayload: RPGShareCardPayload? = nil
+    @State private var showLootChestModal: Bool = false
+    @State private var didShowChestOnce: Bool = false
 
     var body: some View {
         ZStack {
@@ -1334,27 +1336,41 @@ struct BossRaidResultScreen: View {
                     }
 
                     if let dropId = result.droppedItemId, let item = EquipmentItem.findItem(by: dropId) {
-                        HStack(spacing: 12) {
-                            Image(systemName: item.getIconName())
-                                .font(.title2.bold())
-                                .foregroundStyle(item.rarity.color)
-                                .frame(width: 44, height: 44)
-                                .background(item.rarity.color.opacity(0.16))
-                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("LOOT DROPPED!")
-                                    .font(.system(size: 10, weight: .black, design: .monospaced))
-                                    .foregroundStyle(Theme.kingdomGoldBright)
-                                Text(item.name)
-                                    .font(.system(.subheadline, design: .rounded).weight(.bold))
-                                    .foregroundStyle(Theme.textPrimary)
-                                Text("\(item.rarity.rawValue) · +\(item.combatPowerBonus) PWR")
-                                    .font(.system(size: 11, design: .monospaced))
-                                    .foregroundStyle(item.rarity.color)
+                        Button {
+                            HapticManager.light()
+                            withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
+                                showLootChestModal = true
                             }
-                            Spacer()
+                        } label: {
+                            HStack(spacing: 12) {
+                                ItemIconView(item: item, fallbackIcon: item.getIconName())
+                                    .frame(width: 48, height: 48)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .stroke(item.rarity.color.opacity(0.45), lineWidth: 1)
+                                    )
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("LOOT DROPPED!")
+                                        .font(.system(size: 10, weight: .black, design: .monospaced))
+                                        .foregroundStyle(Theme.kingdomGoldBright)
+                                    Text(item.name)
+                                        .font(.system(.subheadline, design: .rounded).weight(.bold))
+                                        .foregroundStyle(Theme.textPrimary)
+                                    Text("\(item.rarity.rawValue) · +\(item.combatPowerBonus) PWR")
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundStyle(item.rarity.color)
+                                }
+                                Spacer()
+                                Image(BossLootChestSpec.chestAssetName(rarity: item.rarity, stage: .closed))
+                                    .interpolation(.none)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(width: 34, height: 34)
+                            }
+                            .royalCard(cornerRadius: 16, padding: 14, accentColor: item.rarity.color)
                         }
-                        .royalCard(cornerRadius: 16, padding: 14, accentColor: item.rarity.color)
+                        .buttonStyle(.plain)
                     }
 
                     VStack(spacing: 12) {
@@ -1403,9 +1419,38 @@ struct BossRaidResultScreen: View {
                 .padding(.horizontal, 20)
                 .readableContainer(maxWidth: 520)
             }
+
+            if showLootChestModal {
+                let dropItem = result.droppedItemId.flatMap { EquipmentItem.findItem(by: $0) }
+                BossLootChestOverlay(
+                    bossName: boss.name,
+                    xpEarned: result.xpEarned,
+                    goldEarned: result.goldEarned,
+                    droppedItem: dropItem,
+                    onEquip: { item in
+                        FirebaseService.shared.equipItem(itemId: item.id, slot: item.slot)
+                    },
+                    onDismiss: {
+                        withAnimation(reduceMotion ? nil : Theme.Motion.easeOut) {
+                            showLootChestModal = false
+                        }
+                    }
+                )
+                .transition(.opacity)
+                .zIndex(200)
+            }
         }
         .task {
             withAnimation(reduceMotion ? nil : Theme.Motion.snappy) { appear = true }
+            if !didShowChestOnce && (result.victory || result.droppedItemId != nil) {
+                didShowChestOnce = true
+                try? await Task.sleep(for: .milliseconds(420))
+                if !Task.isCancelled {
+                    withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
+                        showLootChestModal = true
+                    }
+                }
+            }
         }
         .sheet(item: $sharePayload) { payload in
             RPGShareReceiptSheet(payload: payload)

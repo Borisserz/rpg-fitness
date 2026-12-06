@@ -127,11 +127,21 @@ struct MainHubView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                         if !hideBottomNavBar {
+                            TabCompanionGuideOverlay(
+                                currentTab: currentTab,
+                                isActive: shouldAnimateBackground
+                                    && multiplayerService.incomingDuel == nil
+                                    && multiplayerService.incomingTeamInvite == nil
+                                    && multiplayerService.friendDuelCountdown == nil
+                            )
+                            .zIndex(50)
+
                             CustomBottomNavBar(
                                 currentTab: $currentTab,
                                 activeColor: firebaseService.currentCharacter?.selectedClass.themeColor ?? Theme.primary
                             )
                             .transition(.move(edge: .bottom).combined(with: .opacity))
+                            .zIndex(60)
                         }
                     }
                 }
@@ -357,6 +367,7 @@ struct MainHubView: View {
                 levelUpBannerDismissTask?.cancel()
                 guard newLevel != nil else { return }
                 HapticManager.success()
+                ASCIIBackgroundEventBus.shared.triggerBurst(.celebration, intensity: 1.6)
                 levelUpBannerDismissTask = Task { @MainActor in
                     try? await Task.sleep(for: .seconds(4))
                     guard !Task.isCancelled else { return }
@@ -1278,6 +1289,7 @@ private struct HomeHealthSyncStrip: View {
                     } else {
                         recentResult = confirmed
                         HapticManager.success()
+                        ASCIIBackgroundEventBus.shared.triggerBurst(.celebration, intensity: 1.6)
                     }
                 }
             } catch {
@@ -1343,6 +1355,7 @@ struct DailyQuestsSection: View {
                         isClaimed: claimed
                     ) {
                         HapticManager.success()
+                        ASCIIBackgroundEventBus.shared.triggerBurst(.celebration, intensity: 1.6)
                         withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
                             _ = questStore.claimReward(for: quest)
                         }
@@ -1360,6 +1373,7 @@ struct DailyQuestsSection: View {
                     totalCount: quests.count
                 ) {
                     HapticManager.success()
+                    ASCIIBackgroundEventBus.shared.triggerBurst(.celebration, intensity: 1.6)
                     withAnimation(reduceMotion ? nil : Theme.Motion.celebration) {
                         _ = questStore.claimAllQuestsBonusChest(quests: quests)
                     }

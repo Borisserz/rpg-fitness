@@ -273,10 +273,10 @@ private struct DebugRoutePreviewHost: View {
     @StateObject private var firebaseService = FirebaseService.shared
     @StateObject private var authManager = AuthManager.shared
     @State private var dummyTab: Int = 0
+    @State private var seededPreviewHero: Bool = false
 
-    init(route: String) {
-        self.route = route
-        let previewChar = Character(
+    private static func makePreviewCharacter() -> Character {
+        Character(
             id: "preview_hero",
             username: "FitWarrior",
             selectedClass: .swordsman,
@@ -302,7 +302,6 @@ private struct DebugRoutePreviewHost: View {
             lastActive: Date(),
             avatarName: "avatar_knight"
         )
-        FirebaseService.shared.currentCharacter = previewChar
     }
 
     var body: some View {
@@ -317,6 +316,7 @@ private struct DebugRoutePreviewHost: View {
                     AnimatedBackgroundView(backgroundType: .tavern)
                     ZStack(alignment: .bottom) {
                         HomeDashboardView(showClassSelection: .constant(false), showProfile: .constant(false), showFriends: .constant(false), toastMessage: .constant(nil), showNotifications: .constant(false))
+                        TabCompanionGuideOverlay(currentTab: 0, isActive: true)
                         CustomBottomNavBar(currentTab: .constant(0), activeColor: Theme.swordsmanColor)
                     }
                 }
@@ -325,6 +325,7 @@ private struct DebugRoutePreviewHost: View {
                     AnimatedBackgroundView(backgroundType: .trainingRuins)
                     ZStack(alignment: .bottom) {
                         TrainingSelectionView()
+                        TabCompanionGuideOverlay(currentTab: 1, isActive: true)
                         CustomBottomNavBar(currentTab: .constant(1), activeColor: Theme.swordsmanColor)
                     }
                 }
@@ -333,6 +334,7 @@ private struct DebugRoutePreviewHost: View {
                     AnimatedBackgroundView(backgroundType: .arena)
                     ZStack(alignment: .bottom) {
                         BattleArenaView()
+                        TabCompanionGuideOverlay(currentTab: 2, isActive: true)
                         CustomBottomNavBar(currentTab: .constant(2), activeColor: Theme.swordsmanColor)
                     }
                 }
@@ -341,6 +343,7 @@ private struct DebugRoutePreviewHost: View {
                     AnimatedBackgroundView(backgroundType: .clanHall)
                     ZStack(alignment: .bottom) {
                         ClanDashboardView(currentTab: $dummyTab)
+                        TabCompanionGuideOverlay(currentTab: 3, isActive: true)
                         CustomBottomNavBar(currentTab: .constant(3), activeColor: Theme.swordsmanColor)
                     }
                 }
@@ -349,6 +352,7 @@ private struct DebugRoutePreviewHost: View {
                     AnimatedBackgroundView(backgroundType: .mountain)
                     ZStack(alignment: .bottom) {
                         WorldBossDashboardView(currentTab: $dummyTab)
+                        TabCompanionGuideOverlay(currentTab: 4, isActive: true)
                         CustomBottomNavBar(currentTab: .constant(4), activeColor: Theme.swordsmanColor)
                     }
                 }
@@ -360,6 +364,56 @@ private struct DebugRoutePreviewHost: View {
                 }
             case "constellations":
                 ConstellationSkillTreeView()
+            case "story_map":
+                StoryMapView(isCoop: false, coopFriend: nil, onBack: {}, onSelectStage: { _ in })
+            case "boss_chest":
+                BossLootChestOverlay(
+                    bossName: "Obsidian Golem",
+                    xpEarned: 420,
+                    goldEarned: 185,
+                    droppedItem: EquipmentItem.findWeapon(by: "wpn_epi_3"),
+                    initialOpened: false,
+                    forcedBackdropIndex: 4, // bg_loot_05 Arcane Crystal Cavern
+                    previewFrozenSparkProgress: 0.28,
+                    onEquip: { _ in },
+                    onDismiss: {}
+                )
+            case "boss_chest_spin":
+                BossLootChestOverlay(
+                    bossName: "Infernal Titan",
+                    xpEarned: 680,
+                    goldEarned: 320,
+                    droppedItem: EquipmentItem.findWeapon(by: "wpn_leg_3"),
+                    initialOpened: false,
+                    forcedBackdropIndex: 0, // bg_loot_01 Torchlit Royal Vault
+                    previewFrozenSparkProgress: 0.28,
+                    previewFrozenSpinProgress: 0.42,
+                    onEquip: { _ in },
+                    onDismiss: {}
+                )
+            case "boss_chest_open":
+                BossLootChestOverlay(
+                    bossName: "Infernal Titan",
+                    xpEarned: 680,
+                    goldEarned: 320,
+                    droppedItem: EquipmentItem.findWeapon(by: "wpn_leg_3"),
+                    initialOpened: true,
+                    forcedBackdropIndex: 0, // bg_loot_01 Torchlit Royal Vault
+                    previewFrozenSparkProgress: 0.32,
+                    onEquip: { _ in },
+                    onDismiss: {}
+                )
+            case "boss_chest_rare":
+                BossLootChestOverlay(
+                    bossName: "Mossbound Warden",
+                    xpEarned: 290,
+                    goldEarned: 120,
+                    droppedItem: EquipmentItem.findWeapon(by: "wpn_rar_5"),
+                    initialOpened: true,
+                    forcedBackdropIndex: 1, // bg_loot_02 Emerald Deepwoods
+                    onEquip: { _ in },
+                    onDismiss: {}
+                )
             case "camp":
                 CameraTrackingView(selectedClass: .swordsman)
             default:
@@ -368,6 +422,19 @@ private struct DebugRoutePreviewHost: View {
         }
         .environmentObject(authManager)
         .environmentObject(firebaseService)
+        .onAppear {
+            guard !seededPreviewHero else { return }
+            seededPreviewHero = true
+            if firebaseService.currentCharacter?.id != "preview_hero" {
+                firebaseService.currentCharacter = Self.makePreviewCharacter()
+            }
+        }
+        .onChange(of: firebaseService.currentCharacter == nil) { _, isNil in
+            guard isNil, seededPreviewHero else { return }
+            Task { @MainActor in
+                firebaseService.currentCharacter = Self.makePreviewCharacter()
+            }
+        }
     }
 }
 #endif

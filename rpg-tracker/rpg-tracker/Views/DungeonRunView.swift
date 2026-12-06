@@ -862,12 +862,24 @@ private struct DungeonVictoryView: View {
     let onExit: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var chestScale: CGFloat = 0.92
-    @State private var chestOffset: CGFloat = 20.0
-    @State private var chestRotation: Double = 0.0
+    @State private var chestAnimStart: TimeInterval = 0
+    @State private var chestAnimPhase: BossChestPhase = .dropping
     @State private var chestOpen: Bool = false
     @State private var showLootCard: Bool = false
     @State private var sharePayload: RPGShareCardPayload? = nil
+    @State private var chestSparkToken: Int = 0
+    @State private var chestSparkTier: ChestSparkTier = .tapCrack
+
+    private func dungeonChestPose(at now: TimeInterval) -> ClashChestPose {
+        guard !reduceMotion else { return .rest }
+        let elapsed = max(0, now - chestAnimStart)
+        switch chestAnimPhase {
+        case .dropping:      return ClashChestMotionCurve.dropTransform(progress: elapsed / 0.65)
+        case .chargingOpen:  return ClashChestMotionCurve.chargeRumbleTransform(progress: elapsed / 0.38)
+        case .revealingCard: return ClashChestMotionCurve.openPopTransform(progress: elapsed / 0.45)
+        default:             return .rest
+        }
+    }
 
     var body: some View {
         ZStack {
@@ -887,21 +899,46 @@ private struct DungeonVictoryView: View {
                     .padding(.top, 26)
                     .opacity(showLootCard ? 1 : 0)
 
-                    ZStack {
-                        if !chestOpen {
-                            MagicRuneCircle()
-                        }
+                    TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: reduceMotion || chestAnimPhase == .revealed)) { timeline in
+                        let pose = dungeonChestPose(at: timeline.date.timeIntervalSinceReferenceDate)
+                        let seamGlow: Double = chestOpen ? 0.42 : (chestAnimPhase == .chargingOpen ? 0.78 : 0.0)
 
-                        InteractiveTreasureChest(isOpen: chestOpen, rotation: chestRotation)
-                            .scaleEffect(chestScale)
-                            .offset(y: chestOffset)
+                        ZStack {
+                            RarityPixelChestView(
+                                rarity: vm.droppedLoot?.rarity ?? .legendary,
+                                stage: chestOpen ? .open : (chestSparkToken > 0 ? .cracked : .closed),
+                                size: 146,
+                                shakeAngle: pose.angleDegrees,
+                                scaleX: pose.scaleX,
+                                scaleY: pose.scaleY,
+                                offsetX: pose.offsetX,
+                                offsetY: pose.offsetY,
+                                seamGlowIntensity: seamGlow
+                            )
 
-                        if chestOpen && !reduceMotion {
-                            GoldCoinParticleEmitter(count: 18)
-                                .frame(width: 140, height: 140)
+                            ChestTapSparkBurstView(
+                                rarity: vm.droppedLoot?.rarity ?? .legendary,
+                                burstToken: chestSparkToken,
+                                burstTier: chestSparkTier
+                            )
+                            .frame(width: 290, height: 290)
+
+                            if chestOpen && !reduceMotion {
+                                GoldCoinParticleEmitter(count: 14)
+                                    .frame(width: 140, height: 140)
+                            }
                         }
                     }
-                    .frame(height: 190)
+                    .frame(height: 196)
+
+                    if showLootCard {
+                        Image(BossLootChestSpec.catPresenterAsset(rarity: vm.droppedLoot?.rarity ?? .legendary))
+                            .resizable()
+                            .scaledToFit()
+                            .frame(height: 132)
+                            .shadow(color: Color.black.opacity(0.55), radius: 8, y: 5)
+                            .transition(.scale(scale: 0.9).combined(with: .opacity))
+                    }
 
                     HStack(spacing: 14) {
                         rewardCard(value: "+\(vm.xpEarned)", label: "XP", icon: "star.fill", color: Theme.success)
@@ -961,27 +998,42 @@ private struct DungeonVictoryView: View {
         .task {
             HapticManager.success()
             if reduceMotion {
-                chestScale = 1.0
-                chestOffset = 0
+                chestAnimPhase = .revealed
                 chestOpen = true
                 showLootCard = true
                 return
             }
 
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.7)) {
-                chestScale = 1.0
-                chestOffset = 0
-            }
-            try? await Task.sleep(for: .milliseconds(350))
-            withAnimation(.linear(duration: 0.06).repeatCount(5, autoreverses: true)) {
-                chestRotation = 5.0
-            }
+            // 1. Parabolic Clash-style drop & heavy landing slam
+            chestAnimStart = Date().timeIntervalSinceReferenceDate
+            chestAnimPhase = .dropping
             try? await Task.sleep(for: .milliseconds(360))
-            chestRotation = 0
+            guard !Task.isCancelled else { return }
+            HapticManager.heavy()
+            try? await Task.sleep(for: .milliseconds(290))
+            guard !Task.isCancelled else { return }
+
+            // 2. Escalating high-frequency charge rumble + first rarity spark crack
+            chestAnimStart = Date().timeIntervalSinceReferenceDate
+            chestAnimPhase = .chargingOpen
+            chestSparkTier = .tapCrack
+            chestSparkToken += 1
+            HapticManager.medium()
+            try? await Task.sleep(for: .milliseconds(380))
+            guard !Task.isCancelled else { return }
+
+            // 3. Explosive lid pop + 34 rarity sparks
+            chestAnimStart = Date().timeIntervalSinceReferenceDate
+            chestAnimPhase = .revealingCard
+            chestSparkTier = .finalOpen
+            chestSparkToken += 1
+            HapticManager.heavy()
             withAnimation(Theme.Motion.celebration) {
                 chestOpen = true
             }
-            try? await Task.sleep(for: .milliseconds(450))
+            try? await Task.sleep(for: .milliseconds(460))
+            guard !Task.isCancelled else { return }
+            chestAnimPhase = .revealed
             withAnimation(Theme.Motion.snappy) {
                 showLootCard = true
             }
@@ -1064,24 +1116,15 @@ private struct DungeonDefeatView: View {
 struct InteractiveTreasureChest: View {
     let isOpen: Bool
     let rotation: Double
+    var rarity: ItemRarity = .legendary
 
     var body: some View {
-        ZStack {
-            if isOpen {
-                Image("chest_open")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 140, height: 140)
-                    .transition(.opacity)
-            } else {
-                Image("chest_closed")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 140, height: 140)
-                    .transition(.opacity)
-            }
-        }
-        .rotationEffect(.degrees(rotation))
+        RarityPixelChestView(
+            rarity: rarity,
+            stage: isOpen ? .open : .closed,
+            size: 140,
+            shakeAngle: rotation
+        )
     }
 }
 

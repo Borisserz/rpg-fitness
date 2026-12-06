@@ -101,6 +101,10 @@ class MultiplayerService: ObservableObject {
     private var pendingOfflineSettlementBattleId: String? = nil
     /// True while a 3v3 invite guest is waiting for the host to launch the match.
     @Published var isWaitingForTeamHost: Bool = false
+    /// Live 60s countdown while waiting for a challenged friend to respond to a 1v1 duel.
+    @Published var friendDuelWaitSecondsRemaining: Int? = nil
+    @Published var pendingDuelTargetName: String? = nil
+    private var friendDuelTimeoutTask: Task<Void, Never>? = nil
 
     func hasSettledBattle(_ battleId: String) -> Bool {
         rewardsAwardedBattleIds.contains(battleId)
@@ -607,8 +611,80 @@ class MultiplayerService: ObservableObject {
 
     // MARK: - Friend Duels (Direct, no matchmaking queue)
     
+    enum NotificationChallengeResolution: Equatable {
+        case duel
+        case teamInvite
+        case expired
+    }
+
+    nonisolated static func evaluateNotificationChallenge(
+        ticket: MatchmakingTicket?,
+        myUid: String,
+        expectedType: String,
+        blockedUIDs: Set<String>
+    ) -> NotificationChallengeResolution {
+        guard !myUid.isEmpty, let ticket, !blockedUIDs.contains(ticket.uid) else {
+            return .expired
+        }
+        if expectedType == "teamInvite" || ticket.status == .searchingTeammates {
+            let isInvited = ticket.status == .searchingTeammates
+                && (ticket.pendingInvites?.contains(myUid) == true)
+            return isInvited ? .teamInvite : .expired
+        }
+        let isWaitingDuel = ticket.status == .waitingForFriend && ticket.targetUid == myUid
+        return isWaitingDuel ? .duel : .expired
+    }
+
+    /// Validates an incoming duel/team invite tapped from a push or in-app notification,
+    /// surfacing the challenge banner if still active or a clear expiry toast otherwise.
+    func openChallengeFromNotification(ticketId: String?, expectedType: String) {
+        guard activeBattle == nil else { return }
+        if let ticketId, !ticketId.isEmpty {
+            if let duel = incomingDuel, duel.id == ticketId {
+                return
+            }
+            if let invite = incomingTeamInvite, invite.id == ticketId {
+                return
+            }
+        } else if (expectedType == "duel" && incomingDuel != nil) || (expectedType == "teamInvite" && incomingTeamInvite != nil) {
+            return
+        }
+
+        guard let ticketId, !ticketId.isEmpty else {
+            self.matchmakingError = AppLanguageManager.shared.localized("This challenge has expired or was cancelled.")
+            return
+        }
+
+        let myUid = FirebaseService.shared.currentCharacter?.id ?? Auth.auth().currentUser?.uid ?? ""
+        guard !myUid.isEmpty else { return }
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let snap = try await self.db.collection("matchmaking").document(ticketId).getDocument()
+                let ticket = snap.exists ? (try? snap.data(as: MatchmakingTicket.self)) : nil
+                let resolution = Self.evaluateNotificationChallenge(
+                    ticket: ticket,
+                    myUid: myUid,
+                    expectedType: expectedType,
+                    blockedUIDs: BlockedUsersStore.blockedUIDs
+                )
+                switch resolution {
+                case .duel:
+                    self.incomingDuel = ticket
+                case .teamInvite:
+                    self.incomingTeamInvite = ticket
+                case .expired:
+                    self.matchmakingError = AppLanguageManager.shared.localized("This challenge has expired or was cancelled.")
+                }
+            } catch {
+                self.matchmakingError = AppLanguageManager.shared.localized("This challenge has expired or was cancelled.")
+            }
+        }
+    }
+
     /// Challenger creates the battle document immediately and waits for acceptor to fill in their player.
-    func challengeFriend(friendUid: String) {
+    func challengeFriend(friendUid: String, friendName: String? = nil) {
         guard let char = FirebaseService.shared.currentCharacter else { return }
         guard activeBattle == nil && !isSearching else {
             matchmakingError = "Finish your current match search first."
@@ -620,12 +696,15 @@ class MultiplayerService: ObservableObject {
             return
         }
         
-        guard char.energy >= 10 else {
+        FirebaseService.shared.applyEnergyRegenIfNeeded()
+        guard (FirebaseService.shared.currentCharacter?.energy ?? 0) >= 10 else {
             matchmakingError = AppLanguageManager.shared.localized("Not enough energy for a duel (need 10).")
             return
         }
         
         self.currentSearchType = .duel1v1
+        self.pendingDuelTargetName = friendName
+        self.friendDuelWaitSecondsRemaining = 60
         isSearching = true
         matchmakingError = nil
         
@@ -656,6 +735,8 @@ class MultiplayerService: ObservableObject {
             let charged = await FirebaseService.shared.consumeEnergyAsync(amount: 10)
             guard charged else {
                 self.isSearching = false
+                self.friendDuelWaitSecondsRemaining = nil
+                self.pendingDuelTargetName = nil
                 self.matchmakingError = AppLanguageManager.shared.localized("Not enough energy for a duel (need 10).")
                 return
             }
@@ -669,7 +750,8 @@ class MultiplayerService: ObservableObject {
                 ticketData["createdAt"] = FieldValue.serverTimestamp()
                 let docRef = self.db.collection("matchmaking").document()
                 try await docRef.setData(ticketData)
-                self.currentTicketId = docRef.documentID
+                let ticketId = docRef.documentID
+                self.currentTicketId = ticketId
                 // Server `onMatchmakingTicketCreated` trigger writes the in-app duel notification via Admin SDK.
                 
                 // Listen for battle to become active OR declined
@@ -685,6 +767,10 @@ class MultiplayerService: ObservableObject {
                         }
                         guard battle.status == .active, !battle.opponentTeam.isEmpty else { return }
                         
+                        self.friendDuelTimeoutTask?.cancel()
+                        self.friendDuelTimeoutTask = nil
+                        self.friendDuelWaitSecondsRemaining = nil
+                        self.pendingDuelTargetName = nil
                         self.matchmakingListener?.remove()
                         self.currentTicketId = nil
                         self.pendingMatchEnergyCharge = 0
@@ -697,15 +783,26 @@ class MultiplayerService: ObservableObject {
                         self.startFriendBattleCountdown(battle: clientBattle)
                     }
                 
-                // Timeout: 60 seconds
-                DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
-                    guard let self = self, self.currentTicketId == docRef.documentID else { return }
+                // Visible 60-second cancellable countdown
+                self.friendDuelTimeoutTask?.cancel()
+                self.friendDuelTimeoutTask = Task { @MainActor [weak self] in
+                    for remaining in stride(from: 59, through: 0, by: -1) {
+                        try? await Task.sleep(for: .seconds(1))
+                        guard !Task.isCancelled, let self, self.currentTicketId == ticketId else { return }
+                        self.friendDuelWaitSecondsRemaining = remaining
+                    }
+                    guard !Task.isCancelled, let self, self.currentTicketId == ticketId else { return }
                     self.leaveMatch()
+                    self.matchmakingError = AppLanguageManager.shared.localized("Friend duel challenge expired without a response.")
                 }
             } catch {
                 #if DEBUG
                 print("Failed to challenge friend: \(error)")
                 #endif
+                self.friendDuelTimeoutTask?.cancel()
+                self.friendDuelTimeoutTask = nil
+                self.friendDuelWaitSecondsRemaining = nil
+                self.pendingDuelTargetName = nil
                 self.isSearching = false
                 self.refundPendingMatchEnergy()
                 self.matchmakingError = AppLanguageManager.shared.localized("Could not send duel challenge. Check your connection.")
@@ -1773,6 +1870,10 @@ class MultiplayerService: ObservableObject {
         self.teamLobbyReadyTask = nil
         self.guestWaitTimeoutTask?.cancel()
         self.guestWaitTimeoutTask = nil
+        self.friendDuelTimeoutTask?.cancel()
+        self.friendDuelTimeoutTask = nil
+        self.friendDuelWaitSecondsRemaining = nil
+        self.pendingDuelTargetName = nil
         self.transitionTimer?.invalidate()
         self.transitionTimer = nil
         self.teammateFallbackTimer?.invalidate()

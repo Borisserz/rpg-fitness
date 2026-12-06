@@ -16558,6 +16558,102 @@
           }
         }
       }
+    },
+    "This challenge has expired or was cancelled.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This challenge has expired or was cancelled."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот вызов уже истёк или был отменён."
+          }
+        }
+      }
+    },
+    "Friend duel challenge expired without a response.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Friend duel challenge expired without a response."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Друг не успел ответить на вызов — дуэль отменена."
+          }
+        }
+      }
+    },
+    "Response window: %ds": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Response window: %ds"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Окно ответа: %dс"
+          }
+        }
+      }
+    },
+    "WAITING FOR RESPONSE...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WAITING FOR RESPONSE..."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ОЖИДАЕМ ОТВЕТА ДРУГА..."
+          }
+        }
+      }
+    },
+    "Waiting for %@...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for %@..."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ожидаем %@..."
+          }
+        }
+      }
+    },
+    "Keep your camera ready while your friend accepts.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep your camera ready while your friend accepts."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Держите камеру наготове — как только друг примет вызов, начнётся бой."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

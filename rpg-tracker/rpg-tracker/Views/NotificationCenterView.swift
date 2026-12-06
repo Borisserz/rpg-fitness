@@ -114,7 +114,8 @@ struct NotificationCard: View {
             }
             if let type = notification.actionData?["type"] {
                 if type == "duel" || type == "teamInvite" {
-                    NotificationManager.shared.pendingDeepLink = "duel"
+                    NotificationManager.shared.pendingChallengeTicketId = notification.actionData?["ticketId"]
+                    NotificationManager.shared.pendingDeepLink = type
                     onNavigate?()
                 } else if type == "friendRequest" {
                     NotificationManager.shared.pendingDeepLink = "friends"

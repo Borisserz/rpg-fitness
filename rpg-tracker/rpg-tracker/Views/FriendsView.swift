@@ -121,9 +121,15 @@ struct FriendsView: View {
                         .padding(.horizontal)
                         .padding(.bottom, 120)
                     }
+                    .refreshable {
+                        await vm.refreshAsync()
+                    }
                 }
             }
             .readableContainer()
+        }
+        .onAppear {
+            vm.refresh()
         }
         .sheet(isPresented: $showTeamLobby) {
             TeamLobbyView(onBattleStarted: { dismiss() })
@@ -545,8 +551,14 @@ struct FriendsView: View {
 
             HStack(spacing: 8) {
                 Button {
+                    firebaseService.applyEnergyRegenIfNeeded()
+                    guard (firebaseService.currentCharacter?.energy ?? 0) >= 10 else {
+                        HapticManager.warning()
+                        showUgcToast(AppLanguageManager.shared.localized("Not enough energy for a duel (need 10)."))
+                        return
+                    }
                     HapticManager.medium()
-                    MultiplayerService.shared.challengeFriend(friendUid: char.id)
+                    MultiplayerService.shared.challengeFriend(friendUid: char.id, friendName: char.username)
                     dismiss()
                 } label: {
                     VStack(spacing: 2) {
@@ -564,6 +576,7 @@ struct FriendsView: View {
                 .accessibilityLabel("Challenge \(char.username) to 1v1")
 
                 Button {
+                    firebaseService.applyEnergyRegenIfNeeded()
                     guard (firebaseService.currentCharacter?.energy ?? 0) >= 10 else {
                         HapticManager.warning()
                         showUgcToast("Not enough energy! 3v3 requires 10 Energy.")

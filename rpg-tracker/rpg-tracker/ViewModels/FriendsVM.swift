@@ -20,9 +20,11 @@ class FriendsVM: ObservableObject {
     
     private var cancellables = Set<AnyCancellable>()
     nonisolated(unsafe) private var searchTask: Task<Void, Never>?
+    nonisolated(unsafe) private var fetchTask: Task<Void, Never>?
 
     nonisolated deinit {
         searchTask?.cancel()
+        fetchTask?.cancel()
     }
     
     init() {
@@ -63,19 +65,35 @@ class FriendsVM: ObservableObject {
             .store(in: &cancellables)
     }
     
+    func refresh() {
+        guard let char = FirebaseService.shared.currentCharacter else { return }
+        fetchData(for: char)
+    }
+
+    func refreshAsync() async {
+        guard let char = FirebaseService.shared.currentCharacter else { return }
+        await fetchDataAsync(for: char)
+    }
+
     func fetchData(for char: Character) {
-        isLoading = true
-        Task {
-            let fetchedFriends = await FirebaseService.shared.fetchCharacters(byUids: char.unwrappedFriends)
-            let fetchedRequests = await FirebaseService.shared.fetchCharacters(byUids: char.unwrappedFriendRequests)
-            
-            await MainActor.run {
-                let blocked = BlockedUsersStore.blockedUIDs
-                self.friends = fetchedFriends.filter { !blocked.contains($0.id) }
-                self.friendRequests = fetchedRequests.filter { !blocked.contains($0.id) }
-                self.isLoading = false
-            }
+        fetchTask?.cancel()
+        if friends.isEmpty && friendRequests.isEmpty {
+            isLoading = true
         }
+        fetchTask = Task { [weak self] in
+            await self?.fetchDataAsync(for: char)
+        }
+    }
+
+    private func fetchDataAsync(for char: Character) async {
+        let fetchedFriends = await FirebaseService.shared.fetchCharacters(byUids: char.unwrappedFriends)
+        let fetchedRequests = await FirebaseService.shared.fetchCharacters(byUids: char.unwrappedFriendRequests)
+        guard !Task.isCancelled else { return }
+
+        let blocked = BlockedUsersStore.blockedUIDs
+        self.friends = fetchedFriends.filter { !blocked.contains($0.id) }
+        self.friendRequests = fetchedRequests.filter { !blocked.contains($0.id) }
+        self.isLoading = false
     }
     
     private func performSearch(query: String) {

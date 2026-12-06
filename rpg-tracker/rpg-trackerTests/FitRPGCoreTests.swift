@@ -915,4 +915,81 @@ final class FitRPGCoreTests: XCTestCase {
         XCTAssertEqual(ClashChestMotionCurve.cardSpinAngle(progress: 0.0), 0.0, accuracy: 0.001)
         XCTAssertEqual(ClashChestMotionCurve.cardSpinAngle(progress: 1.0), 1080.0, accuracy: 0.001)
     }
+
+    func testNotificationChallengeTicketValidation() {
+        let duelTicket = MatchmakingTicket(
+            id: "t1",
+            uid: "friend1",
+            playerClass: .swordsman,
+            playerLevel: 5,
+            playerAvatar: "avatar_knight",
+            playerName: "FriendOne",
+            status: .waitingForFriend,
+            battleId: nil,
+            teamType: .duel1v1,
+            team: nil,
+            targetUid: "me1",
+            pendingInvites: nil
+        )
+        XCTAssertEqual(
+            MultiplayerService.evaluateNotificationChallenge(
+                ticket: duelTicket,
+                myUid: "me1",
+                expectedType: "duel",
+                blockedUIDs: []
+            ),
+            .duel
+        )
+        XCTAssertEqual(
+            MultiplayerService.evaluateNotificationChallenge(
+                ticket: duelTicket,
+                myUid: "me1",
+                expectedType: "duel",
+                blockedUIDs: ["friend1"]
+            ),
+            .expired
+        )
+        XCTAssertEqual(
+            MultiplayerService.evaluateNotificationChallenge(
+                ticket: nil,
+                myUid: "me1",
+                expectedType: "duel",
+                blockedUIDs: []
+            ),
+            .expired
+        )
+
+        let teamTicket = MatchmakingTicket(
+            id: "t2",
+            uid: "friend1",
+            playerClass: .mage,
+            playerLevel: 7,
+            playerAvatar: "avatar_mage",
+            playerName: "Host",
+            status: .searchingTeammates,
+            battleId: nil,
+            teamType: .team3v3,
+            team: nil,
+            targetUid: nil,
+            pendingInvites: ["me1"]
+        )
+        XCTAssertEqual(
+            MultiplayerService.evaluateNotificationChallenge(
+                ticket: teamTicket,
+                myUid: "me1",
+                expectedType: "teamInvite",
+                blockedUIDs: []
+            ),
+            .teamInvite
+        )
+        XCTAssertEqual(
+            MultiplayerService.evaluateNotificationChallenge(
+                ticket: teamTicket,
+                myUid: "otherUser",
+                expectedType: "teamInvite",
+                blockedUIDs: []
+            ),
+            .expired
+        )
+    }
 }

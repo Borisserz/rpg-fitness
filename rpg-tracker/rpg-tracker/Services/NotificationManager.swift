@@ -11,6 +11,7 @@ class NotificationManager: NSObject, ObservableObject, UNUserNotificationCenterD
     @Published var inAppNotifications: [InAppNotification] = []
     
     @Published var pendingDeepLink: String? = nil
+    @Published var pendingChallengeTicketId: String? = nil
     
     private var listenerRegistration: ListenerRegistration?
     private var cancellables = Set<AnyCancellable>()
@@ -318,12 +319,14 @@ class NotificationManager: NSObject, ObservableObject, UNUserNotificationCenterD
         let identifier = response.notification.request.identifier
         let userInfo = response.notification.request.content.userInfo
         let actionType = userInfo["type"] as? String
+        let ticketId = userInfo["ticketId"] as? String
         
         Task { @MainActor in
             if let actionType {
                 switch actionType {
                 case "duel", "teamInvite":
-                    self.pendingDeepLink = "duel"
+                    self.pendingChallengeTicketId = ticketId
+                    self.pendingDeepLink = actionType
                 case "arena":
                     self.pendingDeepLink = "arena"
                 case "friendRequest":

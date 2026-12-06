@@ -417,9 +417,17 @@ struct MainHubView: View {
                     queuedSheet = nil
                     activeSheet = nil
                     currentTab = 0
-                case "duel", "arena":
+                case "duel", "teamInvite":
                     queuedSheet = nil
                     activeSheet = nil
+                    let ticketId = NotificationManager.shared.pendingChallengeTicketId
+                    NotificationManager.shared.pendingChallengeTicketId = nil
+                    currentTab = 2
+                    MultiplayerService.shared.openChallengeFromNotification(ticketId: ticketId, expectedType: link)
+                case "arena":
+                    queuedSheet = nil
+                    activeSheet = nil
+                    NotificationManager.shared.pendingChallengeTicketId = nil
                     currentTab = 2
                 case "friends":
                     presentSheet(.friends)
@@ -433,10 +441,26 @@ struct MainHubView: View {
                 NotificationManager.shared.pendingDeepLink = nil
             }
             .onChange(of: multiplayerService.friendDuelCountdown) { _, newVal in
+                if newVal != nil, activeSheet == .friends || activeSheet == .profile || activeSheet == .notifications {
+                    queuedSheet = nil
+                    activeSheet = nil
+                }
                 if newVal == nil && multiplayerService.activeBattle != nil {
                     withAnimation(reduceMotion ? nil : Theme.Motion.easeOut) {
                         currentTab = 2
                     }
+                }
+            }
+            .onChange(of: multiplayerService.incomingDuel?.id) { _, newId in
+                if newId != nil, activeSheet == .friends || activeSheet == .profile || activeSheet == .notifications {
+                    queuedSheet = nil
+                    activeSheet = nil
+                }
+            }
+            .onChange(of: multiplayerService.incomingTeamInvite?.id) { _, newId in
+                if newId != nil, activeSheet == .friends || activeSheet == .profile || activeSheet == .notifications {
+                    queuedSheet = nil
+                    activeSheet = nil
                 }
             }
             .onChange(of: multiplayerService.isSearching) { _, searching in

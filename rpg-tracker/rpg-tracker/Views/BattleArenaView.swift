@@ -773,21 +773,46 @@ struct MatchmakingQueueView: View {
                 }
                 
                 VStack(spacing: 12) {
-                    Text(LocalizedStringKey(multiplayerService.isWaitingForTeamHost ? "JOINED TEAM — WAITING FOR HOST..." : "Searching for Opponents..."))
-                        .font(.headline)
-                        .foregroundColor(Theme.textPrimary)
-                        .tracking(1)
-                        .multilineTextAlignment(.center)
-                    
-                    Text(LocalizedStringKey(multiplayerService.isWaitingForTeamHost ? "Your squad leader will launch the 3v3 battle shortly." : "Estimated wait time: ~30s"))
-                        .font(.subheadline)
-                        .foregroundColor(Theme.textSecondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.top, 4)
+                    if let waitSeconds = multiplayerService.friendDuelWaitSecondsRemaining {
+                        let waitingHeadline: String = {
+                            if let name = multiplayerService.pendingDuelTargetName, !name.isEmpty {
+                                return AppLanguageManager.shared.localizedFormat("Waiting for %@...", name)
+                            }
+                            return AppLanguageManager.shared.localized("WAITING FOR RESPONSE...")
+                        }()
+                        Text(waitingHeadline)
+                            .font(.headline)
+                            .foregroundColor(Theme.textPrimary)
+                            .tracking(1)
+                            .multilineTextAlignment(.center)
+
+                        Text(AppLanguageManager.shared.localizedFormat("Response window: %ds", waitSeconds))
+                            .font(.system(.subheadline, design: .monospaced).weight(.bold))
+                            .foregroundColor(waitSeconds <= 15 ? Theme.warning : Theme.kingdomGoldBright)
+                            .monospacedDigit()
+                            .padding(.top, 4)
+
+                        Text("Keep your camera ready while your friend accepts.")
+                            .font(.caption)
+                            .foregroundColor(Theme.textMuted)
+                            .multilineTextAlignment(.center)
+                    } else {
+                        Text(LocalizedStringKey(multiplayerService.isWaitingForTeamHost ? "JOINED TEAM — WAITING FOR HOST..." : "Searching for Opponents..."))
+                            .font(.headline)
+                            .foregroundColor(Theme.textPrimary)
+                            .tracking(1)
+                            .multilineTextAlignment(.center)
                         
-                    Text(LocalizedStringKey(multiplayerService.isWaitingForTeamHost ? "Stay ready with your camera positioned." : "Securing low latency server sync..."))
-                        .font(.caption)
-                        .foregroundColor(Theme.textMuted)
+                        Text(LocalizedStringKey(multiplayerService.isWaitingForTeamHost ? "Your squad leader will launch the 3v3 battle shortly." : "Estimated wait time: ~30s"))
+                            .font(.subheadline)
+                            .foregroundColor(Theme.textSecondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.top, 4)
+                            
+                        Text(LocalizedStringKey(multiplayerService.isWaitingForTeamHost ? "Stay ready with your camera positioned." : "Securing low latency server sync..."))
+                            .font(.caption)
+                            .foregroundColor(Theme.textMuted)
+                    }
                 }
                 .padding(.horizontal, 24)
                 

@@ -11,7 +11,6 @@ class BattleVM: ObservableObject {
     @Published var showCameraTracker: Bool = false
     // PvP selector additions
     @Published var selectedPvPType: BattleType = .duel1v1
-    @Published var invitedFriends: [String] = []
     
     private let firebaseService = FirebaseService.shared
     private var cancellables = Set<AnyCancellable>()
@@ -178,12 +177,7 @@ class BattleVM: ObservableObject {
     
     func startQueue(type: BattleType? = nil) {
         let queueType = type ?? selectedPvPType
-        if queueType == .bossRaid {
-            // Boss raids usually start their own queue through BossRaidView
-            MultiplayerService.shared.startMatchmaking(for: currentClass, type: queueType, invitedFriends: invitedFriends)
-        } else {
-            MultiplayerService.shared.startMatchmaking(for: currentClass, type: queueType, invitedFriends: invitedFriends)
-        }
+        MultiplayerService.shared.startMatchmaking(for: currentClass, type: queueType)
     }
     
     func cancelQueue() {
@@ -196,20 +190,5 @@ class BattleVM: ObservableObject {
         MultiplayerService.shared.leaveMatch()
         duelFinished = false
         showCameraTracker = false
-        invitedFriends.removeAll() // Clear invited friends after match
-    }
-    
-    // Friend slot manager
-    func inviteFriend(_ name: String) {
-        guard invitedFriends.count < 2 else { return }
-        if !invitedFriends.contains(name) {
-            invitedFriends.append(name)
-        }
-    }
-    
-    func removeFriend(_ name: String) {
-        if let idx = invitedFriends.firstIndex(of: name) {
-            invitedFriends.remove(at: idx)
-        }
     }
 }

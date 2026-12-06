@@ -287,9 +287,18 @@ struct MainHubView: View {
                             }
                             .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger, biome: .tavernMoss))
 
-                            Button("Join Team!") {
+                            Button {
                                 multiplayerService.acceptTeamInvite(teamTicket)
-                                currentTab = 2
+                                if (firebaseService.currentCharacter?.energy ?? 0) >= 10 {
+                                    currentTab = 2
+                                }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Text("Join Team!")
+                                    Text("· 10 ⚡")
+                                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                                        .foregroundStyle(Theme.kingdomGoldBright)
+                                }
                             }
                             .buttonStyle(KingdomGoldButtonStyle())
                         }

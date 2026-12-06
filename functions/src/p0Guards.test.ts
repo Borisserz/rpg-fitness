@@ -102,6 +102,39 @@ assert(!applyPlayerStrike({
   eventId: "e3",
 }).ok, "dead player cannot strike");
 
+// 3v3 Healer class role: striking in a 3v3 team heals lowest-HP living teammate and logs Heal event
+{
+  const healer = { id: "h1", name: "Lyra", characterClass: "Healer", health: 120, maxHealth: 120, reps: 0 };
+  const injuredAlly = { id: "a1", name: "Kael", characterClass: "Swordsman", health: 40, maxHealth: 120, reps: 0 };
+  const deadAlly = { id: "d1", name: "Frey", characterClass: "Mage", health: 0, maxHealth: 120, reps: 0 };
+  const opp1 = { id: "o1", name: "Foe1", characterClass: "Archer", health: 100, maxHealth: 100, reps: 0 };
+  const teamStrike = applyPlayerStrike({
+    localTeam: [healer, injuredAlly, deadAlly],
+    opponentTeam: [opp1],
+    uid: "h1",
+    damage: 20,
+    eventId: "e_heal_3v3",
+    actorClass: "Healer",
+  });
+  assert(teamStrike.ok, "3v3 healer strike succeeds");
+  if (teamStrike.ok) {
+    assert(teamStrike.opponentTeam[0].health === 80, "healer still damages enemy");
+    assert((teamStrike.localTeam[1].health || 0) === 49, "lowest-HP living ally healed by 9 HP");
+    assert((teamStrike.localTeam[2].health || 0) === 0, "dead ally is not healed");
+    assert(teamStrike.healEvent?.actionType === "Heal" && teamStrike.healEvent?.value === 9, "healEvent recorded");
+  }
+
+  const soloHealerStrike = applyPlayerStrike({
+    localTeam: [{ ...healer, health: 80 }],
+    opponentTeam: [opp1],
+    uid: "h1",
+    damage: 20,
+    eventId: "e_heal_1v1",
+    actorClass: "Healer",
+  });
+  assert(soloHealerStrike.ok && !soloHealerStrike.healEvent, "1v1 healer does not self-heal on strike");
+}
+
 const ticked = applyBotTick({
   localTeam: [hero],
   opponentTeam: [{ id: "bot_1", name: "Goblin", health: 90, reps: 0 }],

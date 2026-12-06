@@ -2250,9 +2250,19 @@ export const joinTeam = fitRpgOnCall(async (data, context) => {
         const pending: string[] = ticket.pendingInvites || [];
         const hasValidBattleId = isValidDocId(ticket.battleId);
         const isLobby = hasValidBattleId;
-        // Private 3v3 lobby: only pending invitees may join via this CF.
+        // Private 3v3 lobby: only pending invitees may join via this CF, and must have >= 10 energy ready.
         if (isLobby && !pending.includes(uid)) {
             return;
+        }
+        if (isLobby) {
+            const energyCheck = consumeOrDeductMatchEnergy(
+                userSnap.exists ? userSnap.data() : {},
+                10,
+                Date.now()
+            );
+            if (!energyCheck.ok) {
+                throw new functions.https.HttpsError("failed-precondition", "Not enough energy (need 10).");
+            }
         }
 
         const sanitizedCaller = sanitizeBattlePlayerFromUser(

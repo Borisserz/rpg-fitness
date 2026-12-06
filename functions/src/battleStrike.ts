@@ -124,6 +124,46 @@ function pushLog(
   return next.slice(-MAX_COMBAT_LOG);
 }
 
+function tryHealLowestAlly(
+  team: StrikePlayer[],
+  actorName: string,
+  rawHeal: number,
+  eventId: string
+): Record<string, unknown> | undefined {
+  if (team.length <= 1 || rawHeal <= 0) return undefined;
+  let bestIdx = -1;
+  let bestRatio = 1.0;
+  for (let i = 0; i < team.length; i++) {
+    const p = team[i];
+    const hp = Math.floor(Number(p.health) || 0);
+    const maxHp = Math.floor(Number(p.maxHealth) || 0);
+    if (hp > 0 && maxHp > hp) {
+      const ratio = hp / maxHp;
+      if (bestIdx < 0 || ratio < bestRatio) {
+        bestIdx = i;
+        bestRatio = ratio;
+      }
+    }
+  }
+  if (bestIdx < 0) return undefined;
+  const target = team[bestIdx];
+  const before = Math.floor(Number(target.health) || 0);
+  const maxHp = Math.floor(Number(target.maxHealth) || before);
+  const actualHeal = Math.min(maxHp - before, Math.max(4, Math.floor(rawHeal)));
+  if (actualHeal <= 0) return undefined;
+  target.health = before + actualHeal;
+  const targetName = String(target.name || "Hero");
+  return {
+    id: eventId,
+    actorName,
+    targetName,
+    actionType: "Heal",
+    value: actualHeal,
+    detailText: `${actorName} heals ${targetName} (+${actualHeal} HP)`,
+    isCritical: false,
+  };
+}
+
 export function applyPlayerStrike(opts: {
   localTeam: StrikePlayer[];
   opponentTeam: StrikePlayer[];
@@ -131,12 +171,15 @@ export function applyPlayerStrike(opts: {
   damage: number;
   eventId: string;
   isCrit?: boolean;
+  actorClass?: unknown;
+  healEventId?: string;
 }):
   | {
     ok: true;
     localTeam: StrikePlayer[];
     opponentTeam: StrikePlayer[];
     event: Record<string, unknown>;
+    healEvent?: Record<string, unknown>;
   }
   | { ok: false; reason: "not_in_battle" | "no_target" | "dead" } {
   const local = cloneTeam(opts.localTeam);
@@ -159,19 +202,30 @@ export function applyPlayerStrike(opts: {
   const before = Math.floor(Number(target.player.health) || 0);
   target.player.health = Math.max(0, before - opts.damage);
 
+  const actorName = String(me.name || "Hero");
+  const resolvedClass = String(opts.actorClass || me.characterClass || "");
+  const healEvent = resolvedClass === "Healer"
+    ? tryHealLowestAlly(
+        mine,
+        actorName,
+        Math.max(4, Math.floor(opts.damage * 0.45)),
+        opts.healEventId || `${opts.eventId}_heal`
+      )
+    : undefined;
+
   const isCrit = opts.isCrit === true;
   const event = {
     id: opts.eventId,
-    actorName: String(me.name || "Hero"),
+    actorName,
     targetName: String(target.player.name || "Enemy"),
     actionType: "Attack",
     value: opts.damage,
     detailText: isCrit
-      ? `${String(me.name || "Hero")} lands a CRITICAL hit! (${opts.damage} DMG)`
-      : `${String(me.name || "Hero")} scores a hit! (${opts.damage} DMG)`,
+      ? `${actorName} lands a CRITICAL hit! (${opts.damage} DMG)`
+      : `${actorName} scores a hit! (${opts.damage} DMG)`,
     isCritical: isCrit,
   };
-  return { ok: true, localTeam: local, opponentTeam: opp, event };
+  return { ok: true, localTeam: local, opponentTeam: opp, event, healEvent };
 }
 
 export function appendCombatLog(
@@ -218,15 +272,20 @@ export function applyBotTick(opts: {
     const before = Math.floor(Number(local[localTarget].health) || 0);
     local[localTarget].health = Math.max(0, before - dmg);
     opp[bot].reps = Math.max(0, Math.floor(Number(opp[bot].reps) || 0)) + 1;
+    const botName = String(opp[bot].name || "Bot");
     events.push({
       id: opts.eventId(),
-      actorName: String(opp[bot].name || "Bot"),
+      actorName: botName,
       targetName: String(local[localTarget].name || "Hero"),
       actionType: "Attack",
       value: dmg,
-      detailText: `${String(opp[bot].name || "Bot")} strikes for ${dmg} DMG!`,
+      detailText: `${botName} strikes for ${dmg} DMG!`,
       isCritical: false,
     });
+    if (String(opp[bot].characterClass || "") === "Healer") {
+      const botHeal = tryHealLowestAlly(opp, botName, Math.max(4, Math.floor(dmg * 0.45)), opts.eventId());
+      if (botHeal) events.push(botHeal);
+    }
   }
 
   const allyBots = local
@@ -243,15 +302,20 @@ export function applyBotTick(opts: {
     const before = Math.floor(Number(opp[oppTarget].health) || 0);
     opp[oppTarget].health = Math.max(0, before - dmg);
     local[ally].reps = Math.max(0, Math.floor(Number(local[ally].reps) || 0)) + 1;
+    const allyName = String(local[ally].name || "Bot");
     events.push({
       id: opts.eventId(),
-      actorName: String(local[ally].name || "Bot"),
+      actorName: allyName,
       targetName: String(opp[oppTarget].name || "Enemy"),
       actionType: "Attack",
       value: dmg,
-      detailText: `${String(local[ally].name || "Bot")} strikes for ${dmg} DMG!`,
+      detailText: `${allyName} strikes for ${dmg} DMG!`,
       isCritical: false,
     });
+    if (String(local[ally].characterClass || "") === "Healer") {
+      const allyHeal = tryHealLowestAlly(local, allyName, Math.max(4, Math.floor(dmg * 0.45)), opts.eventId());
+      if (allyHeal) events.push(allyHeal);
+    }
   }
 
   return { localTeam: local, opponentTeam: opp, events, didHit: events.length > 0 };

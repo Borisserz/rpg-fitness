@@ -33,7 +33,6 @@ struct BattleArenaView: View {
     @Environment(\.dismiss) var dismiss
     @StateObject private var viewModel = BattleVM()
     @State private var selectedTab: Int = 0 // 0: Arena, 1: 1v1 Leaderboards
-    @State private var isInLobby: Bool = false
     @State private var showInviteSheet: Bool = false
     @State private var showMatchmakingClassPicker: Bool = false
     @State private var showBossRaid: Bool = false
@@ -249,16 +248,6 @@ struct BattleArenaView: View {
                         TeamLobbyView(isEmbedded: true, onBattleStarted: { })
                             .environmentObject(MultiplayerService.shared)
                             .environmentObject(FirebaseService.shared)
-                    } else if isInLobby {
-                        BattleArenaTeamLobbyView(viewModel: viewModel, backAction: {
-                            isInLobby = false
-                            MultiplayerService.shared.leaveMatch()
-                            viewModel.selectedPvPType = .duel1v1
-                        }, inviteAction: {
-                            showInviteSheet = true
-                        }, searchAction: {
-                            showMatchmakingClassPicker = true
-                        })
                     } else if isStoryModeActive {
                         StoryMapView(
                             isCoop: isStoryCoop,
@@ -287,7 +276,6 @@ struct BattleArenaView: View {
                                 },
                                 select3v3: {
                                     viewModel.selectedPvPType = .team3v3
-                                    viewModel.invitedFriends.removeAll()
                                     showInviteSheet = true
                                 },
                                 selectStory: {
@@ -570,192 +558,6 @@ private struct ArenaHeroCard: View {
     }
 }
 
-// 2. 3v3 Party/Lobby screen
-struct BattleArenaTeamLobbyView: View {
-    @ObservedObject var viewModel: BattleVM
-    let backAction: () -> Void
-    let inviteAction: () -> Void
-    let searchAction: () -> Void
-    
-    var body: some View {
-        VStack(spacing: 24) {
-            Spacer()
-                .frame(height: 60)
-            
-            // Header
-            HStack {
-                Button(action: backAction) {
-                    Image(systemName: "chevron.left")
-                        .font(.title3)
-                        .foregroundColor(.white)
-                        .padding(12)
-                        .background(Theme.cardBackground)
-                        .clipShape(Circle())
-                        .overlay(Circle().stroke(Theme.border, lineWidth: 1))
-                }
-                .buttonStyle(TactileButtonStyle())
-                
-                Spacer()
-                
-                Text("CO-OP LOBBY (3V3)")
-                    .font(.system(.headline, design: .monospaced))
-                    .fontWeight(.black)
-                    .foregroundColor(Theme.textPrimary)
-                    .tracking(1)
-                
-                Spacer()
-                Image(systemName: "chevron.left").opacity(0).padding(10) // balance
-            }
-            .padding(.horizontal)
-            
-            Text("Invite friends to form a 3-player team")
-                .font(.system(.caption, design: .monospaced))
-                .foregroundColor(Theme.textSecondary)
-                .padding(.top, -10)
-            
-            // Slots List
-            VStack(spacing: 16) {
-                // Slot 1: You
-                HStack(spacing: 12) {
-                    Circle()
-                        .fill(viewModel.currentClass.themeColor.opacity(0.15))
-                        .frame(width: 44, height: 44)
-                        .overlay(
-                            Image(systemName: "person.fill")
-                                .foregroundColor(viewModel.currentClass.themeColor)
-                        )
-                        .glow(color: viewModel.currentClass.themeColor.opacity(0.35), radius: 5)
-                    
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("You (Leader)")
-                            .font(.subheadline)
-                            .fontWeight(.bold)
-                            .foregroundColor(Theme.textPrimary)
-                        Text(viewModel.currentClass.rawValue.uppercased())
-                            .font(.system(size: 8, weight: .bold, design: .monospaced))
-                            .foregroundColor(viewModel.currentClass.themeColor)
-                    }
-                    Spacer()
-                }
-                .padding()
-                .background(Theme.cardBackground.opacity(0.85))
-                .cornerRadius(16)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16)
-                        .stroke(viewModel.currentClass.themeColor.opacity(0.5), lineWidth: 1.5)
-                )
-                
-                // Slot 2
-                LobbySlotRow(friendName: viewModel.invitedFriends.first, inviteAction: inviteAction, removeAction: {
-                    if let first = viewModel.invitedFriends.first {
-                        viewModel.removeFriend(first)
-                    }
-                })
-                
-                // Slot 3
-                LobbySlotRow(friendName: viewModel.invitedFriends.count > 1 ? viewModel.invitedFriends[1] : nil, inviteAction: inviteAction, removeAction: {
-                    if viewModel.invitedFriends.count > 1 {
-                        viewModel.removeFriend(viewModel.invitedFriends[1])
-                    }
-                })
-            }
-            .padding(.horizontal)
-            
-            Spacer()
-            
-            // Search Match button
-            Button(action: searchAction) {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.headline)
-                    Text("START TEAM BATTLE")
-                        .font(.system(.subheadline, design: .monospaced))
-                        .fontWeight(.black)
-                }
-                .frame(maxWidth: .infinity)
-                .padding()
-                .background(Theme.primary)
-                .foregroundColor(.white)
-                .cornerRadius(14)
-                .shadow(color: Theme.primary.opacity(0.35), radius: 10, y: 5)
-            }
-            .buttonStyle(TactileButtonStyle())
-            .padding(.horizontal)
-            .padding(.bottom, 100)
-        }
-    }
-}
-
-struct LobbySlotRow: View {
-    let friendName: String?
-    let inviteAction: () -> Void
-    let removeAction: () -> Void
-    
-    var body: some View {
-        HStack(spacing: 12) {
-            if let name = friendName {
-                let friendClass: CharacterClass = .swordsman
-                Circle()
-                    .fill(friendClass.themeColor.opacity(0.15))
-                    .frame(width: 44, height: 44)
-                    .overlay(
-                        Image(systemName: "person.fill")
-                            .foregroundColor(friendClass.themeColor)
-                    )
-                    .glow(color: friendClass.themeColor.opacity(0.3), radius: 4)
-                
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(name)
-                        .font(.subheadline)
-                        .fontWeight(.bold)
-                        .foregroundColor(Theme.textPrimary)
-                    Text(friendClass.rawValue.uppercased())
-                        .font(.system(size: 8, weight: .bold, design: .monospaced))
-                        .foregroundColor(friendClass.themeColor)
-                }
-                
-                Spacer()
-                
-                Button(action: removeAction) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.title3)
-                        .foregroundColor(Theme.danger.opacity(0.8))
-                }
-                .buttonStyle(TactileButtonStyle())
-            } else {
-                Button(action: inviteAction) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "plus.circle.fill")
-                            .font(.title3)
-                            .foregroundColor(Theme.textSecondary)
-                        Text("INVITE FRIEND")
-                            .font(.system(.subheadline, design: .monospaced))
-                            .fontWeight(.black)
-                            .foregroundColor(Theme.textPrimary)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(TactileButtonStyle())
-            }
-        }
-        .padding()
-        .background(Theme.cardBackground.opacity(0.65))
-        .cornerRadius(16)
-        .overlay(
-            Group {
-                if friendName == nil {
-                    RoundedRectangle(cornerRadius: 16)
-                        .stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .miter, miterLimit: 10, dash: [6, 6], dashPhase: 0))
-                        .foregroundColor(Theme.border)
-                } else {
-                    RoundedRectangle(cornerRadius: 16)
-                        .stroke(Theme.border, lineWidth: 1)
-                }
-            }
-        )
-    }
-}
-
 // 3. Friend Invitation Modal bottom sheet
 struct InviteFriendsSheet: View {
     @ObservedObject var viewModel: BattleVM
@@ -1017,6 +819,7 @@ struct FloatingDamage: Identifiable {
     let amount: Int
     let isCritical: Bool
     let isPlayer: Bool
+    var isHeal: Bool = false
     var position: CGPoint
 }
 
@@ -1123,6 +926,16 @@ struct CombatArenaView: View {
             let newCount = battle.combatLog.count
             combatLogCount = newCount
             if let lastEvent = battle.combatLog.last {
+                if lastEvent.actionType == .heal {
+                    let isLocalTeamTarget = battle.localTeam.contains { $0.name == lastEvent.targetName }
+                    spawnDamageNumber(
+                        amount: lastEvent.value,
+                        isCritical: false,
+                        isPlayerTarget: isLocalTeamTarget,
+                        isHeal: true
+                    )
+                    return
+                }
                 if lastEvent.actionType == .skill {
                     shakeTrigger += 1
                 }
@@ -1462,9 +1275,15 @@ struct CombatArenaView: View {
                     }
                 } else {
                     HStack(spacing: 8) {
+                        let myUid = FirebaseService.shared.currentCharacter?.id ?? ""
                         VStack(spacing: 6) {
                             ForEach(battle.localTeam) { player in
-                                ArenaTeamMemberRow(player: player, isLocal: player.id == FirebaseService.shared.currentCharacter?.id, alignment: .leading)
+                                ArenaTeamMemberRow(
+                                    player: player,
+                                    isLocal: player.id == myUid,
+                                    alignment: .leading,
+                                    showSafetyMenu: player.id != myUid && !Battle.isBotPlayerId(player.id)
+                                )
                             }
                         }
                         .frame(maxWidth: .infinity)
@@ -1475,7 +1294,12 @@ struct CombatArenaView: View {
 
                         VStack(spacing: 6) {
                             ForEach(battle.opponentTeam) { player in
-                                ArenaTeamMemberRow(player: player, isLocal: false, alignment: .trailing)
+                                ArenaTeamMemberRow(
+                                    player: player,
+                                    isLocal: false,
+                                    alignment: .trailing,
+                                    showSafetyMenu: player.id != myUid && !Battle.isBotPlayerId(player.id)
+                                )
                             }
                         }
                         .frame(maxWidth: .infinity)
@@ -1669,9 +1493,13 @@ struct CombatArenaView: View {
         localTimerTask?.invalidate()
         localTimerTask = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { _ in
             Task { @MainActor in
-                if localSecondsRemaining > 0 {
+                if battle.type != .bossRaid,
+                   let authoritativeRemaining = MultiplayerService.shared.remainingSeconds(for: battle.id) {
+                    localSecondsRemaining = authoritativeRemaining
+                } else if localSecondsRemaining > 0 {
                     localSecondsRemaining -= 1
-                } else {
+                }
+                if localSecondsRemaining <= 0 {
                     localTimerTask?.invalidate()
                     localTimerTask = nil
                     MultiplayerService.shared.forceEndBattleTimeout()
@@ -1680,7 +1508,7 @@ struct CombatArenaView: View {
         }
     }
 
-    private func spawnDamageNumber(amount: Int, isCritical: Bool, isPlayerTarget: Bool) {
+    private func spawnDamageNumber(amount: Int, isCritical: Bool, isPlayerTarget: Bool, isHeal: Bool = false) {
         let w = max(320, arenaViewportSize.width)
         let h = max(568, arenaViewportSize.height)
         let horizontalSpread = min(110, w * 0.22)
@@ -1691,6 +1519,7 @@ struct CombatArenaView: View {
             amount: amount,
             isCritical: isCritical,
             isPlayer: !isPlayerTarget,
+            isHeal: isHeal,
             position: CGPoint(x: (w * 0.5) + xOff + CGFloat.random(in: -18...18), y: yPos + CGFloat.random(in: -16...16))
         )
         damageNumbers.append(damage)
@@ -1773,11 +1602,19 @@ struct ArenaTeamMemberRow: View {
     let player: BattlePlayer
     let isLocal: Bool
     let alignment: HorizontalAlignment
+    var showSafetyMenu: Bool = false
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             if alignment == .trailing {
-                Spacer()
+                if showSafetyMenu {
+                    PlayerSafetyMenu(
+                        targetUid: player.id,
+                        displayName: player.name,
+                        contextLabel: "Player"
+                    )
+                }
+                Spacer(minLength: 0)
             }
 
             Circle()
@@ -1804,7 +1641,14 @@ struct ArenaTeamMemberRow: View {
             }
 
             if alignment == .leading {
-                Spacer()
+                Spacer(minLength: 0)
+                if showSafetyMenu {
+                    PlayerSafetyMenu(
+                        targetUid: player.id,
+                        displayName: player.name,
+                        contextLabel: "Player"
+                    )
+                }
             }
         }
         .padding(.horizontal, 10)
@@ -1828,9 +1672,9 @@ struct DamageNumberView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Text("-\(damage.amount)")
+        Text(damage.isHeal ? "+\(damage.amount)" : "-\(damage.amount)")
             .font(.system(size: damage.isCritical ? 34 : 24, weight: .black, design: .monospaced))
-            .foregroundColor(damage.isCritical ? Theme.kingdomGoldBright : Theme.danger)
+            .foregroundColor(damage.isHeal ? Theme.success : (damage.isCritical ? Theme.kingdomGoldBright : Theme.danger))
             .shadow(color: .black, radius: 2)
             .scaleEffect(scale)
             .position(x: damage.position.x + xDrift, y: damage.position.y + yOffset)

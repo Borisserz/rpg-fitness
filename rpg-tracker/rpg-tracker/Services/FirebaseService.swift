@@ -520,11 +520,29 @@ class FirebaseService: ObservableObject {
             DispatchQueue.main.async(execute: markSettling)
         }
         Task {
-            do {
+            func callResolve() async throws -> [String: Any]? {
                 let result = try await Functions.functions().httpsCallable("resolvePvPBattle").call([
                     "battleId": battleId
                 ])
-                let data = result.data as? [String: Any]
+                return result.data as? [String: Any]
+            }
+
+            do {
+                var data: [String: Any]?
+                do {
+                    data = try await callResolve()
+                } catch {
+                    let ns = error as NSError
+                    let isEarlyPrecondition = ns.domain == FunctionsErrorDomain
+                        && FunctionsErrorCode(rawValue: ns.code) == .failedPrecondition
+                        && ns.localizedDescription.lowercased().contains("not completed")
+                    if isEarlyPrecondition {
+                        try? await Task.sleep(nanoseconds: 3_000_000_000)
+                        data = try await callResolve()
+                    } else {
+                        throw error
+                    }
+                }
                 let outcome = (data?["outcome"] as? String) ?? "draw"
                 var xp = 0
                 var gold = 0

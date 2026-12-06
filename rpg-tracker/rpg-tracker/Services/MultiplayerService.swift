@@ -471,6 +471,12 @@ class MultiplayerService: ObservableObject {
     /// Acceptor joins the 3v3 lobby via `joinTeam` CF (updates ticket.team + battle.localTeam).
     func acceptTeamInvite(_ ticket: MatchmakingTicket) {
         guard let char = FirebaseService.shared.currentCharacter else { return }
+        FirebaseService.shared.applyEnergyRegenIfNeeded()
+        guard (FirebaseService.shared.currentCharacter?.energy ?? 0) >= 10 else {
+            self.incomingTeamInvite = nil
+            self.matchmakingError = AppLanguageManager.shared.localized("Not enough energy for 3v3 (need 10).")
+            return
+        }
         guard let ticketId = ticket.id else {
             #if DEBUG
             print("acceptTeamInvite: no ticket id")
@@ -571,7 +577,10 @@ class MultiplayerService: ObservableObject {
                 print("acceptTeamInvite failed: \(error)")
                 #endif
                 await MainActor.run {
-                    self.matchmakingError = "Could not join team. Try again."
+                    self.matchmakingError = FirebaseService.userFacingCallableError(
+                        error,
+                        fallback: AppLanguageManager.shared.localized("Could not join team. Try again.")
+                    )
                 }
             }
         }
@@ -843,7 +852,7 @@ class MultiplayerService: ObservableObject {
     
     // MARK: - Core Matchmaking
     
-    func startMatchmaking(for characterClass: CharacterClass, type: BattleType = .duel1v1, invitedFriends: [String] = []) {
+    func startMatchmaking(for characterClass: CharacterClass, type: BattleType = .duel1v1) {
         guard let char = FirebaseService.shared.currentCharacter else { return }
 
         // World Boss / raid MM is not a PvP queue — send players to Raid tab (avoids energy leak).
@@ -866,18 +875,18 @@ class MultiplayerService: ObservableObject {
         isSearching = true
         matchmakingError = nil
 
-        var localTeam: [BattlePlayer] = []
-        localTeam.append(BattlePlayer(id: char.id, name: char.username, characterClass: characterClass, health: 100 + char.level * 10, maxHealth: 100 + char.level * 10, avatarName: char.avatarName))
+        let localTeam: [BattlePlayer] = [
+            BattlePlayer(
+                id: char.id,
+                name: char.username,
+                characterClass: characterClass,
+                health: 100 + char.level * 10,
+                maxHealth: 100 + char.level * 10,
+                avatarName: char.avatarName
+            )
+        ]
 
-        if type == .team3v3 {
-            for friend in invitedFriends {
-                if localTeam.count < 3 {
-                    localTeam.append(BattlePlayer(id: "friend_\(friend)", name: friend, characterClass: .swordsman, health: 110, maxHealth: 110, avatarName: "avatar_knight"))
-                }
-            }
-        }
-
-        let initialStatus: MatchmakingStatus = (type == .team3v3 && localTeam.count < 3) ? .searchingTeammates : .searchingOpponent
+        let initialStatus: MatchmakingStatus = (type == .team3v3) ? .searchingTeammates : .searchingOpponent
 
         Task {
             let spent = await FirebaseService.shared.consumeEnergyAsync(amount: 10)
@@ -1505,12 +1514,18 @@ class MultiplayerService: ObservableObject {
         }
     }
     
+    func remainingSeconds(for battleId: String, now: Date = Date()) -> Int? {
+        guard let start = battleLocalStartAt[battleId] else { return nil }
+        let elapsed = max(0, Int(now.timeIntervalSince(start)))
+        return max(0, 60 - elapsed)
+    }
+
     func forceEndBattleTimeout() {
         guard var clientBattle = activeBattle, clientBattle.status == .active else { return }
 
         let localStart = battleLocalStartAt[clientBattle.id] ?? clientBattle.createdAt
         let elapsed = Int(Date().timeIntervalSince(localStart))
-        if elapsed < 57 { return } // Prevent accidental early triggers while immune to server/device clock skew
+        if elapsed < 59 { return } // Ensure server's 55s PVP_MIN_SETTLE_ELAPSED_MS gate has passed despite create latency
         
         stopBotCombat()
         

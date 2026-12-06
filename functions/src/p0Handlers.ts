@@ -459,6 +459,8 @@ export async function handleRecordBattleRep(
       damage,
       eventId: randomUUID(),
       isCrit,
+      actorClass: userData.selectedClass,
+      healEventId: randomUUID(),
     });
     if (!applied.ok) {
       throw httpsError(
@@ -474,6 +476,12 @@ export async function handleRecordBattleRep(
       ...applied.event,
       timestamp: nowTs,
     });
+    if (applied.healEvent) {
+      nextCombatLog = appendCombatLog(nextCombatLog, {
+        ...applied.healEvent,
+        timestamp: nowTs,
+      });
+    }
 
     const updatePayload: admin.firestore.UpdateData<admin.firestore.DocumentData> = {
       localTeam: nextLocalTeam,

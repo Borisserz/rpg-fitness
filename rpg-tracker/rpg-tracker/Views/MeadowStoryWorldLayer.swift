@@ -158,7 +158,7 @@ struct MeadowTiledMapBackdrop: View {
     let width: CGFloat
 
     var body: some View {
-        VStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             ForEach(0..<4, id: \.self) { idx in
                 Image("meadow_map_chunk_\(idx)")
                     .interpolation(.none)
@@ -178,9 +178,11 @@ struct MeadowLivingMobsLayer: View {
 
     @ObservedObject private var languageManager = AppLanguageManager.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @State private var tappedMobId: String? = nil
     @State private var tappedUntil: Date = .distantPast
     @State private var phraseCounters: [String: Int] = [:]
+    @State private var dismissTapTask: Task<Void, Never>? = nil
 
     private var isRussian: Bool {
         languageManager.selectedOption.languageCode == "ru"
@@ -188,7 +190,7 @@ struct MeadowLivingMobsLayer: View {
 
     var body: some View {
         let totalH = MeadowWorldGeometry.totalHeight(for: width)
-        TimelineView(.animation(minimumInterval: 1.0 / 12.0, paused: reduceMotion)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 12.0, paused: reduceMotion || scenePhase != .active)) { timeline in
             let now = timeline.date
             let t = now.timeIntervalSinceReferenceDate
 
@@ -260,10 +262,24 @@ struct MeadowLivingMobsLayer: View {
                         phraseCounters[mob.id] = (phraseCounters[mob.id] ?? 0) + 1
                         tappedMobId = mob.id
                         tappedUntil = Date().addingTimeInterval(4.0)
+                        dismissTapTask?.cancel()
+                        let targetId = mob.id
+                        dismissTapTask = Task { @MainActor in
+                            try? await Task.sleep(for: .seconds(4.0))
+                            guard !Task.isCancelled else { return }
+                            if tappedMobId == targetId {
+                                tappedMobId = nil
+                                tappedUntil = .distantPast
+                            }
+                        }
                     }
                 }
             }
             .frame(width: width, height: totalH)
+        }
+        .onDisappear {
+            dismissTapTask?.cancel()
+            dismissTapTask = nil
         }
     }
 

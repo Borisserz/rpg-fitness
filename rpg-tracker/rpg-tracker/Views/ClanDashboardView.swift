@@ -378,7 +378,7 @@ struct CreateClanSheetView: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(Color.black.opacity(0.24).ignoresSafeArea())
+        .background(Theme.background.ignoresSafeArea())
     }
 }
 

@@ -30,6 +30,7 @@ struct MainHubView: View {
     @State private var queuedSheet: HubSheet? = nil
     @State private var toastMessage: String? = nil
     @State private var showDungeonRun: Bool = false
+    @State private var isArenaSubscreenOpen: Bool = false
     @State private var levelUpBannerDismissTask: Task<Void, Never>? = nil
 
     private var hideBottomNavBar: Bool {
@@ -37,6 +38,7 @@ struct MainHubView: View {
             multiplayerService.activeBattle != nil
             || battleEngine.activeBattle != nil
             || multiplayerService.isSearching
+            || isArenaSubscreenOpen
         )
     }
 
@@ -109,7 +111,9 @@ struct MainHubView: View {
                             case 1:
                                 TrainingSelectionView()
                             case 2:
-                                BattleArenaView()
+                                BattleArenaView(onSubscreenVisibilityChanged: { isOpen in
+                                    isArenaSubscreenOpen = isOpen
+                                })
                             case 3:
                                 ClanDashboardView(currentTab: $currentTab)
                             case 4:

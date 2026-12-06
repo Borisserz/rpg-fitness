@@ -970,7 +970,7 @@ struct BossLootChestOverlay: View {
     @State private var revealFlashOpacity: Double = 0.0
 
     private var chestRarity: ItemRarity {
-        droppedItem?.rarity ?? .legendary
+        droppedItem?.rarity ?? .common
     }
 
     private var accent: Color {
@@ -999,6 +999,11 @@ struct BossLootChestOverlay: View {
     }
 
     private var catLine: String {
+        guard droppedItem != nil else {
+            return isRussian
+                ? "Отличная победа! Забирай опыт и золото!"
+                : "Great victory! Claim your XP and gold!"
+        }
         if isRussian {
             switch chestRarity {
             case .common:    return "Неплохая добыча — пригодится в походе!"
@@ -1016,6 +1021,30 @@ struct BossLootChestOverlay: View {
             case .mythical:  return "MYTHICAL RELIC! Even titans fear this power!"
             }
         }
+    }
+
+    private var chestBannerTitle: String {
+        if droppedItem == nil {
+            return isRussian ? "СУНДУК НАГРАДЫ" : "BOUNTY CHEST"
+        }
+        return isRussian ? "\(localizedRarityTitle) СУНДУК" : "\(localizedRarityTitle) BOSS CHEST"
+    }
+
+    private func localizedSlotTitle(for slot: EquipmentSlot) -> String {
+        if isRussian {
+            switch slot {
+            case .weapon: return "ОРУЖИЕ"
+            case .armor:  return "БРОНЯ"
+            case .ring:   return "КОЛЬЦО"
+            case .amulet: return "АМУЛЕТ"
+            }
+        }
+        return slot.rawValue.uppercased()
+    }
+
+    private func canEquipItem(_ item: EquipmentItem) -> Bool {
+        guard let requiredClass = item.classRestriction else { return true }
+        return FirebaseService.shared.currentCharacter?.selectedClass == requiredClass
     }
 
     private var localizedRarityTitle: String {
@@ -1050,15 +1079,16 @@ struct BossLootChestOverlay: View {
                     clashChestInteractiveStage
                 } else {
                     // FINAL REVEAL: Awakened Cat + Unveiled Pixel Relic + Opened Chest + Unified RPG Trophy Plaque
-                    Spacer(minLength: 4)
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(spacing: 12) {
+                            openedShowcaseHeader
 
-                    openedShowcaseHeader
-
-                    unifiedRPGTrophyPlaque
-                        .padding(.horizontal, 16)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-
-                    Spacer(minLength: 8)
+                            unifiedRPGTrophyPlaque
+                                .padding(.horizontal, 16)
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                        }
+                        .padding(.vertical, 8)
+                    }
                 }
             }
             .readableContainer()
@@ -1467,10 +1497,12 @@ struct BossLootChestOverlay: View {
                         .frame(width: 7, height: 7)
                         .shadow(color: accent.opacity(0.8), radius: 4)
 
-                    Text(isRussian ? "\(localizedRarityTitle) СУНДУК" : "\(localizedRarityTitle) BOSS CHEST")
+                    Text(chestBannerTitle)
                         .font(.system(size: 11, weight: .black, design: .monospaced))
                         .foregroundStyle(Theme.kingdomGoldBright)
                         .tracking(1.5)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
 
                     diamondStud(color: Theme.kingdomGold.opacity(0.85), size: 5)
                 }
@@ -1506,7 +1538,8 @@ struct BossLootChestOverlay: View {
                     .shadow(color: Color.black.opacity(0.8), radius: 3, y: 1)
             }
 
-            // Compact 1-tap RPG background switcher (cycles all 20 RPG realms)
+            #if DEBUG
+            // Compact 1-tap RPG background switcher (cycles all 20 RPG realms in Debug QA)
             HStack {
                 Spacer()
                 Button {
@@ -1532,6 +1565,7 @@ struct BossLootChestOverlay: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(isRussian ? "Сменить фон сцены" : "Switch RPG scene backdrop")
             }
+            #endif
         }
     }
 
@@ -1704,7 +1738,7 @@ struct BossLootChestOverlay: View {
                 if let item = droppedItem {
                     HStack(alignment: .center, spacing: 12) {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(item.name)
+                            Text(AppLanguageManager.shared.localized(item.name))
                                 .font(.system(size: 18, weight: .heavy, design: .rounded))
                                 .foregroundStyle(.white)
                                 .lineLimit(2)
@@ -1724,7 +1758,7 @@ struct BossLootChestOverlay: View {
                                         color: Color(hex: "60A5FA")
                                     )
                                 }
-                                Text(item.slot.rawValue.uppercased())
+                                Text(localizedSlotTitle(for: item.slot))
                                     .font(.system(size: 10, weight: .bold, design: .monospaced))
                                     .foregroundStyle(Theme.kingdomGoldBright.opacity(0.78))
                                     .padding(.horizontal, 7)
@@ -1740,7 +1774,7 @@ struct BossLootChestOverlay: View {
 
                         Spacer(minLength: 4)
 
-                        if onEquip != nil {
+                        if onEquip != nil && canEquipItem(item) {
                             Button {
                                 guard !didEquip else { return }
                                 didEquip = true

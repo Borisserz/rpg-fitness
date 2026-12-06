@@ -1818,6 +1818,7 @@ struct AnimatedBackgroundView: View {
                 #if canImport(UIKit)
                 if let videoURL, activeMode != .livingASCII {
                     BundledLoopVideoBackdropView(url: videoURL, isPlaying: animateParallax)
+                        .id(videoURL)
                         .frame(width: size.width, height: size.height)
                         .opacity(artworkOpacity)
                         .clipped()
@@ -2015,6 +2016,10 @@ private struct BundledLoopVideoBackdropView: UIViewRepresentable {
         uiView.setPlaying(isPlaying)
     }
 
+    static func dismantleUIView(_ uiView: PlayerContainerView, coordinator: ()) {
+        uiView.teardown()
+    }
+
     final class PlayerContainerView: UIView {
         private let playerLayer = AVPlayerLayer()
         private let queuePlayer = AVQueuePlayer()
@@ -2024,12 +2029,21 @@ private struct BundledLoopVideoBackdropView: UIViewRepresentable {
             super.init(frame: .zero)
             backgroundColor = .clear
             queuePlayer.isMuted = true
+            queuePlayer.preventsDisplaySleepDuringVideoPlayback = false
             queuePlayer.automaticallyWaitsToMinimizeStalling = false
             let item = AVPlayerItem(url: url)
             looper = AVPlayerLooper(player: queuePlayer, templateItem: item)
             playerLayer.player = queuePlayer
             playerLayer.videoGravity = .resizeAspectFill
             layer.addSublayer(playerLayer)
+        }
+
+        func teardown() {
+            queuePlayer.pause()
+            looper?.disableLooping()
+            looper = nil
+            queuePlayer.removeAllItems()
+            playerLayer.player = nil
         }
 
         @available(*, unavailable)

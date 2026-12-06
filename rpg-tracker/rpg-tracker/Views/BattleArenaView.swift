@@ -37,6 +37,7 @@ struct BattleArenaView: View {
     @State private var showMatchmakingClassPicker: Bool = false
     @State private var showBossRaid: Bool = false
     var initialPvPType: BattleType? = nil
+    var onSubscreenVisibilityChanged: ((Bool) -> Void)? = nil
     
     // Story mode state extensions
     @State private var isStoryModeActive: Bool = false
@@ -98,6 +99,16 @@ struct BattleArenaView: View {
             }
             .onAppear {
                 handleInitialAppear()
+                onSubscreenVisibilityChanged?(isStoryModeActive || viewModel.isInTeamLobby)
+            }
+            .onChange(of: isStoryModeActive) { _, _ in
+                onSubscreenVisibilityChanged?(isStoryModeActive || viewModel.isInTeamLobby)
+            }
+            .onChange(of: viewModel.isInTeamLobby) { _, _ in
+                onSubscreenVisibilityChanged?(isStoryModeActive || viewModel.isInTeamLobby)
+            }
+            .onDisappear {
+                onSubscreenVisibilityChanged?(false)
             }
     }
 

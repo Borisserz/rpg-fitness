@@ -905,7 +905,7 @@ private struct DungeonVictoryView: View {
 
                         ZStack {
                             RarityPixelChestView(
-                                rarity: vm.droppedLoot?.rarity ?? .legendary,
+                                rarity: vm.droppedLoot?.rarity ?? .common,
                                 stage: chestOpen ? .open : (chestSparkToken > 0 ? .cracked : .closed),
                                 size: 146,
                                 shakeAngle: pose.angleDegrees,
@@ -917,7 +917,7 @@ private struct DungeonVictoryView: View {
                             )
 
                             ChestTapSparkBurstView(
-                                rarity: vm.droppedLoot?.rarity ?? .legendary,
+                                rarity: vm.droppedLoot?.rarity ?? .common,
                                 burstToken: chestSparkToken,
                                 burstTier: chestSparkTier
                             )
@@ -932,7 +932,7 @@ private struct DungeonVictoryView: View {
                     .frame(height: 196)
 
                     if showLootCard {
-                        Image(BossLootChestSpec.catPresenterAsset(rarity: vm.droppedLoot?.rarity ?? .legendary))
+                        Image(BossLootChestSpec.catPresenterAsset(rarity: vm.droppedLoot?.rarity ?? .common))
                             .resizable()
                             .scaledToFit()
                             .frame(height: 132)

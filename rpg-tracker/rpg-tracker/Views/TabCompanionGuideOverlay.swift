@@ -77,9 +77,9 @@ struct TabCompanionProfile: Identifiable, Sendable {
                     "Tap Sync on Apple Health to turn daily steps into XP!"
                 ],
                 hintsRU: [
-                    "Листай к Tavern Bounties ниже — за них дают XP и золото!",
+                    "Листай к Заданиям таверны ниже — за них дают XP и золото!",
                     "Нажми на карточку класса героя, чтобы сменить путь развития.",
-                    "Жми Sync в Apple Health, чтобы шаги приносили опыт!"
+                    "Жми Синхронизацию Apple Health, чтобы шаги приносили опыт!"
                 ]
             )
         case 1:
@@ -92,13 +92,13 @@ struct TabCompanionProfile: Identifiable, Sendable {
                 nameEN: "FOREST SAGE",
                 nameRU: "ЛЕСНОЙ ДРУИД",
                 hintsEN: [
-                    "Tap the red GO button above or pick any exercise card!",
+                    "Tap the GO button above or pick any exercise card!",
                     "Turn the Session Target dial to choose your rep goal.",
                     "Each exercise levels up a different RPG hero class!"
                 ],
                 hintsRU: [
-                    "Жми красную кнопку GO сверху или выбери упражнение ниже!",
-                    "Покрути диск Session Target, чтобы задать цель повторений.",
+                    "Жми кнопку GO сверху или выбери упражнение ниже!",
+                    "Покрути диск цели сессии, чтобы задать число повторений.",
                     "Каждое упражнение качает отдельный класс героя!"
                 ]
             )
@@ -117,9 +117,9 @@ struct TabCompanionProfile: Identifiable, Sendable {
                     "Switch to 1v1 Leaderboard at the top to check your rank!"
                 ],
                 hintsRU: [
-                    "Жми 1v1 Speed Duel для быстрой битвы или Story Campaign!",
-                    "Попробуй Boss Raid — каждое повторение наносит урон боссу.",
-                    "Открой 1v1 Leaderboard сверху, чтобы увидеть свой рейтинг!"
+                    "Жми Дуэль 1 на 1 для быстрой битвы или Сюжетную кампанию!",
+                    "Попробуй Рейд на босса — каждое повторение наносит урон боссу.",
+                    "Открой Рейтинг 1 на 1 сверху, чтобы увидеть свою позицию!"
                 ]
             )
         case 3:
@@ -137,8 +137,8 @@ struct TabCompanionProfile: Identifiable, Sendable {
                     "Guild members unlock passive XP buffs and clan wars!"
                 ],
                 hintsRU: [
-                    "Нажми Create a New Clan или Join у любой гильдии ниже!",
-                    "Вкладки Leaderboards и Friends сверху — для вызова друзей.",
+                    "Нажми Создать клан или Вступить у любой гильдии ниже!",
+                    "Вкладки Рейтинг и Друзья сверху — для вызова союзников.",
                     "В клане открываются пассивные баффы и войны гильдий!"
                 ]
             )
@@ -418,11 +418,14 @@ struct TabCompanionGuideOverlay: View {
                     Image(systemName: "xmark")
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(Color(hex: "EFE3D3").opacity(0.65))
-                        .frame(width: 22, height: 22)
+                        .frame(width: 24, height: 24)
                         .background(Color(hex: "121317").opacity(0.9))
                         .clipShape(Circle())
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .padding(-10)
             }
 
             HStack(alignment: .top, spacing: 7) {
@@ -699,7 +702,7 @@ enum SubscreenCompanionKind: String, CaseIterable, Sendable {
         case .shopHero:
             return [
                 "Переключай вкладки сверху: Оружие, Броня, Кольца и Амулеты!",
-                "Включи MY CLASS сверху, чтобы видеть вещи своего класса."
+                "Включи «Мой класс» сверху, чтобы видеть вещи своего класса."
             ]
         case .constellationWisp:
             return [
@@ -726,10 +729,12 @@ struct SubscreenPixelCompanionView: View {
 
     @ObservedObject private var languageManager = AppLanguageManager.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var isHintVisible: Bool = false
     @State private var hintIndex: Int = 0
     @State private var lastInteractionDate: Date = Date()
+    @State private var lastCompanionTapDate: Date = .distantPast
 
     private var isRussian: Bool {
         languageManager.selectedOption.languageCode == "ru"
@@ -749,126 +754,147 @@ struct SubscreenPixelCompanionView: View {
     }
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 8) {
-            if isHintVisible {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(accentColor)
-                            .frame(width: 7, height: 7)
-                        Text(isRussian ? kind.nameRU : kind.nameEN)
-                            .font(.system(size: 10, weight: .black, design: .monospaced))
-                            .foregroundStyle(Color(hex: "EFE3D3"))
-                            .tracking(1.1)
-                        Spacer(minLength: 8)
-                        Button {
-                            lastInteractionDate = Date()
-                            HapticManager.light()
-                            withAnimation(reduceMotion ? nil : Theme.Motion.easeOut) {
-                                isHintVisible = false
-                            }
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(Color(hex: "EFE3D3").opacity(0.65))
-                                .frame(width: 22, height: 22)
-                                .background(Color(hex: "121317").opacity(0.9))
-                                .clipShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                    }
+        ZStack(alignment: .bottomTrailing) {
+            #if canImport(UIKit)
+            TouchActivityObserverView {
+                handleExternalTouch()
+            }
+            .frame(width: 1, height: 1)
+            .allowsHitTesting(false)
+            #endif
 
-                    HStack(alignment: .top, spacing: 7) {
-                        Image(systemName: "hand.tap.fill")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(accentColor)
-                            .padding(.top, 2)
-                        Text(currentHint)
-                            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                            .foregroundStyle(Color.white.opacity(0.94))
-                            .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .trailing, spacing: 8) {
+                if isHintVisible {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(accentColor)
+                                .frame(width: 7, height: 7)
+                            Text(isRussian ? kind.nameRU : kind.nameEN)
+                                .font(.system(size: 10, weight: .black, design: .monospaced))
+                                .foregroundStyle(Color(hex: "EFE3D3"))
+                                .tracking(1.1)
+                            Spacer(minLength: 8)
+                            Button {
+                                lastCompanionTapDate = Date()
+                                lastInteractionDate = Date()
+                                HapticManager.light()
+                                withAnimation(reduceMotion ? nil : Theme.Motion.easeOut) {
+                                    isHintVisible = false
+                                }
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(Color(hex: "EFE3D3").opacity(0.65))
+                                    .frame(width: 24, height: 24)
+                                    .background(Color(hex: "121317").opacity(0.9))
+                                    .clipShape(Circle())
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .padding(-10)
+                        }
+
+                        HStack(alignment: .top, spacing: 7) {
+                            Image(systemName: "hand.tap.fill")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(accentColor)
+                                .padding(.top, 2)
+                            Text(currentHint)
+                                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                                .foregroundStyle(Color.white.opacity(0.94))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .frame(maxWidth: 236, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 15, style: .continuous)
+                            .fill(Color(hex: "17181D").opacity(0.95))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 15, style: .continuous)
+                            .stroke(Color(hex: "EFE3D3").opacity(0.24), lineWidth: 1.0)
+                    )
+                    .shadow(color: Color.black.opacity(0.45), radius: 10, x: 0, y: 6)
+                    .onTapGesture {
+                        lastCompanionTapDate = Date()
+                        lastInteractionDate = Date()
+                        HapticManager.light()
+                        withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
+                            hintIndex = (hintIndex + 1) % max(1, activeHints.count)
+                        }
+                    }
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.88, anchor: .bottomTrailing).combined(with: .opacity))
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .frame(maxWidth: 236, alignment: .leading)
-                .background(
-                    RoundedRectangle(cornerRadius: 15, style: .continuous)
-                        .fill(Color(hex: "17181D").opacity(0.95))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 15, style: .continuous)
-                        .stroke(Color(hex: "EFE3D3").opacity(0.24), lineWidth: 1.0)
-                )
-                .shadow(color: Color.black.opacity(0.45), radius: 10, x: 0, y: 6)
-                .onTapGesture {
+
+                Button {
+                    lastCompanionTapDate = Date()
                     lastInteractionDate = Date()
                     HapticManager.light()
                     withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
-                        hintIndex = (hintIndex + 1) % max(1, activeHints.count)
+                        if isHintVisible {
+                            hintIndex = (hintIndex + 1) % max(1, activeHints.count)
+                        } else {
+                            isHintVisible = true
+                        }
+                    }
+                } label: {
+                    TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: reduceMotion || scenePhase != .active)) { timeline in
+                        let t = timeline.date.timeIntervalSinceReferenceDate
+                        let frames = kind.frameAssets
+                        let idx = reduceMotion ? 0 : (Int(t * kind.fps) % max(1, frames.count))
+                        let bob = reduceMotion ? 0.0 : sin(t * 2.6) * 2.8
+
+                        ZStack {
+                            Circle()
+                                .fill(accentColor.opacity(isHintVisible ? 0.22 : 0.11))
+                                .frame(width: 52, height: 52)
+                                .blur(radius: 6)
+
+                            Ellipse()
+                                .fill(Color.black.opacity(0.45))
+                                .frame(width: 28, height: 7)
+                                .offset(y: 22)
+                                .blur(radius: 1.5)
+
+                            Image(frames[idx])
+                                .interpolation(.none)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 46, height: 46)
+                                .offset(y: CGFloat(bob))
+                                .shadow(color: Color.black.opacity(0.55), radius: 3, x: 0, y: 2)
+                        }
+                        .frame(width: 58, height: 58)
+                        .background(
+                            Circle()
+                                .fill(Color(hex: "17181D").opacity(0.80))
+                                .overlay(
+                                    Circle()
+                                        .stroke(
+                                            isHintVisible ? accentColor.opacity(0.75) : Color(hex: "EFE3D3").opacity(0.26),
+                                            lineWidth: isHintVisible ? 1.5 : 1.0
+                                        )
+                                )
+                                .frame(width: 54, height: 54)
+                        )
                     }
                 }
-                .transition(reduceMotion ? .opacity : .scale(scale: 0.88, anchor: .bottomTrailing).combined(with: .opacity))
+                .buttonStyle(.plain)
+                .accessibilityLabel(isRussian ? kind.nameRU : kind.nameEN)
             }
-
-            Button {
-                lastInteractionDate = Date()
-                HapticManager.light()
-                withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
-                    if isHintVisible {
-                        hintIndex = (hintIndex + 1) % max(1, activeHints.count)
-                    } else {
-                        isHintVisible = true
-                    }
-                }
-            } label: {
-                TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: reduceMotion)) { timeline in
-                    let t = timeline.date.timeIntervalSinceReferenceDate
-                    let frames = kind.frameAssets
-                    let idx = reduceMotion ? 0 : (Int(t * kind.fps) % max(1, frames.count))
-                    let bob = reduceMotion ? 0.0 : sin(t * 2.6) * 2.8
-
-                    ZStack {
-                        Circle()
-                            .fill(accentColor.opacity(isHintVisible ? 0.22 : 0.11))
-                            .frame(width: 52, height: 52)
-                            .blur(radius: 6)
-
-                        Ellipse()
-                            .fill(Color.black.opacity(0.45))
-                            .frame(width: 28, height: 7)
-                            .offset(y: 22)
-                            .blur(radius: 1.5)
-
-                        Image(frames[idx])
-                            .interpolation(.none)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 46, height: 46)
-                            .offset(y: CGFloat(bob))
-                            .shadow(color: Color.black.opacity(0.55), radius: 3, x: 0, y: 2)
-                    }
-                    .frame(width: 58, height: 58)
-                    .background(
-                        Circle()
-                            .fill(Color(hex: "17181D").opacity(0.80))
-                            .overlay(
-                                Circle()
-                                    .stroke(
-                                        isHintVisible ? accentColor.opacity(0.75) : Color(hex: "EFE3D3").opacity(0.26),
-                                        lineWidth: isHintVisible ? 1.5 : 1.0
-                                    )
-                            )
-                            .frame(width: 54, height: 54)
-                    )
-                }
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(isRussian ? kind.nameRU : kind.nameEN)
+            .padding(.trailing, 14)
+            .padding(.bottom, bottomPadding)
         }
-        .padding(.trailing, 14)
-        .padding(.bottom, bottomPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                lastInteractionDate = Date()
+            }
+        }
         .task {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-preview_companion_hint") {
@@ -883,13 +909,25 @@ struct SubscreenPixelCompanionView: View {
             #endif
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1.0))
-                guard !Task.isCancelled, !isHintVisible else { continue }
+                guard !Task.isCancelled, scenePhase == .active, !isHintVisible else { continue }
                 if Date().timeIntervalSince(lastInteractionDate) >= 15.0 {
                     HapticManager.light()
                     withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
                         isHintVisible = true
                     }
                 }
+            }
+        }
+    }
+
+    private func handleExternalTouch() {
+        if Date().timeIntervalSince(lastCompanionTapDate) < 0.25 {
+            return
+        }
+        lastInteractionDate = Date()
+        if isHintVisible {
+            withAnimation(reduceMotion ? nil : Theme.Motion.easeOut) {
+                isHintVisible = false
             }
         }
     }

@@ -4043,7 +4043,7 @@ export const triggerOpponentBotFallback = fitRpgOnCall(async (data, context) => 
 
     const ref = db.collection("matchmaking").doc(ticketId);
     const userRef = db.collection("users").doc(uid);
-    const BOT_FALLBACK_MIN_WAIT_MS = 12_000;
+    const BOT_FALLBACK_MIN_WAIT_MS = 8_000;
     const PVP_MATCH_ENERGY_COST = 10;
     
     let finalBattleId = "";

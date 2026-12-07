@@ -627,4 +627,103 @@ final class FitRPGBiomechanicsAndProgressionTests: XCTestCase {
         store.stopAllAudio()
         XCTAssertTrue(store.cachedFrames(for: .swordsmanArcSlash).isEmpty)
     }
+
+    // MARK: - Front-Facing Camera Geometry (All 4 Exercises)
+
+    func testFrontFacingSquatFullBodyCountsRep() {
+        // User stands facing straight at camera: knees move forward along Z-axis, so 2D hip-knee-ankle angle stays ~170-180°
+        // while hips drop vertically toward knee height.
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .archer))
+        let aspect = 720.0 / 1280.0
+        func frontSquat(depth: Double) -> [AgnosticJointName: CGPoint] {
+            // depth: 0.0 = standing, 1.0 = parallel squat
+            let hipY = 0.50 + 0.17 * depth
+            let shoulderY = 0.25 + 0.17 * depth
+            let kneeX = 0.45 - 0.015 * depth
+            return [
+                .shoulder: CGPoint(x: 0.45, y: shoulderY),
+                .hip: CGPoint(x: 0.45, y: hipY),
+                .knee: CGPoint(x: kneeX, y: 0.70),
+                .ankle: CGPoint(x: 0.45, y: 0.90),
+            ]
+        }
+        let depths: [Double] = [0.0, 0.0, 0.3, 0.7, 1.0, 1.0, 0.6, 0.2, 0.0, 0.0]
+        var t: TimeInterval = 10.0
+        for d in depths {
+            t += 0.15
+            _ = tracker.process(joints: frontSquat(depth: d), timestamp: t, aspectRatio: aspect)
+        }
+        XCTAssertEqual(tracker.state.repsCount, 1, "Front-facing full-body squat must count 1 rep even when 2D knee angle stays ~170°")
+    }
+
+    func testFrontFacingSquatAnkleCroppedCountsRep() {
+        // Front-facing squat with ankles below bottom of frame (secondary fallback active).
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .archer))
+        let aspect = 720.0 / 1280.0
+        func frontSquatNoAnkle(depth: Double) -> [AgnosticJointName: CGPoint] {
+            let hipY = 0.52 + 0.17 * depth
+            let shoulderY = 0.27 + 0.17 * depth
+            return [
+                .shoulder: CGPoint(x: 0.45, y: shoulderY),
+                .hip: CGPoint(x: 0.45, y: hipY),
+                .knee: CGPoint(x: 0.44, y: 0.72),
+            ]
+        }
+        // 6 standing frames to enter secondary fallback, then full squat cycle
+        let depths: [Double] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.4, 0.85, 1.0, 1.0, 0.5, 0.0, 0.0]
+        var t: TimeInterval = 20.0
+        for d in depths {
+            t += 0.15
+            _ = tracker.process(joints: frontSquatNoAnkle(depth: d), timestamp: t, aspectRatio: aspect)
+        }
+        XCTAssertEqual(tracker.state.repsCount, 1, "Front-facing ankle-cropped squat must count 1 rep")
+    }
+
+    func testFrontFacingDipCountsRep() {
+        // Facing straight at camera on parallel bars: wrists stay anchored on bars while shoulders & hips drop straight down,
+        // elbows go back along Z-axis so 2D elbow stays slightly below shoulder (~145° 2D angle).
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .healer))
+        let aspect = 720.0 / 1280.0
+        func frontDip(depth: Double) -> [AgnosticJointName: CGPoint] {
+            let shY = 0.30 + 0.16 * depth
+            let hipY = shY + 0.28
+            let elbowY = 0.44 + 0.05 * depth
+            return [
+                .shoulder: CGPoint(x: 0.38, y: shY),
+                .hip: CGPoint(x: 0.41, y: hipY),
+                .elbow: CGPoint(x: 0.36, y: elbowY),
+                .wrist: CGPoint(x: 0.37, y: 0.58),
+            ]
+        }
+        let depths: [Double] = [0.0, 0.0, 0.35, 0.75, 1.0, 1.0, 0.6, 0.2, 0.0, 0.0]
+        var t: TimeInterval = 30.0
+        for d in depths {
+            t += 0.15
+            _ = tracker.process(joints: frontDip(depth: d), timestamp: t, aspectRatio: aspect)
+        }
+        XCTAssertEqual(tracker.state.repsCount, 1, "Front-facing parallel-bar dip must count 1 rep")
+    }
+
+    func testFrontFacingPushupTuckedElbowsCountsRep() {
+        // Head-on push-up with elbows tucked straight back along Z-axis (2D elbow stays between shoulder and wrist).
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .mage))
+        let aspect = 720.0 / 1280.0
+        func frontPushup(depth: Double) -> [AgnosticJointName: CGPoint] {
+            let shY = 0.36 + 0.16 * depth
+            let elbowY = 0.50 + 0.06 * depth
+            return [
+                .shoulder: CGPoint(x: 0.40, y: shY),
+                .hip: CGPoint(x: 0.42, y: 0.32 + 0.06 * depth), // Head-on plank: hip near/above shoulder
+                .elbow: CGPoint(x: 0.38, y: elbowY),
+                .wrist: CGPoint(x: 0.39, y: 0.66),
+            ]
+        }
+        let depths: [Double] = [0.0, 0.0, 0.35, 0.75, 1.0, 1.0, 0.6, 0.2, 0.0, 0.0]
+        var t: TimeInterval = 40.0
+        for d in depths {
+            t += 0.15
+            _ = tracker.process(joints: frontPushup(depth: d), timestamp: t, aspectRatio: aspect)
+        }
+        XCTAssertEqual(tracker.state.repsCount, 1, "Front-facing push-up with tucked elbows must count 1 rep")
+    }
 }

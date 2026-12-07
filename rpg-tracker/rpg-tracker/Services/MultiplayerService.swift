@@ -1187,8 +1187,8 @@ class MultiplayerService: ObservableObject {
             if ticket.status == .searchingTeammates {
                 if self.teammateFallbackTimer == nil {
                     let capturedTicketId = docRef.documentID
-                    // Reduced from 30s to 10s for fast bot fill
-                    self.teammateFallbackTimer = Timer.scheduledTimer(withTimeInterval: 10.0, repeats: false) { [weak self] _ in
+                    // Fast 6s teammate bot fill so 3v3 queues never feel stuck
+                    self.teammateFallbackTimer = Timer.scheduledTimer(withTimeInterval: 6.0, repeats: false) { [weak self] _ in
                         Task { @MainActor [weak self] in
                             guard let self, self.currentTicketId == capturedTicketId, !self.isBattleStarting else { return }
                             _ = await self.fillTeammatesWithBots(ticketId: capturedTicketId)
@@ -1200,9 +1200,8 @@ class MultiplayerService: ObservableObject {
                 self.teammateFallbackTimer = nil
                 if self.opponentFallbackTimer == nil {
                     let capturedTicketId = docRef.documentID
-                    // 20s gives real players time to finish App Check + Firestore latency before bots kick in.
-                    // Previous 8s caused both players to almost always race against the bot timer.
-                    self.opponentFallbackTimer = Timer.scheduledTimer(withTimeInterval: 20.0, repeats: false) { [weak self] _ in
+                    // 10s gives real players two scan windows (0s + 2.5s) while guaranteeing a fast bot match.
+                    self.opponentFallbackTimer = Timer.scheduledTimer(withTimeInterval: 10.0, repeats: false) { [weak self] _ in
                         Task { @MainActor [weak self] in
                             guard let self, self.currentTicketId == capturedTicketId, !self.isBattleStarting else { return }
                             await self.triggerOpponentBotFallback(ticket: ticket, type: type)

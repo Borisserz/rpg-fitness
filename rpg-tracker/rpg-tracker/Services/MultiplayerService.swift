@@ -980,7 +980,7 @@ class MultiplayerService: ObservableObject {
         // so `pendingEnergyCharges` is guaranteed committed before `matchWithOpponent` runs (prevents 20-energy double spend).
         FirebaseService.shared.applyEnergyRegenIfNeeded()
         guard (FirebaseService.shared.currentCharacter?.energy ?? 0) >= 10 else {
-            matchmakingError = AppLanguageManager.shared.localized("Not enough energy (need 10).")
+            matchmakingError = AppLanguageManager.shared.localized("Not enough energy (need 10)")
             return
         }
 
@@ -1005,7 +1005,7 @@ class MultiplayerService: ObservableObject {
             let spent = await FirebaseService.shared.consumeEnergyAsync(amount: 10)
             guard spent else {
                 self.isSearching = false
-                self.matchmakingError = AppLanguageManager.shared.localized("Not enough energy (need 10).")
+                self.matchmakingError = AppLanguageManager.shared.localized("Not enough energy (need 10)")
                 return
             }
             // If user cancelled while consumeEnergyAsync was in-flight, refund immediately so 10 EN is never leaked.

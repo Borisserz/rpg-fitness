@@ -17624,23 +17624,6 @@
         }
       }
     },
-    "Not enough energy (need 10).": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Not enough energy (need 10)."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Недостаточно энергии (нужно 10)."
-          }
-        }
-      }
-    },
     "YOU WERE SLAIN BY %@": {
       "extractionState": "manual",
       "localizations": {

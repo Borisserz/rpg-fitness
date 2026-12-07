@@ -89,9 +89,24 @@ struct CharacterStats: Codable {
     var totalPushups: Int = 0
     var totalPullups: Int = 0
     var totalDips: Int = 0
-    
+
     var totalReps: Int {
         totalSquats + totalPushups + totalPullups + totalDips
+    }
+
+    init(totalSquats: Int = 0, totalPushups: Int = 0, totalPullups: Int = 0, totalDips: Int = 0) {
+        self.totalSquats = totalSquats
+        self.totalPushups = totalPushups
+        self.totalPullups = totalPullups
+        self.totalDips = totalDips
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        totalSquats = (try? c.decodeIfPresent(Int.self, forKey: .totalSquats)) ?? 0
+        totalPushups = (try? c.decodeIfPresent(Int.self, forKey: .totalPushups)) ?? 0
+        totalPullups = (try? c.decodeIfPresent(Int.self, forKey: .totalPullups)) ?? 0
+        totalDips = (try? c.decodeIfPresent(Int.self, forKey: .totalDips)) ?? 0
     }
 }
 
@@ -100,6 +115,21 @@ struct ClassProgression: Codable {
     var xp: Int = 0
     var totalReps: Int = 0
     var storyStage: Int = 1
+
+    init(level: Int = 1, xp: Int = 0, totalReps: Int = 0, storyStage: Int = 1) {
+        self.level = level
+        self.xp = xp
+        self.totalReps = totalReps
+        self.storyStage = storyStage
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        level = max(1, (try? c.decodeIfPresent(Int.self, forKey: .level)) ?? 1)
+        xp = max(0, (try? c.decodeIfPresent(Int.self, forKey: .xp)) ?? 0)
+        totalReps = max(0, (try? c.decodeIfPresent(Int.self, forKey: .totalReps)) ?? 0)
+        storyStage = max(1, (try? c.decodeIfPresent(Int.self, forKey: .storyStage)) ?? 1)
+    }
 }
 
 /// Subset of server-managed `fitrpgRewardBudget` decoded on the client for daily cap & per-clan boss chest tracking.
@@ -256,34 +286,34 @@ struct Character: Codable, Identifiable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(String.self, forKey: .id)
-        username = try c.decodeIfPresent(String.self, forKey: .username) ?? "Hero"
-        selectedClass = try c.decodeIfPresent(CharacterClass.self, forKey: .selectedClass) ?? .archer
-        energy = try c.decodeIfPresent(Int.self, forKey: .energy) ?? 100
-        maxEnergy = try c.decodeIfPresent(Int.self, forKey: .maxEnergy) ?? 100
-        basePower = try c.decodeIfPresent(Int.self, forKey: .basePower) ?? 100
-        gold = try c.decodeIfPresent(Int.self, forKey: .gold) ?? 0
-        avatarName = try c.decodeIfPresent(String.self, forKey: .avatarName) ?? selectedClass.defaultAvatarName
-        statPoints = try c.decodeIfPresent(Int.self, forKey: .statPoints) ?? 0
-        baseStrength = try c.decodeIfPresent(Int.self, forKey: .baseStrength) ?? 10
-        baseDexterity = try c.decodeIfPresent(Int.self, forKey: .baseDexterity) ?? 10
-        baseIntelligence = try c.decodeIfPresent(Int.self, forKey: .baseIntelligence) ?? 10
-        baseVitality = try c.decodeIfPresent(Int.self, forKey: .baseVitality) ?? 10
-        stats = try c.decodeIfPresent(CharacterStats.self, forKey: .stats) ?? CharacterStats()
-        equippedWeaponId = try c.decodeIfPresent(String.self, forKey: .equippedWeaponId)
-        equippedArmorId = try c.decodeIfPresent(String.self, forKey: .equippedArmorId)
-        equippedRingId = try c.decodeIfPresent(String.self, forKey: .equippedRingId)
-        equippedAmuletId = try c.decodeIfPresent(String.self, forKey: .equippedAmuletId)
-        ownedEquipmentIds = try c.decodeIfPresent([String].self, forKey: .ownedEquipmentIds) ?? ["w_arch_1", "a_arch_1", "w_mage_1", "a_mage_1", "w_swor_1", "a_swor_1", "w_heal_1", "a_heal_1"]
-        clanId = try c.decodeIfPresent(String.self, forKey: .clanId)
-        pvpWins = try c.decodeIfPresent(Int.self, forKey: .pvpWins) ?? 0
-        pvpTrophies = try c.decodeIfPresent(Int.self, forKey: .pvpTrophies) ?? 0
-        friends = try c.decodeIfPresent([String].self, forKey: .friends) ?? []
-        friendRequests = try c.decodeIfPresent([String].self, forKey: .friendRequests) ?? []
-        currentLevel = try c.decodeIfPresent(Int.self, forKey: .currentLevel)
-        classTrophies = try c.decodeIfPresent([String: Int].self, forKey: .classTrophies)
-        fcmToken = try c.decodeIfPresent(String.self, forKey: .fcmToken)
-        if let decodedDate = try c.decodeIfPresent(Date.self, forKey: .lastActive) {
+        id = (try? c.decodeIfPresent(String.self, forKey: .id)) ?? ""
+        username = (try? c.decodeIfPresent(String.self, forKey: .username)) ?? "Hero"
+        selectedClass = (try? c.decodeIfPresent(CharacterClass.self, forKey: .selectedClass)) ?? .archer
+        energy = (try? c.decodeIfPresent(Int.self, forKey: .energy)) ?? 100
+        maxEnergy = (try? c.decodeIfPresent(Int.self, forKey: .maxEnergy)) ?? 100
+        basePower = (try? c.decodeIfPresent(Int.self, forKey: .basePower)) ?? 100
+        gold = (try? c.decodeIfPresent(Int.self, forKey: .gold)) ?? 0
+        avatarName = (try? c.decodeIfPresent(String.self, forKey: .avatarName)) ?? selectedClass.defaultAvatarName
+        statPoints = (try? c.decodeIfPresent(Int.self, forKey: .statPoints)) ?? 0
+        baseStrength = (try? c.decodeIfPresent(Int.self, forKey: .baseStrength)) ?? 10
+        baseDexterity = (try? c.decodeIfPresent(Int.self, forKey: .baseDexterity)) ?? 10
+        baseIntelligence = (try? c.decodeIfPresent(Int.self, forKey: .baseIntelligence)) ?? 10
+        baseVitality = (try? c.decodeIfPresent(Int.self, forKey: .baseVitality)) ?? 10
+        stats = (try? c.decodeIfPresent(CharacterStats.self, forKey: .stats)) ?? CharacterStats()
+        equippedWeaponId = try? c.decodeIfPresent(String.self, forKey: .equippedWeaponId)
+        equippedArmorId = try? c.decodeIfPresent(String.self, forKey: .equippedArmorId)
+        equippedRingId = try? c.decodeIfPresent(String.self, forKey: .equippedRingId)
+        equippedAmuletId = try? c.decodeIfPresent(String.self, forKey: .equippedAmuletId)
+        ownedEquipmentIds = (try? c.decodeIfPresent([String].self, forKey: .ownedEquipmentIds)) ?? ["w_arch_1", "a_arch_1", "w_mage_1", "a_mage_1", "w_swor_1", "a_swor_1", "w_heal_1", "a_heal_1"]
+        clanId = try? c.decodeIfPresent(String.self, forKey: .clanId)
+        pvpWins = (try? c.decodeIfPresent(Int.self, forKey: .pvpWins)) ?? 0
+        pvpTrophies = (try? c.decodeIfPresent(Int.self, forKey: .pvpTrophies)) ?? 0
+        friends = (try? c.decodeIfPresent([String].self, forKey: .friends)) ?? []
+        friendRequests = (try? c.decodeIfPresent([String].self, forKey: .friendRequests)) ?? []
+        currentLevel = try? c.decodeIfPresent(Int.self, forKey: .currentLevel)
+        classTrophies = try? c.decodeIfPresent([String: Int].self, forKey: .classTrophies)
+        fcmToken = try? c.decodeIfPresent(String.self, forKey: .fcmToken)
+        if let decodedDate = try? c.decodeIfPresent(Date.self, forKey: .lastActive) {
             lastActive = decodedDate
         } else if let pubContainer = try? decoder.container(keyedBy: PublicMetadataKeys.self),
                   let ms = try? pubContainer.decodeIfPresent(Double.self, forKey: .lastActiveMs),
@@ -292,18 +322,18 @@ struct Character: Codable, Identifiable {
         } else {
             lastActive = nil
         }
-        lastHealthSyncDate = try c.decodeIfPresent(Date.self, forKey: .lastHealthSyncDate)
-        unlockedConstellationIds = try c.decodeIfPresent([String].self, forKey: .unlockedConstellationIds) ?? []
-        currentStreak = try c.decodeIfPresent(Int.self, forKey: .currentStreak) ?? 0
-        bestStreak = try c.decodeIfPresent(Int.self, forKey: .bestStreak) ?? 0
-        lastWorkoutDate = try c.decodeIfPresent(Date.self, forKey: .lastWorkoutDate)
-        claimedDailyQuests = try c.decodeIfPresent([String: [String]].self, forKey: .claimedDailyQuests)
-        claimedClanBossCycles = try c.decodeIfPresent(Int.self, forKey: .claimedClanBossCycles) ?? 0
+        lastHealthSyncDate = try? c.decodeIfPresent(Date.self, forKey: .lastHealthSyncDate)
+        unlockedConstellationIds = (try? c.decodeIfPresent([String].self, forKey: .unlockedConstellationIds)) ?? []
+        currentStreak = (try? c.decodeIfPresent(Int.self, forKey: .currentStreak)) ?? 0
+        bestStreak = (try? c.decodeIfPresent(Int.self, forKey: .bestStreak)) ?? 0
+        lastWorkoutDate = try? c.decodeIfPresent(Date.self, forKey: .lastWorkoutDate)
+        claimedDailyQuests = try? c.decodeIfPresent([String: [String]].self, forKey: .claimedDailyQuests)
+        claimedClanBossCycles = (try? c.decodeIfPresent(Int.self, forKey: .claimedClanBossCycles)) ?? 0
         fitrpgRewardBudget = try? c.decodeIfPresent(FitRPGRewardBudget.self, forKey: .fitrpgRewardBudget)
         worldBossAttackCount = try? c.decodeIfPresent(Int.self, forKey: .worldBossAttackCount)
         worldBossAttackWindowStart = try? c.decodeIfPresent(Date.self, forKey: .worldBossAttackWindowStart)
 
-        let rawDecodedProg = try c.decodeIfPresent([String: ClassProgression].self, forKey: .progressions) ?? [:]
+        let rawDecodedProg = (try? c.decodeIfPresent([String: ClassProgression].self, forKey: .progressions)) ?? [:]
         var decodedProg = rawDecodedProg
         for cls in CharacterClass.allCases where decodedProg[cls.rawValue] == nil {
             decodedProg[cls.rawValue] = ClassProgression(level: 1, xp: 0, totalReps: 0, storyStage: 1)

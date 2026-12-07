@@ -57,7 +57,19 @@ enum HapticManager {
     }()
     #endif
 
+    static let enabledKey = "fitrpg_haptics_enabled"
+
+    static var isEnabled: Bool {
+        get {
+            UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: enabledKey)
+        }
+    }
+
     static func light() {
+        guard isEnabled else { return }
         #if canImport(UIKit)
         lightGenerator.impactOccurred()
         lightGenerator.prepare()
@@ -65,6 +77,7 @@ enum HapticManager {
     }
 
     static func medium() {
+        guard isEnabled else { return }
         #if canImport(UIKit)
         mediumGenerator.impactOccurred()
         mediumGenerator.prepare()
@@ -72,6 +85,7 @@ enum HapticManager {
     }
 
     static func heavy() {
+        guard isEnabled else { return }
         #if canImport(UIKit)
         heavyGenerator.impactOccurred()
         heavyGenerator.prepare()
@@ -79,6 +93,7 @@ enum HapticManager {
     }
 
     static func selection() {
+        guard isEnabled else { return }
         #if canImport(UIKit)
         selectionGenerator.selectionChanged()
         selectionGenerator.prepare()
@@ -86,6 +101,7 @@ enum HapticManager {
     }
 
     static func success() {
+        guard isEnabled else { return }
         #if canImport(UIKit)
         notificationGenerator.notificationOccurred(.success)
         notificationGenerator.prepare()
@@ -93,6 +109,7 @@ enum HapticManager {
     }
 
     static func warning() {
+        guard isEnabled else { return }
         #if canImport(UIKit)
         notificationGenerator.notificationOccurred(.warning)
         notificationGenerator.prepare()
@@ -100,6 +117,7 @@ enum HapticManager {
     }
 
     static func error() {
+        guard isEnabled else { return }
         #if canImport(UIKit)
         notificationGenerator.notificationOccurred(.error)
         notificationGenerator.prepare()

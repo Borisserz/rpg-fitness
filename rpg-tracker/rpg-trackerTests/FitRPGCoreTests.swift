@@ -1129,4 +1129,48 @@ final class FitRPGCoreTests: XCTestCase {
         XCTAssertEqual(hero.trophies(for: .mage), 310, "Active class without explicit classTrophies entry falls back to pvpTrophies")
         XCTAssertEqual(hero.trophies(for: .healer), 0, "Inactive class without trophies must return 0")
     }
+
+    @MainActor
+    func testHapticManagerRespectsUserDefaultsToggle() {
+        let original = UserDefaults.standard.object(forKey: HapticManager.enabledKey)
+        defer {
+            if let original {
+                UserDefaults.standard.set(original, forKey: HapticManager.enabledKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: HapticManager.enabledKey)
+            }
+        }
+        UserDefaults.standard.removeObject(forKey: HapticManager.enabledKey)
+        XCTAssertTrue(HapticManager.isEnabled, "Haptics should default to enabled when unset")
+        HapticManager.isEnabled = false
+        XCTAssertFalse(HapticManager.isEnabled, "Disabling haptics should persist to UserDefaults")
+        HapticManager.isEnabled = true
+        XCTAssertTrue(HapticManager.isEnabled)
+    }
+
+    func testCharacterDecodesLegacyDocumentWithMissingStoryStageStatsAndBadOptionalTypes() throws {
+        // Simulates a legacy or shared-ecosystem Firestore user doc missing `id`, `storyStage`,
+        // partial `stats`, and mismatched optional field types that previously crashed decoding
+        // and kicked returning players back to ClassSelectionView on every cold launch.
+        let legacyJSON: [String: Any] = [
+            "username": "OldHero",
+            "selectedClass": "Swordsman",
+            "currentLevel": 7,
+            "stats": ["totalPullups": 42], // missing totalSquats/totalPushups/totalDips
+            "progressions": [
+                "Swordsman": ["level": 7, "xp": 120] // missing totalReps & storyStage
+            ],
+            "claimedDailyQuests": ["2026-01-01": true], // wrong legacy shape
+            "lastActive": "not-a-timestamp",
+        ]
+        let data = try JSONSerialization.data(withJSONObject: legacyJSON)
+        let decoded = try JSONDecoder().decode(Character.self, from: data)
+
+        XCTAssertEqual(decoded.username, "OldHero")
+        XCTAssertEqual(decoded.selectedClass, .swordsman)
+        XCTAssertEqual(decoded.level, 7)
+        XCTAssertEqual(decoded.stats.totalPullups, 42)
+        XCTAssertEqual(decoded.stats.totalSquats, 0)
+        XCTAssertEqual(decoded.storyStage, 1)
+    }
 }

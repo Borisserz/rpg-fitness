@@ -49,6 +49,8 @@ class FirebaseService: ObservableObject {
     @Published var blockedUsersRevision: Int = 0
     /// True until the first character snapshot arrives. The tavern hub uses this for its loading plaque.
     @Published var isLoadingCharacter: Bool = true
+    /// Set when the character listener errors on cold launch (prevents mistakenly showing ClassSelectionView).
+    @Published var characterLoadError: String? = nil
     /// Set when a local action levels the hero, so the hub can show the level-up banner.
     @Published var recentLevelUpEvent: Int? = nil
     /// Profiles for the active world boss damage board.
@@ -114,6 +116,12 @@ class FirebaseService: ObservableObject {
             .sink { [weak self] user in
                 guard let self else { return }
                 if let user {
+                    // Synchronously keep loading state true before the async Task runs so MainHubView
+                    // never flashes ClassSelectionView during cold-launch session restoration.
+                    if self.currentCharacter?.id != user.uid {
+                        self.isLoadingCharacter = true
+                        self.characterLoadError = nil
+                    }
                     Task { @MainActor [weak self] in
                         guard let self else { return }
                         if let prevUid = self.activeSessionUid, prevUid != user.uid {
@@ -127,13 +135,21 @@ class FirebaseService: ObservableObject {
                         self.blockedUsersRevision += 1
                     }
                 } else {
+                    let keepLoading = AuthManager.shared.isConnecting
                     Task { @MainActor [weak self] in
                         self?.activeSessionUid = nil
-                        self?.resetSessionForSignOut()
+                        self?.resetSessionForSignOut(preserveLoadingState: keepLoading)
                     }
                 }
             }
             .store(in: &cancellables)
+    }
+
+    func retryCharacterLoad() {
+        guard let uid = Auth.auth().currentUser?.uid ?? AuthManager.shared.currentUser?.uid else { return }
+        characterLoadError = nil
+        isLoadingCharacter = true
+        startListeningToCharacter(uid: uid)
     }
     
     static func shouldEmitLevelUpEvent(previous: Character?, updated: Character) -> Bool {
@@ -188,6 +204,7 @@ class FirebaseService: ObservableObject {
     
     func startListeningToCharacter(uid: String) {
         characterListener?.remove()
+        characterLoadError = nil
         if currentCharacter?.id != uid {
             isLoadingCharacter = true
         }
@@ -199,6 +216,9 @@ class FirebaseService: ObservableObject {
                     print("Error listening to character \(uid): \(error.localizedDescription)")
                     #endif
                     DispatchQueue.main.async {
+                        if self.currentCharacter == nil {
+                            self.characterLoadError = error.localizedDescription
+                        }
                         self.isLoadingCharacter = false
                     }
                     return
@@ -211,6 +231,7 @@ class FirebaseService: ObservableObject {
                         // Shared ecosystem account (FoodTracker/Workout/Stepper) or post-cleanup deleted FitRPG profile:
                         // clear loading state so ClassSelectionView -> createFitRPGHero runs cleanly.
                         DispatchQueue.main.async {
+                            self.characterLoadError = nil
                             self.isLoadingCharacter = false
                             self.currentCharacter = nil
                             self.clanListener?.remove()
@@ -220,9 +241,13 @@ class FirebaseService: ObservableObject {
                         return
                     }
                     do {
-                        let char = try snapshot.data(as: Character.self)
+                        var char = try snapshot.data(as: Character.self)
+                        if char.id.isEmpty {
+                            char.id = snapshot.documentID
+                        }
                         DispatchQueue.main.async {
                             let shouldLevelUp = Self.shouldEmitLevelUpEvent(previous: self.currentCharacter, updated: char)
+                            self.characterLoadError = nil
                             self.isLoadingCharacter = false
                             self.currentCharacter = char
                             self.writeWidgetSnapshot(from: char)
@@ -257,18 +282,18 @@ class FirebaseService: ObservableObject {
                         #if DEBUG
                         print("Error decoding character from Firestore: \(error)")
                         #endif
+                        // Document EXISTS and passed isFitRPGHeroDocument — never route an existing hero
+                        // back to ClassSelectionView; surface a retryable load error instead.
                         DispatchQueue.main.async {
                             self.isLoadingCharacter = false
-                            self.currentCharacter = nil
-                            self.clanListener?.remove()
-                            self.currentListenedClanId = nil
-                            self.userClan = nil
+                            self.characterLoadError = AppLanguageManager.shared.localized("Could not load your hero profile. Tap Retry.")
                         }
                     }
                 } else {
                     // New user — no character in Firestore yet.
                     // Set to nil so MainHubView shows ClassSelectionView for class setup.
                     DispatchQueue.main.async {
+                        self.characterLoadError = nil
                         self.isLoadingCharacter = false
                         self.currentCharacter = nil
                         self.clanListener?.remove()
@@ -2713,6 +2738,7 @@ class FirebaseService: ObservableObject {
         lastClanWarSettlement = nil
         lastWorldBossDamage = nil
         recentLevelUpEvent = nil
+        characterLoadError = nil
         isLoadingCharacter = preserveLoadingState
 
         BattleEngine.shared.endBattle()

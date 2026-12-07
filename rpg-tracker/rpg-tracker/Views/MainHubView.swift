@@ -91,6 +91,36 @@ struct MainHubView: View {
                 if firebaseService.currentCharacter == nil {
                     if firebaseService.isLoadingCharacter {
                         TavernLoadingStateView()
+                    } else if let loadError = firebaseService.characterLoadError {
+                        VStack(spacing: 16) {
+                            Image(systemName: "wifi.exclamationmark")
+                                .font(.system(size: 40, weight: .bold))
+                                .foregroundStyle(Theme.kingdomGoldBright)
+
+                            Text("COULD NOT LOAD HERO")
+                                .font(.system(.headline, design: .monospaced).weight(.black))
+                                .foregroundStyle(Theme.textPrimary)
+                                .tracking(1.4)
+
+                            Text(loadError)
+                                .font(.subheadline)
+                                .foregroundStyle(Theme.textSecondary)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 24)
+
+                            Button {
+                                HapticManager.selection()
+                                firebaseService.retryCharacterLoad()
+                            } label: {
+                                Label("RETRY", systemImage: "arrow.clockwise")
+                                    .font(.system(.subheadline, design: .monospaced).weight(.black))
+                            }
+                            .buttonStyle(KingdomGoldButtonStyle())
+                            .padding(.horizontal, 36)
+                        }
+                        .royalCard(cornerRadius: 22, padding: 24, accentColor: Theme.kingdomGold)
+                        .padding(.horizontal, 24)
+                        .readableContainer()
                     } else {
                         ClassSelectionView {
                             activeSheet = nil

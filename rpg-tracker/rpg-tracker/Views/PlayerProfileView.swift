@@ -38,10 +38,11 @@ struct PlayerProfileView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var notificationManager = NotificationManager.shared
 
     private enum ProfileSheet: Identifiable {
-        case armoryShop
+        case armoryShop(EquipmentSlot)
         case avatarSelector
         case share(RPGShareCardPayload)
         case legal(LegalDocumentRef)
@@ -49,7 +50,7 @@ struct PlayerProfileView: View {
 
         var id: String {
             switch self {
-            case .armoryShop: return "armoryShop"
+            case .armoryShop(let slot): return "armoryShop_\(slot.rawValue)"
             case .avatarSelector: return "avatarSelector"
             case .share(let payload): return "share_\(payload.id)"
             case .legal(let doc): return "legal_\(doc.id)"
@@ -70,11 +71,15 @@ struct PlayerProfileView: View {
         }
     }
 
+    @State private var selectedSection: Int = 0 // 0: HERO, 1: SETTINGS
     @State private var profileToastMessage: String? = nil
     @State private var toastDismissTask: Task<Void, Never>? = nil
     @State private var isEditingUsername = false
+    @State private var isSavingUsername = false
+    @State private var isSwitchingClass = false
     @State private var usernameInput = ""
     @State private var usernameError: String? = nil
+    @FocusState private var isUsernameFieldFocused: Bool
     @State private var activeSheet: ProfileSheet? = nil
     @State private var activeCover: ProfileCover? = nil
 
@@ -86,6 +91,7 @@ struct PlayerProfileView: View {
     @AppStorage("rpg_ascii_bg_mode_v5") private var asciiModeRaw: String = ASCIIBackgroundMode.classic.rawValue
     @AppStorage("rpg_ascii_bg_look_v4") private var asciiLookRaw: String = ASCIIBackgroundLook.ascii.rawValue
     @AppStorage("orfxAudioEnabled") private var orfxAudioEnabled: Bool = true
+    @AppStorage(HapticManager.enabledKey) private var hapticsEnabled: Bool = true
 
     init(character: Character) {
         // Direct observation of FirebaseService handles reactivity; signature kept for compatibility.
@@ -170,693 +176,75 @@ struct PlayerProfileView: View {
                 isAnimated: asciiModeRaw != ASCIIBackgroundMode.classic.rawValue
             )
 
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 24) {
-                    // Top bar
-                    HStack {
-                        Button(action: {
-                            let localizedClass = AppLanguageManager.shared.localized(character.selectedClass.rawValue)
-                            activeSheet = .share(RPGShareCardPayload(
-                                headline: "HERO LEDGER",
-                                subtitle: AppLanguageManager.shared.localizedFormat("%@ · Level %d", localizedClass, character.level),
-                                heroName: character.username,
-                                heroClass: character.selectedClass,
-                                level: character.level,
-                                metricValue: "\(character.combatPower)",
-                                metricLabel: "COMBAT POWER",
-                                funComparison: AppLanguageManager.shared.localizedFormat(
-                                    "%d lifetime reps · Best Streak %dd",
-                                    character.stats.totalReps,
-                                    character.unwrappedBestStreak
-                                ),
-                                xpGained: character.xp,
-                                goldGained: character.gold,
-                                streakDays: character.unwrappedStreak
-                            ))
-                        }) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "square.and.arrow.up")
-                                    .font(.system(size: 13, weight: .bold))
-                                Text("Share Hero")
-                                    .font(.system(size: 12, weight: .bold, design: .monospaced))
-                            }
-                            .foregroundStyle(Theme.kingdomGoldBright)
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 44)
-                            .background(Theme.royalObsidian.opacity(0.9))
-                            .clipShape(Capsule())
-                            .overlay(Capsule().stroke(Theme.kingdomGold.opacity(0.45), lineWidth: 1))
-                        }
-                        .buttonStyle(TactileButtonStyle())
-
-                        Spacer()
-                        RPGCloseButton(action: { dismiss() }, biome: .royalKingdom)
-                    }
-                    .padding(.horizontal)
-                    .padding(.top, 16)
-
-                    // Profile Main Card
-                    VStack(spacing: 16) {
-                        Button(action: { activeSheet = .avatarSelector }) {
-                            ZStack {
-                                UbernaturalOrbitalAura(
-                                    primaryColor: character.selectedClass.themeColor,
-                                    secondaryColor: Theme.kingdomGoldBright,
-                                    diameter: 112,
-                                    lineWidth: 1.8
-                                )
-
-                                ZStack(alignment: .bottomTrailing) {
-                                    ZStack {
-                                        if let avatar = character.avatarName, let uiImage = loadLocalAvatar(named: avatar) {
-                                            Image(platformImage: uiImage)
-                                                .resizable()
-                                                .aspectRatio(contentMode: .fill)
-                                                .frame(width: 92, height: 92)
-                                                .clipShape(Circle())
-                                        } else {
-                                            Circle()
-                                                .fill(character.selectedClass.themeColor.opacity(0.18))
-                                                .frame(width: 92, height: 92)
-                                                .overlay(
-                                                    Image(systemName: "person.crop.circle.fill")
-                                                        .font(.system(size: 70))
-                                                        .foregroundStyle(character.selectedClass.themeColor)
-                                                )
-                                        }
-                                    }
-                                    .overlay(
-                                        Circle()
-                                            .stroke(
-                                                LinearGradient(
-                                                    colors: [Theme.kingdomGoldBright, Theme.kingdomGold.opacity(0.45)],
-                                                    startPoint: .topLeading,
-                                                    endPoint: .bottomTrailing
-                                                ),
-                                                lineWidth: 2.5
-                                            )
-                                    )
-
-                                    Circle()
-                                        .fill(Theme.kingdomGoldBright)
-                                        .frame(width: 28, height: 28)
-                                        .overlay(
-                                            Image(systemName: "pencil")
-                                                .font(.system(size: 12, weight: .bold))
-                                                .foregroundStyle(Color(hex: "1B1206"))
-                                        )
-                                        .offset(x: 2, y: 2)
-                                }
-                            }
-                            .frame(minWidth: 100, minHeight: 100)
-                        }
-                        .buttonStyle(TactileButtonStyle())
-                        .accessibilityLabel("Change Hero Avatar")
-
-                        VStack(spacing: 8) {
-                            if isEditingUsername {
-                                HStack(spacing: 8) {
-                                    TextField("Enter username...", text: $usernameInput)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 10)
-                                        .background(Theme.royalObsidian.opacity(0.85))
-                                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                        .foregroundStyle(Theme.textPrimary)
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                                .stroke(
-                                                    usernameError != nil ? Theme.danger : Theme.kingdomGold.opacity(0.6),
-                                                    lineWidth: 1.2
-                                                )
-                                        )
-                                        .frame(maxWidth: 210)
-                                        .onChange(of: usernameInput) { _, _ in
-                                            usernameError = nil
-                                        }
-
-                                    Button(action: saveEditedUsername) {
-                                        Image(systemName: "checkmark.circle.fill")
-                                            .font(.title2)
-                                            .foregroundStyle(Theme.success)
-                                            .frame(width: 44, height: 44)
-                                    }
-                                    .buttonStyle(TactileButtonStyle())
-                                    .accessibilityLabel("Save username")
-
-                                    Button(action: {
-                                        usernameError = nil
-                                        isEditingUsername = false
-                                    }) {
-                                        Image(systemName: "xmark.circle.fill")
-                                            .font(.title2)
-                                            .foregroundStyle(Theme.danger)
-                                            .frame(width: 44, height: 44)
-                                    }
-                                    .buttonStyle(TactileButtonStyle())
-                                    .accessibilityLabel("Cancel editing username")
-                                }
-
-                                if let err = usernameError {
-                                    Text(LocalizedStringKey(err))
-                                        .font(.system(size: 11, weight: .semibold, design: .rounded))
-                                        .foregroundStyle(Theme.danger)
-                                }
-                            } else {
-                                HStack(spacing: 6) {
-                                    Text(character.username)
-                                        .font(.title2.weight(.black))
-                                        .foregroundStyle(Theme.textPrimary)
-
-                                    Button(action: {
-                                        usernameInput = character.username
-                                        usernameError = nil
-                                        isEditingUsername = true
-                                    }) {
-                                        Image(systemName: "pencil.circle.fill")
-                                            .font(.title3)
-                                            .foregroundStyle(Theme.kingdomGoldBright)
-                                            .frame(width: 44, height: 44)
-                                    }
-                                    .buttonStyle(TactileButtonStyle())
-                                    .accessibilityLabel("Edit username")
-                                }
-                            }
-
-                            Text(LocalizedStringKey(character.selectedClass.rawValue.uppercased()))
-                                .font(.system(.caption, design: .monospaced).weight(.bold))
-                                .foregroundStyle(character.selectedClass.themeColor)
-                                .tracking(1.5)
-                        }
-
-                        HStack(spacing: 10) {
-                            Text("LEVEL \(character.level)")
-                                .font(.system(.caption, design: .monospaced).weight(.black))
-                                .foregroundStyle(Color(hex: "1B1206"))
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 6)
-                                .background(Theme.kingdomGoldBright)
-                                .clipShape(Capsule())
-
-                            if character.unwrappedStreak > 0 {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "flame.fill")
-                                    Text("\(character.unwrappedStreak)d Streak")
-                                }
-                                .font(.system(.caption, design: .monospaced).weight(.bold))
-                                .foregroundStyle(Theme.warning)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .background(Theme.warning.opacity(0.14))
-                                .clipShape(Capsule())
-                            }
-                        }
-                    }
-                    .royalCard(cornerRadius: 22, padding: 20, accentColor: Theme.kingdomGold)
-                    .uberSheen(cornerRadius: 22, color: Theme.kingdomGoldBright, period: 6.0)
-                    .padding(.horizontal)
-                    .uberEntrance(index: 0)
-                    .uberScrollDepth()
-
-                    // Equipped Gear Card (Royal Guild Vault)
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("EQUIPPED GEAR")
-                            .font(.system(.caption, design: .monospaced).weight(.bold))
-                            .foregroundStyle(Theme.textSecondary)
-                            .tracking(1.2)
-
-                        let equippedRing = character.equippedRing
-                        let equippedAmulet = character.equippedAmulet
-
-                        VStack(spacing: 12) {
-                            ProfileGearRow(
-                                fallbackIcon: "shield.fill",
-                                label: "ARMOR",
-                                item: equippedArmor,
-                                emptyText: "No Armor Equipped",
-                                emptySubtext: "Defense stats minimized",
-                                accentColor: equippedArmor?.rarity.color ?? Theme.textMuted
-                            )
-
-                            Divider().background(Theme.kingdomGold.opacity(0.2))
-
-                            ProfileGearRow(
-                                fallbackIcon: character.selectedClass.iconName,
-                                label: "WEAPON",
-                                item: equippedWeapon,
-                                emptyText: "No Weapon Equipped",
-                                emptySubtext: "Combat Power not boosted",
-                                accentColor: equippedWeapon?.rarity.color ?? Theme.textMuted
-                            )
-
-                            Divider().background(Theme.kingdomGold.opacity(0.2))
-
-                            ProfileGearRow(
-                                fallbackIcon: "circle.dotted",
-                                label: "RING",
-                                item: equippedRing,
-                                emptyText: "No Ring Equipped",
-                                emptySubtext: "Visit shop to boost power",
-                                accentColor: equippedRing?.rarity.color ?? Theme.textMuted
-                            )
-
-                            Divider().background(Theme.kingdomGold.opacity(0.2))
-
-                            ProfileGearRow(
-                                fallbackIcon: "sparkles",
-                                label: "AMULET",
-                                item: equippedAmulet,
-                                emptyText: "No Amulet Equipped",
-                                emptySubtext: "Visit shop to boost power",
-                                accentColor: equippedAmulet?.rarity.color ?? Theme.textMuted
-                            )
-                        }
-                        .royalCard(cornerRadius: 18, padding: 14, accentColor: Theme.kingdomGold)
-
-                        Button(action: {
-                            HapticManager.medium()
-                            activeSheet = .armoryShop
-                        }) {
-                            HStack(spacing: 8) {
-                                Image(systemName: "cart.fill")
-                                Text("OPEN ARMORY SHOP")
-                            }
-                        }
-                        .buttonStyle(KingdomGoldButtonStyle())
-
-                        HStack(spacing: 10) {
-                            Button(action: {
-                                HapticManager.medium()
-                                activeCover = .inventory
-                            }) {
-                                HStack(spacing: 6) {
-                                    Image(systemName: "backpack.fill")
-                                    Text("BAG")
-                                }
-                            }
-                            .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.kingdomGoldBright, verticalPadding: 13, biome: .royalKingdom))
-
-                            Button(action: {
-                                HapticManager.medium()
-                                activeCover = .constellations
-                            }) {
-                                HStack(spacing: 6) {
-                                    Image(systemName: "sparkles")
-                                    Text("CONSTELLATIONS")
-                                }
-                            }
-                            .buttonStyle(TavernMossButtonStyle(colors: [Theme.mossBright, Theme.mossDark], accent: Theme.kingdomGold, verticalPadding: 13))
-                        }
-                    }
-                    .padding(.horizontal)
-
-                    // Class Mastery (2x2 Grid)
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("CLASS MASTERY")
-                            .font(.system(.caption, design: .monospaced).weight(.bold))
-                            .foregroundStyle(Theme.textSecondary)
-                            .tracking(1.2)
-
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
-                            ForEach(CharacterClass.allCases) { charClass in
-                                let isSelected = character.selectedClass == charClass
-                                let prog = character.progressions[charClass.rawValue]
-                                let lvl = prog?.level ?? 1
-                                let reps = prog?.totalReps ?? 0
-
-                                Button(action: {
-                                    guard let char = firebaseService.currentCharacter else { return }
-                                    if char.selectedClass != charClass {
-                                        HapticManager.selection()
-                                        let msg = AppLanguageManager.shared.localizedFormat("Class changed to %@!", AppLanguageManager.shared.localized(charClass.rawValue))
-                                        withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
-                                            firebaseService.switchPrimaryClass(charClass)
-                                            profileToastMessage = msg
-                                        }
-
-                                        toastDismissTask?.cancel()
-                                        toastDismissTask = Task { @MainActor in
-                                            try? await Task.sleep(for: .seconds(1.6))
-                                            guard !Task.isCancelled else { return }
-                                            if profileToastMessage == msg {
-                                                withAnimation(reduceMotion ? nil : Theme.Motion.easeOut) {
-                                                    profileToastMessage = nil
-                                                }
-                                            }
-                                        }
-                                    }
-                                }) {
-                                    VStack(spacing: 8) {
-                                        ZStack {
-                                            Circle()
-                                                .fill(charClass.themeColor.opacity(isSelected ? 0.25 : 0.1))
-                                                .frame(width: 44, height: 44)
-
-                                            Image(systemName: charClass.iconName)
-                                                .font(.title3)
-                                                .foregroundStyle(charClass.themeColor)
-                                        }
-
-                                        VStack(spacing: 2) {
-                                            Text(LocalizedStringKey(charClass.rawValue.uppercased()))
-                                                .font(.system(.caption, design: .monospaced).weight(.black))
-                                                .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)
-
-                                            Text("LVL \(lvl) • \(reps) REPS")
-                                                .font(.system(size: 11, design: .monospaced))
-                                                .foregroundStyle(isSelected ? Theme.kingdomGoldBright : Theme.textMuted)
-                                        }
-                                    }
-                                    .padding(.vertical, 14)
-                                    .frame(maxWidth: .infinity)
-                                    .tavernCard(
-                                        cornerRadius: 14,
-                                        padding: 4,
-                                        accentColor: isSelected ? charClass.themeColor : nil,
-                                        showMoss: isSelected
-                                    )
-                                    .scaleEffect(isSelected ? 1.02 : 0.98)
-                                }
-                                .buttonStyle(TactileButtonStyle())
-                            }
-                        }
-                    }
-                    .padding(.horizontal)
-
-                    // RPG Stats Panel
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text("CHARACTER ATTRIBUTES")
-                            .font(.system(.caption, design: .monospaced).weight(.bold))
-                            .foregroundStyle(Theme.textSecondary)
-                            .tracking(1)
-
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                            AttributeCard(name: "Strength (STR)", value: strength, icon: "figure.strengthtraining.traditional", color: Theme.swordsmanColor)
-                            AttributeCard(name: "Dexterity (DEX)", value: dexterity, icon: "figure.run", color: Theme.archerColor)
-                            AttributeCard(name: "Vitality (VIT)", value: vitality, icon: "heart.fill", color: Theme.healerColor)
-                            AttributeCard(name: "Intelligence (INT)", value: intelligence, icon: "sparkles", color: Theme.mageColor)
-                            AttributeCard(name: "Defense (DEF)", value: defense, icon: "shield.fill", color: Theme.success)
-                            AttributeCard(name: "Power (PWR)", value: character.combatPower, icon: "bolt.fill", color: Theme.kingdomGoldBright)
-                        }
-                    }
-                    .padding(.horizontal)
-
-                    // Workout History Details Card
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("WORKOUT METRICS")
-                            .font(.system(.caption, design: .monospaced).weight(.bold))
-                            .foregroundStyle(Theme.textSecondary)
-                            .tracking(1)
-
-                        VStack(spacing: 10) {
-                            RepHistoryRow(name: "Squats (Archer)", count: character.stats.totalSquats, color: Theme.archerColor)
-                            RepHistoryRow(name: "Push-ups (Mage)", count: character.stats.totalPushups, color: Theme.mageColor)
-                            RepHistoryRow(name: "Pull-ups (Swordsman)", count: character.stats.totalPullups, color: Theme.swordsmanColor)
-                            RepHistoryRow(name: "Dips (Healer)", count: character.stats.totalDips, color: Theme.healerColor)
-                        }
-                    }
-                    .padding(.horizontal)
-
-                    // Health Sync Section
-                    HealthSyncTabView()
-                        .padding(.horizontal)
-
-                    // Language Switcher
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("LANGUAGE / ЯЗЫК")
-                            .font(.system(.caption, design: .monospaced).weight(.bold))
-                            .foregroundStyle(Theme.textSecondary)
-                            .tracking(1)
-
-                        PillSegmentPicker(
-                            selection: languageIndexBinding,
-                            items: ["System", "English", "Русский"],
-                            accentColor: Theme.kingdomGoldBright
-                        )
-                    }
-                    .padding(.horizontal)
-                    .uberEntrance(index: 4)
-                    .uberScrollDepth()
-
-                    // Backdrop Mode Style (Living Painted Artwork by default, optional Hybrid / ASCII)
-                    VStack(alignment: .leading, spacing: 12) {
+            VStack(spacing: 0) {
+                // Top bar
+                HStack {
+                    Button(action: {
+                        HapticManager.selection()
+                        let localizedClass = character.selectedClass.localizedName
+                        activeSheet = .share(RPGShareCardPayload(
+                            headline: "HERO LEDGER",
+                            subtitle: AppLanguageManager.shared.localizedFormat("%@ · Level %d", localizedClass, character.level),
+                            heroName: character.username,
+                            heroClass: character.selectedClass,
+                            level: character.level,
+                            metricValue: "\(character.combatPower)",
+                            metricLabel: "COMBAT POWER",
+                            funComparison: AppLanguageManager.shared.localizedFormat(
+                                "%d lifetime reps · Best Streak %dd",
+                                character.stats.totalReps,
+                                character.unwrappedBestStreak
+                            ),
+                            xpGained: character.xp,
+                            goldGained: character.gold,
+                            streakDays: character.unwrappedStreak
+                        ))
+                    }) {
                         HStack(spacing: 6) {
-                            UbernaturalPulseBeacon(color: Theme.mossBright, size: 6)
-                            Text("BACKDROP STYLE")
-                                .font(.system(.caption, design: .monospaced).weight(.bold))
-                                .foregroundStyle(Theme.textSecondary)
-                                .tracking(1)
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 13, weight: .bold))
+                            Text("Share Hero")
+                                .font(.system(size: 12, weight: .bold, design: .monospaced))
                         }
-
-                        PillSegmentPicker(
-                            selection: asciiModeIndexBinding,
-                            items: ASCIIBackgroundMode.allCases.map(\.title),
-                            accentColor: Theme.cyan
-                        )
-
-                        if asciiModeRaw != ASCIIBackgroundMode.classic.rawValue {
-                            PillSegmentPicker(
-                                selection: asciiLookIndexBinding,
-                                items: ASCIIBackgroundLook.allCases.map(\.title),
-                                accentColor: Theme.mossBright
-                            )
-                        }
+                        .foregroundStyle(Theme.kingdomGoldBright)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 44)
+                        .background(Theme.royalObsidian.opacity(0.9))
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(Theme.kingdomGold.opacity(0.45), lineWidth: 1))
                     }
-                    .padding(.horizontal)
-                    .uberEntrance(index: 5)
-                    .uberScrollDepth()
+                    .buttonStyle(TactileButtonStyle())
 
-                    // Combat Sound FX Toggle (ORFX)
-                    HStack(spacing: 12) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(Theme.kingdomGold.opacity(0.16))
-                                .frame(width: 38, height: 38)
-                            Image(systemName: orfxAudioEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
-                                .font(.system(size: 16, weight: .bold))
-                                .foregroundStyle(orfxAudioEnabled ? Theme.kingdomGoldBright : Theme.textMuted)
-                        }
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("COMBAT SOUND FX")
-                                .font(.system(.caption, design: .monospaced).weight(.black))
-                                .foregroundStyle(Theme.textPrimary)
-                                .tracking(0.8)
-                            Text("Enable ORFX strike & impact sound effects")
-                                .font(.system(.caption2, design: .rounded))
-                                .foregroundStyle(Theme.textSecondary)
-                        }
-
-                        Spacer()
-
-                        Toggle("", isOn: $orfxAudioEnabled)
-                            .labelsHidden()
-                            .tint(Theme.kingdomGoldBright)
-                            .onChange(of: orfxAudioEnabled) { _, enabled in
-                                if !enabled {
-                                    ORFXAssetStore.shared.stopAllAudio()
-                                }
-                            }
-                    }
-                    .royalCard(cornerRadius: 16, padding: 12, accentColor: Theme.kingdomGold)
-                    .padding(.horizontal)
-                    .uberEntrance(index: 6)
-                    .uberScrollDepth()
-
-                    // Achievements
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text("ACHIEVEMENTS")
-                            .font(.system(.caption, design: .monospaced).weight(.bold))
-                            .foregroundStyle(Theme.textSecondary)
-                            .tracking(1)
-
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 14) {
-                                AchievementBadge(title: "First Rep", desc: "Start journey", icon: "bolt.fill", unlocked: character.stats.totalReps >= 1)
-                                AchievementBadge(title: "Squat Adept", desc: "50 squats", icon: "figure.walk", unlocked: character.stats.totalSquats >= 50)
-                                AchievementBadge(title: "Push Master", desc: "100 pushups", icon: "crown.fill", unlocked: character.stats.totalPushups >= 100)
-                                AchievementBadge(title: "Gladiator", desc: "First PvP win", icon: "bolt.shield.fill", unlocked: character.unwrappedPvPWins >= 1)
-                            }
-                        }
-                    }
-                    .padding(.horizontal)
-
-                    // Account Linking & Account Deletion (App Store Guidelines)
-                    AccountSecuritySection(
-                        isAnonymous: authManager.isAnonymous,
-                        email: authManager.currentUserEmail,
-                        linkedProviders: linkedProviderIDs,
-                        isBusy: isAuthBusy,
-                        errorMessage: authErrorMessage,
-                        onAppleCompletion: { result in
-                            performSocialLink { try await SocialAuthService.shared.handleAppleButtonCompletion(result) }
-                        },
-                        onGoogleSignIn: { performSocialLink { try await SocialAuthService.shared.signInWithGoogle() } },
-                        onSignOut: { activeAlert = .signOut },
-                        onDeleteAccount: { activeAlert = .deleteStep1 }
-                    )
-                    .padding(.horizontal)
-
-                    // Legal, Safety, Notifications & Medical Disclaimer (App Store 1.2, 5.1.1, 5.1.3)
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("LEGAL, SAFETY & SUPPORT")
-                            .font(.system(.caption, design: .monospaced).weight(.bold))
-                            .foregroundStyle(Theme.textSecondary)
-                            .tracking(1)
-
-                        VStack(spacing: 0) {
-                            if !notificationManager.isAuthorized {
-                                Button {
-                                    HapticManager.selection()
-                                    Task { @MainActor in
-                                        let settings = await UNUserNotificationCenter.current().notificationSettings()
-                                        if settings.authorizationStatus == .denied {
-                                            #if canImport(UIKit)
-                                            if let url = URL(string: UIApplication.openSettingsURLString) {
-                                                openURL(url)
-                                            }
-                                            #endif
-                                        } else {
-                                            notificationManager.requestAuthorization()
-                                        }
-                                    }
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        Image(systemName: "bell.badge.fill")
-                                            .foregroundStyle(Theme.kingdomGoldBright)
-                                            .frame(width: 24)
-                                        Text("Enable Workout & Duel Notifications")
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(Theme.textPrimary)
-                                        Spacer()
-                                        Image(systemName: "chevron.right")
-                                            .font(.caption.bold())
-                                            .foregroundStyle(Theme.textMuted)
-                                    }
-                                    .padding(14)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                Divider().background(Theme.border)
-                            }
-
-                            Button {
-                                activeSheet = .legal(LegalDocumentRef(name: "privacy", title: "Privacy Policy"))
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "hand.raised.fill")
-                                        .foregroundStyle(Theme.cyan)
-                                        .frame(width: 24)
-                                    Text("Privacy Policy")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(Theme.textPrimary)
-                                    Spacer()
-                                    Image(systemName: "chevron.right")
-                                        .font(.caption.bold())
-                                        .foregroundStyle(Theme.textMuted)
-                                }
-                                .padding(14)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-
-                            Divider().background(Theme.border)
-
-                            Button {
-                                activeSheet = .legal(LegalDocumentRef(name: "terms", title: "Terms of Use"))
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "doc.text.fill")
-                                        .foregroundStyle(Theme.kingdomGoldBright)
-                                        .frame(width: 24)
-                                    Text("Terms of Use (EULA)")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(Theme.textPrimary)
-                                    Spacer()
-                                    Image(systemName: "chevron.right")
-                                        .font(.caption.bold())
-                                        .foregroundStyle(Theme.textMuted)
-                                }
-                                .padding(14)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-
-                            Divider().background(Theme.border)
-
-                            Button {
-                                openURL(LegalURLs.publicSupport)
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "questionmark.circle.fill")
-                                        .foregroundStyle(Theme.mossBright)
-                                        .frame(width: 24)
-                                    Text("Support & Contact")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(Theme.textPrimary)
-                                    Spacer()
-                                    Image(systemName: "arrow.up.right")
-                                        .font(.caption.bold())
-                                        .foregroundStyle(Theme.textMuted)
-                                }
-                                .padding(14)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-
-                            let _ = firebaseService.blockedUsersRevision
-                            if !BlockedUsersStore.blockedUIDs.isEmpty {
-                                Divider().background(Theme.border)
-                                Button {
-                                    activeSheet = .blockedPlayers
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        Image(systemName: "nosign")
-                                            .foregroundStyle(Theme.danger)
-                                            .frame(width: 24)
-                                        Text("Blocked Players (\(BlockedUsersStore.blockedUIDs.count))")
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(Theme.textPrimary)
-                                        Spacer()
-                                        Image(systemName: "chevron.right")
-                                            .font(.caption.bold())
-                                            .foregroundStyle(Theme.textMuted)
-                                    }
-                                    .padding(14)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .tavernCard(cornerRadius: 16, padding: 0, accentColor: Theme.kingdomGold.opacity(0.6), showMoss: false)
-
-                        // Medical & Fitness Disclaimer (Guideline 5.1.3)
-                        HStack(alignment: .top, spacing: 10) {
-                            Image(systemName: "heart.text.square.fill")
-                                .font(.subheadline)
-                                .foregroundStyle(Theme.textMuted)
-                                .padding(.top, 2)
-                            Text("FitRPG is for entertainment and fitness motivation only. It is not medical advice. Consult a physician before starting any exercise program and stop if you experience pain or dizziness.")
-                                .font(.caption)
-                                .foregroundStyle(Theme.textMuted)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .padding(12)
-                        .background(Theme.tavernWoodDark.opacity(0.6))
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-
-                        // App Version & Build footer (FoodTracker approved pattern)
-                        let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0"
-                        let appBuild = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "3"
-                        Text("FitRPG v\(appVersion) (\(appBuild))")
-                            .font(.caption2.monospaced())
-                            .foregroundStyle(Theme.textMuted.opacity(0.75))
-                            .frame(maxWidth: .infinity, alignment: .center)
-                            .padding(.top, 4)
-                    }
-                    .padding(.horizontal)
-                    .padding(.bottom, 100)
+                    Spacer()
+                    RPGCloseButton(action: { dismiss() }, biome: .royalKingdom)
                 }
+                .padding(.horizontal)
+                .padding(.top, 16)
+                .padding(.bottom, 10)
                 .readableContainer()
+
+                PillSegmentPicker(
+                    selection: $selectedSection,
+                    items: ["HERO", "SETTINGS"],
+                    accentColor: Theme.kingdomGoldBright
+                )
+                .padding(.horizontal)
+                .padding(.bottom, 10)
+                .readableContainer()
+
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 22) {
+                        if selectedSection == 0 {
+                            heroSectionContent
+                        } else {
+                            settingsSectionContent
+                        }
+                    }
+                    .padding(.top, 6)
+                    .padding(.bottom, 112)
+                    .readableContainer()
+                }
+                .scrollDismissesKeyboard(.interactively)
             }
 
             if let msg = profileToastMessage {
@@ -872,19 +260,29 @@ struct PlayerProfileView: View {
             SubscreenPixelCompanionView(kind: .profileSlimePotion, bottomPadding: 24)
                 .zIndex(80)
         }
+        .onAppear {
+            notificationManager.refreshAuthorizationAndScheduleIfGranted()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                notificationManager.refreshAuthorizationAndScheduleIfGranted()
+            }
+        }
         .sheet(item: $activeSheet) { sheet in
             switch sheet {
-            case .armoryShop:
-                ArmoryShopView()
+            case .armoryShop(let slot):
+                ArmoryShopView(initialSlot: slot)
             case .avatarSelector:
-                AvatarSelectorView(selectedAvatar: Binding(
-                    get: { character.avatarName ?? "avatar_knight" },
-                    set: { newAvatar in
-                        var updated = character
-                        updated.avatarName = newAvatar
-                        firebaseService.syncCharacter(updated)
-                    }
-                ), accentColor: Theme.kingdomGoldBright)
+                AvatarSelectorView(
+                    initialAvatar: character.avatarName ?? character.selectedClass.defaultAvatarName,
+                    accentColor: Theme.kingdomGoldBright
+                ) { newAvatar in
+                    guard newAvatar != character.avatarName else { return }
+                    var updated = character
+                    updated.avatarName = newAvatar
+                    firebaseService.syncCharacter(updated)
+                    showProfileToast(AppLanguageManager.shared.localized("Avatar updated!"))
+                }
             case .share(let payload):
                 RPGShareReceiptSheet(payload: payload)
             case .legal(let doc):
@@ -899,30 +297,7 @@ struct PlayerProfileView: View {
                         }
                 }
             case .blockedPlayers:
-                NavigationStack {
-                    List {
-                        let _ = firebaseService.blockedUsersRevision
-                        ForEach(Array(BlockedUsersStore.blockedUIDs).sorted(), id: \.self) { uid in
-                            HStack {
-                                Text("Player \("••••\(String(uid.suffix(6)))")")
-                                    .font(.system(.caption, design: .monospaced))
-                                    .lineLimit(1)
-                                Spacer()
-                                Button("Unblock") {
-                                    firebaseService.unblockUser(uid: uid)
-                                }
-                                .buttonStyle(.bordered)
-                            }
-                        }
-                    }
-                    .navigationTitle("Blocked Players")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { activeSheet = nil }
-                        }
-                    }
-                }
+                BlockedPlayersSheet(onClose: { activeSheet = nil })
             }
         }
         .fullScreenCover(item: $activeCover) { cover in
@@ -996,23 +371,807 @@ struct PlayerProfileView: View {
         }
     }
 
+    // MARK: - Hero Tab Content
+    @ViewBuilder
+    private var heroSectionContent: some View {
+        // Profile Main Card
+        VStack(spacing: 16) {
+            Button(action: { activeSheet = .avatarSelector }) {
+                ZStack {
+                    UbernaturalOrbitalAura(
+                        primaryColor: character.selectedClass.themeColor,
+                        secondaryColor: Theme.kingdomGoldBright,
+                        diameter: 112,
+                        lineWidth: 1.8
+                    )
+
+                    ZStack(alignment: .bottomTrailing) {
+                        ZStack {
+                            if let avatar = character.avatarName, let uiImage = loadLocalAvatar(named: avatar) {
+                                Image(platformImage: uiImage)
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fill)
+                                    .frame(width: 92, height: 92)
+                                    .clipShape(Circle())
+                            } else {
+                                Circle()
+                                    .fill(character.selectedClass.themeColor.opacity(0.18))
+                                    .frame(width: 92, height: 92)
+                                    .overlay(
+                                        Image(systemName: character.selectedClass.emblemSymbol)
+                                            .font(.system(size: 40, weight: .bold))
+                                            .foregroundStyle(character.selectedClass.themeColor)
+                                    )
+                            }
+                        }
+                        .overlay(
+                            Circle()
+                                .stroke(
+                                    LinearGradient(
+                                        colors: [Theme.kingdomGoldBright, Theme.kingdomGold.opacity(0.45)],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    ),
+                                    lineWidth: 2.5
+                                )
+                        )
+
+                        Circle()
+                            .fill(Theme.kingdomGoldBright)
+                            .frame(width: 28, height: 28)
+                            .overlay(
+                                Image(systemName: "pencil")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundStyle(Color(hex: "1B1206"))
+                            )
+                            .offset(x: 2, y: 2)
+                    }
+                }
+                .frame(minWidth: 100, minHeight: 100)
+            }
+            .buttonStyle(TactileButtonStyle())
+            .accessibilityLabel("Change Hero Avatar")
+
+            VStack(spacing: 8) {
+                if isEditingUsername {
+                    VStack(spacing: 6) {
+                        HStack(spacing: 8) {
+                            TextField("Enter username...", text: Binding(
+                                get: { usernameInput },
+                                set: { if $0.count <= 18 { usernameInput = $0 } }
+                            ))
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                            .submitLabel(.done)
+                            .focused($isUsernameFieldFocused)
+                            .onSubmit { saveEditedUsername() }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .background(Theme.royalObsidian.opacity(0.85))
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .foregroundStyle(Theme.textPrimary)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .stroke(
+                                        usernameError != nil ? Theme.danger : Theme.kingdomGold.opacity(0.6),
+                                        lineWidth: 1.2
+                                    )
+                            )
+                            .frame(maxWidth: 210)
+                            .disabled(isSavingUsername)
+                            .onChange(of: usernameInput) { _, _ in
+                                usernameError = nil
+                            }
+
+                            Button(action: saveEditedUsername) {
+                                Group {
+                                    if isSavingUsername {
+                                        ProgressView().tint(Theme.kingdomGoldBright)
+                                    } else {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .font(.title2)
+                                            .foregroundStyle(Theme.success)
+                                    }
+                                }
+                                .frame(width: 44, height: 44)
+                            }
+                            .buttonStyle(TactileButtonStyle())
+                            .disabled(isSavingUsername)
+                            .accessibilityLabel("Save username")
+
+                            Button(action: {
+                                isUsernameFieldFocused = false
+                                usernameError = nil
+                                isEditingUsername = false
+                            }) {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.title2)
+                                    .foregroundStyle(Theme.danger)
+                                    .frame(width: 44, height: 44)
+                            }
+                            .buttonStyle(TactileButtonStyle())
+                            .disabled(isSavingUsername)
+                            .accessibilityLabel("Cancel editing username")
+                        }
+
+                        Text("\(usernameInput.count)/18")
+                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(Theme.textMuted)
+                            .monospacedDigit()
+                    }
+
+                    if let err = usernameError {
+                        Text(LocalizedStringKey(err))
+                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            .foregroundStyle(Theme.danger)
+                            .multilineTextAlignment(.center)
+                    }
+                } else {
+                    HStack(spacing: 6) {
+                        Text(character.username)
+                            .font(.title2.weight(.black))
+                            .foregroundStyle(Theme.textPrimary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+
+                        Button(action: {
+                            usernameInput = character.username
+                            usernameError = nil
+                            isEditingUsername = true
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                                isUsernameFieldFocused = true
+                            }
+                        }) {
+                            Image(systemName: "pencil.circle.fill")
+                                .font(.title3)
+                                .foregroundStyle(Theme.kingdomGoldBright)
+                                .frame(width: 44, height: 44)
+                        }
+                        .buttonStyle(TactileButtonStyle())
+                        .accessibilityLabel("Edit username")
+                    }
+                }
+
+                Text(character.selectedClass.localizedName.uppercased())
+                    .font(.system(.caption, design: .monospaced).weight(.bold))
+                    .foregroundStyle(character.selectedClass.themeColor)
+                    .tracking(1.5)
+            }
+
+            HStack(spacing: 10) {
+                Text("LEVEL \(character.level)")
+                    .font(.system(.caption, design: .monospaced).weight(.black))
+                    .foregroundStyle(Color(hex: "1B1206"))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .background(Theme.kingdomGoldBright)
+                    .clipShape(Capsule())
+
+                if character.unwrappedStreak > 0 {
+                    HStack(spacing: 4) {
+                        Image(systemName: "flame.fill")
+                        Text(AppLanguageManager.shared.localizedFormat("%dd Streak", character.unwrappedStreak))
+                    }
+                    .font(.system(.caption, design: .monospaced).weight(.bold))
+                    .foregroundStyle(Theme.warning)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Theme.warning.opacity(0.14))
+                    .clipShape(Capsule())
+                }
+            }
+
+            // Copyable Hero ID for friend search
+            if character.id != "local" {
+                Button {
+                    #if canImport(UIKit)
+                    UIPasteboard.general.string = character.id
+                    #endif
+                    HapticManager.selection()
+                    showProfileToast(AppLanguageManager.shared.localized("Hero ID copied!"))
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("ID: \(String(character.id.prefix(10)))…")
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(Theme.textSecondary)
+                        Image(systemName: "doc.on.doc")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(Theme.kingdomGoldBright)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 36)
+                    .background(Theme.royalObsidian.opacity(0.75))
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(Theme.kingdomGold.opacity(0.3), lineWidth: 1))
+                }
+                .buttonStyle(TactileButtonStyle())
+                .accessibilityLabel("Copy Hero ID")
+            }
+        }
+        .royalCard(cornerRadius: 22, padding: 20, accentColor: Theme.kingdomGold)
+        .uberSheen(cornerRadius: 22, color: Theme.kingdomGoldBright, period: 6.0)
+        .padding(.horizontal)
+        .uberEntrance(index: 0)
+        .uberScrollDepth()
+
+        // Equipped Gear Card (Royal Guild Vault — rows are tappable!)
+        VStack(alignment: .leading, spacing: 12) {
+            Text("EQUIPPED GEAR")
+                .font(.system(.caption, design: .monospaced).weight(.bold))
+                .foregroundStyle(Theme.textSecondary)
+                .tracking(1.2)
+
+            let equippedRing = character.equippedRing
+            let equippedAmulet = character.equippedAmulet
+
+            VStack(spacing: 12) {
+                Button {
+                    HapticManager.selection()
+                    if equippedArmor != nil { activeCover = .inventory } else { activeSheet = .armoryShop(.armor) }
+                } label: {
+                    ProfileGearRow(
+                        fallbackIcon: "shield.fill",
+                        label: "ARMOR",
+                        item: equippedArmor,
+                        emptyText: "No Armor Equipped",
+                        emptySubtext: "Defense stats minimized",
+                        accentColor: equippedArmor?.rarity.color ?? Theme.textMuted
+                    )
+                }
+                .buttonStyle(.plain)
+
+                Divider().background(Theme.kingdomGold.opacity(0.2))
+
+                Button {
+                    HapticManager.selection()
+                    if equippedWeapon != nil { activeCover = .inventory } else { activeSheet = .armoryShop(.weapon) }
+                } label: {
+                    ProfileGearRow(
+                        fallbackIcon: character.selectedClass.iconName,
+                        label: "WEAPON",
+                        item: equippedWeapon,
+                        emptyText: "No Weapon Equipped",
+                        emptySubtext: "Combat Power not boosted",
+                        accentColor: equippedWeapon?.rarity.color ?? Theme.textMuted
+                    )
+                }
+                .buttonStyle(.plain)
+
+                Divider().background(Theme.kingdomGold.opacity(0.2))
+
+                Button {
+                    HapticManager.selection()
+                    if equippedRing != nil { activeCover = .inventory } else { activeSheet = .armoryShop(.ring) }
+                } label: {
+                    ProfileGearRow(
+                        fallbackIcon: "circle.dotted",
+                        label: "RING",
+                        item: equippedRing,
+                        emptyText: "No Ring Equipped",
+                        emptySubtext: "Visit shop to boost power",
+                        accentColor: equippedRing?.rarity.color ?? Theme.textMuted
+                    )
+                }
+                .buttonStyle(.plain)
+
+                Divider().background(Theme.kingdomGold.opacity(0.2))
+
+                Button {
+                    HapticManager.selection()
+                    if equippedAmulet != nil { activeCover = .inventory } else { activeSheet = .armoryShop(.amulet) }
+                } label: {
+                    ProfileGearRow(
+                        fallbackIcon: "sparkles",
+                        label: "AMULET",
+                        item: equippedAmulet,
+                        emptyText: "No Amulet Equipped",
+                        emptySubtext: "Visit shop to boost power",
+                        accentColor: equippedAmulet?.rarity.color ?? Theme.textMuted
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+            .royalCard(cornerRadius: 18, padding: 14, accentColor: Theme.kingdomGold)
+
+            Button(action: {
+                HapticManager.medium()
+                activeSheet = .armoryShop(.weapon)
+            }) {
+                HStack(spacing: 8) {
+                    Image(systemName: "cart.fill")
+                    Text("OPEN ARMORY SHOP")
+                }
+            }
+            .buttonStyle(KingdomGoldButtonStyle())
+
+            HStack(spacing: 10) {
+                Button(action: {
+                    HapticManager.medium()
+                    activeCover = .inventory
+                }) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "backpack.fill")
+                        Text("BAG")
+                    }
+                }
+                .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.kingdomGoldBright, verticalPadding: 13, biome: .royalKingdom))
+
+                Button(action: {
+                    HapticManager.medium()
+                    activeCover = .constellations
+                }) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "sparkles")
+                        Text("CONSTELLATIONS")
+                    }
+                }
+                .buttonStyle(TavernMossButtonStyle(colors: [Theme.mossBright, Theme.mossDark], accent: Theme.kingdomGold, verticalPadding: 13))
+            }
+        }
+        .padding(.horizontal)
+
+        // Class Mastery (2x2 Grid — honest server-confirmed toast)
+        VStack(alignment: .leading, spacing: 12) {
+            Text("CLASS MASTERY")
+                .font(.system(.caption, design: .monospaced).weight(.bold))
+                .foregroundStyle(Theme.textSecondary)
+                .tracking(1.2)
+
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
+                ForEach(CharacterClass.allCases) { charClass in
+                    let isSelected = character.selectedClass == charClass
+                    let prog = character.progressions[charClass.rawValue]
+                    let lvl = prog?.level ?? 1
+                    let reps = prog?.totalReps ?? 0
+
+                    Button(action: {
+                        guard !isSwitchingClass,
+                              let char = firebaseService.currentCharacter,
+                              char.selectedClass != charClass else { return }
+                        HapticManager.selection()
+                        isSwitchingClass = true
+                        firebaseService.switchPrimaryClass(charClass) { ok, err in
+                            isSwitchingClass = false
+                            if ok {
+                                HapticManager.success()
+                                showProfileToast(AppLanguageManager.shared.localizedFormat("Class changed to %@!", charClass.localizedName))
+                            } else {
+                                HapticManager.warning()
+                                showProfileToast(err ?? AppLanguageManager.shared.localized("Couldn't switch class. Try again."))
+                            }
+                        }
+                    }) {
+                        VStack(spacing: 8) {
+                            ZStack {
+                                Circle()
+                                    .fill(charClass.themeColor.opacity(isSelected ? 0.25 : 0.1))
+                                    .frame(width: 44, height: 44)
+
+                                Image(systemName: charClass.iconName)
+                                    .font(.title3)
+                                    .foregroundStyle(charClass.themeColor)
+                            }
+
+                            VStack(spacing: 2) {
+                                Text(charClass.localizedName.uppercased())
+                                    .font(.system(.caption, design: .monospaced).weight(.black))
+                                    .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)
+                                    .lineLimit(1)
+
+                                Text("LVL \(lvl) · \(reps) \(AppLanguageManager.shared.localized("reps"))")
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(isSelected ? Theme.kingdomGoldBright : Theme.textMuted)
+                                    .monospacedDigit()
+                                    .lineLimit(1)
+                            }
+                        }
+                        .padding(.vertical, 14)
+                        .frame(maxWidth: .infinity)
+                        .tavernCard(
+                            cornerRadius: 14,
+                            padding: 4,
+                            accentColor: isSelected ? charClass.themeColor : nil,
+                            showMoss: isSelected
+                        )
+                        .scaleEffect(isSelected ? 1.02 : 0.98)
+                    }
+                    .buttonStyle(TactileButtonStyle())
+                    .disabled(isSwitchingClass)
+                }
+            }
+        }
+        .padding(.horizontal)
+
+        // RPG Stats Panel
+        VStack(alignment: .leading, spacing: 14) {
+            Text("CHARACTER ATTRIBUTES")
+                .font(.system(.caption, design: .monospaced).weight(.bold))
+                .foregroundStyle(Theme.textSecondary)
+                .tracking(1)
+
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                AttributeCard(name: "Strength (STR)", value: strength, icon: "figure.strengthtraining.traditional", color: Theme.swordsmanColor)
+                AttributeCard(name: "Dexterity (DEX)", value: dexterity, icon: "figure.run", color: Theme.archerColor)
+                AttributeCard(name: "Vitality (VIT)", value: vitality, icon: "heart.fill", color: Theme.healerColor)
+                AttributeCard(name: "Intelligence (INT)", value: intelligence, icon: "sparkles", color: Theme.mageColor)
+                AttributeCard(name: "Defense (DEF)", value: defense, icon: "shield.fill", color: Theme.success)
+                AttributeCard(name: "Power (PWR)", value: character.combatPower, icon: "bolt.fill", color: Theme.kingdomGoldBright)
+            }
+        }
+        .padding(.horizontal)
+
+        // Workout History Details Card
+        VStack(alignment: .leading, spacing: 12) {
+            Text("WORKOUT METRICS")
+                .font(.system(.caption, design: .monospaced).weight(.bold))
+                .foregroundStyle(Theme.textSecondary)
+                .tracking(1)
+
+            VStack(spacing: 10) {
+                RepHistoryRow(name: "Squats (Archer)", count: character.stats.totalSquats, color: Theme.archerColor)
+                RepHistoryRow(name: "Push-ups (Mage)", count: character.stats.totalPushups, color: Theme.mageColor)
+                RepHistoryRow(name: "Pull-ups (Swordsman)", count: character.stats.totalPullups, color: Theme.swordsmanColor)
+                RepHistoryRow(name: "Dips (Healer)", count: character.stats.totalDips, color: Theme.healerColor)
+            }
+        }
+        .padding(.horizontal)
+
+        // Achievements
+        VStack(alignment: .leading, spacing: 14) {
+            Text("ACHIEVEMENTS")
+                .font(.system(.caption, design: .monospaced).weight(.bold))
+                .foregroundStyle(Theme.textSecondary)
+                .tracking(1)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 14) {
+                    AchievementBadge(title: "First Rep", desc: "Start journey", icon: "bolt.fill", unlocked: character.stats.totalReps >= 1)
+                    AchievementBadge(title: "Squat Adept", desc: "50 squats", icon: "figure.walk", unlocked: character.stats.totalSquats >= 50)
+                    AchievementBadge(title: "Push Master", desc: "100 pushups", icon: "crown.fill", unlocked: character.stats.totalPushups >= 100)
+                    AchievementBadge(title: "Gladiator", desc: "First PvP win", icon: "bolt.shield.fill", unlocked: character.unwrappedPvPWins >= 1)
+                }
+            }
+        }
+        .padding(.horizontal)
+    }
+
+    // MARK: - Settings Tab Content
+    @ViewBuilder
+    private var settingsSectionContent: some View {
+        // Health Sync Section
+        HealthSyncTabView()
+            .padding(.horizontal)
+
+        // Language Switcher
+        VStack(alignment: .leading, spacing: 12) {
+            Text("LANGUAGE / ЯЗЫК")
+                .font(.system(.caption, design: .monospaced).weight(.bold))
+                .foregroundStyle(Theme.textSecondary)
+                .tracking(1)
+
+            PillSegmentPicker(
+                selection: languageIndexBinding,
+                items: ["System", "English", "Русский"],
+                accentColor: Theme.kingdomGoldBright
+            )
+        }
+        .padding(.horizontal)
+
+        // Backdrop Mode Style
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 6) {
+                UbernaturalPulseBeacon(color: Theme.mossBright, size: 6)
+                Text("BACKDROP STYLE")
+                    .font(.system(.caption, design: .monospaced).weight(.bold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .tracking(1)
+            }
+
+            PillSegmentPicker(
+                selection: asciiModeIndexBinding,
+                items: ASCIIBackgroundMode.allCases.map(\.title),
+                accentColor: Theme.cyan
+            )
+
+            if asciiModeRaw != ASCIIBackgroundMode.classic.rawValue {
+                PillSegmentPicker(
+                    selection: asciiLookIndexBinding,
+                    items: ASCIIBackgroundLook.allCases.map(\.title),
+                    accentColor: Theme.mossBright
+                )
+            }
+        }
+        .padding(.horizontal)
+
+        // Audio & Haptics Preferences
+        VStack(alignment: .leading, spacing: 12) {
+            Text("AUDIO & HAPTICS")
+                .font(.system(.caption, design: .monospaced).weight(.bold))
+                .foregroundStyle(Theme.textSecondary)
+                .tracking(1)
+
+            VStack(spacing: 12) {
+                HStack(spacing: 12) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Theme.kingdomGold.opacity(0.16))
+                            .frame(width: 38, height: 38)
+                        Image(systemName: orfxAudioEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(orfxAudioEnabled ? Theme.kingdomGoldBright : Theme.textMuted)
+                    }
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("COMBAT SOUND FX")
+                            .font(.system(.caption, design: .monospaced).weight(.black))
+                            .foregroundStyle(Theme.textPrimary)
+                            .tracking(0.8)
+                        Text("Enable ORFX strike & impact sound effects")
+                            .font(.system(.caption2, design: .rounded))
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+
+                    Spacer()
+
+                    Toggle("", isOn: $orfxAudioEnabled)
+                        .labelsHidden()
+                        .tint(Theme.kingdomGoldBright)
+                        .onChange(of: orfxAudioEnabled) { _, enabled in
+                            HapticManager.selection()
+                            if !enabled {
+                                ORFXAssetStore.shared.stopAllAudio()
+                            }
+                        }
+                }
+
+                Divider().background(Theme.border)
+
+                HStack(spacing: 12) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Theme.mossBright.opacity(0.16))
+                            .frame(width: 38, height: 38)
+                        Image(systemName: hapticsEnabled ? "iphone.radiowaves.left.and.right" : "iphone.slash")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(hapticsEnabled ? Theme.mossBright : Theme.textMuted)
+                    }
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("HAPTIC FEEDBACK")
+                            .font(.system(.caption, design: .monospaced).weight(.black))
+                            .foregroundStyle(Theme.textPrimary)
+                            .tracking(0.8)
+                        Text("Tactile vibration for reps, hits & buttons")
+                            .font(.system(.caption2, design: .rounded))
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+
+                    Spacer()
+
+                    Toggle("", isOn: $hapticsEnabled)
+                        .labelsHidden()
+                        .tint(Theme.mossBright)
+                        .onChange(of: hapticsEnabled) { _, enabled in
+                            if enabled {
+                                HapticManager.selection()
+                            }
+                        }
+                }
+            }
+            .royalCard(cornerRadius: 16, padding: 12, accentColor: Theme.kingdomGold)
+        }
+        .padding(.horizontal)
+
+        // Account Linking & Account Deletion (App Store Guidelines)
+        AccountSecuritySection(
+            isAnonymous: authManager.isAnonymous,
+            email: authManager.currentUserEmail,
+            linkedProviders: linkedProviderIDs,
+            isBusy: isAuthBusy,
+            errorMessage: authErrorMessage,
+            onAppleCompletion: { result in
+                performSocialLink { try await SocialAuthService.shared.handleAppleButtonCompletion(result) }
+            },
+            onGoogleSignIn: { performSocialLink { try await SocialAuthService.shared.signInWithGoogle() } },
+            onSignOut: { activeAlert = .signOut },
+            onDeleteAccount: { activeAlert = .deleteStep1 }
+        )
+        .padding(.horizontal)
+
+        // Legal, Safety, Notifications & Medical Disclaimer (App Store 1.2, 5.1.1, 5.1.3)
+        VStack(alignment: .leading, spacing: 12) {
+            Text("LEGAL, SAFETY & SUPPORT")
+                .font(.system(.caption, design: .monospaced).weight(.bold))
+                .foregroundStyle(Theme.textSecondary)
+                .tracking(1)
+
+            VStack(spacing: 0) {
+                Button {
+                    HapticManager.selection()
+                    Task { @MainActor in
+                        let settings = await UNUserNotificationCenter.current().notificationSettings()
+                        if settings.authorizationStatus == .notDetermined {
+                            notificationManager.requestAuthorization()
+                        } else {
+                            #if canImport(UIKit)
+                            if let url = URL(string: UIApplication.openSettingsURLString) {
+                                openURL(url)
+                            }
+                            #endif
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: notificationManager.isAuthorized ? "bell.fill" : "bell.badge.fill")
+                            .foregroundStyle(notificationManager.isAuthorized ? Theme.success : Theme.kingdomGoldBright)
+                            .frame(width: 24)
+                        Text("Workout & Duel Notifications")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.textPrimary)
+                        Spacer()
+                        Text(LocalizedStringKey(notificationManager.isAuthorized ? "ON" : "OFF"))
+                            .font(.system(size: 10, weight: .black, design: .monospaced))
+                            .foregroundStyle(notificationManager.isAuthorized ? Theme.success : Theme.warning)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background((notificationManager.isAuthorized ? Theme.success : Theme.warning).opacity(0.14))
+                            .clipShape(Capsule())
+                        Image(systemName: "chevron.right")
+                            .font(.caption.bold())
+                            .foregroundStyle(Theme.textMuted)
+                    }
+                    .padding(14)
+                    .frame(minHeight: 48)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Divider().background(Theme.border)
+
+                Button {
+                    activeSheet = .legal(LegalDocumentRef(name: "privacy", title: "Privacy Policy"))
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "hand.raised.fill")
+                            .foregroundStyle(Theme.cyan)
+                            .frame(width: 24)
+                        Text("Privacy Policy")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.textPrimary)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.bold())
+                            .foregroundStyle(Theme.textMuted)
+                    }
+                    .padding(14)
+                    .frame(minHeight: 48)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Divider().background(Theme.border)
+
+                Button {
+                    activeSheet = .legal(LegalDocumentRef(name: "terms", title: "Terms of Use"))
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "doc.text.fill")
+                            .foregroundStyle(Theme.kingdomGoldBright)
+                            .frame(width: 24)
+                        Text("Terms of Use (EULA)")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.textPrimary)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.bold())
+                            .foregroundStyle(Theme.textMuted)
+                    }
+                    .padding(14)
+                    .frame(minHeight: 48)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Divider().background(Theme.border)
+
+                Button {
+                    activeSheet = .legal(LegalDocumentRef(name: "support", title: "Support & Contact"))
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "questionmark.circle.fill")
+                            .foregroundStyle(Theme.mossBright)
+                            .frame(width: 24)
+                        Text("Support & Contact")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.textPrimary)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.bold())
+                            .foregroundStyle(Theme.textMuted)
+                    }
+                    .padding(14)
+                    .frame(minHeight: 48)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                let _ = firebaseService.blockedUsersRevision
+                if !BlockedUsersStore.blockedUIDs.isEmpty {
+                    Divider().background(Theme.border)
+                    Button {
+                        activeSheet = .blockedPlayers
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "nosign")
+                                .foregroundStyle(Theme.danger)
+                                .frame(width: 24)
+                            Text("Blocked Players (\(BlockedUsersStore.blockedUIDs.count))")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Theme.textPrimary)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption.bold())
+                                .foregroundStyle(Theme.textMuted)
+                        }
+                        .padding(14)
+                        .frame(minHeight: 48)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .tavernCard(cornerRadius: 16, padding: 0, accentColor: Theme.kingdomGold.opacity(0.6), showMoss: false)
+
+            // Medical & Fitness Disclaimer (Guideline 5.1.3)
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "heart.text.square.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textMuted)
+                    .padding(.top, 2)
+                Text("FitRPG is for entertainment and fitness motivation only. It is not medical advice. Consult a physician before starting any exercise program and stop if you experience pain or dizziness.")
+                    .font(.caption)
+                    .foregroundStyle(Theme.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(12)
+            .background(Theme.tavernWoodDark.opacity(0.6))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            // App Version & Build footer (FoodTracker approved pattern)
+            let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0"
+            let appBuild = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "3"
+            Text("FitRPG v\(appVersion) (\(appBuild))")
+                .font(.caption2.monospaced())
+                .foregroundStyle(Theme.textMuted.opacity(0.75))
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.top, 4)
+        }
+        .padding(.horizontal)
+    }
+
     private func saveEditedUsername() {
+        guard !isSavingUsername else { return }
         guard let cleanName = UGCText.heroName(usernameInput) else {
             usernameError = AppLanguageManager.shared.localized("Use 2–18 letters or numbers. No links or profanity.")
             HapticManager.warning()
             return
         }
         guard cleanName != character.username else {
+            isUsernameFieldFocused = false
             usernameError = nil
             isEditingUsername = false
             return
         }
         usernameError = nil
+        isSavingUsername = true
         firebaseService.updateUsername(cleanName) { ok, err in
+            isSavingUsername = false
             if ok {
+                isUsernameFieldFocused = false
                 usernameError = nil
                 isEditingUsername = false
                 HapticManager.success()
+                showProfileToast(AppLanguageManager.shared.localized("Hero name updated!"))
             } else {
                 usernameError = err ?? AppLanguageManager.shared.localized("Could not update hero name.")
                 HapticManager.warning()
@@ -1118,9 +1277,10 @@ private struct AccountSecuritySection: View {
                             Text(email)
                                 .font(.system(size: 12, design: .monospaced))
                                 .foregroundStyle(Theme.textSecondary)
+                                .lineLimit(1)
                         } else if !linkedProviders.isEmpty {
-                            Text(linkedProviders.joined(separator: " · "))
-                                .font(.system(size: 11, design: .monospaced))
+                            Text(Self.formattedProviderNames(linkedProviders))
+                                .font(.system(size: 12, design: .rounded).weight(.semibold))
                                 .foregroundStyle(Theme.textSecondary)
                         } else {
                             Text("Link Apple or Google to keep progress across devices.")
@@ -1237,14 +1397,94 @@ private struct AccountSecuritySection: View {
             .royalCard(cornerRadius: 18, padding: 16, accentColor: Theme.kingdomGold)
         }
     }
+
+    static func formattedProviderNames(_ providerIDs: [String]) -> String {
+        let names = providerIDs.map { id -> String in
+            switch id {
+            case "apple.com": return "Apple"
+            case "google.com": return "Google"
+            case "password": return "Email"
+            default: return id
+            }
+        }
+        return Array(NSOrderedSet(array: names)).compactMap { $0 as? String }.joined(separator: " · ")
+    }
+}
+
+// MARK: - Blocked Players Sheet
+private struct BlockedPlayersSheet: View {
+    let onClose: () -> Void
+    @ObservedObject private var firebaseService = FirebaseService.shared
+    @State private var resolvedNames: [String: String] = [:]
+
+    var body: some View {
+        let _ = firebaseService.blockedUsersRevision
+        let uids = Array(BlockedUsersStore.blockedUIDs).sorted()
+
+        NavigationStack {
+            Group {
+                if uids.isEmpty {
+                    ContentUnavailableView(
+                        "No Blocked Players",
+                        systemImage: "checkmark.shield",
+                        description: Text("Players you block will appear here.")
+                    )
+                } else {
+                    List {
+                        ForEach(uids, id: \.self) { uid in
+                            HStack(spacing: 12) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(resolvedNames[uid] ?? "Player ••••\(String(uid.suffix(6)))")
+                                        .font(.subheadline.weight(.semibold))
+                                        .lineLimit(1)
+                                    Text("ID: ••••\(String(uid.suffix(6)))")
+                                        .font(.system(.caption2, design: .monospaced))
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button("Unblock") {
+                                    HapticManager.selection()
+                                    firebaseService.unblockUser(uid: uid)
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Blocked Players")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done", action: onClose)
+                }
+            }
+            .task(id: uids) {
+                guard !uids.isEmpty else { return }
+                let fetched = await firebaseService.fetchCharacters(byUids: uids)
+                for char in fetched {
+                    resolvedNames[char.id] = char.username
+                }
+            }
+        }
+    }
 }
 
 // MARK: - Avatar Selector View
 struct AvatarSelectorView: View {
-    @Binding var selectedAvatar: String
+    let initialAvatar: String
     let accentColor: Color
+    let onConfirm: (String) -> Void
+    @State private var draftAvatar: String
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(initialAvatar: String, accentColor: Color, onConfirm: @escaping (String) -> Void) {
+        self.initialAvatar = initialAvatar
+        self.accentColor = accentColor
+        self.onConfirm = onConfirm
+        self._draftAvatar = State(initialValue: initialAvatar)
+    }
 
     let avatarOptions = [
         "avatar_knight", "avatar_mage", "avatar_archer", "avatar_healer",
@@ -1282,11 +1522,11 @@ struct AvatarSelectorView: View {
                 ScrollView {
                     LazyVGrid(columns: columnLayout, spacing: 18) {
                         ForEach(avatarOptions, id: \.self) { avatar in
-                            let isSelected = selectedAvatar == avatar
+                            let isSelected = draftAvatar == avatar
                             Button(action: {
                                 HapticManager.selection()
                                 withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
-                                    selectedAvatar = avatar
+                                    draftAvatar = avatar
                                 }
                             }) {
                                 ZStack {
@@ -1328,6 +1568,7 @@ struct AvatarSelectorView: View {
 
                 Button("CONFIRM SELECTION") {
                     HapticManager.success()
+                    onConfirm(draftAvatar)
                     dismiss()
                 }
                 .buttonStyle(KingdomGoldButtonStyle())
@@ -1388,7 +1629,7 @@ struct RepHistoryRow: View {
 
             Spacer()
 
-            Text("\(count) Reps")
+            Text("\(count) \(AppLanguageManager.shared.localized("reps"))")
                 .font(.system(.subheadline, design: .monospaced).weight(.bold))
                 .foregroundStyle(Theme.kingdomGoldBright)
                 .monospacedDigit()
@@ -1502,6 +1743,10 @@ struct ProfileGearRow: View {
                 }
             }
             Spacer()
+            Image(systemName: "chevron.right")
+                .font(.caption.bold())
+                .foregroundStyle(Theme.textMuted)
         }
+        .contentShape(Rectangle())
     }
 }

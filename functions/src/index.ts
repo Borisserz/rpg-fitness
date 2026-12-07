@@ -46,6 +46,7 @@ import {
     CLAN_WAR_BATTLE_TYPE,
     computeServerBotHealth,
     derivePvpWinnerId,
+    effectiveClassTrophies,
     isAllowedActivityReason,
     isBattleParticipant,
     isClanWarBattleType,
@@ -58,6 +59,9 @@ import {
     resolveBotFallbackBattleTarget,
     resolveLockedPvpWinnerId,
     sanitizeBattlePlayerFromUser,
+    sortClassLeaderboard,
+    sortGlobalLeaderboard,
+    sortPvpLeaderboard,
     stripUserForPublic,
     teamPlayerIds,
 } from "./battleHelpers";
@@ -4201,64 +4205,69 @@ export const getLeaderboards = fitRpgOnCall(async (data, context) => {
     for (const type of requestedTypes) {
         try {
             if (type === "pvp_1v1") {
-                // 1v1 leaderboard: sort by pvpTrophies (current-class trophies, updated on every battle)
+                // Over-fetch before visibility filtering so hidden/sibling docs never starve top-50.
                 const snap = await db.collection("users")
                     .orderBy("pvpTrophies", "desc")
-                    .limit(50)
+                    .limit(75)
                     .get();
-                result[type] = snap.docs
-                    .filter(isVisiblePlayer)
-                    .map(d => stripUserForPublic({ ...d.data(), id: d.id }, d.id));
-            } else if (type === "global") {
-                // Global leaderboard: reuse shared top-by-currentLevel scan
-                result[type] = (sharedLevelPlayers || [])
+                const visible = snap.docs
+                    .map((d) => ({ ...d.data(), id: d.id } as Record<string, any>))
+                    .filter(isVisiblePlayer);
+                result[type] = sortPvpLeaderboard(visible)
                     .slice(0, 50)
-                    .map((p) => stripUserForPublic(p));
+                    .map((p) => stripUserForPublic(p, p.id));
+            } else if (type === "global") {
+                // Global leaderboard: deterministic sort by max level -> totalReps -> pvpTrophies.
+                result[type] = sortGlobalLeaderboard(sharedLevelPlayers || [])
+                    .slice(0, 50)
+                    .map((p) => stripUserForPublic(p, p.id));
             } else if (type === "clans") {
                 const snap = await db.collection("clans")
                     .orderBy("trophies", "desc")
-                    .limit(30)
+                    .limit(45)
                     .get();
-                result[type] = snap.docs
+                const visibleClans = snap.docs
                     .filter((d) => (d.data() || {}).fitrpgModerationStatus !== "hidden")
-                    .map(d => {
-                    const raw = d.data() || {};
-                    return {
-                        id: d.id,
-                        name: raw.name || "Clan",
-                        description: raw.description || "",
-                        emblem: raw.emblem || "shield.fill",
-                        trophies: raw.trophies ?? 1000,
-                        totalReps: raw.totalReps ?? 0,
-                        level: raw.level ?? 1,
-                        xp: raw.xp ?? 0,
-                        leaderId: raw.leaderId || "",
-                        members: (raw.members || []).map((m: any) => ({
-                            id: m.id,
-                            username: m.username,
-                            level: m.level,
-                            characterClass: m.characterClass,
-                            role: m.role,
-                        })),
-                    };
-                });
+                    .map((d) => {
+                        const raw = d.data() || {};
+                        return {
+                            id: d.id,
+                            name: raw.name || "Clan",
+                            description: raw.description || "",
+                            emblem: raw.emblem || "shield.fill",
+                            trophies: raw.trophies ?? 1000,
+                            totalReps: raw.totalReps ?? 0,
+                            level: raw.level ?? 1,
+                            xp: raw.xp ?? 0,
+                            leaderId: raw.leaderId || "",
+                            members: (raw.members || []).map((m: any) => ({
+                                id: m.id,
+                                username: m.username,
+                                level: m.level,
+                                characterClass: m.characterClass,
+                                role: m.role,
+                            })),
+                        };
+                    })
+                    .sort((a, b) => {
+                        if (b.trophies !== a.trophies) return b.trophies - a.trophies;
+                        if (b.level !== a.level) return b.level - a.level;
+                        return b.totalReps - a.totalReps;
+                    });
+                result[type] = visibleClans.slice(0, 30);
             } else if (allowedClasses.includes(type)) {
-                // Per-class leaderboard: derive from shared top-200 scan sorted by classTrophies[type].
+                // Per-class leaderboard: deterministic sort by classTrophies -> class level -> class reps.
                 const filtered = (sharedLevelPlayers || []).filter((p: any) => {
                     const progressions = p.progressions || {};
                     const classProg = progressions[type] || {};
                     const classLevel = classProg.level || 1;
-                    const trophies = (p.classTrophies && p.classTrophies[type]) ? p.classTrophies[type] : 0;
+                    const trophies = effectiveClassTrophies(p, type);
                     return classLevel > 1 || trophies > 0 || p.selectedClass === type;
                 });
 
-                filtered.sort((a: any, b: any) => {
-                    const aTrophies = (a.classTrophies && a.classTrophies[type]) ? a.classTrophies[type] : 0;
-                    const bTrophies = (b.classTrophies && b.classTrophies[type]) ? b.classTrophies[type] : 0;
-                    return bTrophies - aTrophies;
-                });
-
-                result[type] = filtered.slice(0, 30).map((p: any) => stripUserForPublic(p));
+                result[type] = sortClassLeaderboard(filtered, type)
+                    .slice(0, 30)
+                    .map((p: any) => stripUserForPublic(p, p.id));
             }
         } catch (err) {
             console.error(`Failed to fetch leaderboard type=${type}:`, err);

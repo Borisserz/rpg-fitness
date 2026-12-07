@@ -8,6 +8,11 @@ enum CharacterClass: String, Codable, CaseIterable, Identifiable {
     case healer = "Healer"
     
     var id: String { self.rawValue }
+
+    /// Localized display name for this class (uses `Localizable.xcstrings` via `AppLanguageManager`).
+    var localizedName: String {
+        AppLanguageManager.shared.localized(rawValue)
+    }
     
     var primaryExercise: String {
         switch self {
@@ -458,6 +463,22 @@ struct Character: Codable, Identifiable {
     // Computed Properties mapped to the currently active class
     var level: Int {
         progressions[selectedClass.rawValue]?.level ?? 1
+    }
+
+    /// Highest level achieved across `currentLevel` and all 4 class progressions (matches Global leaderboard sort).
+    var maxClassLevel: Int {
+        let progMax = progressions.values.map(\.level).max() ?? 1
+        return max(1, max(currentLevel ?? 1, progMax))
+    }
+
+    /// Level for a specific class tab (used by per-class leaderboards).
+    func level(for cls: CharacterClass) -> Int {
+        max(1, progressions[cls.rawValue]?.level ?? 1)
+    }
+
+    /// Total reps recorded for a specific class progression.
+    func reps(for cls: CharacterClass) -> Int {
+        max(0, progressions[cls.rawValue]?.totalReps ?? 0)
     }
     
     var xp: Int {

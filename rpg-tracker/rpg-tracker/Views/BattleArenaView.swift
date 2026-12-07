@@ -2199,139 +2199,189 @@ struct BossRaidResultOverlay: View {
     }
 }
 
-// 7. PvP 1v1 Leaderboards list view (uses .forest background)
+// 7. PvP 1v1 Leaderboards list view (uses .arena background)
 struct PvPLeaderboardView: View {
     @ObservedObject var firebaseService = FirebaseService.shared
-    @State private var isLoading: Bool = false
-    
+
     var body: some View {
+        let _ = firebaseService.blockedUsersRevision
+        let players = (firebaseService.leaderboards["pvp_1v1"] ?? [])
+            .filter { !BlockedUsersStore.isBlocked($0.id) }
+        let isInitialLoading = firebaseService.leaderboardLoadingTypes.contains("pvp_1v1") && players.isEmpty
+        let loadError = firebaseService.leaderboardErrors["pvp_1v1"]
+        let myChar = firebaseService.currentCharacter
+        let isMeInTopList = myChar.map { me in players.contains(where: { $0.id == me.id }) } ?? false
+
         ZStack {
             AnimatedBackgroundView(backgroundType: .arena)
             Color.black.opacity(0.5)
                 .ignoresSafeArea()
-            
-            VStack(spacing: 16) {
+
+            VStack(spacing: 14) {
                 Spacer()
-                    .frame(height: 60)
-                
+                    .frame(height: 56)
+
                 Text("1V1 PVP LEADERBOARDS")
-                    .font(.system(.headline, design: .monospaced))
-                    .fontWeight(.black)
-                    .foregroundColor(Theme.textPrimary)
+                    .font(.system(.headline, design: .monospaced).weight(.black))
+                    .foregroundStyle(Theme.kingdomGoldBright)
                     .tracking(2)
-                    .glow(color: Theme.accent.opacity(0.35), radius: 8)
-                
-                ScrollView {
-                    VStack(spacing: 8) {
-                        let _ = firebaseService.blockedUsersRevision
-                        let players = (firebaseService.leaderboards["pvp_1v1"] ?? [])
-                            .filter { !BlockedUsersStore.isBlocked($0.id) }
-                        if isLoading {
+                    .glow(color: Theme.kingdomGold.opacity(0.35), radius: 8)
+
+                ScrollView(showsIndicators: false) {
+                    LazyVStack(spacing: 10) {
+                        if isInitialLoading {
                             VStack(spacing: 12) {
                                 ProgressView()
-                                    .progressViewStyle(CircularProgressViewStyle(tint: Theme.primary))
-                                    .scaleEffect(1.3)
+                                    .progressViewStyle(CircularProgressViewStyle(tint: Theme.kingdomGoldBright))
+                                    .scaleEffect(1.2)
                                 Text("Loading PvP rankings...")
-                                    .font(.caption)
-                                    .foregroundColor(Theme.textMuted)
+                                    .font(.system(.caption, design: .monospaced))
+                                    .foregroundStyle(Theme.textMuted)
                             }
                             .padding(.top, 60)
                         } else if players.isEmpty {
-                            VStack(spacing: 12) {
+                            VStack(spacing: 14) {
                                 Image(systemName: "trophy")
-                                    .font(.system(size: 36))
-                                    .foregroundColor(Theme.textMuted.opacity(0.4))
-                                Text("No PvP rankings yet")
-                                    .font(.system(.subheadline, design: .monospaced))
-                                    .foregroundColor(Theme.textMuted)
-                                Text("Win 1v1 duels to appear here!")
-                                    .font(.caption)
-                                    .foregroundColor(Theme.textMuted.opacity(0.6))
+                                    .font(.system(size: 38))
+                                    .foregroundStyle(Theme.textMuted.opacity(0.45))
+
+                                if let loadError {
+                                    Text(loadError)
+                                        .font(.system(.subheadline, design: .rounded).weight(.bold))
+                                        .foregroundStyle(Theme.warning)
+                                        .multilineTextAlignment(.center)
+                                        .padding(.horizontal, 20)
+                                } else {
+                                    Text("No PvP rankings yet")
+                                        .font(.system(.subheadline, design: .monospaced).weight(.bold))
+                                        .foregroundStyle(Theme.textMuted)
+                                    Text("Win 1v1 duels to appear here!")
+                                        .font(.caption)
+                                        .foregroundStyle(Theme.textMuted.opacity(0.7))
+                                }
+
                                 Button(action: {
-                                    isLoading = true
-                                    FirebaseService.shared.fetchLeaderboards(for: ["pvp_1v1"])
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { isLoading = false }
+                                    HapticManager.selection()
+                                    firebaseService.fetchLeaderboards(for: ["pvp_1v1"])
                                 }) {
                                     Label("Refresh", systemImage: "arrow.clockwise")
-                                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                        .foregroundColor(Theme.primary)
-                                        .padding(.horizontal, 16)
-                                        .padding(.vertical, 8)
-                                        .background(Theme.primary.opacity(0.12))
-                                        .cornerRadius(10)
-                                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.primary.opacity(0.3), lineWidth: 1))
+                                        .font(.system(size: 12, weight: .bold, design: .monospaced))
+                                        .foregroundStyle(Theme.kingdomGoldBright)
+                                        .padding(.horizontal, 20)
+                                        .frame(minHeight: 44)
+                                        .background(Theme.kingdomGold.opacity(0.16))
+                                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.kingdomGold.opacity(0.4), lineWidth: 1))
                                 }
                                 .buttonStyle(TactileButtonStyle())
                             }
-                            .padding(.top, 40)
+                            .padding(.top, 44)
                         } else {
-                            ForEach(Array(players.enumerated()), id: \.offset) { index, player in
-                                let isMe = player.id == FirebaseService.shared.currentCharacter?.id
-                                HStack(spacing: 12) {
-                                    RankIndicator(rank: index + 1)
-                                    
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        HStack(spacing: 5) {
-                                            Text(player.username)
-                                                .font(.subheadline)
-                                                .fontWeight(.bold)
-                                                .foregroundColor(isMe ? Theme.primary : Theme.textPrimary)
-                                            if isMe {
-                                                Text("YOU")
-                                                    .font(.system(size: 8, weight: .black, design: .monospaced))
-                                                    .foregroundColor(.white)
-                                                    .padding(.horizontal, 5)
-                                                    .padding(.vertical, 2)
-                                                    .background(Theme.primary)
-                                                    .cornerRadius(4)
-                                            }
-                                        }
-                                        Text("Lvl \(player.level) • \(player.selectedClass.rawValue)")
-                                            .font(.caption2)
-                                            .foregroundColor(player.selectedClass.themeColor)
-                                    }
-                                    
-                                    Spacer()
-                                    
-                                    VStack(alignment: .trailing, spacing: 2) {
-                                        Label("\(player.unwrappedPvPTrophies)", systemImage: "trophy.fill")
-                                            .font(.system(.caption, design: .monospaced))
-                                            .foregroundColor(Theme.healerColor)
-                                            .fontWeight(.bold)
-                                        
-                                        Text("\(player.unwrappedPvPWins) Wins")
-                                            .font(.system(size: 10, design: .default))
-                                            .foregroundColor(Theme.textSecondary)
-                                    }
+                            ForEach(Array(players.enumerated()), id: \.element.id) { index, player in
+                                let isMe = player.id == myChar?.id
+                                pvpLeaderboardRow(player: player, rank: index + 1, isMe: isMe)
+                            }
 
-                                    if !isMe {
-                                        PlayerSafetyMenu(
-                                            targetUid: player.id,
-                                            displayName: player.username,
-                                            contextLabel: "Player"
-                                        )
-                                    }
+                            if let me = myChar, !isMeInTopList {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text("YOUR RANKING")
+                                        .font(.system(size: 10, weight: .black, design: .monospaced))
+                                        .foregroundStyle(Theme.textSecondary)
+                                        .tracking(1.4)
+                                        .padding(.top, 8)
+                                        .padding(.leading, 4)
+
+                                    pvpLeaderboardRow(player: me, rank: nil, isMe: true)
                                 }
-                                .padding()
-                                .background(isMe ? Theme.primary.opacity(0.15) : Theme.cardBackground.opacity(0.85))
-                                .cornerRadius(12)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12)
-                                        .stroke(isMe ? Theme.primary.opacity(0.6) : (index < 3 ? Theme.warning.opacity(0.3) : Theme.border), lineWidth: isMe ? 1.5 : 1)
-                                )
                             }
                         }
                     }
                     .padding(.horizontal)
-                    .padding(.bottom, 60)
+                    .padding(.bottom, 112)
+                }
+                .refreshable {
+                    await firebaseService.fetchLeaderboardsAsync(for: ["pvp_1v1"])
                 }
             }
+            .readableContainer()
         }
         .onAppear {
-            isLoading = true
-            FirebaseService.shared.fetchLeaderboards(for: ["pvp_1v1"])
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { isLoading = false }
+            firebaseService.fetchLeaderboards(for: ["pvp_1v1"])
         }
+    }
+
+    @ViewBuilder
+    private func pvpLeaderboardRow(player: Character, rank: Int?, isMe: Bool) -> some View {
+        HStack(spacing: 11) {
+            if let rank {
+                RankIndicator(rank: rank)
+            } else {
+                Text("50+")
+                    .font(.system(size: 10, weight: .black, design: .monospaced))
+                    .foregroundStyle(Theme.kingdomGoldBright)
+                    .frame(width: 32, height: 32)
+                    .background(Theme.kingdomGold.opacity(0.16))
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(Theme.kingdomGold.opacity(0.45), lineWidth: 1))
+            }
+
+            LeaderboardPlayerAvatar(
+                avatarName: player.avatarName,
+                characterClass: player.selectedClass,
+                rank: rank ?? 99,
+                isMe: isMe
+            )
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 5) {
+                    Text(player.username)
+                        .font(.system(.subheadline, design: .rounded).weight(.black))
+                        .foregroundStyle(isMe ? Theme.kingdomGoldBright : Theme.textPrimary)
+                        .lineLimit(1)
+                    if isMe {
+                        Text("YOU")
+                            .font(.system(size: 8, weight: .black, design: .monospaced))
+                            .foregroundStyle(Color(hex: "1B1206"))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(Theme.kingdomGoldBright)
+                            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    }
+                }
+                Text("LVL \(player.level) · \(player.selectedClass.localizedName)")
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(player.selectedClass.themeColor)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 6)
+
+            VStack(alignment: .trailing, spacing: 3) {
+                Label("\(player.unwrappedPvPTrophies)", systemImage: "trophy.fill")
+                    .font(.system(.caption, design: .monospaced).weight(.bold))
+                    .foregroundStyle(Theme.kingdomGoldBright)
+                    .monospacedDigit()
+
+                Text("\(player.unwrappedPvPWins) \(AppLanguageManager.shared.localized("Wins"))")
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Theme.textSecondary)
+                    .monospacedDigit()
+            }
+
+            if !isMe {
+                PlayerSafetyMenu(
+                    targetUid: player.id,
+                    displayName: player.username,
+                    contextLabel: "Player"
+                )
+            }
+        }
+        .tavernCard(
+            cornerRadius: 16,
+            padding: 12,
+            accentColor: isMe ? Theme.kingdomGoldBright : ((rank ?? 99) <= 3 ? Theme.kingdomGold.opacity(0.7) : nil),
+            showMoss: false
+        )
     }
 }
 

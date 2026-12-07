@@ -24,6 +24,8 @@ class FirebaseService: ObservableObject {
     @Published var userClan: Clan?
     @Published var leaderboards: [String: [Character]] = [:]
     @Published var leaderboardClans: [Clan] = []
+    @Published var leaderboardLoadingTypes: Set<String> = []
+    @Published var leaderboardErrors: [String: String] = [:]
     @Published var activeWorldBoss: WorldBoss?
     /// Distinguishes first load vs confirmed empty vs listener error.
     @Published var worldBossStatus: WorldBossLoadStatus = .loading
@@ -1939,63 +1941,97 @@ class FirebaseService: ObservableObject {
     }
 
     func fetchLeaderboards(for types: [String]) {
+        Task {
+            await fetchLeaderboardsAsync(for: types)
+        }
+    }
+
+    func fetchLeaderboardsAsync(for types: [String]) async {
         guard Auth.auth().currentUser != nil else { return }
-        let requestedTypes = Array(Set(types.filter { $0 != "friends" }))
+        let uniqueTypes = Array(Set(types))
+        guard !uniqueTypes.isEmpty else { return }
+        let wantsFriends = uniqueTypes.contains("friends")
+        let requestedTypes = uniqueTypes.filter { $0 != "friends" }
         let blocked = BlockedUsersStore.blockedUIDs
 
-        Task {
-            if !requestedTypes.isEmpty {
-                do {
-                    let result = try await Functions.functions().httpsCallable("getLeaderboards").call([
-                        "types": requestedTypes
-                    ])
-                    if let payload = result.data as? [String: Any] {
-                        var decodedPlayers: [String: [Character]] = [:]
-                        var decodedClans: [Clan]? = nil
+        await MainActor.run {
+            for t in uniqueTypes {
+                self.leaderboardLoadingTypes.insert(t)
+                self.leaderboardErrors.removeValue(forKey: t)
+            }
+        }
 
-                        for type in requestedTypes {
-                            guard let rawList = payload[type] as? [[String: Any]] else { continue }
-                            if type == "clans" {
-                                decodedClans = rawList.compactMap { dict -> Clan? in
-                                    guard JSONSerialization.isValidJSONObject(dict),
-                                          let data = try? JSONSerialization.data(withJSONObject: dict) else { return nil }
-                                    return try? JSONDecoder().decode(Clan.self, from: data)
-                                }
-                            } else {
-                                let players = rawList.compactMap { dict -> Character? in
-                                    guard JSONSerialization.isValidJSONObject(dict),
-                                          let data = try? JSONSerialization.data(withJSONObject: dict) else { return nil }
-                                    return try? JSONDecoder().decode(Character.self, from: data)
-                                }.filter { !blocked.contains($0.id) }
-                                decodedPlayers[type] = players
-                            }
-                        }
+        if !requestedTypes.isEmpty {
+            do {
+                let result = try await Functions.functions().httpsCallable("getLeaderboards").call([
+                    "types": requestedTypes
+                ])
+                if let payload = result.data as? [String: Any] {
+                    var decodedPlayers: [String: [Character]] = [:]
+                    var decodedClans: [Clan]? = nil
 
-                        await MainActor.run {
-                            for (k, v) in decodedPlayers {
-                                self.leaderboards[k] = v
+                    for type in requestedTypes {
+                        guard let rawList = payload[type] as? [[String: Any]] else { continue }
+                        if type == "clans" {
+                            decodedClans = rawList.compactMap { dict -> Clan? in
+                                guard JSONSerialization.isValidJSONObject(dict),
+                                      let data = try? JSONSerialization.data(withJSONObject: dict) else { return nil }
+                                return try? JSONDecoder().decode(Clan.self, from: data)
                             }
-                            if let decodedClans {
-                                self.leaderboardClans = decodedClans
-                            }
+                        } else {
+                            let players = rawList.compactMap { dict -> Character? in
+                                guard JSONSerialization.isValidJSONObject(dict),
+                                      let data = try? JSONSerialization.data(withJSONObject: dict) else { return nil }
+                                return try? JSONDecoder().decode(Character.self, from: data)
+                            }.filter { !blocked.contains($0.id) }
+                            decodedPlayers[type] = players
                         }
                     }
-                } catch {
-                    #if DEBUG
-                    print("getLeaderboards CF failed: \(error)")
-                    #endif
+
                     await MainActor.run {
-                        self.fetchLeaderboardsFallback(for: requestedTypes)
+                        for (k, v) in decodedPlayers {
+                            self.leaderboards[k] = v
+                        }
+                        if let decodedClans {
+                            self.leaderboardClans = decodedClans
+                        }
+                        for t in requestedTypes {
+                            self.leaderboardLoadingTypes.remove(t)
+                        }
+                    }
+                } else {
+                    await MainActor.run {
+                        for t in requestedTypes {
+                            self.leaderboardLoadingTypes.remove(t)
+                        }
                     }
                 }
+            } catch {
+                #if DEBUG
+                print("getLeaderboards CF failed: \(error)")
+                #endif
+                let message = Self.userFacingCallableError(
+                    error,
+                    fallback: AppLanguageManager.shared.localized("Could not load rankings. Pull to refresh.")
+                )
+                await MainActor.run {
+                    for t in requestedTypes {
+                        self.leaderboardLoadingTypes.remove(t)
+                        self.leaderboardErrors[t] = message
+                    }
+                    self.fetchLeaderboardsFallback(for: requestedTypes)
+                }
             }
+        }
 
-            // Populate friends leaderboard using UID-based Character.friends
+        // Populate friends leaderboard only when explicitly requested (avoid redundant reads on other tabs)
+        if wantsFriends {
             if let char = await MainActor.run(body: { self.currentCharacter }) {
                 let friendUids = char.unwrappedFriends.filter { !blocked.contains($0) }
                 if friendUids.isEmpty {
                     await MainActor.run {
                         self.leaderboards["friends"] = [char]
+                        self.leaderboardLoadingTypes.remove("friends")
                     }
                 } else {
                     let fetchedFriends = await self.fetchCharacters(byUids: friendUids)
@@ -2004,12 +2040,18 @@ class FirebaseService: ObservableObject {
                         combined.append(char)
                     }
                     combined.sort {
-                        if $0.level != $1.level { return $0.level > $1.level }
+                        if $0.maxClassLevel != $1.maxClassLevel { return $0.maxClassLevel > $1.maxClassLevel }
+                        if $0.stats.totalReps != $1.stats.totalReps { return $0.stats.totalReps > $1.stats.totalReps }
                         return $0.unwrappedPvPTrophies > $1.unwrappedPvPTrophies
                     }
                     await MainActor.run {
                         self.leaderboards["friends"] = combined
+                        self.leaderboardLoadingTypes.remove("friends")
                     }
+                }
+            } else {
+                await MainActor.run {
+                    self.leaderboardLoadingTypes.remove("friends")
                 }
             }
         }
@@ -2663,6 +2705,8 @@ class FirebaseService: ObservableObject {
         worldBossStatus = .loading
         worldBossAttackers = [:]
         leaderboards["friends"] = []
+        leaderboardLoadingTypes = []
+        leaderboardErrors = [:]
         lastActionError = nil
         lastEnergyChargeId = nil
         lastPvPSettlement = nil

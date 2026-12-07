@@ -3,6 +3,8 @@ import {
   CLAN_WAR_BATTLE_TYPE,
   computeServerBotHealth,
   derivePvpWinnerId,
+  effectiveClassTrophies,
+  effectiveGlobalLevel,
   isAllowedActivityReason,
   isBattleParticipant,
   isBattleWiped,
@@ -12,6 +14,9 @@ import {
   pickUnownedLootDrop,
   resolveLockedPvpWinnerId,
   sanitizeBattlePlayerFromUser,
+  sortClassLeaderboard,
+  sortGlobalLeaderboard,
+  sortPvpLeaderboard,
   stripUserForPublic,
 } from "./battleHelpers";
 
@@ -236,6 +241,56 @@ assert(
 assert(
   pickUnownedLootDrop(sampleLoot, "com", ["arm_com_1", "arm_com_2", "arm_rar_1"], () => 0) === null,
   "returns null when player already owns every item in the loot pool"
+);
+
+// Leaderboards: deterministic global, PvP 1v1, and per-class sorting with tie-breakers
+assert(
+  effectiveGlobalLevel({
+    currentLevel: 4,
+    progressions: { Archer: { level: 12 }, Mage: { level: 2 } },
+  }) === 12,
+  "effectiveGlobalLevel uses max across currentLevel and progressions"
+);
+assert(
+  effectiveClassTrophies({ selectedClass: "Archer", pvpTrophies: 320 }, "Archer") === 320,
+  "effectiveClassTrophies falls back to pvpTrophies for active class when classTrophies missing"
+);
+assert(
+  effectiveClassTrophies({ selectedClass: "Archer", pvpTrophies: 320 }, "Mage") === 0,
+  "effectiveClassTrophies does not leak active pvpTrophies to another class"
+);
+
+const globalSorted = sortGlobalLeaderboard([
+  { id: "b", currentLevel: 10, stats: { totalSquats: 100 }, pvpTrophies: 50 },
+  { id: "a", currentLevel: 10, stats: { totalSquats: 250 }, pvpTrophies: 10 },
+  { id: "c", currentLevel: 12, stats: { totalSquats: 10 }, pvpTrophies: 0 },
+]);
+assert(
+  globalSorted.map((p) => p.id).join(",") === "c,a,b",
+  "global sort orders by max level, then totalReps, then pvpTrophies"
+);
+
+const pvpSorted = sortPvpLeaderboard([
+  { id: "u1", pvpTrophies: 500, pvpWins: 4, currentLevel: 8 },
+  { id: "u2", pvpTrophies: 500, pvpWins: 9, currentLevel: 5 },
+  { id: "u3", pvpTrophies: 700, pvpWins: 2, currentLevel: 3 },
+]);
+assert(
+  pvpSorted.map((p) => p.id).join(",") === "u3,u2,u1",
+  "pvp sort orders by pvpTrophies then pvpWins"
+);
+
+const classSorted = sortClassLeaderboard(
+  [
+    { id: "m1", selectedClass: "Mage", classTrophies: { Archer: 0 }, progressions: { Archer: { level: 2, totalReps: 40 } } },
+    { id: "m2", selectedClass: "Archer", classTrophies: { Archer: 0 }, progressions: { Archer: { level: 6, totalReps: 120 } } },
+    { id: "m3", selectedClass: "Archer", classTrophies: { Archer: 180 }, progressions: { Archer: { level: 3, totalReps: 50 } } },
+  ],
+  "Archer"
+);
+assert(
+  classSorted.map((p) => p.id).join(",") === "m3,m2,m1",
+  "class sort orders by classTrophies then class level then class reps"
 );
 
 console.log("battleHelpers.test.ts: OK");

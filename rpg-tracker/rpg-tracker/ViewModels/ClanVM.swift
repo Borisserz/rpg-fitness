@@ -56,15 +56,9 @@ class ClanVM: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] dict in
                 guard let self = self else { return }
-                self.leaderboardPlayers = dict[self.leaderboardType] ?? []
-            }
-            .store(in: &cancellables)
-
-        firebaseService.$leaderboardClans
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] clans in
-                guard let self = self, !clans.isEmpty else { return }
-                self.leaderboardClans = clans
+                if self.leaderboardType != "clans" {
+                    self.leaderboardPlayers = dict[self.leaderboardType] ?? []
+                }
             }
             .store(in: &cancellables)
             
@@ -72,15 +66,46 @@ class ClanVM: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] lType in
                 guard let self = self else { return }
-                // Show cached data immediately if available
-                if lType != "clans" {
+                if lType == "clans" {
+                    if self.leaderboardClans.isEmpty {
+                        self.fetchClans()
+                    }
+                } else {
+                    // Show cached data immediately if available, then refresh in background
                     self.leaderboardPlayers = self.firebaseService.leaderboards[lType] ?? []
+                    self.firebaseService.fetchLeaderboards(for: [lType])
                 }
-                // Fetch fresh data from server for this type
-                self.firebaseService.fetchLeaderboards(for: [lType])
             }
             .store(in: &cancellables)
         fetchClans()
+    }
+
+    var isCurrentLeaderboardLoading: Bool {
+        if leaderboardType == "clans" {
+            return isClansLoading
+        }
+        return firebaseService.leaderboardLoadingTypes.contains(leaderboardType)
+    }
+
+    var currentLeaderboardError: String? {
+        if leaderboardType == "clans" { return nil }
+        return firebaseService.leaderboardErrors[leaderboardType]
+    }
+
+    @Published var isClansLoading: Bool = false
+
+    func refreshCurrentLeaderboard() async {
+        if leaderboardType == "clans" {
+            isClansLoading = true
+            await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+                self.fetchClans {
+                    cont.resume()
+                }
+            }
+            isClansLoading = false
+        } else {
+            await firebaseService.fetchLeaderboardsAsync(for: [leaderboardType])
+        }
     }
     
     func createClan() {
@@ -184,20 +209,31 @@ class ClanVM: ObservableObject {
     
     func fetchClans(completion: (() -> Void)? = nil) {
         clansListener?.remove()
+        var didComplete = false
+        let finishOnce = {
+            guard !didComplete else { return }
+            didComplete = true
+            completion?()
+        }
         clansListener = Firestore.firestore().collection("clans")
             .order(by: "trophies", descending: true)
             .limit(to: 50)
             .addSnapshotListener { [weak self] snapshot, error in
                 guard let self = self else {
-                    DispatchQueue.main.async { completion?() }
+                    DispatchQueue.main.async { finishOnce() }
                     return
                 }
                 let clans = (snapshot?.documents.compactMap { try? $0.data(as: Clan.self) } ?? [])
                     .filter { $0.fitrpgModerationStatus != "hidden" }
+                    .sorted {
+                        if $0.trophies != $1.trophies { return $0.trophies > $1.trophies }
+                        if $0.level != $1.level { return $0.level > $1.level }
+                        return $0.totalReps > $1.totalReps
+                    }
                 DispatchQueue.main.async {
                     self.searchResults = clans
                     self.leaderboardClans = clans
-                    completion?()
+                    finishOnce()
                 }
             }
     }

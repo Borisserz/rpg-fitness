@@ -859,146 +859,155 @@ struct ActiveClanView: View {
 struct LeaderboardListView: View {
     @ObservedObject var viewModel: ClanVM
     @ObservedObject private var firebaseService = FirebaseService.shared
-    @State private var isLoading: Bool = false
-    
+
+    private var activeClassTab: CharacterClass? {
+        CharacterClass(rawValue: viewModel.leaderboardType)
+    }
+
     var body: some View {
-        VStack(spacing: 14) {
-            // Horizontal Category Picker
+        let _ = firebaseService.blockedUsersRevision
+        let visibleClans = viewModel.leaderboardClans.filter { !BlockedUsersStore.isBlocked($0.leaderId) }
+        let visiblePlayers = viewModel.leaderboardPlayers.filter { !BlockedUsersStore.isBlocked($0.id) }
+        let isClans = viewModel.leaderboardType == "clans"
+        let isEmptyList = isClans ? visibleClans.isEmpty : visiblePlayers.isEmpty
+        let isInitialLoading = viewModel.isCurrentLeaderboardLoading && isEmptyList
+
+        VStack(spacing: 12) {
+            // Horizontal Category Picker (44pt HIG targets)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    LeaderboardTabBtn(title: "GLOBAL", id: "global", activeId: viewModel.leaderboardType) {
+                    LeaderboardTabBtn(title: AppLanguageManager.shared.localized("GLOBAL"), id: "global", activeId: viewModel.leaderboardType) {
                         viewModel.leaderboardType = "global"
                     }
-                    LeaderboardTabBtn(title: "PVP 1V1", id: "pvp_1v1", activeId: viewModel.leaderboardType) {
+                    LeaderboardTabBtn(title: AppLanguageManager.shared.localized("PVP 1V1"), id: "pvp_1v1", activeId: viewModel.leaderboardType) {
                         viewModel.leaderboardType = "pvp_1v1"
                     }
-                    LeaderboardTabBtn(title: "CLANS", id: "clans", activeId: viewModel.leaderboardType) {
+                    LeaderboardTabBtn(title: AppLanguageManager.shared.localized("FRIENDS"), id: "friends", activeId: viewModel.leaderboardType) {
+                        viewModel.leaderboardType = "friends"
+                    }
+                    LeaderboardTabBtn(title: AppLanguageManager.shared.localized("CLANS"), id: "clans", activeId: viewModel.leaderboardType) {
                         viewModel.leaderboardType = "clans"
                     }
-                    
+
                     ForEach(CharacterClass.allCases) { cls in
-                        LeaderboardTabBtn(title: cls.rawValue.uppercased(), id: cls.rawValue, activeId: viewModel.leaderboardType) {
+                        LeaderboardTabBtn(title: cls.localizedName.uppercased(), id: cls.rawValue, activeId: viewModel.leaderboardType) {
                             viewModel.leaderboardType = cls.rawValue
                         }
                     }
                 }
                 .padding(.horizontal)
             }
-            .padding(.top, 8)
-            
-            // List of Players
-            ScrollView {
-                VStack(spacing: 10) {
-                    if isLoading {
+            .padding(.top, 6)
+
+            if let err = viewModel.currentLeaderboardError, !isEmptyList {
+                HStack(spacing: 8) {
+                    Image(systemName: "wifi.exclamationmark")
+                        .foregroundStyle(Theme.warning)
+                    Text(err)
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(2)
+                    Spacer()
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(Theme.warning.opacity(0.12))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .padding(.horizontal)
+            }
+
+            // List of Players / Clans
+            ScrollView(showsIndicators: false) {
+                LazyVStack(spacing: 10) {
+                    if isInitialLoading {
                         VStack(spacing: 12) {
                             ProgressView()
-                                .progressViewStyle(CircularProgressViewStyle(tint: Theme.primary))
-                                .scaleEffect(1.3)
+                                .progressViewStyle(CircularProgressViewStyle(tint: Theme.kingdomGoldBright))
+                                .scaleEffect(1.2)
                             Text("Loading rankings...")
                                 .font(.system(.caption, design: .monospaced))
-                                .foregroundColor(Theme.textMuted)
+                                .foregroundStyle(Theme.textMuted)
                         }
                         .padding(.top, 60)
-                    } else if viewModel.leaderboardType == "clans" && viewModel.leaderboardClans.isEmpty {
+                    } else if isEmptyList {
                         VStack(spacing: 16) {
-                            Image(systemName: "shield")
+                            Image(systemName: isClans ? "shield" : (viewModel.leaderboardType == "friends" ? "person.2" : "trophy"))
                                 .font(.system(size: 40))
-                                .foregroundColor(Theme.textMuted.opacity(0.4))
-                            Text("No rankings yet")
-                                .font(.system(.subheadline, design: .monospaced))
-                                .fontWeight(.bold)
-                                .foregroundColor(Theme.textMuted)
-                            Text("Be the first to compete!")
-                                .font(.system(.caption, design: .monospaced))
-                                .foregroundColor(Theme.textMuted.opacity(0.6))
+                                .foregroundStyle(Theme.textMuted.opacity(0.45))
+
+                            if let err = viewModel.currentLeaderboardError {
+                                Text(err)
+                                    .font(.system(.subheadline, design: .rounded).weight(.bold))
+                                    .foregroundStyle(Theme.warning)
+                                    .multilineTextAlignment(.center)
+                                    .padding(.horizontal, 24)
+                            } else {
+                                Text("No rankings yet")
+                                    .font(.system(.subheadline, design: .monospaced).weight(.bold))
+                                    .foregroundStyle(Theme.textMuted)
+                                Text("Be the first to compete!")
+                                    .font(.system(.caption, design: .monospaced))
+                                    .foregroundStyle(Theme.textMuted.opacity(0.7))
+                            }
+
                             Button(action: {
-                                isLoading = true
-                                viewModel.fetchClans()
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { isLoading = false }
+                                HapticManager.selection()
+                                Task { await viewModel.refreshCurrentLeaderboard() }
                             }) {
                                 Label("Refresh", systemImage: "arrow.clockwise")
-                                    .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                    .foregroundColor(Theme.primary)
+                                    .font(.system(size: 12, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(Theme.kingdomGoldBright)
                                     .padding(.horizontal, 20)
-                                    .padding(.vertical, 10)
-                                    .background(Theme.primary.opacity(0.12))
-                                    .cornerRadius(10)
-                                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.primary.opacity(0.3), lineWidth: 1))
+                                    .frame(minHeight: 44)
+                                    .background(Theme.kingdomGold.opacity(0.16))
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.kingdomGold.opacity(0.4), lineWidth: 1))
                             }
                             .buttonStyle(TactileButtonStyle())
                         }
-                        .padding(.top, 40)
-                    } else if viewModel.leaderboardType != "clans" && viewModel.leaderboardPlayers.isEmpty {
-                        VStack(spacing: 16) {
-                            Image(systemName: "trophy")
-                                .font(.system(size: 40))
-                                .foregroundColor(Theme.textMuted.opacity(0.4))
-                            Text("No rankings yet")
-                                .font(.system(.subheadline, design: .monospaced))
-                                .fontWeight(.bold)
-                                .foregroundColor(Theme.textMuted)
-                            Text("Be the first to compete!")
-                                .font(.system(.caption, design: .monospaced))
-                                .foregroundColor(Theme.textMuted.opacity(0.6))
-                            Button(action: {
-                                isLoading = true
-                                FirebaseService.shared.fetchLeaderboards(for: [viewModel.leaderboardType])
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { isLoading = false }
-                            }) {
-                                Label("Refresh", systemImage: "arrow.clockwise")
-                                    .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                    .foregroundColor(Theme.primary)
-                                    .padding(.horizontal, 20)
-                                    .padding(.vertical, 10)
-                                    .background(Theme.primary.opacity(0.12))
-                                    .cornerRadius(10)
-                                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.primary.opacity(0.3), lineWidth: 1))
-                            }
-                            .buttonStyle(TactileButtonStyle())
-                        }
-                        .padding(.top, 40)
-                    } else if viewModel.leaderboardType == "clans" {
-                        let _ = FirebaseService.shared.blockedUsersRevision
-                        let visibleClans = viewModel.leaderboardClans.filter { !BlockedUsersStore.isBlocked($0.leaderId) }
-                        ForEach(Array(visibleClans.enumerated()), id: \.offset) { index, clan in
-                            let isMyClan = clan.id == FirebaseService.shared.userClan?.id
-                            HStack(spacing: 14) {
+                        .padding(.top, 44)
+                    } else if isClans {
+                        ForEach(Array(visibleClans.enumerated()), id: \.element.id) { index, clan in
+                            let isMyClan = clan.id == firebaseService.userClan?.id
+                            HStack(spacing: 12) {
                                 RankIndicator(rank: index + 1)
-                                
-                                ClanEmblemView(emblem: clan.emblem, size: 40)
-                                
-                                VStack(alignment: .leading, spacing: 2) {
+
+                                ClanEmblemView(emblem: clan.emblem, size: 38)
+
+                                VStack(alignment: .leading, spacing: 3) {
                                     HStack(spacing: 6) {
                                         Text(clan.name)
-                                            .font(.system(.subheadline, design: .default))
-                                            .fontWeight(.black)
-                                            .foregroundColor(isMyClan ? Theme.primary : Theme.textPrimary)
+                                            .font(.system(.subheadline, design: .rounded).weight(.black))
+                                            .foregroundStyle(isMyClan ? Theme.kingdomGoldBright : Theme.textPrimary)
+                                            .lineLimit(1)
                                         if isMyClan {
                                             Text("YOURS")
                                                 .font(.system(size: 8, weight: .black, design: .monospaced))
-                                                .foregroundColor(.white)
+                                                .foregroundStyle(Color(hex: "1B1206"))
                                                 .padding(.horizontal, 5)
                                                 .padding(.vertical, 2)
-                                                .background(Theme.primary)
-                                                .cornerRadius(4)
+                                                .background(Theme.kingdomGoldBright)
+                                                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                                         }
                                     }
-                                    Text("\(clan.members.count) Members")
-                                        .font(.system(size: 8, weight: .bold, design: .monospaced))
-                                        .foregroundColor(Theme.textSecondary)
+                                    Label("\(clan.members.count)/\(clan.maxMembers)", systemImage: "person.2.fill")
+                                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                        .foregroundStyle(Theme.textSecondary)
+                                        .monospacedDigit()
                                 }
-                                
-                                Spacer()
-                                
-                                VStack(alignment: .trailing, spacing: 2) {
+
+                                Spacer(minLength: 6)
+
+                                VStack(alignment: .trailing, spacing: 3) {
                                     Text("LVL \(clan.level)")
-                                        .font(.system(.caption, design: .monospaced))
-                                        .fontWeight(.bold)
-                                        .foregroundColor(Theme.textPrimary)
-                                    
+                                        .font(.system(.caption, design: .monospaced).weight(.bold))
+                                        .foregroundStyle(Theme.textPrimary)
+                                        .monospacedDigit()
+
                                     Label("\(clan.trophies)", systemImage: "trophy.fill")
-                                        .font(.system(size: 9, design: .monospaced))
-                                        .foregroundColor(Theme.warning)
+                                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                        .foregroundStyle(Theme.kingdomGoldBright)
+                                        .monospacedDigit()
                                 }
 
                                 if !isMyClan {
@@ -1011,76 +1020,84 @@ struct LeaderboardListView: View {
                                     )
                                 }
                             }
-                            .padding()
-                            .background(isMyClan ? Theme.primary.opacity(0.15) : Theme.cardBackground.opacity(0.8))
-                            .cornerRadius(16)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 16)
-                                    .stroke(isMyClan ? Theme.primary.opacity(0.6) : (index < 3 ? Theme.warning.opacity(0.3) : Theme.border), lineWidth: isMyClan ? 1.5 : 1)
+                            .tavernCard(
+                                cornerRadius: 16,
+                                padding: 12,
+                                accentColor: isMyClan ? Theme.kingdomGoldBright : (index < 3 ? Theme.kingdomGold.opacity(0.7) : nil),
+                                showMoss: false
                             )
                             .uberEntrance(index: min(index, 7), trigger: viewModel.leaderboardType)
-                            .uberScrollDepth()
                         }
                     } else {
-                        let _ = FirebaseService.shared.blockedUsersRevision
-                        let visiblePlayers = viewModel.leaderboardPlayers.filter { !BlockedUsersStore.isBlocked($0.id) }
-                        ForEach(Array(visiblePlayers.enumerated()), id: \.offset) { index, player in
-                            let isMe = player.id == FirebaseService.shared.currentCharacter?.id
-                            let allowedClasses = ["Archer", "Mage", "Swordsman", "Healer"]
-                            let isClassTab = allowedClasses.contains(viewModel.leaderboardType)
-                            let classTrophyCount: Int = {
-                                if let cls = CharacterClass(rawValue: viewModel.leaderboardType),
-                                   let dict = player.classTrophies,
-                                   let val = dict[cls.rawValue] {
-                                    return val
+                        ForEach(Array(visiblePlayers.enumerated()), id: \.element.id) { index, player in
+                            let isMe = player.id == firebaseService.currentCharacter?.id
+                            let displayClass = activeClassTab ?? player.selectedClass
+                            let displayLevel: Int = {
+                                if let cls = activeClassTab {
+                                    return player.level(for: cls)
+                                } else if viewModel.leaderboardType == "pvp_1v1" {
+                                    return player.level
+                                } else {
+                                    // Global & Friends sort by maxClassLevel across all classes
+                                    return player.maxClassLevel
                                 }
-                                return 0
                             }()
-                            HStack(spacing: 14) {
-                                // Rank Badge
+
+                            HStack(spacing: 11) {
                                 RankIndicator(rank: index + 1)
-                                
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack(spacing: 6) {
+
+                                LeaderboardPlayerAvatar(
+                                    avatarName: player.avatarName,
+                                    characterClass: displayClass,
+                                    rank: index + 1,
+                                    isMe: isMe
+                                )
+
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack(spacing: 5) {
                                         Text(player.username)
-                                            .font(.system(.subheadline, design: .default))
-                                            .fontWeight(.black)
-                                            .foregroundColor(isMe ? Theme.primary : Theme.textPrimary)
+                                            .font(.system(.subheadline, design: .rounded).weight(.black))
+                                            .foregroundStyle(isMe ? Theme.kingdomGoldBright : Theme.textPrimary)
+                                            .lineLimit(1)
                                         if isMe {
                                             Text("YOU")
                                                 .font(.system(size: 8, weight: .black, design: .monospaced))
-                                                .foregroundColor(.white)
+                                                .foregroundStyle(Color(hex: "1B1206"))
                                                 .padding(.horizontal, 5)
                                                 .padding(.vertical, 2)
-                                                .background(Theme.primary)
-                                                .cornerRadius(4)
+                                                .background(Theme.kingdomGoldBright)
+                                                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                                         }
                                     }
-                                    Text(player.selectedClass.rawValue.uppercased())
-                                        .font(.system(size: 8, weight: .bold, design: .monospaced))
-                                        .foregroundColor(player.selectedClass.themeColor)
+                                    Text(displayClass.localizedName.uppercased())
+                                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                        .foregroundStyle(displayClass.themeColor)
+                                        .lineLimit(1)
                                 }
-                                
-                                Spacer()
-                                
-                                VStack(alignment: .trailing, spacing: 2) {
-                                    Text("LVL \(player.level)")
-                                        .font(.system(.caption, design: .monospaced))
-                                        .fontWeight(.bold)
-                                        .foregroundColor(Theme.textPrimary)
-                                    
+
+                                Spacer(minLength: 6)
+
+                                VStack(alignment: .trailing, spacing: 3) {
+                                    Text("LVL \(displayLevel)")
+                                        .font(.system(.caption, design: .monospaced).weight(.bold))
+                                        .foregroundStyle(Theme.textPrimary)
+                                        .monospacedDigit()
+
                                     if viewModel.leaderboardType == "pvp_1v1" {
                                         Label("\(player.unwrappedPvPTrophies)", systemImage: "trophy.fill")
-                                            .font(.system(size: 9, design: .monospaced))
-                                            .foregroundColor(Theme.warning)
-                                    } else if isClassTab {
-                                        Label("\(classTrophyCount)", systemImage: "trophy.fill")
-                                            .font(.system(size: 9, design: .monospaced))
-                                            .foregroundColor(player.selectedClass.themeColor)
+                                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                            .foregroundStyle(Theme.kingdomGoldBright)
+                                            .monospacedDigit()
+                                    } else if let cls = activeClassTab {
+                                        Label("\(player.trophies(for: cls))", systemImage: "trophy.fill")
+                                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                            .foregroundStyle(cls.themeColor)
+                                            .monospacedDigit()
                                     } else {
-                                        Text("\(player.stats.totalReps) reps")
-                                            .font(.system(size: 9, design: .monospaced))
-                                            .foregroundColor(Theme.textSecondary)
+                                        Text("\(player.stats.totalReps) \(AppLanguageManager.shared.localized("reps"))")
+                                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                            .foregroundStyle(Theme.textSecondary)
+                                            .monospacedDigit()
                                     }
                                 }
 
@@ -1092,29 +1109,70 @@ struct LeaderboardListView: View {
                                     )
                                 }
                             }
-                            .padding()
-                            .background(isMe ? Theme.primary.opacity(0.15) : Theme.cardBackground.opacity(0.8))
-                            .cornerRadius(16)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 16)
-                                    .stroke(isMe ? Theme.primary.opacity(0.6) : (index < 3 ? Theme.warning.opacity(0.3) : Theme.border), lineWidth: isMe ? 1.5 : 1)
+                            .tavernCard(
+                                cornerRadius: 16,
+                                padding: 12,
+                                accentColor: isMe ? Theme.kingdomGoldBright : (index < 3 ? Theme.kingdomGold.opacity(0.7) : nil),
+                                showMoss: false
                             )
                             .uberEntrance(index: min(index, 7), trigger: viewModel.leaderboardType)
-                            .uberScrollDepth()
                         }
                     }
-                    
+
                     Spacer()
-                        .frame(height: 100) // Space for floating tab bar
+                        .frame(height: 112) // Clearance for floating tab bar
                 }
                 .padding(.horizontal)
             }
+            .refreshable {
+                await viewModel.refreshCurrentLeaderboard()
+            }
         }
         .onAppear {
-            isLoading = true
-            FirebaseService.shared.fetchLeaderboards()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { isLoading = false }
+            if viewModel.leaderboardType != "clans" {
+                firebaseService.fetchLeaderboards(for: [viewModel.leaderboardType])
+            }
         }
+    }
+}
+
+/// Reusable circular hero avatar for all leaderboard rows (Global, PvP, Class, Friends, World Boss).
+struct LeaderboardPlayerAvatar: View {
+    let avatarName: String?
+    let characterClass: CharacterClass
+    var rank: Int = 99
+    var isMe: Bool = false
+    var size: CGFloat = 38
+
+    private var ringColor: Color {
+        if isMe { return Theme.kingdomGoldBright }
+        switch rank {
+        case 1: return Theme.kingdomGoldBright
+        case 2: return Color(hex: "C8D0DC")
+        case 3: return Color(hex: "E08E45")
+        default: return characterClass.themeColor.opacity(0.45)
+        }
+    }
+
+    var body: some View {
+        let resolvedName = (avatarName?.isEmpty == false ? avatarName : nil) ?? characterClass.defaultAvatarName
+        ZStack {
+            if let uiImg = loadLocalAvatar(named: resolvedName) {
+                Image(platformImage: uiImg)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: size, height: size)
+                    .clipShape(Circle())
+            } else {
+                Circle()
+                    .fill(characterClass.themeColor.opacity(0.2))
+                    .frame(width: size, height: size)
+                Image(systemName: characterClass.emblemSymbol)
+                    .font(.system(size: size * 0.42, weight: .bold))
+                    .foregroundStyle(characterClass.themeColor)
+            }
+        }
+        .overlay(Circle().stroke(ringColor, lineWidth: (isMe || rank <= 3) ? 1.8 : 1.2))
     }
 }
 
@@ -1123,21 +1181,24 @@ struct LeaderboardTabBtn: View {
     let id: String
     let activeId: String
     let action: () -> Void
-    
+
     var body: some View {
-        Button(action: action) {
+        let isSelected = id == activeId
+        Button(action: {
+            HapticManager.selection()
+            action()
+        }) {
             Text(title)
-                .font(.system(size: 9, weight: .black, design: .monospaced))
+                .font(.system(size: 10, weight: .black, design: .monospaced))
                 .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(id == activeId ? Theme.primary : Theme.cardBackground)
-                .foregroundColor(id == activeId ? .white : Theme.textSecondary)
-                .cornerRadius(10)
+                .frame(minHeight: 44)
+                .background(isSelected ? Theme.kingdomGoldBright : Theme.cardBackground.opacity(0.9))
+                .foregroundStyle(isSelected ? Color(hex: "1B1206") : Theme.textSecondary)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .stroke(id == activeId ? Color.clear : Theme.border, lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(isSelected ? Theme.kingdomGoldBright : Theme.border, lineWidth: 1)
                 )
-                .glow(color: id == activeId ? Theme.primary.opacity(0.3) : .clear, radius: 4)
         }
         .buttonStyle(TactileButtonStyle())
     }

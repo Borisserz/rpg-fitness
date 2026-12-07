@@ -356,14 +356,14 @@ struct WorldBossDashboardView: View {
             .padding(.horizontal, 20)
 
             let _ = firebaseService.blockedUsersRevision
-            let sortedAttackers = Array(
-                boss.topAttackers
-                    .filter { !BlockedUsersStore.isBlocked($0.key) }
-                    .sorted { $0.value > $1.value }
-                    .prefix(10)
-            )
+            let allSortedAttackers = boss.topAttackers
+                .filter { !BlockedUsersStore.isBlocked($0.key) }
+                .sorted { $0.value > $1.value }
+            let topTenAttackers = Array(allSortedAttackers.prefix(10))
+            let myUid = firebaseService.currentCharacter?.id
+            let myRankIndex = myUid.flatMap { uid in allSortedAttackers.firstIndex(where: { $0.key == uid }) }
 
-            if sortedAttackers.isEmpty {
+            if topTenAttackers.isEmpty {
                 VStack(spacing: 8) {
                     Text("No strikes recorded yet")
                         .font(.system(.subheadline, design: .rounded).weight(.bold))
@@ -378,77 +378,119 @@ struct WorldBossDashboardView: View {
             } else {
                 let globalChars = firebaseService.leaderboards.values.flatMap { $0 }
                 VStack(spacing: 10) {
-                    ForEach(Array(sortedAttackers.enumerated()), id: \.element.key) { index, attacker in
-                        let resolved = firebaseService.worldBossAttackers[attacker.key]
-                            ?? globalChars.first(where: { $0.id == attacker.key })
-                        let displayName = resolved?.username ?? "Hero #\(attacker.key.prefix(4).uppercased())"
-                        let rankColor: Color = index == 0 ? Theme.kingdomGoldBright : (index == 1 ? Theme.cyan : (index == 2 ? Color(hex: "FB923C") : Theme.textSecondary))
-
-                        HStack(spacing: 12) {
-                            Text("#\(index + 1)")
-                                .font(.system(size: 14, weight: .black, design: .monospaced))
-                                .foregroundStyle(rankColor)
-                                .frame(width: 34, alignment: .leading)
-
-                            ZStack {
-                                if let avatarName = resolved?.avatarName, let uiImg = loadLocalAvatar(named: avatarName) {
-                                    Image(platformImage: uiImg)
-                                        .resizable()
-                                        .scaledToFill()
-                                        .frame(width: 34, height: 34)
-                                        .clipShape(Circle())
-                                } else {
-                                    Circle()
-                                        .fill((resolved?.selectedClass.themeColor ?? Theme.danger).opacity(0.2))
-                                        .frame(width: 34, height: 34)
-                                    Image(systemName: resolved?.selectedClass.iconName ?? "shield.lefthalf.filled")
-                                        .font(.system(size: 14, weight: .bold))
-                                        .foregroundStyle(resolved?.selectedClass.themeColor ?? Theme.danger)
-                                }
-                            }
-                            .overlay(Circle().stroke(rankColor.opacity(index < 3 ? 0.7 : 0.2), lineWidth: 1.5))
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(displayName)
-                                    .font(.system(size: 14, weight: .bold, design: .rounded))
-                                    .foregroundStyle(Theme.textPrimary)
-                                    .lineLimit(1)
-
-                                if let cls = resolved {
-                                    Text("LVL \(cls.level) · \(cls.selectedClass.rawValue)")
-                                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                                        .foregroundStyle(cls.selectedClass.themeColor)
-                                }
-                            }
-
-                            Spacer()
-
-                            HStack(spacing: 4) {
-                                Image(systemName: "flame.fill")
-                                    .font(.system(size: 10))
-                                Text("\(attacker.value)")
-                                    .font(.system(size: 13, weight: .black, design: .monospaced))
-                                    .monospacedDigit()
-                            }
-                            .foregroundStyle(Theme.danger)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(Theme.danger.opacity(0.14))
-                            .clipShape(Capsule())
-
-                            PlayerSafetyMenu(
-                                targetUid: attacker.key,
-                                displayName: displayName,
-                                contextLabel: "Player"
-                            )
-                        }
-                        .tavernCard(cornerRadius: 16, padding: 12, accentColor: index == 0 ? Theme.kingdomGold : nil, showMoss: false)
-                        .padding(.horizontal, 20)
+                    ForEach(Array(topTenAttackers.enumerated()), id: \.element.key) { index, attacker in
+                        worldBossAttackerRow(
+                            rank: index + 1,
+                            uid: attacker.key,
+                            damage: attacker.value,
+                            globalChars: globalChars
+                        )
                         .uberEntrance(index: min(index + 2, 7))
                         .uberScrollDepth()
+                    }
+
+                    // If current hero dealt damage and is ranked #11+, show their own rank card below Top 10
+                    if let idx = myRankIndex, idx >= 10, let uid = myUid {
+                        let myDamage = allSortedAttackers[idx].value
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("YOUR RANKING")
+                                .font(.system(size: 10, weight: .black, design: .monospaced))
+                                .foregroundStyle(Theme.textSecondary)
+                                .tracking(1.4)
+                                .padding(.horizontal, 24)
+                                .padding(.top, 4)
+
+                            worldBossAttackerRow(
+                                rank: idx + 1,
+                                uid: uid,
+                                damage: myDamage,
+                                globalChars: globalChars
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private func worldBossAttackerRow(rank: Int, uid: String, damage: Int, globalChars: [Character]) -> some View {
+        let isMe = uid == firebaseService.currentCharacter?.id
+        let resolved: Character? = isMe
+            ? firebaseService.currentCharacter
+            : (firebaseService.worldBossAttackers[uid] ?? globalChars.first(where: { $0.id == uid }))
+        let displayName = resolved?.username ?? "Hero #\(uid.prefix(4).uppercased())"
+        let rankColor: Color = rank == 1 ? Theme.kingdomGoldBright : (rank == 2 ? Theme.cyan : (rank == 3 ? Color(hex: "FB923C") : Theme.textSecondary))
+
+        HStack(spacing: 11) {
+            Text("#\(rank)")
+                .font(.system(size: 13, weight: .black, design: .monospaced))
+                .foregroundStyle(isMe ? Theme.kingdomGoldBright : rankColor)
+                .frame(width: 34, alignment: .leading)
+                .monospacedDigit()
+
+            LeaderboardPlayerAvatar(
+                avatarName: resolved?.avatarName,
+                characterClass: resolved?.selectedClass ?? .swordsman,
+                rank: rank,
+                isMe: isMe,
+                size: 36
+            )
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 5) {
+                    Text(displayName)
+                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                        .foregroundStyle(isMe ? Theme.kingdomGoldBright : Theme.textPrimary)
+                        .lineLimit(1)
+                    if isMe {
+                        Text("YOU")
+                            .font(.system(size: 8, weight: .black, design: .monospaced))
+                            .foregroundStyle(Color(hex: "1B1206"))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(Theme.kingdomGoldBright)
+                            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    }
+                }
+
+                if let cls = resolved {
+                    Text("LVL \(cls.level) · \(cls.selectedClass.localizedName)")
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(cls.selectedClass.themeColor)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer(minLength: 6)
+
+            HStack(spacing: 4) {
+                Image(systemName: "flame.fill")
+                    .font(.system(size: 10))
+                Text("\(damage)")
+                    .font(.system(size: 13, weight: .black, design: .monospaced))
+                    .monospacedDigit()
+            }
+            .foregroundStyle(Theme.danger)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Theme.danger.opacity(0.14))
+            .clipShape(Capsule())
+
+            if !isMe {
+                PlayerSafetyMenu(
+                    targetUid: uid,
+                    displayName: displayName,
+                    contextLabel: "Player"
+                )
+            }
+        }
+        .tavernCard(
+            cornerRadius: 16,
+            padding: 12,
+            accentColor: isMe ? Theme.kingdomGoldBright : (rank == 1 ? Theme.kingdomGold : nil),
+            showMoss: false
+        )
+        .padding(.horizontal, 20)
     }
 }

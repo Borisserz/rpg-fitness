@@ -394,3 +394,87 @@ export function pickUnownedLootDrop(
   const normalized = Number.isFinite(raw) ? Math.min(0.999999999, Math.max(0, raw)) : 0;
   return candidates[Math.floor(normalized * candidates.length)];
 }
+
+/** Total exercise reps summed across all 4 exercise counters. */
+export function totalPlayerReps(player: Record<string, any> | undefined | null): number {
+  const s = player?.stats;
+  if (!s || typeof s !== "object") return 0;
+  return (
+    Math.max(0, Math.floor(Number(s.totalSquats) || 0)) +
+    Math.max(0, Math.floor(Number(s.totalPushups) || 0)) +
+    Math.max(0, Math.floor(Number(s.totalPullups) || 0)) +
+    Math.max(0, Math.floor(Number(s.totalDips) || 0))
+  );
+}
+
+/** Maximum level across `currentLevel` and all class progressions (matches Global display). */
+export function effectiveGlobalLevel(player: Record<string, any> | undefined | null): number {
+  let maxLvl = Math.max(1, Math.floor(Number(player?.currentLevel) || 1));
+  const progs = player?.progressions;
+  if (progs && typeof progs === "object") {
+    for (const val of Object.values(progs)) {
+      const lvl = Math.floor(Number((val as any)?.level) || 0);
+      if (lvl > maxLvl) maxLvl = lvl;
+    }
+  }
+  return maxLvl;
+}
+
+/** Per-class trophy count with legacy `pvpTrophies` fallback when `classTrophies[cls]` is absent on the active class. */
+export function effectiveClassTrophies(
+  player: Record<string, any> | undefined | null,
+  cls: string
+): number {
+  const map = player?.classTrophies;
+  if (map && typeof map === "object" && cls in map && Number.isFinite(Number(map[cls]))) {
+    return Math.max(0, Math.floor(Number(map[cls])));
+  }
+  if (player?.selectedClass === cls) {
+    return Math.max(0, Math.floor(Number(player?.pvpTrophies) || 0));
+  }
+  return 0;
+}
+
+/** Deterministic global leaderboard sort: max level -> total reps -> pvpTrophies -> id. */
+export function sortGlobalLeaderboard<T extends Record<string, any>>(players: readonly T[]): T[] {
+  return [...players].sort((a, b) => {
+    const lvlDiff = effectiveGlobalLevel(b) - effectiveGlobalLevel(a);
+    if (lvlDiff !== 0) return lvlDiff;
+    const repsDiff = totalPlayerReps(b) - totalPlayerReps(a);
+    if (repsDiff !== 0) return repsDiff;
+    const trophyDiff = (Number(b.pvpTrophies) || 0) - (Number(a.pvpTrophies) || 0);
+    if (trophyDiff !== 0) return trophyDiff;
+    return String(a.id || "").localeCompare(String(b.id || ""));
+  });
+}
+
+/** Deterministic PvP 1v1 leaderboard sort: pvpTrophies -> pvpWins -> max level -> id. */
+export function sortPvpLeaderboard<T extends Record<string, any>>(players: readonly T[]): T[] {
+  return [...players].sort((a, b) => {
+    const trophyDiff = (Number(b.pvpTrophies) || 0) - (Number(a.pvpTrophies) || 0);
+    if (trophyDiff !== 0) return trophyDiff;
+    const winsDiff = (Number(b.pvpWins) || 0) - (Number(a.pvpWins) || 0);
+    if (winsDiff !== 0) return winsDiff;
+    const lvlDiff = effectiveGlobalLevel(b) - effectiveGlobalLevel(a);
+    if (lvlDiff !== 0) return lvlDiff;
+    return String(a.id || "").localeCompare(String(b.id || ""));
+  });
+}
+
+/** Deterministic per-class leaderboard sort: classTrophies -> class level -> class reps -> id. */
+export function sortClassLeaderboard<T extends Record<string, any>>(
+  players: readonly T[],
+  cls: string
+): T[] {
+  return [...players].sort((a, b) => {
+    const trophyDiff = effectiveClassTrophies(b, cls) - effectiveClassTrophies(a, cls);
+    if (trophyDiff !== 0) return trophyDiff;
+    const aProg = a?.progressions?.[cls] || {};
+    const bProg = b?.progressions?.[cls] || {};
+    const lvlDiff = (Number(bProg.level) || 1) - (Number(aProg.level) || 1);
+    if (lvlDiff !== 0) return lvlDiff;
+    const repsDiff = (Number(bProg.totalReps) || 0) - (Number(aProg.totalReps) || 0);
+    if (repsDiff !== 0) return repsDiff;
+    return String(a.id || "").localeCompare(String(b.id || ""));
+  });
+}

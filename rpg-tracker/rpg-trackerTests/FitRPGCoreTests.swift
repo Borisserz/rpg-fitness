@@ -1111,4 +1111,22 @@ final class FitRPGCoreTests: XCTestCase {
         vm.setPaused(false)
         XCTAssertFalse(vm.idleWarning, "Resuming DungeonVM must not immediately re-trigger idle warning")
     }
+
+    func testCharacterLeaderboardMaxAndPerClassLevelHelpers() {
+        var hero = Character(id: "u_lb", username: "MultiClass", selectedClass: .mage)
+        hero.currentLevel = 15
+        hero.progressions[CharacterClass.archer.rawValue] = ClassProgression(level: 15, xp: 40, totalReps: 600)
+        hero.progressions[CharacterClass.mage.rawValue] = ClassProgression(level: 2, xp: 10, totalReps: 25)
+        hero.pvpTrophies = 310
+        hero.classTrophies = [CharacterClass.archer.rawValue: 480]
+
+        XCTAssertEqual(hero.level, 2, "Active class level should remain Mage level 2")
+        XCTAssertEqual(hero.maxClassLevel, 15, "Global leaderboard level must reflect highest class level (15), not alt class level (2)")
+        XCTAssertEqual(hero.level(for: .archer), 15, "Archer tab must display Archer class level")
+        XCTAssertEqual(hero.level(for: .mage), 2, "Mage tab must display Mage class level")
+        XCTAssertEqual(hero.reps(for: .archer), 600)
+        XCTAssertEqual(hero.trophies(for: .archer), 480)
+        XCTAssertEqual(hero.trophies(for: .mage), 310, "Active class without explicit classTrophies entry falls back to pvpTrophies")
+        XCTAssertEqual(hero.trophies(for: .healer), 0, "Inactive class without trophies must return 0")
+    }
 }

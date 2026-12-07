@@ -236,6 +236,8 @@ struct WorldBossDashboardView: View {
                             .font(.system(size: 11, weight: .bold, design: .monospaced))
                             .foregroundStyle(Theme.textPrimary)
                             .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.72)
                             .contentTransition(.numericText())
                     }
 
@@ -250,21 +252,35 @@ struct WorldBossDashboardView: View {
 
                 let remainingAttacks = firebaseService.currentCharacter?.worldBossAttacksRemaining() ?? Character.worldBossAttacksPerHour
 
-                HStack(spacing: 6) {
-                    Image(systemName: "clock.badge.checkmark")
-                        .font(.system(size: 11, weight: .bold))
-                    Text(
-                        String(
-                            format: AppLanguageManager.shared.localized("HOURLY STRIKES: %d/%d"),
-                            remainingAttacks,
-                            Character.worldBossAttacksPerHour
+                HStack(spacing: 12) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "clock.badge.checkmark")
+                            .font(.system(size: 11, weight: .bold))
+                        Text(
+                            String(
+                                format: AppLanguageManager.shared.localized("HOURLY STRIKES: %d/%d"),
+                                remainingAttacks,
+                                Character.worldBossAttacksPerHour
+                            )
                         )
-                    )
-                    .font(.system(size: 10, weight: .black, design: .monospaced))
+                        .font(.system(size: 10, weight: .black, design: .monospaced))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    }
+                    .foregroundStyle(remainingAttacks > 0 ? Theme.textSecondary : Theme.warning)
+
+                    HStack(spacing: 4) {
+                        Image(systemName: "bolt.fill")
+                            .font(.system(size: 11, weight: .bold))
+                        Text("\(currentEnergy)/\(raidEnergyCost) EN")
+                            .font(.system(size: 10, weight: .black, design: .monospaced))
+                            .monospacedDigit()
+                    }
+                    .foregroundStyle(currentEnergy >= raidEnergyCost ? Theme.kingdomGoldBright : Theme.danger)
                 }
-                .foregroundStyle(remainingAttacks > 0 ? Theme.textSecondary : Theme.warning)
 
                 Button(action: {
+                    guard activeBossLaunch == nil else { return }
                     if remainingAttacks <= 0 {
                         HapticManager.warning()
                         activeAlert = .rateLimit
@@ -280,6 +296,7 @@ struct WorldBossDashboardView: View {
                         Image(systemName: "bolt.fill")
                         Text("ENTER BOSS RAID · \(raidEnergyCost) EN")
                             .lineLimit(1)
+                            .minimumScaleFactor(0.72)
                     }
                 }
                 .buttonStyle(KingdomGoldButtonStyle())

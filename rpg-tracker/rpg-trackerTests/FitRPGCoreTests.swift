@@ -1102,4 +1102,13 @@ final class FitRPGCoreTests: XCTestCase {
             "Unknown avatar names must return nil so callers fall back to the hero's class icon instead of Knight"
         )
     }
+
+    func testDungeonVMPauseClearsIdleWarningAndPreventsImmediateStrike() {
+        let vm = DungeonVM()
+        vm.idleWarning = true
+        vm.setPaused(true)
+        XCTAssertFalse(vm.idleWarning, "Pausing DungeonVM for Flee dialog must clear active idle warning")
+        vm.setPaused(false)
+        XCTAssertFalse(vm.idleWarning, "Resuming DungeonVM must not immediately re-trigger idle warning")
+    }
 }

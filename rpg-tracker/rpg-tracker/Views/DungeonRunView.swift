@@ -402,30 +402,33 @@ private struct DungeonCombatView: View {
                         }
                     }
                 }
+                if showExitAlert {
+                    DungeonFleeOverlay(
+                        onStay: {
+                            withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
+                                showExitAlert = false
+                            }
+                        },
+                        onFlee: onExit
+                    )
+                    .zIndex(200)
+                    .transition(.opacity)
+                }
             }
             .onAppear {
                 cameraVM.cameraManager.checkPermission()
             }
             .onDisappear {
+                vm.setPaused(false)
                 cameraVM.cameraManager.stopSession()
+            }
+            .onChange(of: showExitAlert) { _, paused in
+                vm.setPaused(paused)
             }
             .onChange(of: vm.bossShake) { _, newValue in
                 if newValue {
                     bossHitTrigger += 1
                 }
-            }
-
-            if showExitAlert {
-                DungeonFleeOverlay(
-                    onStay: {
-                        withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
-                            showExitAlert = false
-                        }
-                    },
-                    onFlee: onExit
-                )
-                .zIndex(200)
-                .transition(.opacity)
             }
         }
     }
@@ -455,11 +458,15 @@ private struct DungeonCombatView: View {
             )
 
             if vm.idleWarning {
-                Color.red.opacity(0.16).transition(.opacity)
+                Color.red.opacity(0.16)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
             }
 
             if vm.playerFlash {
-                Color.red.opacity(0.24).transition(.opacity)
+                Color.red.opacity(0.24)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
             }
 
             VStack(spacing: 0) {
@@ -500,21 +507,7 @@ private struct DungeonCombatView: View {
 
                     Spacer()
 
-                    if vm.idleWarning {
-                        HStack(spacing: 4) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.system(size: 11))
-                            Text("MOVE!")
-                                .font(.system(size: 10, weight: .black, design: .monospaced))
-                        }
-                        .foregroundStyle(Theme.danger)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(Theme.danger.opacity(0.22))
-                        .clipShape(Capsule())
-                    } else {
-                        Color.clear.frame(width: 44, height: 44)
-                    }
+                    Color.clear.frame(width: 44, height: 44)
                 }
                 .padding(.horizontal, 14)
                 .padding(.top, max(geo.safeAreaInsets.top + 6, 14))
@@ -531,6 +524,7 @@ private struct DungeonCombatView: View {
                                     .overlay(
                                         Circle().stroke(Theme.danger.opacity(0.72), lineWidth: 2)
                                     )
+                                    .allowsHitTesting(false)
                                     .transition(.opacity)
                             }
 
@@ -543,6 +537,7 @@ private struct DungeonCombatView: View {
 
                             BossDebuffOverlay(debuff: activeDebuff)
                                 .frame(width: bossArtHeight, height: bossArtHeight)
+                                .allowsHitTesting(false)
                         }
                         .animation(reduceMotion ? nil : Theme.Motion.snappy, value: vm.idleWarning)
 
@@ -550,6 +545,26 @@ private struct DungeonCombatView: View {
                             let offsetX = CGFloat(((idx * 37) % 70) - 35)
                             DamageFloater(value: dmg.value, color: Theme.mossBright)
                                 .offset(x: offsetX)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .overlay(alignment: .bottom) {
+                        if vm.idleWarning {
+                            HStack(spacing: 6) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .font(.system(size: 14, weight: .bold))
+                                Text("MOVE!")
+                                    .font(.system(size: 16, weight: .black, design: .monospaced))
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 7)
+                            .background(Theme.danger.opacity(0.92))
+                            .clipShape(Capsule())
+                            .overlay(Capsule().stroke(Color.white.opacity(0.45), lineWidth: 1.2))
+                            .shadow(color: Theme.danger.opacity(0.75), radius: 8)
+                            .allowsHitTesting(false)
+                            .transition(.opacity)
                         }
                     }
                 }
@@ -607,6 +622,7 @@ private struct DungeonCombatView: View {
                 let xOff = CGFloat(((idx * 43) % 80) - 40)
                 DamageFloater(value: dmg.value, color: Theme.danger)
                     .offset(x: xOff, y: -120)
+                    .allowsHitTesting(false)
             }
 
             VStack(spacing: 6) {
@@ -616,16 +632,20 @@ private struct DungeonCombatView: View {
                     Image(systemName: "camera.fill")
                         .font(.system(size: 11))
                         .foregroundStyle(selectedClass.themeColor)
-                    Text("\(selectedClass.primaryExercise.uppercased()) = ATTACK")
+                    Text(AppLanguageManager.shared.localizedFormat("%@ = ATTACK", AppLanguageManager.shared.localized(selectedClass.primaryExercise).uppercased()))
                         .font(.system(size: 11, weight: .black, design: .monospaced))
                         .foregroundStyle(.white)
-                    Spacer()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.72)
+                    Spacer(minLength: 6)
                     Circle()
                         .fill(cameraVM.isPersonDetected ? Theme.success : Theme.danger)
                         .frame(width: 8, height: 8)
                     Text(LocalizedStringKey(cameraVM.isPersonDetected ? "TRACKING" : "POSITION IN FRAME"))
                         .font(.system(size: 10, weight: .bold, design: .monospaced))
                         .foregroundStyle(cameraVM.isPersonDetected ? Theme.success : Theme.warning)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.72)
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
@@ -633,27 +653,33 @@ private struct DungeonCombatView: View {
                 .clipShape(Capsule())
                 .padding(.horizontal, 16)
 
-                HStack(alignment: .lastTextBaseline, spacing: 5) {
+                HStack(alignment: .lastTextBaseline, spacing: 6) {
                     Text("\(vm.repCount)")
-                        .font(.system(size: 58, weight: .black, design: .rounded))
+                        .font(.system(size: 60, weight: .black, design: .rounded))
                         .foregroundStyle(.white)
                         .monospacedDigit()
+                        .shadow(color: .black.opacity(0.85), radius: 6, y: 2)
                         .contentTransition(.numericText())
                     Text("REPS")
                         .font(.system(size: 14, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.65))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .shadow(color: .black.opacity(0.8), radius: 4, y: 1)
                 }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 6)
+                .background(Color.black.opacity(0.45))
+                .clipShape(Capsule())
 
                 Spacer()
 
                 VStack(spacing: 5) {
                     HStack {
                         Text("YOUR HP")
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .foregroundStyle(vm.playerHPPercent < 0.25 ? Theme.danger : .white.opacity(0.75))
+                            .font(.system(size: 12, weight: .bold, design: .monospaced))
+                            .foregroundStyle(vm.playerHPPercent < 0.25 ? Theme.danger : .white.opacity(0.85))
                         Spacer()
                         Text("\(vm.playerHP) / \(vm.playerMaxHP)")
-                            .font(.system(size: 11, weight: .black, design: .monospaced))
+                            .font(.system(size: 14, weight: .black, design: .monospaced))
                             .foregroundStyle(.white)
                             .monospacedDigit()
                     }
@@ -664,7 +690,7 @@ private struct DungeonCombatView: View {
                         colors: vm.playerHPPercent < 0.25
                             ? [Theme.danger, Theme.warning]
                             : [selectedClass.themeColor, Theme.mossBright],
-                        height: 11,
+                        height: 14,
                         showCriticalPulse: vm.playerHPPercent < 0.25
                     )
                 }
@@ -679,6 +705,7 @@ private struct DungeonCombatView: View {
                     )
                 )
             }
+            .allowsHitTesting(false)
         }
     }
 }
@@ -990,6 +1017,8 @@ private struct DungeonVictoryView: View {
                     }
                     .padding(.bottom, 32)
                     .opacity(showLootCard ? 1 : 0)
+                    .allowsHitTesting(showLootCard)
+                    .disabled(!showLootCard)
                 }
                 .padding(.horizontal, 22)
                 .readableContainer(maxWidth: 500)

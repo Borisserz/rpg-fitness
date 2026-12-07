@@ -598,6 +598,7 @@ struct RPGTacticalReticleOverlay: View {
     let repTrigger: Int
     var movementAmplitude: Double = 0.0
     var comboMultiplier: Double = 1.0
+    var showStatusPill: Bool = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var recoilScale: CGFloat = 1.0
@@ -685,6 +686,7 @@ struct RPGTacticalReticleOverlay: View {
                 .position(x: w * 0.5, y: h * 0.49)
 
                 // 2. Top Tactical Lock Readout Pill (subtle, legible over video)
+                if showStatusPill {
                 VStack {
                     HStack(spacing: 6) {
                         Circle()
@@ -712,6 +714,7 @@ struct RPGTacticalReticleOverlay: View {
                     .padding(.top, max(8, (h - frameH) * 0.5 - 26))
 
                     Spacer()
+                }
                 }
             }
         }
@@ -1018,6 +1021,7 @@ struct RPGTacticalCameraSurface: View {
     var movementAmplitude: Double = 0.0
     var comboMultiplier: Double = 1.0
     var showSwitchCameraButton: Bool = true
+    var showReticleStatusPill: Bool = true
     var isSessionPausedForOverlay: Bool = false
 
     @Environment(\.openURL) private var openURL
@@ -1112,20 +1116,23 @@ struct RPGTacticalCameraSurface: View {
                 }
             }
 
-            PoseOverlayView(
-                joints: rawJoints,
-                themeColor: characterClass.themeColor,
-                videoAspect: cameraManager.videoAspectRatio
-            )
+            if cameraManager.isSimulator || (cameraManager.isAuthorized && cameraManager.cameraError == nil) {
+                PoseOverlayView(
+                    joints: rawJoints,
+                    themeColor: characterClass.themeColor,
+                    videoAspect: cameraManager.videoAspectRatio
+                )
 
-            RPGTacticalReticleOverlay(
-                characterClass: characterClass,
-                isPersonDetected: isPersonDetected,
-                isCorrectForm: isCorrectForm,
-                repTrigger: repCount,
-                movementAmplitude: movementAmplitude,
-                comboMultiplier: comboMultiplier
-            )
+                RPGTacticalReticleOverlay(
+                    characterClass: characterClass,
+                    isPersonDetected: isPersonDetected,
+                    isCorrectForm: isCorrectForm,
+                    repTrigger: repCount,
+                    movementAmplitude: movementAmplitude,
+                    comboMultiplier: comboMultiplier,
+                    showStatusPill: showReticleStatusPill
+                )
+            }
 
             if cameraManager.isInterrupted {
                 VStack {
@@ -1135,6 +1142,8 @@ struct RPGTacticalCameraSurface: View {
                         Text("Camera Interrupted — Paused")
                             .font(.system(size: 12, weight: .bold, design: .monospaced))
                             .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
@@ -1144,30 +1153,32 @@ struct RPGTacticalCameraSurface: View {
                     .padding(.top, 56)
                     Spacer()
                 }
+                .allowsHitTesting(false)
             }
 
             if showSwitchCameraButton && !cameraManager.isSimulator && cameraManager.isAuthorized && cameraManager.cameraError == nil {
                 VStack {
-                    Spacer()
                     HStack {
                         Spacer()
                         Button {
                             HapticManager.selection()
                             cameraManager.switchCamera()
                         } label: {
-                            Image(systemName: "camera.rotate.fill")
-                                .font(.system(size: 15, weight: .bold))
+                            Image(systemName: "arrow.triangle.2.circlepath.camera.fill")
+                                .font(.system(size: 16, weight: .bold))
                                 .foregroundStyle(.white)
-                                .frame(width: 40, height: 40)
-                                .background(Color.black.opacity(0.55))
+                                .frame(width: 44, height: 44)
+                                .background(Color.black.opacity(0.60))
                                 .clipShape(Circle())
-                                .overlay(Circle().stroke(Color.white.opacity(0.22), lineWidth: 1))
+                                .overlay(Circle().stroke(Theme.kingdomGold.opacity(0.45), lineWidth: 1))
+                                .contentShape(Circle())
                         }
                         .buttonStyle(TactileButtonStyle())
                         .accessibilityLabel("Switch Camera")
                         .padding(.trailing, 14)
-                        .padding(.bottom, 14)
+                        .padding(.top, 14)
                     }
+                    Spacer()
                 }
             }
         }

@@ -267,6 +267,18 @@ class DungeonVM: ObservableObject {
         startBossAttackTimer(boss: b)
     }
 
+    private var isCombatPaused: Bool = false
+
+    func setPaused(_ paused: Bool) {
+        isCombatPaused = paused
+        if paused {
+            idleWarning = false
+        } else {
+            // Reset idle clock so boss never strikes immediately upon dismissing Flee dialog.
+            lastRepTime = Date()
+        }
+    }
+
     private func startBossAttackTimer(boss: DungeonBoss) {
         let interval = boss.attackInterval
         let damage = boss.attackDamage
@@ -277,7 +289,7 @@ class DungeonVM: ObservableObject {
         bossAttackTimer = Timer.publish(every: interval, on: .main, in: .common)
             .autoconnect()
             .sink { [weak self] _ in
-                guard let self = self, case .combat = self.phase, self.hasDetectedPlayerInWave else { return }
+                guard let self = self, !self.isCombatPaused, case .combat = self.phase, self.hasDetectedPlayerInWave else { return }
                 let timeSinceLastRep = Date().timeIntervalSince(self.lastRepTime)
                 // Attack if player hasn't done a rep in the last `interval` seconds
                 if timeSinceLastRep >= interval * 0.9 {
@@ -289,7 +301,7 @@ class DungeonVM: ObservableObject {
         idleWarningTimer = Timer.publish(every: warningInterval, on: .main, in: .common)
             .autoconnect()
             .sink { [weak self] _ in
-                guard let self = self, case .combat = self.phase, self.hasDetectedPlayerInWave else { return }
+                guard let self = self, !self.isCombatPaused, case .combat = self.phase, self.hasDetectedPlayerInWave else { return }
                 let timeSinceLastRep = Date().timeIntervalSince(self.lastRepTime)
                 if timeSinceLastRep >= warningInterval * 0.9 {
                     self.idleWarning = true

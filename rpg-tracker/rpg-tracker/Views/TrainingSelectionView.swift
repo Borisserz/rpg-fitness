@@ -33,6 +33,8 @@ struct TrainingSelectionView: View {
                         Text("TRAINING GROUNDS")
                             .font(.system(size: 26, weight: .black, design: .rounded))
                             .foregroundStyle(Theme.textPrimary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.72)
 
                         Text("Choose an exercise · Earn XP & Gold every rep")
                             .font(.system(.caption, design: .rounded))
@@ -80,15 +82,61 @@ struct TrainingSelectionView: View {
                                     .foregroundStyle(Theme.textMuted)
                                     .tracking(1.2)
 
-                                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                                    Text("\(safeGoal)")
-                                        .font(.system(size: 26, weight: .heavy, design: .rounded))
-                                        .foregroundStyle(Theme.textPrimary)
-                                        .monospacedDigit()
-                                        .contentTransition(.numericText())
-                                    Text("REPS")
-                                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                        .foregroundStyle(activeHeroClass.themeColor)
+                                HStack(alignment: .center, spacing: 6) {
+                                    Button {
+                                        let next = max(10, safeGoal - 5)
+                                        if next != targetRepsGoal {
+                                            targetRepsGoal = next
+                                            HapticManager.selection()
+                                        }
+                                    } label: {
+                                        Image(systemName: "minus")
+                                            .font(.system(size: 12, weight: .black))
+                                            .foregroundStyle(safeGoal <= 10 ? Theme.textMuted : Theme.textPrimary)
+                                            .frame(width: 32, height: 32)
+                                            .background(Theme.royalObsidian.opacity(0.85))
+                                            .clipShape(Circle())
+                                            .overlay(Circle().stroke(Theme.border, lineWidth: 1))
+                                            .frame(minWidth: 44, minHeight: 44)
+                                            .contentShape(Circle())
+                                    }
+                                    .buttonStyle(TactileButtonStyle(withHaptic: false))
+                                    .disabled(safeGoal <= 10)
+                                    .accessibilityLabel("Decrease rep target")
+
+                                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                                        Text("\(safeGoal)")
+                                            .font(.system(size: 24, weight: .heavy, design: .rounded))
+                                            .foregroundStyle(Theme.textPrimary)
+                                            .monospacedDigit()
+                                            .contentTransition(.numericText())
+                                        Text("REPS")
+                                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                            .foregroundStyle(activeHeroClass.themeColor)
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.75)
+                                    }
+
+                                    Button {
+                                        let next = min(50, safeGoal + 5)
+                                        if next != targetRepsGoal {
+                                            targetRepsGoal = next
+                                            HapticManager.selection()
+                                        }
+                                    } label: {
+                                        Image(systemName: "plus")
+                                            .font(.system(size: 12, weight: .black))
+                                            .foregroundStyle(safeGoal >= 50 ? Theme.textMuted : Theme.textPrimary)
+                                            .frame(width: 32, height: 32)
+                                            .background(Theme.royalObsidian.opacity(0.85))
+                                            .clipShape(Circle())
+                                            .overlay(Circle().stroke(Theme.border, lineWidth: 1))
+                                            .frame(minWidth: 44, minHeight: 44)
+                                            .contentShape(Circle())
+                                    }
+                                    .buttonStyle(TactileButtonStyle(withHaptic: false))
+                                    .disabled(safeGoal >= 50)
+                                    .accessibilityLabel("Increase rep target")
                                 }
 
                                 let budget = FirebaseService.shared.remainingDailyWorkoutBudget()
@@ -129,9 +177,10 @@ struct TrainingSelectionView: View {
                                     textColor: activeHeroClass.contrastingForeground,
                                     cornerRadius: 12,
                                     biome: .tavernMoss,
-                                    verticalPadding: 11
+                                    verticalPadding: 14
                                 )
                             )
+                            .frame(minHeight: 44)
                         }
                         .padding(12)
                         .tavernCard(cornerRadius: 18, padding: 0, accentColor: activeHeroClass.themeColor, showMoss: false)
@@ -215,6 +264,7 @@ struct ExerciseCard: View {
                             .font(.system(size: 17, weight: .black, design: .rounded))
                             .foregroundStyle(Theme.textPrimary)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.72)
 
                         if isPrimary {
                             Text("ACTIVE")
@@ -234,6 +284,8 @@ struct ExerciseCard: View {
                     Text(repMetricLabel)
                         .font(.system(size: 11, weight: .bold, design: .monospaced))
                         .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.72)
                 }
 
                 Spacer(minLength: 4)

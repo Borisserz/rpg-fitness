@@ -173,7 +173,11 @@ struct CameraTrackingView: View {
                 // Auto-complete Free Training when the user reaches their chosen TrainingSelection targetReps goal.
                 if let target = viewModel.targetReps, target > 0, newVal >= target,
                    workoutCompletionRewards == nil, !isSubmittingWorkout {
-                    finishFreeWorkout()
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(350))
+                        guard workoutCompletionRewards == nil, !isSubmittingWorkout else { return }
+                        finishFreeWorkout()
+                    }
                 }
             }
         }
@@ -460,18 +464,18 @@ struct CameraTrackingView: View {
 
                     if let battle = battle {
                         Text("\(battle.secondsRemaining)s")
-                            .font(.system(size: 14, weight: .black, design: .monospaced))
-                            .foregroundStyle(.white)
+                            .font(.system(size: 18, weight: .black, design: .monospaced))
+                            .foregroundStyle(battle.secondsRemaining <= 10 ? Theme.danger : .white)
                             .monospacedDigit()
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(Color.black.opacity(0.55))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .background(Color.black.opacity(0.68))
                             .clipShape(Capsule())
-                            .overlay(Capsule().stroke(Theme.kingdomGold.opacity(0.4), lineWidth: 1))
+                            .overlay(Capsule().stroke((battle.secondsRemaining <= 10 ? Theme.danger : Theme.kingdomGold).opacity(0.55), lineWidth: 1.2))
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, max(geo.safeAreaInsets.top + 8, 16))
+                .padding(.top, 12)
 
                 Spacer()
             }
@@ -491,16 +495,26 @@ struct CameraTrackingView: View {
                 repCount: viewModel.repCount,
                 movementAmplitude: viewModel.repAmplitude,
                 comboMultiplier: viewModel.activeCombo,
+                showReticleStatusPill: false,
                 isSessionPausedForOverlay: workoutCompletionRewards != nil || workoutSaveError != nil || isSubmittingWorkout
             )
+
+            LinearGradient(
+                colors: [.clear, Color.black.opacity(0.35), Color.black.opacity(0.82)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 190)
+            .allowsHitTesting(false)
 
             VStack {
                 Spacer()
                 liveFeedbackPrompt
                     .padding(.bottom, 6)
                 repsDisplay
-                    .padding(.bottom, max(geo.safeAreaInsets.bottom + 10, 18))
+                    .padding(.bottom, 16)
             }
+            .allowsHitTesting(false)
         }
     }
 
@@ -518,6 +532,7 @@ struct CameraTrackingView: View {
                 movementAmplitude: viewModel.repAmplitude,
                 comboMultiplier: viewModel.activeCombo,
                 showSwitchCameraButton: false,
+                showReticleStatusPill: false,
                 isSessionPausedForOverlay: workoutCompletionRewards != nil || workoutSaveError != nil || isSubmittingWorkout
             )
             .ignoresSafeArea()
@@ -610,6 +625,7 @@ struct CameraTrackingView: View {
                                 .font(.system(size: 11, weight: .bold, design: .monospaced))
                                 .foregroundStyle(Theme.warning)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.68)
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
@@ -628,6 +644,8 @@ struct CameraTrackingView: View {
                             Text(LocalizedStringKey(viewModel.selectedClass.primaryExercise.uppercased()))
                                 .font(.system(size: 28, weight: .black, design: .rounded))
                                 .foregroundStyle(viewModel.selectedClass.themeColor)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.65)
                         }
 
                         Spacer()
@@ -808,37 +826,45 @@ struct CameraTrackingView: View {
     // MARK: - HUD Components
 
     private var liveFeedbackPrompt: some View {
-        HStack(spacing: 10) {
+        let dotColor: Color = !viewModel.isPersonDetected
+            ? Theme.warning
+            : (viewModel.isCorrectForm ? Theme.success : .white)
+        return HStack(spacing: 10) {
             Circle()
-                .fill(viewModel.isPersonDetected ? Theme.success : Theme.danger)
-                .frame(width: 9, height: 9)
+                .fill(dotColor)
+                .frame(width: 10, height: 10)
 
             Text(LocalizedStringKey(viewModel.feedbackMessage))
-                .font(.subheadline.weight(.semibold))
+                .font(.system(size: 16, weight: .bold, design: .rounded))
                 .foregroundStyle(Theme.textPrimary)
-                .lineLimit(1)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+                .multilineTextAlignment(.center)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 10)
         .background(
             Capsule()
-                .fill(viewModel.isCorrectForm ? Color.black.opacity(0.66) : Theme.danger.opacity(0.84))
-                .overlay(Capsule().stroke(Theme.kingdomGold.opacity(0.32), lineWidth: 1))
+                .fill(viewModel.isCorrectForm ? Color.black.opacity(0.72) : Theme.danger.opacity(0.88))
+                .overlay(Capsule().stroke(Theme.kingdomGold.opacity(0.35), lineWidth: 1))
         )
+        .padding(.horizontal, 16)
     }
 
     private var repsDisplay: some View {
         VStack(spacing: 4) {
             Text("\(viewModel.repCount)")
-                .font(.system(size: 56, weight: .black, design: .rounded))
+                .font(.system(size: 60, weight: .black, design: .rounded))
                 .foregroundStyle(.white)
                 .monospacedDigit()
+                .shadow(color: .black.opacity(0.85), radius: 6, y: 2)
                 .contentTransition(.numericText())
 
             Text("REPS COMPLETED")
                 .font(.system(.caption, design: .monospaced).weight(.bold))
-                .foregroundStyle(Theme.textSecondary)
-                .tracking(2.5)
+                .foregroundStyle(Color.white.opacity(0.85))
+                .tracking(2.2)
+                .shadow(color: .black.opacity(0.8), radius: 4, y: 1)
         }
     }
 
@@ -853,9 +879,15 @@ struct CameraTrackingView: View {
                 }
             }) {
                 HStack(spacing: 8) {
-                    Image(systemName: viewModel.repCount > 0 ? "checkmark.circle.fill" : "xmark.circle.fill")
-                    Text(LocalizedStringKey(viewModel.repCount > 0 ? "FINISH WORKOUT" : "END SESSION"))
-                        .tracking(1)
+                    if isSubmittingWorkout {
+                        ProgressView().tint(.white)
+                        Text("SAVING...")
+                            .tracking(1)
+                    } else {
+                        Image(systemName: viewModel.repCount > 0 ? "checkmark.circle.fill" : "xmark.circle.fill")
+                        Text(LocalizedStringKey(viewModel.repCount > 0 ? "FINISH WORKOUT" : "END SESSION"))
+                            .tracking(1)
+                    }
                 }
             }
             .buttonStyle(
@@ -876,47 +908,51 @@ struct CameraTrackingView: View {
             Color.black.opacity(0.88)
                 .ignoresSafeArea()
 
-            VStack(spacing: 18) {
-                Image(systemName: "wifi.exclamationmark")
-                    .font(.system(size: 40, weight: .bold))
-                    .foregroundStyle(Theme.danger)
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 18) {
+                    Image(systemName: "wifi.exclamationmark")
+                        .font(.system(size: 40, weight: .bold))
+                        .foregroundStyle(Theme.danger)
 
-                Text("COULDN'T SAVE WORKOUT")
-                    .font(.system(size: 20, weight: .black, design: .monospaced))
-                    .foregroundStyle(Theme.textPrimary)
-                    .multilineTextAlignment(.center)
+                    Text("COULDN'T SAVE WORKOUT")
+                        .font(.system(size: 20, weight: .black, design: .monospaced))
+                        .foregroundStyle(Theme.textPrimary)
+                        .multilineTextAlignment(.center)
 
-                Text(message)
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal)
+                    Text(message)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.textSecondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal)
 
-                Button(action: {
-                    workoutSaveError = nil
-                    finishFreeWorkout()
-                }) {
-                    HStack(spacing: 8) {
-                        if isSubmittingWorkout {
-                            ProgressView().tint(.black)
+                    Button(action: {
+                        finishFreeWorkout()
+                    }) {
+                        HStack(spacing: 8) {
+                            if isSubmittingWorkout {
+                                ProgressView().tint(.black)
+                            }
+                            Text(LocalizedStringKey(isSubmittingWorkout ? "SAVING..." : "RETRY SAVE"))
+                                .tracking(1)
                         }
-                        Text("RETRY SAVE")
-                            .tracking(1)
                     }
-                }
-                .buttonStyle(KingdomGoldButtonStyle())
-                .disabled(isSubmittingWorkout)
+                    .buttonStyle(KingdomGoldButtonStyle())
+                    .disabled(isSubmittingWorkout)
 
-                Button("EXIT WITHOUT SAVING") {
-                    workoutSaveError = nil
-                    dismiss()
+                    Button("EXIT WITHOUT SAVING") {
+                        workoutSaveError = nil
+                        dismiss()
+                    }
+                    .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.textSecondary, biome: .tavernMoss))
+                    .disabled(isSubmittingWorkout)
                 }
-                .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.textSecondary, biome: .tavernMoss))
+                .padding(24)
+                .tavernCard(cornerRadius: 18, padding: 0, accentColor: Theme.danger, showMoss: false)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 32)
+                .readableContainer(maxWidth: 440)
             }
-            .padding(24)
-            .tavernCard(cornerRadius: 18, padding: 0, accentColor: Theme.danger, showMoss: false)
-            .padding(.horizontal, 24)
-            .readableContainer(maxWidth: 440)
+            .scrollBounceBehavior(.basedOnSize)
         }
     }
 
@@ -933,6 +969,7 @@ struct CameraTrackingView: View {
         ) { xp, gold, energy, succeeded in
             isSubmittingWorkout = false
             if succeeded {
+                workoutSaveError = nil
                 HapticManager.success()
                 AppReviewManager.shared.recordPositiveMilestone()
                 withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {

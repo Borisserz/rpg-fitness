@@ -599,11 +599,13 @@ struct InviteFriendsSheet: View {
                         Image(systemName: "xmark")
                             .font(.body.bold())
                             .foregroundStyle(Theme.textSecondary)
-                            .padding(10)
+                            .frame(width: 44, height: 44)
                             .background(Theme.cardBackground)
                             .clipShape(Circle())
+                            .contentShape(Circle())
                     }
                     .buttonStyle(TactileButtonStyle())
+                    .accessibilityLabel("Close")
                     Spacer()
                     Text("INVITE TO 3V3")
                         .font(.system(.headline, design: .monospaced))
@@ -670,18 +672,20 @@ struct InviteFriendsSheet: View {
                                     Spacer()
                                     Button {
                                         if !isInvited {
+                                            HapticManager.selection()
                                             multiplayerService.sendTeamInvite(uid: friend.id, friendName: friend.username)
                                         }
                                     } label: {
-                                        Text(hasJoined ? "JOINED ✓" : (isInvited ? "INVITED ✓" : "INVITE"))
+                                        Text(LocalizedStringKey(hasJoined ? "JOINED ✓" : (isInvited ? "INVITED ✓" : "INVITE")))
                                             .font(.system(size: 11, weight: .black, design: .monospaced))
                                             .foregroundStyle(isInvited ? .white : Theme.primary)
                                             .padding(.horizontal, 14)
-                                            .padding(.vertical, 8)
+                                            .frame(minWidth: 72, minHeight: 44)
                                             .background(isInvited ? (hasJoined ? Theme.success : Theme.primary) : Theme.primary.opacity(0.12))
                                             .clipShape(Capsule())
+                                            .contentShape(Rectangle())
                                     }
-                                    .buttonStyle(PlainButtonStyle())
+                                    .buttonStyle(TactileButtonStyle())
                                     .disabled(isInvited)
                                 }
                                 .padding(14)
@@ -1184,9 +1188,11 @@ struct CombatArenaView: View {
                     .buttonStyle(TactileButtonStyle())
                     .accessibilityLabel("Forfeit Match")
 
-                    Text(battle.type == .bossRaid ? "BOSS RAID" : (battle.type == .clanWar ? "CLAN WAR" : (battle.type == .duel1v1 ? "1V1 DUEL" : "3V3 TEAM BATTLE")))
+                    Text(LocalizedStringKey(battle.type == .bossRaid ? "BOSS RAID" : (battle.type == .clanWar ? "CLAN WAR" : (battle.type == .duel1v1 ? "1V1 DUEL" : "3V3 TEAM BATTLE"))))
                         .font(.system(size: 11, weight: .black, design: .monospaced))
                         .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .background(Color.black.opacity(0.65))
@@ -1197,21 +1203,22 @@ struct CombatArenaView: View {
 
                     ZStack {
                         Circle()
-                            .stroke(Color.white.opacity(0.14), lineWidth: 3.5)
-                            .frame(width: 46, height: 46)
+                            .stroke(Color.white.opacity(0.16), lineWidth: 4)
+                            .frame(width: 58, height: 58)
                         Circle()
                             .trim(from: 0.0, to: CGFloat(localSecondsRemaining) / 60.0)
                             .stroke(
-                                localSecondsRemaining < 15 ? Theme.danger : Theme.kingdomGoldBright,
-                                style: StrokeStyle(lineWidth: 3.5, lineCap: .round)
+                                localSecondsRemaining <= 10 ? Theme.danger : Theme.kingdomGoldBright,
+                                style: StrokeStyle(lineWidth: 4, lineCap: .round)
                             )
-                            .frame(width: 46, height: 46)
+                            .frame(width: 58, height: 58)
                             .rotationEffect(.degrees(-90))
                         Text("\(localSecondsRemaining)")
-                            .font(.system(size: 13, weight: .black, design: .monospaced))
-                            .foregroundStyle(.white)
+                            .font(.system(size: 22, weight: .black, design: .monospaced))
+                            .foregroundStyle(localSecondsRemaining <= 10 ? Theme.danger : .white)
                             .monospacedDigit()
                     }
+                    .background(Circle().fill(Color.black.opacity(0.55)))
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, max(geo.safeAreaInsets.top + 8, 16))
@@ -1367,89 +1374,56 @@ struct CombatArenaView: View {
                 repCount: cameraVM.repCount,
                 movementAmplitude: cameraVM.repAmplitude,
                 comboMultiplier: cameraVM.activeCombo,
+                showReticleStatusPill: false,
                 isSessionPausedForOverlay: viewModel.duelFinished || showForfeitConfirm
             )
-
-            if let player = localPlayer {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        if let avatar = FirebaseService.shared.currentCharacter?.avatarName, let uiImage = loadLocalAvatar(named: avatar) {
-                            Image(platformImage: uiImage)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: 30, height: 30)
-                                .clipShape(Circle())
-                        } else {
-                            Image(systemName: cameraVM.selectedClass.iconName)
-                                .font(.system(size: 16, weight: .bold))
-                                .foregroundStyle(cameraVM.selectedClass.themeColor)
-                                .frame(width: 30, height: 30)
-                        }
-
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(player.name)
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(.white)
-                            Text("HP: \(max(0, player.health))/\(player.maxHealth)")
-                                .font(.system(size: 10, design: .monospaced))
-                                .foregroundStyle(.white.opacity(0.85))
-                                .monospacedDigit()
-                        }
-                    }
-
-                    CombatHealthBarView(
-                        currentHP: max(0, player.health),
-                        maxHP: max(1, player.maxHealth),
-                        colors: [cameraVM.selectedClass.themeColor, Theme.mossBright],
-                        height: 5
-                    )
-                    .frame(width: 96)
-                }
-                .padding(8)
-                .tavernCard(cornerRadius: 12, padding: 0, accentColor: cameraVM.selectedClass.themeColor, showMoss: false)
-                .padding(.leading, 12)
-                .padding(.top, 10)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            }
 
             VStack(spacing: 6) {
                 Spacer()
 
                 HStack(spacing: 8) {
                     Circle()
-                        .fill(cameraVM.isPersonDetected ? Theme.success : Theme.danger)
-                        .frame(width: 8, height: 8)
+                        .fill(cameraVM.isPersonDetected ? (cameraVM.isCorrectForm ? Theme.success : .white) : Theme.warning)
+                        .frame(width: 9, height: 9)
                     Text(LocalizedStringKey(cameraVM.feedbackMessage))
-                        .font(.system(.caption, design: .monospaced).weight(.semibold))
+                        .font(.system(size: 14, weight: .bold, design: .rounded))
                         .foregroundStyle(.white)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
                 }
                 .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .background(Capsule().fill(Color.black.opacity(0.68)))
+                .padding(.vertical, 8)
+                .background(Capsule().fill(cameraVM.isCorrectForm ? Color.black.opacity(0.72) : Theme.danger.opacity(0.88)))
+                .padding(.horizontal, 16)
 
-                HStack(alignment: .lastTextBaseline, spacing: 4) {
+                HStack(alignment: .lastTextBaseline, spacing: 6) {
                     Text("\(cameraVM.repCount)")
-                        .font(.system(size: 60, weight: .black, design: .rounded))
+                        .font(.system(size: 62, weight: .black, design: .rounded))
                         .foregroundStyle(.white)
                         .monospacedDigit()
+                        .shadow(color: .black.opacity(0.85), radius: 6, y: 2)
                         .contentTransition(.numericText())
                     Text("REPS")
                         .font(.system(size: 14, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.65))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .shadow(color: .black.opacity(0.8), radius: 4, y: 1)
                 }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 6)
+                .background(Color.black.opacity(0.48))
+                .clipShape(Capsule())
 
                 Spacer()
 
                 VStack(spacing: 5) {
                     HStack {
                         Text("YOUR HP")
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .foregroundStyle(localHPPercent < 0.25 ? Theme.danger : .white.opacity(0.75))
+                            .font(.system(size: 12, weight: .bold, design: .monospaced))
+                            .foregroundStyle(localHPPercent < 0.25 ? Theme.danger : .white.opacity(0.85))
                         Spacer()
                         if let p = localPlayer {
                             Text("\(max(0, p.health)) / \(p.maxHealth)")
-                                .font(.system(size: 11, weight: .black, design: .monospaced))
+                                .font(.system(size: 14, weight: .black, design: .monospaced))
                                 .foregroundStyle(.white)
                                 .monospacedDigit()
                         }
@@ -1461,7 +1435,7 @@ struct CombatArenaView: View {
                         colors: localHPPercent < 0.25
                             ? [Theme.danger, Theme.warning]
                             : [cameraVM.selectedClass.themeColor, Theme.mossBright],
-                        height: 11,
+                        height: 15,
                         showCriticalPulse: localHPPercent < 0.25
                     )
                 }
@@ -1476,6 +1450,7 @@ struct CombatArenaView: View {
                     )
                 )
             }
+            .allowsHitTesting(false)
         }
     }
 
@@ -2006,8 +1981,11 @@ struct DuelResultOverlay: View {
                 HStack {
                     Spacer()
                     Text(LocalizedStringKey(winnerTitle))
-                        .font(.system(size: 34, weight: .black, design: .monospaced))
+                        .font(.system(size: 32, weight: .black, design: .monospaced))
                         .foregroundStyle(accentColor)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
+                        .padding(.horizontal, 44)
                     Spacer()
                 }
                 .overlay(alignment: .trailing) {
@@ -2564,9 +2542,11 @@ struct StoryMapView: View {
                 ScrollViewReader { scrollProxy in
                     ScrollView(.vertical, showsIndicators: false) {
                         VStack(spacing: 0) {
+                            Color.clear.frame(height: 76)
                             ZStack(alignment: .top) {
                                 // 4-chunk crisp Wang-autotiled meadow road, wildflowers & curved ponds
                                 MeadowTiledMapBackdrop(width: contentWidth)
+                                    .allowsHitTesting(false)
 
                                 // Invisible scroll anchors aligned to every stage row
                                 ForEach(1...40, id: \.self) { stage in
@@ -2574,6 +2554,7 @@ struct StoryMapView: View {
                                     Color.clear
                                         .frame(width: 10, height: 10)
                                         .position(x: pt.x, y: pt.y)
+                                        .allowsHitTesting(false)
                                         .id(stage)
                                 }
 
@@ -2596,6 +2577,7 @@ struct StoryMapView: View {
                                     ),
                                     style: StrokeStyle(lineWidth: 4.0, lineCap: .round, lineJoin: .round, dash: [8, 6])
                                 )
+                                .allowsHitTesting(false)
 
                                 // Living animated meadow mobs (swimming pufferfish, grazing boars, scarecrows, yetis, bees...) + speech bubbles
                                 MeadowLivingMobsLayer(width: contentWidth)
@@ -2822,6 +2804,7 @@ struct StoryStagePrepView: View {
     @State private var selectedExerciseIndex: Int = 0
     @State private var timer: Timer? = nil
     @State private var pulse: Bool = false
+    @State private var hasStarted: Bool = false
     @Environment(\.dismiss) private var dismiss
     
     private var isBoss: Bool { stage % 10 == 0 }
@@ -3053,15 +3036,20 @@ struct StoryStagePrepView: View {
                         }
                     }
                     .buttonStyle(RPGPrimaryButtonStyle(colors: activeClass.gradientColors))
+                    .disabled(hasStarted)
                     
                     Button(action: {
+                        timer?.invalidate()
+                        timer = nil
                         dismiss()
                     }) {
                         Text("CANCEL EXPEDITION")
                             .font(.system(size: 12, weight: .bold, design: .monospaced))
                             .foregroundColor(Theme.textSecondary)
-                            .padding(.vertical, 10)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 32)
@@ -3078,22 +3066,30 @@ struct StoryStagePrepView: View {
         }
         .onDisappear {
             timer?.invalidate()
+            timer = nil
         }
     }
     
     private func startTimeCountdown() {
+        timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { _ in
-            if timeRemaining > 0 {
-                timeRemaining -= 1
-            } else {
-                timer?.invalidate()
-                startWorkout()
+            Task { @MainActor in
+                if timeRemaining > 0 {
+                    timeRemaining -= 1
+                } else {
+                    timer?.invalidate()
+                    timer = nil
+                    startWorkout()
+                }
             }
         }
     }
     
     private func startWorkout() {
+        guard !hasStarted else { return }
+        hasStarted = true
         timer?.invalidate()
+        timer = nil
         let cls = eligibleExercises[selectedExerciseIndex]
         let dmg = isCoop ? Int(Double(damagePerRep(for: cls)) * 1.25) : damagePerRep(for: cls)
         onStartWorkout(cls, bossMaxHP, dmg)
@@ -3225,20 +3221,28 @@ struct MatchmakingClassPickerSheet: View {
         ZStack {
             AnimatedBackgroundView(backgroundType: .arena, isAnimated: false)
             
-            VStack(spacing: 20) {
-                // Header
-                VStack(spacing: 6) {
-                    Text("PVP MATCHMAKING PREPARATION")
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundColor(Theme.textSecondary)
-                        .tracking(1.5)
-                        .padding(.top, 24)
-                    
-                    Text("CHOOSE COMBAT CLASS")
-                        .font(.system(.title3, design: .monospaced))
-                        .fontWeight(.black)
-                        .foregroundColor(Theme.textPrimary)
-                }
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 20) {
+                    // Header
+                    ZStack(alignment: .topTrailing) {
+                        VStack(spacing: 6) {
+                            Text("PVP MATCHMAKING PREPARATION")
+                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                .foregroundColor(Theme.textSecondary)
+                                .tracking(1.5)
+                                .padding(.top, 24)
+                            
+                            Text("CHOOSE COMBAT CLASS")
+                                .font(.system(.title3, design: .monospaced))
+                                .fontWeight(.black)
+                                .foregroundColor(Theme.textPrimary)
+                        }
+                        .frame(maxWidth: .infinity)
+
+                        RPGCloseButton(action: { dismiss() }, biome: .royalKingdom)
+                            .padding(.top, 14)
+                            .padding(.trailing, 16)
+                    }
                 
                 Text("Choose your combat class and exercise for this 60-second Arena duel. Clean AI-tracked reps power your attacks!")
                     .font(.caption2)
@@ -3323,6 +3327,7 @@ struct MatchmakingClassPickerSheet: View {
                 .buttonStyle(RPGPrimaryButtonStyle(colors: tempClassSelection.gradientColors))
                 .padding(.horizontal, 24)
                 .padding(.bottom, 24)
+                }
             }
         }
         .onAppear {

@@ -790,7 +790,7 @@ struct ORFXStrikeView: View {
         let dx = endPoint.x - startPoint.x
         let dy = endPoint.y - startPoint.y
         let angleDegrees = atan2(dy, dx) * 180 / .pi + 90
-        let renderSize = effectCode.baseRenderSize * (isCritical ? 1.24 : 1.0)
+        let renderSize = min(effectCode.baseRenderSize * (isCritical ? 1.24 : 1.0), 210)
 
         Group {
             if reduceMotion {

@@ -249,7 +249,7 @@ struct MeadowLivingMobsLayer: View {
                                 )
                                 .shadow(color: Color.black.opacity(0.45), radius: 4, y: 2)
                                 .offset(
-                                    x: mob.normX < 0.25 ? 24 : (mob.normX > 0.75 ? -24 : 0),
+                                    x: mob.normX < 0.25 ? 36 : (mob.normX > 0.75 ? -36 : 0),
                                     y: -(mob.species.spriteSize * 0.68 + 14)
                                 )
                                 .allowsHitTesting(false)
@@ -273,6 +273,7 @@ struct MeadowLivingMobsLayer: View {
                             }
                         }
                     }
+                    .accessibilityAddTraits(.isButton)
                     .position(x: baseX + pos.dx, y: baseY + pos.dy)
                 }
             }

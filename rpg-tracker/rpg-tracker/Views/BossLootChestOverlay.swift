@@ -964,6 +964,7 @@ struct BossLootChestOverlay: View {
     @State private var itemPopped: Bool = false
     @State private var catVisible: Bool = false
     @State private var didEquip: Bool = false
+    @State private var didDismiss: Bool = false
     @State private var sparkBurstToken: Int = 0
     @State private var sparkBurstTier: ChestSparkTier = .tapCrack
     @State private var backdropIndex: Int = 0
@@ -1119,27 +1120,28 @@ struct BossLootChestOverlay: View {
             let seamGlow = evaluateSeamGlow(at: now)
             let spinProgress = evaluateSpinProgress(at: now)
 
-            VStack(spacing: 10) {
-                Spacer(minLength: 8)
+            Button(action: handleInteractiveStageTap) {
+                VStack(spacing: 10) {
+                    Spacer(minLength: 8)
 
-                ZStack {
-                    // Spinning Mystery Relic Card (?) bursting straight UP out of the opened chest mouth
-                    if phase == .revealingCard {
-                        let riseEase = 1.0 - pow(1.0 - min(1.0, spinProgress / 0.30), 3.0)
-                        let cardY = 20.0 - 148.0 * riseEase
-                        let cardFlash = spinProgress > 0.86 ? ((spinProgress - 0.86) / 0.14) : 0.0
+                    ZStack {
+                        // Spinning Mystery Relic Card (?) bursting straight UP out of the opened chest mouth
+                        if phase == .revealingCard {
+                            let riseEase = 1.0 - pow(1.0 - min(1.0, spinProgress / 0.30), 3.0)
+                            let cardY = 20.0 - 148.0 * riseEase
+                            let cardFlash = spinProgress > 0.86 ? ((spinProgress - 0.86) / 0.14) : 0.0
 
-                        ClashSpinningMysteryCardView(
-                            rarity: chestRarity,
-                            spinProgress: spinProgress,
-                            flashOpacity: cardFlash
-                        )
-                        .offset(y: CGFloat(cardY))
-                        .zIndex(5)
-                    }
+                            ClashSpinningMysteryCardView(
+                                rarity: chestRarity,
+                                spinProgress: spinProgress,
+                                flashOpacity: cardFlash
+                            )
+                            .offset(y: CGFloat(cardY))
+                            .allowsHitTesting(false)
+                            .zIndex(5)
+                        }
 
-                    // Interactive Pixel Chest with full Clash Royale squash/stretch, hop & shake
-                    Button(action: handleInteractiveStageTap) {
+                        // Interactive Pixel Chest with full Clash Royale squash/stretch, hop & shake
                         RarityPixelChestView(
                             rarity: chestRarity,
                             stage: stage,
@@ -1151,66 +1153,66 @@ struct BossLootChestOverlay: View {
                             offsetY: pose.offsetY + (phase == .revealingCard ? 54 : 0),
                             seamGlowIntensity: seamGlow
                         )
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .contentShape(Rectangle())
+                        .zIndex(3)
+
+                        // 60fps Rarity Color Sparks radiating from chest lock & mouth
+                        ChestTapSparkBurstView(
+                            rarity: chestRarity,
+                            burstToken: sparkBurstToken,
+                            burstTier: sparkBurstTier,
+                            previewFrozenProgress: previewFrozenSparkProgress
+                        )
+                        .frame(width: 340, height: 340)
+                        .offset(y: phase == .revealingCard ? 54 : 0)
+                        .allowsHitTesting(false)
+                        .zIndex(4)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(isRussian ? "Открыть сундук босса" : "Open boss chest")
-                    .zIndex(3)
+                    .frame(height: 310)
 
-                    // 60fps Rarity Color Sparks radiating from chest lock & mouth
-                    ChestTapSparkBurstView(
-                        rarity: chestRarity,
-                        burstToken: sparkBurstToken,
-                        burstTier: sparkBurstTier,
-                        previewFrozenProgress: previewFrozenSparkProgress
-                    )
-                    .frame(width: 340, height: 340)
-                    .offset(y: phase == .revealingCard ? 54 : 0)
-                    .allowsHitTesting(false)
-                    .zIndex(4)
-                }
-                .frame(height: 310)
+                    // Bottom Forged Lock Seals & Tap Prompt (hides cleanly during final card spin burst)
+                    if phase == .readyClosed || phase == .readyCracked || phase == .dropping {
+                        VStack(spacing: 9) {
+                            let remaining = max(1, 2 - tapsCount)
+                            Text(isRussian
+                                 ? (remaining == 2 ? "НАЖМИ НА СУНДУК" : "ЕЩЁ ОДИН ТАП — ЗАМОК ТРЕСНУЛ!")
+                                 : (remaining == 2 ? "TAP CHEST TO UNLOCK" : "ONE MORE TAP TO BREAK THE SEAL!"))
+                                .font(.system(size: 13, weight: .black, design: .rounded))
+                                .foregroundStyle(Theme.kingdomGoldBright)
+                                .tracking(1.0)
+                                .shadow(color: Color.black.opacity(0.75), radius: 4, y: 2)
 
-                // Bottom Forged Lock Seals & Tap Prompt (hides cleanly during final card spin burst)
-                if phase == .readyClosed || phase == .readyCracked || phase == .dropping {
-                    VStack(spacing: 9) {
-                        let remaining = max(1, 2 - tapsCount)
-                        Text(isRussian
-                             ? (remaining == 2 ? "НАЖМИ НА СУНДУК" : "ЕЩЁ ОДИН ТАП — ЗАМОК ТРЕСНУЛ!")
-                             : (remaining == 2 ? "TAP CHEST TO UNLOCK" : "ONE MORE TAP TO BREAK THE SEAL!"))
-                            .font(.system(size: 13, weight: .black, design: .rounded))
-                            .foregroundStyle(Theme.kingdomGoldBright)
-                            .tracking(1.0)
-                            .shadow(color: Color.black.opacity(0.75), radius: 4, y: 2)
-
-                        HStack(spacing: 12) {
-                            ForEach(0..<2, id: \.self) { idx in
-                                forgedSealDiamond(lit: idx < tapsCount)
+                            HStack(spacing: 12) {
+                                ForEach(0..<2, id: \.self) { idx in
+                                    forgedSealDiamond(lit: idx < tapsCount)
+                                }
                             }
                         }
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 10)
+                        .background(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(Theme.royalObsidian.opacity(0.84))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .stroke(Theme.kingdomGold.opacity(0.32), lineWidth: 1)
+                                )
+                        )
+                        .transition(.opacity)
+                    } else if phase == .revealingCard {
+                        Text(isRussian ? "НАЖМИ, ЧТОБЫ ОТКРЫТЬ СРАЗУ" : "TAP TO REVEAL")
+                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                            .foregroundStyle(Theme.kingdomGoldBright.opacity(0.75))
+                            .tracking(1.3)
+                            .padding(.top, 12)
                     }
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 10)
-                    .background(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(Theme.royalObsidian.opacity(0.84))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .stroke(Theme.kingdomGold.opacity(0.32), lineWidth: 1)
-                            )
-                    )
-                    .transition(.opacity)
-                } else if phase == .revealingCard {
-                    Text(isRussian ? "НАЖМИ, ЧТОБЫ ОТКРЫТЬ СРАЗУ" : "TAP TO REVEAL")
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                        .foregroundStyle(Theme.kingdomGoldBright.opacity(0.65))
-                        .tracking(1.3)
-                        .padding(.top, 12)
-                }
 
-                Spacer(minLength: 20)
+                    Spacer(minLength: 20)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isRussian ? "Открыть сундук босса" : "Open boss chest")
         }
     }
 
@@ -1531,6 +1533,8 @@ struct BossLootChestOverlay: View {
                 .shadow(color: Color.black.opacity(0.55), radius: 8, y: 4)
 
                 Text(bossName.uppercased())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
                     .foregroundStyle(Color(hex: "EFE3D3").opacity(0.80))
                     .tracking(1.4)
@@ -1672,16 +1676,18 @@ struct BossLootChestOverlay: View {
                         .overlay(Capsule().stroke(accent.opacity(0.65), lineWidth: 1.0))
                     }
                     .frame(width: 128)
-
-                    // Final-open celebratory sparks erupting right out of the opened chest
-                    ChestTapSparkBurstView(
-                        rarity: chestRarity,
-                        burstToken: sparkBurstToken,
-                        burstTier: sparkBurstTier,
-                        previewFrozenProgress: previewFrozenSparkProgress
-                    )
-                    .frame(width: 220, height: 220)
-                    .offset(y: 12)
+                    .overlay {
+                        // Final-open celebratory sparks erupting right out of the opened chest (overlay prevents 400pt horizontal overflow)
+                        ChestTapSparkBurstView(
+                            rarity: chestRarity,
+                            burstToken: sparkBurstToken,
+                            burstTier: sparkBurstTier,
+                            previewFrozenProgress: previewFrozenSparkProgress
+                        )
+                        .frame(width: 220, height: 220)
+                        .offset(y: 12)
+                        .allowsHitTesting(false)
+                    }
                 }
             }
         }
@@ -1787,8 +1793,8 @@ struct BossLootChestOverlay: View {
                                         .font(.system(size: 12, weight: .black, design: .rounded))
                                 }
                                 .foregroundStyle(didEquip ? Color(hex: "10B981") : Color(hex: "140F06"))
-                                .padding(.horizontal, 13)
-                                .padding(.vertical, 9)
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 44)
                                 .background(
                                     ZStack {
                                         RoundedRectangle(cornerRadius: 11, style: .continuous)
@@ -1802,6 +1808,7 @@ struct BossLootChestOverlay: View {
                                     }
                                 )
                                 .shadow(color: Color.black.opacity(0.35), radius: 4, y: 2)
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(TactileButtonStyle(scale: 0.95, withHaptic: false))
                         }
@@ -1827,6 +1834,8 @@ struct BossLootChestOverlay: View {
                 }
 
                 Button {
+                    guard !didDismiss else { return }
+                    didDismiss = true
                     HapticManager.medium()
                     onDismiss()
                 } label: {

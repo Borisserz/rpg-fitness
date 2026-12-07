@@ -9,8 +9,9 @@ struct TeamLobbyView: View {
     var isEmbedded: Bool = false
     var onBattleStarted: () -> Void
 
-    @State private var countdown: Int = 10
+    @State private var countdown: Int = 25
     @State private var countdownTimer: Timer?
+    @State private var isStarting: Bool = false
 
     var body: some View {
         ZStack {
@@ -55,25 +56,38 @@ struct TeamLobbyView: View {
                     }
                     .padding(.vertical, 26)
 
+                    if let err = multiplayerService.matchmakingError, !err.isEmpty {
+                        Text(err)
+                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .foregroundStyle(Theme.danger)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, 10)
+                    }
+
                     VStack(spacing: 12) {
                         Button {
                             HapticManager.heavy()
                             startBattle()
                         } label: {
                             HStack(spacing: 10) {
-                                Image(systemName: "bolt.fill")
+                                if isStarting || multiplayerService.isSearching {
+                                    ProgressView().tint(.black)
+                                } else {
+                                    Image(systemName: "bolt.fill")
+                                }
                                 Text("START BATTLE NOW")
                                     .tracking(1.0)
                             }
                         }
                         .buttonStyle(KingdomGoldButtonStyle())
-                        .disabled(multiplayerService.isSearching)
+                        .disabled(isStarting || multiplayerService.isSearching)
 
                         Button("Cancel Lobby", action: cancelLobby)
                             .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger, biome: .tavernMoss))
                     }
                     .padding(.horizontal, 20)
-                    .padding(.bottom, 110)
+                    .padding(.bottom, 32)
                 }
                 .readableContainer(maxWidth: 520)
             }
@@ -105,12 +119,12 @@ struct TeamLobbyView: View {
     }
 
     private func startCountdown() {
-        countdown = 10
+        countdown = 25
         countdownTimer?.invalidate()
         countdownTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
             Task { @MainActor in
                 if self.countdown > 0 {
-                    withAnimation { self.countdown -= 1 }
+                    withAnimation(self.reduceMotion ? nil : Theme.Motion.snappy) { self.countdown -= 1 }
                 } else {
                     self.countdownTimer?.invalidate()
                     self.startBattle()
@@ -120,7 +134,8 @@ struct TeamLobbyView: View {
     }
 
     private func startBattle() {
-        guard !multiplayerService.isSearching else { return }
+        guard !isStarting && !multiplayerService.isSearching else { return }
+        isStarting = true
         countdownTimer?.invalidate()
         countdownTimer = nil
         multiplayerService.startTeamBattleFromLobby()
@@ -130,7 +145,9 @@ struct TeamLobbyView: View {
         countdownTimer?.invalidate()
         countdownTimer = nil
         multiplayerService.leaveMatch()
-        dismiss()
+        if !isEmbedded {
+            dismiss()
+        }
     }
 }
 
@@ -152,9 +169,12 @@ struct TeamSlotCard: View {
                 Text(slot.displayName)
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
                 Text(statusLabel)
                     .font(.system(size: 11, weight: .medium, design: .monospaced))
                     .foregroundStyle(statusColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
 
             Spacer()

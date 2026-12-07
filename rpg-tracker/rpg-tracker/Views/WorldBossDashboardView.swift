@@ -5,10 +5,27 @@ struct WorldBossDashboardView: View {
     @Binding var currentTab: Int
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var showingBattleArena = false
+    private struct WorldBossLaunchSnapshot: Identifiable {
+        let id = UUID()
+        let boss: WorldBoss
+        let template: Boss
+    }
+
+    private enum WorldBossAlert: Identifiable {
+        case lowEnergy
+        case rateLimit
+
+        var id: String {
+            switch self {
+            case .lowEnergy: return "lowEnergy"
+            case .rateLimit: return "rateLimit"
+            }
+        }
+    }
+
+    @State private var activeBossLaunch: WorldBossLaunchSnapshot? = nil
     @State private var timedOutLoadingBoss = false
-    @State private var showLowEnergyAlert = false
-    @State private var showRateLimitAlert = false
+    @State private var activeAlert: WorldBossAlert? = nil
     @State private var loadTimeoutTask: Task<Void, Never>? = nil
 
     private let raidEnergyCost = 15
@@ -122,24 +139,34 @@ struct WorldBossDashboardView: View {
                 .readableContainer()
             }
         }
-        .fullScreenCover(isPresented: $showingBattleArena) {
-            if let boss = firebaseService.activeWorldBoss,
-               let template = Boss.templates.first(where: { $0.id == boss.bossTemplateId }) ?? Boss.templates.last {
-                WorldBossBattleView(worldBoss: boss, template: template)
-            }
+        .fullScreenCover(item: $activeBossLaunch) { launch in
+            WorldBossBattleView(worldBoss: launch.boss, template: launch.template)
         }
-        .alert("Not Enough Energy", isPresented: $showLowEnergyAlert) {
-            Button("Go to Training") {
-                currentTab = 1
+        .alert(
+            activeAlert == .rateLimit ? "Hourly Raid Limit Reached" : "Not Enough Energy",
+            isPresented: Binding(
+                get: { activeAlert != nil },
+                set: { if !$0 { activeAlert = nil } }
+            ),
+            presenting: activeAlert
+        ) { alert in
+            switch alert {
+            case .lowEnergy:
+                Button("Go to Training") {
+                    activeAlert = nil
+                    currentTab = 1
+                }
+                Button("Cancel", role: .cancel) { activeAlert = nil }
+            case .rateLimit:
+                Button("OK", role: .cancel) { activeAlert = nil }
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("World Boss Raids cost \(raidEnergyCost) Energy. Complete reps in Training or wait for passive regen to recharge.")
-        }
-        .alert("Hourly Raid Limit Reached", isPresented: $showRateLimitAlert) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("You have reached the hourly limit of \(Character.worldBossAttacksPerHour) World Boss raids. Come back soon for the next window.")
+        } message: { alert in
+            switch alert {
+            case .lowEnergy:
+                Text("World Boss Raids cost \(raidEnergyCost) Energy. Complete reps in Training or wait for passive regen to recharge.")
+            case .rateLimit:
+                Text("You have reached the hourly limit of \(Character.worldBossAttacksPerHour) World Boss raids. Come back soon for the next window.")
+            }
         }
     }
 
@@ -189,7 +216,7 @@ struct WorldBossDashboardView: View {
                 }
 
                 VStack(spacing: 6) {
-                    Text(template.name.uppercased())
+                    Text(AppLanguageManager.shared.localized(template.name).uppercased())
                         .font(.system(size: 22, weight: .black, design: .rounded))
                         .foregroundStyle(Theme.textPrimary)
 
@@ -240,13 +267,13 @@ struct WorldBossDashboardView: View {
                 Button(action: {
                     if remainingAttacks <= 0 {
                         HapticManager.warning()
-                        showRateLimitAlert = true
+                        activeAlert = .rateLimit
                     } else if currentEnergy >= raidEnergyCost {
                         HapticManager.heavy()
-                        showingBattleArena = true
+                        activeBossLaunch = WorldBossLaunchSnapshot(boss: boss, template: template)
                     } else {
                         HapticManager.warning()
-                        showLowEnergyAlert = true
+                        activeAlert = .lowEnergy
                     }
                 }) {
                     HStack(spacing: 8) {

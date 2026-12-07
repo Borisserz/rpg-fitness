@@ -440,7 +440,11 @@ class MultiplayerService: ObservableObject {
 
         Task {
             guard let battleDoc = try? await db.collection("battles").document(battleId).getDocument(),
-                  let battle = try? battleDoc.data(as: Battle.self) else { return }
+                  let battle = try? battleDoc.data(as: Battle.self) else {
+                self.leaveMatch()
+                self.matchmakingError = AppLanguageManager.shared.localized("Could not load 3v3 battle. Please try again.")
+                return
+            }
 
             // Sync human teammates from the battle doc into the matchmaking ticket before bot fill.
             let teamData = battle.localTeam.compactMap { try? Firestore.Encoder().encode($0) }
@@ -1014,7 +1018,7 @@ class MultiplayerService: ObservableObject {
                 if let opponentTicket = potentialMatches.first, let opponentTicketId = opponentTicket.id {
                     let success = try? await joinTeam(ticketId: opponentTicketId, guests: localTeam)
                     if success == true {
-                        self.currentTicketId = opponentTicketId
+                        self.joinedTeamTicketId = opponentTicketId
                         self.listenToTicketAsGuest(ticketId: opponentTicketId)
                         return
                     }
@@ -1257,8 +1261,10 @@ class MultiplayerService: ObservableObject {
                 if self.activeBattle == nil && !self.isBattleStarting {
                     self.matchmakingListener?.remove()
                     self.matchmakingListener = nil
+                    self.joinedTeamTicketId = nil
                     self.isWaitingForTeamHost = false
                     self.isSearching = false
+                    self.refundPendingMatchEnergy()
                     self.matchmakingError = AppLanguageManager.shared.localized("The team lobby was closed by the host.")
                 }
                 return
@@ -1707,13 +1713,14 @@ class MultiplayerService: ObservableObject {
             if !isCorrectForm { damage = max(1, damage / 2) }
             
             let aliveOpponents = oppTeamRef.enumerated().filter { $0.element.health > 0 }
-            if let target = aliveOpponents.randomElement() {
+            let selectedTarget = aliveOpponents.randomElement()
+            if let target = selectedTarget {
                 oppTeamRef[target.offset].health = max(0, target.element.health - damage)
             }
             
             let formText = isCorrectForm ? "" : "[BAD FORM] "
             let critText = isCritical ? "[CRIT] " : ""
-            let targetName = aliveOpponents.randomElement()?.element.name ?? "Enemy"
+            let targetName = selectedTarget?.element.name ?? "Enemy"
             let event = CombatEvent(
                 actorName: char.username,
                 targetName: targetName,

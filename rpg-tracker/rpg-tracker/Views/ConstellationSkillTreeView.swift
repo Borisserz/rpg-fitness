@@ -683,10 +683,10 @@ struct ConstellationSkillTreeView: View {
             isUpgrading = false
             if ok {
                 HapticManager.success()
-                showFeedback("+1 \(stat) trained!", isError: false)
+                showFeedback(AppLanguageManager.shared.localizedFormat("+1 %@ trained!", AppLanguageManager.shared.localized(stat)), isError: false)
             } else {
                 HapticManager.warning()
-                showFeedback(message ?? "Couldn't allocate stat point.", isError: true)
+                showFeedback(message ?? AppLanguageManager.shared.localized("Couldn't allocate stat point."), isError: true)
             }
         }
     }
@@ -699,7 +699,14 @@ struct ConstellationSkillTreeView: View {
             if ok {
                 HapticManager.success()
                 selectedNode = node
-                showFeedback("\(node.name) awakened · \(node.perkSummary)", isError: false)
+                showFeedback(
+                    AppLanguageManager.shared.localizedFormat(
+                        "%@ awakened · %@",
+                        AppLanguageManager.shared.localized(node.name),
+                        AppLanguageManager.shared.localized(node.perkSummary)
+                    ),
+                    isError: false
+                )
                 if !reduceMotion {
                     unlockedBurstNodeId = node.id
                     edgeFlashTrim = 0.0
@@ -715,7 +722,7 @@ struct ConstellationSkillTreeView: View {
                 }
             } else {
                 HapticManager.warning()
-                showFeedback(message ?? "Couldn't awaken star. Check your connection.", isError: true)
+                showFeedback(message ?? AppLanguageManager.shared.localized("Couldn't awaken star. Check your connection."), isError: true)
             }
         }
     }

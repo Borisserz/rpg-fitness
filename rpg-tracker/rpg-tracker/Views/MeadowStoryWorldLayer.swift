@@ -255,7 +255,7 @@ struct MeadowLivingMobsLayer: View {
                                 .allowsHitTesting(false)
                         }
                     }
-                    .position(x: baseX + pos.dx, y: baseY + pos.dy)
+                    .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Circle())
                     .onTapGesture {
                         HapticManager.light()
@@ -273,6 +273,7 @@ struct MeadowLivingMobsLayer: View {
                             }
                         }
                     }
+                    .position(x: baseX + pos.dx, y: baseY + pos.dy)
                 }
             }
             .frame(width: width, height: totalH)

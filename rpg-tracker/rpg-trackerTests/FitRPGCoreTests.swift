@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 import UIKit
 import FirebaseFunctions
 @testable import rpg_tracker
@@ -990,6 +991,115 @@ final class FitRPGCoreTests: XCTestCase {
                 blockedUIDs: []
             ),
             .expired
+        )
+    }
+
+    // MARK: - Wave 0 P0 Regression Tests (BattleEngine & DungeonVM)
+
+    func testBattleEngineBossRaidWithoutSessionIdFailsSettlementSafely() {
+        let engine = BattleEngine.shared
+        defer { engine.endBattle() }
+
+        let hero = Character(id: "u_boss_nosession", username: "Tester", selectedClass: .swordsman)
+        let boss = Boss(
+            id: "goblin_king",
+            name: "Goblin King",
+            description: "Test Boss",
+            difficulty: .easy,
+            maxHealth: 1,
+            currentHealth: 1,
+            attackPower: 5,
+            avatarName: "boss_goblin_brute",
+            isGlobalWorldBoss: false,
+            attackInterval: 5.0,
+            skills: [],
+            xpReward: 100,
+            goldReward: 25,
+            lootDropChance: 0.2,
+            possibleLootRarity: [.common]
+        )
+        engine.startBossRaid(bossTemplate: boss, player: hero, sessionId: nil)
+        engine.activeBoss?.currentHealth = 1
+        engine.registerPlayerRepetition(isCorrectForm: true, isCritical: true)
+
+        XCTAssertEqual(
+            engine.raidRewardSettlement,
+            .failed,
+            "Without a server-stamped sessionId, BattleEngine must fail settlement immediately instead of calling resolvePvEBattle without sessionId"
+        )
+    }
+
+    func testDungeonVictoryDefersLifetimeStatsToServerWhileDefeatSyncsLocally() {
+        XCTAssertFalse(
+            DungeonVM.shouldSyncLifetimeStatsLocally(forServerSettledVictory: true),
+            "Victory settles reps atomically via resolvePvEBattle CF and must NOT double-count via local syncCharacter"
+        )
+        XCTAssertTrue(
+            DungeonVM.shouldSyncLifetimeStatsLocally(forServerSettledVictory: false),
+            "Defeat / early exit does not call resolvePvEBattle CF and should preserve reps locally"
+        )
+    }
+
+    // MARK: - Wave 1 Regression Tests
+
+    func testShouldEmitLevelUpEventRequiresSameUserAndSameClass() {
+        var archer = Character(id: "u1", username: "Hero", selectedClass: .archer)
+        archer.progressions[CharacterClass.archer.rawValue] = ClassProgression(level: 2, xp: 0, totalReps: 0)
+
+        var archerLeveled = archer
+        archerLeveled.progressions[CharacterClass.archer.rawValue] = ClassProgression(level: 3, xp: 0, totalReps: 0)
+        XCTAssertTrue(
+            FirebaseService.shouldEmitLevelUpEvent(previous: archer, updated: archerLeveled),
+            "Same hero & same class increasing level must emit level-up"
+        )
+
+        var swordsmanHigher = Character(id: "u1", username: "Hero", selectedClass: .swordsman)
+        swordsmanHigher.progressions[CharacterClass.swordsman.rawValue] = ClassProgression(level: 7, xp: 0, totalReps: 0)
+        XCTAssertFalse(
+            FirebaseService.shouldEmitLevelUpEvent(previous: archer, updated: swordsmanHigher),
+            "Switching to a higher-level class must NOT emit a false level-up banner"
+        )
+
+        var otherUser = Character(id: "u2", username: "Other", selectedClass: .archer)
+        otherUser.progressions[CharacterClass.archer.rawValue] = ClassProgression(level: 10, xp: 0, totalReps: 0)
+        XCTAssertFalse(
+            FirebaseService.shouldEmitLevelUpEvent(previous: archer, updated: otherUser),
+            "Switching accounts must NOT emit a false level-up banner"
+        )
+    }
+
+    func testValidateEquipItemRejectsUnownedWrongSlotAndWrongClass() {
+        var archer = Character(id: "u_eq", username: "Robin", selectedClass: .archer)
+        let swordsmanWeapon = EquipmentItem.allShopWeapons.first { $0.classRestriction == .swordsman }
+        XCTAssertNotNil(swordsmanWeapon)
+        if let sw = swordsmanWeapon {
+            archer.ownedEquipmentIds.append(sw.id)
+            XCTAssertNotNil(
+                FirebaseService.validateEquipEligibility(itemId: sw.id, slot: .weapon, for: archer),
+                "Equipping a Swordsman-only weapon on an Archer must be rejected before optimistic mutation"
+            )
+            XCTAssertNotNil(
+                FirebaseService.validateEquipEligibility(itemId: sw.id, slot: .armor, for: archer),
+                "Equipping a weapon into armor slot must be rejected"
+            )
+        }
+        XCTAssertNotNil(
+            FirebaseService.validateEquipEligibility(itemId: "nonexistent_item_xyz", slot: .weapon, for: archer),
+            "Unowned / unknown item must be rejected"
+        )
+    }
+
+    func testHealthKitProcessedWorkoutStorageKeyIsScopedByUid() {
+        let keyA = HealthKitService.processedWorkoutsStorageKey(for: "uid_alpha")
+        let keyB = HealthKitService.processedWorkoutsStorageKey(for: "uid_beta")
+        XCTAssertNotEqual(keyA, keyB, "Processed HealthKit workout UUIDs must be namespaced per user UID")
+        XCTAssertTrue(keyA.contains("uid_alpha"))
+    }
+
+    func testLoadLocalAvatarReturnsNilForUnknownAssetInsteadOfKnightFallback() {
+        XCTAssertNil(
+            EmptyView().loadLocalAvatar(named: "nonexistent_avatar_asset_xyz"),
+            "Unknown avatar names must return nil so callers fall back to the hero's class icon instead of Knight"
         )
     }
 }

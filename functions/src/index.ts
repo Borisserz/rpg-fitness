@@ -110,6 +110,7 @@ import {
     readClanBossClaimedCycles,
     readRewardBudget,
     resolveActivityTargetClass,
+    WORLD_BOSS_GRACE_WINDOW_MS,
     WORLD_BOSS_ROTATION,
     worldBossDamageFromReps,
 } from "./rewardFacts";
@@ -1394,6 +1395,10 @@ export const processWorldBossCycle = functions.runWith({ timeoutSeconds: 300, me
         }
 
         if (bossData.currentHealth <= 0 && !bossData.rewardsSettled) {
+            const defeatedAtMs = bossData.defeatedAt ? bossData.defeatedAt.toMillis() : 0;
+            if (defeatedAtMs > 0 && (now - defeatedAtMs) < WORLD_BOSS_GRACE_WINDOW_MS) {
+                return { action: "grace_wait" as const };
+            }
             const updates: Record<string, any> = { isActive: false };
             if (!bossData.defeatedAt) {
                 updates.defeatedAt = admin.firestore.Timestamp.now();
@@ -1471,6 +1476,8 @@ export const processWorldBossCycle = functions.runWith({ timeoutSeconds: 300, me
             const cycleSnap = await bossRef
                 .collection("attackers")
                 .where("bossStartedAtMs", "==", settlement.bossStartedAtMs)
+                .orderBy("damage", "desc")
+                .limit(100)
                 .get();
             if (!cycleSnap.empty) {
                 sortedAttackers = cycleSnap.docs
@@ -2088,6 +2095,11 @@ export const acceptFriendDuel = fitRpgOnCall(async (data, context) => {
             nowMs
         );
         if (!challengerEnergyCheck.ok) {
+            transaction.set(
+                battleRef,
+                { status: "Finished", winnerId: "declined" },
+                { merge: true }
+            );
             transaction.delete(ticketRef);
             return { energyAbort: "challenger_low_energy" as const };
         }
@@ -3729,6 +3741,11 @@ export const cleanupFitRPGAccount = fitRpgOnCall(async (data, context) => {
         }
     };
 
+    // Capture friend UIDs before removing user doc so we can scrub stale references from friends' lists.
+    const friendUidsToScrub: string[] = Array.isArray(userData.friends)
+        ? userData.friends.filter((f: unknown): f is string => typeof f === "string" && isValidDocId(f) && f !== uid).slice(0, 200)
+        : [];
+
     if (userDoc.exists) {
         // Always remove FitRPG-exclusive subcollections (`notifications`, `fitrpg_blocked`).
         // NEVER delete shared `users/{uid}/blocked` (used by WorkoutTracker).
@@ -3748,12 +3765,54 @@ export const cleanupFitRPGAccount = fitRpgOnCall(async (data, context) => {
         }
     }
 
-    // Cancel open matchmaking tickets owned by user
-    const tickets = await db.collection("matchmaking").where("uid", "==", uid).limit(50).get();
-    if (!tickets.empty) {
+    // Scrub deleted uid from friends' `friends` and `friendRequests` arrays (best effort, batched).
+    if (friendUidsToScrub.length > 0) {
+        for (let i = 0; i < friendUidsToScrub.length; i += 200) {
+            const chunk = friendUidsToScrub.slice(i, i + 200);
+            const batch = db.batch();
+            for (const friendUid of chunk) {
+                batch.set(
+                    db.collection("users").doc(friendUid),
+                    {
+                        friends: admin.firestore.FieldValue.arrayRemove(uid),
+                        friendRequests: admin.firestore.FieldValue.arrayRemove(uid),
+                    },
+                    { merge: true }
+                );
+            }
+            try {
+                await batch.commit();
+            } catch (err) {
+                console.warn("cleanupFitRPGAccount friend scrub batch failed:", err);
+            }
+        }
+    }
+
+    // Cancel all open matchmaking tickets owned by user (paginated)
+    for (let page = 0; page < 20; page++) {
+        const tickets = await db.collection("matchmaking").where("uid", "==", uid).limit(100).get();
+        if (tickets.empty) break;
         const batch = db.batch();
         tickets.docs.forEach((d) => batch.delete(d.ref));
         await batch.commit();
+        if (tickets.size < 100) break;
+    }
+
+    // Clean up FitRPG PvE sessions owned by user (paginated)
+    for (let page = 0; page < 20; page++) {
+        const sessions = await db.collection("pve_sessions").where("uid", "==", uid).limit(100).get();
+        if (sessions.empty) break;
+        const batch = db.batch();
+        sessions.docs.forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+        if (sessions.size < 100) break;
+    }
+
+    // Remove user's world boss attacker record (best effort)
+    try {
+        await db.collection("world_bosses").doc("current").collection("attackers").doc(uid).delete();
+    } catch (err) {
+        console.warn("cleanupFitRPGAccount world boss attacker cleanup failed:", err);
     }
 
     // Delete Firebase Auth atomically on server when this is a solo FitRPG account,

@@ -1325,7 +1325,7 @@ struct RPGDetentKnob: View {
         .frame(width: size + 16, height: size + 16)
         .contentShape(Rectangle())
         .gesture(
-            DragGesture(minimumDistance: 0)
+            DragGesture(minimumDistance: 6)
                 .onChanged { drag in
                     if dragStartValue == nil {
                         dragStartValue = clampedValue
@@ -1458,6 +1458,15 @@ struct HoldToConfirmButton: View {
             }
         )
         .opacity(isDisabled ? 0.6 : 1.0)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Double tap to confirm")
+        .accessibilityAction {
+            guard !isDisabled else { return }
+            burstTrigger += 1
+            HapticManager.heavy()
+            onConfirm()
+        }
     }
 
     private func currentProgress(at now: Date) -> CGFloat {

@@ -330,6 +330,14 @@ class CameraTrackingVM: ObservableObject {
         )
     }
     
+    func endWorkoutLiveActivity() {
+        guard let activityId = ownedLiveActivityId else { return }
+        ownedLiveActivityId = nil
+        Task { @MainActor in
+            await LiveActivityManager.shared.endLiveActivity(activityId: activityId)
+        }
+    }
+
     nonisolated deinit {
         completionTask?.cancel()
         shakeResetTask?.cancel()

@@ -1151,6 +1151,8 @@ struct BossLootChestOverlay: View {
                             offsetY: pose.offsetY + (phase == .revealingCard ? 54 : 0),
                             seamGlowIntensity: seamGlow
                         )
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(isRussian ? "Открыть сундук босса" : "Open boss chest")
@@ -1165,13 +1167,10 @@ struct BossLootChestOverlay: View {
                     )
                     .frame(width: 340, height: 340)
                     .offset(y: phase == .revealingCard ? 54 : 0)
+                    .allowsHitTesting(false)
                     .zIndex(4)
                 }
                 .frame(height: 310)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    handleInteractiveStageTap()
-                }
 
                 // Bottom Forged Lock Seals & Tap Prompt (hides cleanly during final card spin burst)
                 if phase == .readyClosed || phase == .readyCracked || phase == .dropping {

@@ -966,7 +966,7 @@ struct PillSegmentPicker: View {
                         .padding(.vertical, 10)
                         .padding(.horizontal, 6)
                         .frame(maxWidth: .infinity)
-                        .frame(minHeight: 40)
+                        .frame(minHeight: 44)
                         .background(
                             ZStack {
                                 if isSelected {
@@ -987,6 +987,7 @@ struct PillSegmentPicker: View {
                                 }
                             }
                         )
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }

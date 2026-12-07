@@ -245,4 +245,142 @@ final class PrivacyManifestTests: XCTestCase {
         XCTAssertTrue(LegalDocumentView.shouldOpenExternally(try XCTUnwrap(URL(string: "http://example.com"))))
         XCTAssertFalse(LegalDocumentView.shouldOpenExternally(URL(fileURLWithPath: "/tmp/privacy.html")))
     }
+
+    // MARK: - Wave 0 P0 Regression Tests (Sign-Out / Account Deletion)
+
+    func testAuthManagerLeaseReleaseResumesAnonymousSessionOnlyWhenLastLeaseEndsAndSignedOut() {
+        let authManager = AuthManager.shared
+        authManager.resetInteractiveLeasesForTesting()
+        defer { authManager.resetInteractiveLeasesForTesting() }
+
+        XCTAssertTrue(
+            AuthManager.shouldResumeAnonymousSession(hasUser: false, isInteractiveSignInInFlight: false),
+            "Must resume anonymous session when signed out and no interactive lease is active"
+        )
+        XCTAssertFalse(
+            AuthManager.shouldResumeAnonymousSession(hasUser: false, isInteractiveSignInInFlight: true),
+            "Must NOT resume anonymous session while another interactive lease is still active"
+        )
+        XCTAssertFalse(
+            AuthManager.shouldResumeAnonymousSession(hasUser: true, isInteractiveSignInInFlight: false),
+            "Must NOT resume anonymous session when a user is already signed in"
+        )
+
+        var bootstrapCalls = 0
+        let outerLease = authManager.beginInteractiveSignInLease()
+        let innerLease = authManager.beginInteractiveSignInLease()
+
+        // Inner lease ends while outer lease is still held -> must NOT bootstrap yet
+        authManager.endInteractiveSignInLease(innerLease)
+        if AuthManager.shouldResumeAnonymousSession(
+            hasUser: false,
+            isInteractiveSignInInFlight: authManager.isInteractiveSignInInFlight
+        ) {
+            bootstrapCalls += 1
+        }
+        XCTAssertEqual(bootstrapCalls, 0)
+
+        // Outer lease ends -> must bootstrap immediately
+        authManager.endInteractiveSignInLease(outerLease)
+        if AuthManager.shouldResumeAnonymousSession(
+            hasUser: false,
+            isInteractiveSignInInFlight: authManager.isInteractiveSignInInFlight
+        ) {
+            bootstrapCalls += 1
+        }
+        XCTAssertEqual(bootstrapCalls, 1)
+    }
+
+    func testAccountDeletionPipelineNeverRevokesAppleTokenOnSharedAccountOrCleanupFailure() async throws {
+        // Case 1: Shared ecosystem account (FoodTracker / WorkoutTracker / Yoga) -> authDeleteSafe == false
+        var stepsShared: [String] = []
+        var receivedDeferFlag: Bool?
+        let sharedWarning = try await FirebaseService.runAccountDeletionPipeline(
+            appleAuthCode: "c12345.apple.code",
+            cleanup: { deferAuthDelete in
+                receivedDeferFlag = deferAuthDelete
+                stepsShared.append("cleanup")
+                return (authDeleteSafe: false, authDeletedOnServer: false)
+            },
+            revokeAppleToken: { _ in
+                stepsShared.append("revokeApple")
+                return nil
+            },
+            clearLocalSession: { _ in
+                stepsShared.append("clearLocal")
+            },
+            deleteOrSignOutAuth: { _ in
+                stepsShared.append("deleteAuth")
+            },
+            signOutSharedAccount: {
+                stepsShared.append("signOutShared")
+            }
+        )
+        XCTAssertNil(sharedWarning)
+        XCTAssertEqual(receivedDeferFlag, true, "Must pass deferAuthDelete=true when Apple auth code is present")
+        XCTAssertEqual(stepsShared, ["cleanup", "signOutShared"], "Must NEVER revoke Apple token or delete Firebase Auth on shared ecosystem account")
+
+        // Case 2: Cleanup throws (network / App Check failure) -> must NOT revoke Apple token
+        var stepsFail: [String] = []
+        struct DummyError: Error {}
+        do {
+            _ = try await FirebaseService.runAccountDeletionPipeline(
+                appleAuthCode: "c12345.apple.code",
+                cleanup: { _ in
+                    stepsFail.append("cleanup")
+                    throw DummyError()
+                },
+                revokeAppleToken: { _ in
+                    stepsFail.append("revokeApple")
+                    return nil
+                },
+                clearLocalSession: { _ in stepsFail.append("clearLocal") },
+                deleteOrSignOutAuth: { _ in stepsFail.append("deleteAuth") },
+                signOutSharedAccount: { stepsFail.append("signOutShared") }
+            )
+            XCTFail("Expected cleanup error to propagate")
+        } catch is DummyError {
+            XCTAssertEqual(stepsFail, ["cleanup"], "Must abort before revoking Apple token when cleanup fails")
+        }
+    }
+
+    func testAccountDeletionPipelineOrdersCleanupBeforeAppleRevocationAndAuthDelete() async throws {
+        var steps: [String] = []
+        var receivedDeferFlag: Bool?
+        var receivedAuthDeletedOnServer: Bool?
+
+        let warning = try await FirebaseService.runAccountDeletionPipeline(
+            appleAuthCode: "c99999.apple.code",
+            cleanup: { deferAuthDelete in
+                receivedDeferFlag = deferAuthDelete
+                steps.append("cleanup")
+                return (authDeleteSafe: true, authDeletedOnServer: false)
+            },
+            revokeAppleToken: { code in
+                XCTAssertEqual(code, "c99999.apple.code")
+                steps.append("revokeApple")
+                return "revocation_warning"
+            },
+            clearLocalSession: { notice in
+                XCTAssertEqual(notice, "revocation_warning")
+                steps.append("clearLocal")
+            },
+            deleteOrSignOutAuth: { authDeletedOnServer in
+                receivedAuthDeletedOnServer = authDeletedOnServer
+                steps.append("deleteAuth")
+            },
+            signOutSharedAccount: {
+                steps.append("signOutShared")
+            }
+        )
+
+        XCTAssertEqual(warning, "revocation_warning")
+        XCTAssertEqual(receivedDeferFlag, true)
+        XCTAssertEqual(receivedAuthDeletedOnServer, false)
+        XCTAssertEqual(
+            steps,
+            ["cleanup", "revokeApple", "clearLocal", "deleteAuth"],
+            "Must execute cleanup -> revokeApple -> clearLocal -> deleteAuth in strict order"
+        )
+    }
 }

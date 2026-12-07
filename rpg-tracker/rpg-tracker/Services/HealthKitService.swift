@@ -115,10 +115,25 @@ class HealthKitService: ObservableObject {
         await refreshAuthorizationStatus()
     }
     
+    static func isAuthorizationError(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        if nsError.domain == "HealthKit" && nsError.code == 2 {
+            return true
+        }
+        if nsError.domain == HKErrorDomain {
+            return nsError.code == HKError.errorAuthorizationDenied.rawValue
+                || nsError.code == HKError.errorAuthorizationNotDetermined.rawValue
+        }
+        return false
+    }
+
     func syncHealthData(since lastSync: Date?) async throws -> HealthSyncResult {
         guard isAuthorized else {
             lastErrorMessage = "Grant Health permissions in Settings to sync workouts."
             throw NSError(domain: "HealthKit", code: 2, userInfo: [NSLocalizedDescriptionKey: "Not authorized"])
+        }
+        guard !isSyncing else {
+            throw NSError(domain: "HealthKit", code: 3, userInfo: [NSLocalizedDescriptionKey: "Sync already in progress"])
         }
         lastErrorMessage = nil
         
@@ -172,20 +187,32 @@ class HealthKitService: ObservableObject {
         )
     }
     
-    private static let processedWorkoutUUIDsKey = "fitrpg_processed_hk_workouts_v1"
+    private static let processedWorkoutUUIDsKeyPrefix = "fitrpg_processed_hk_workouts_v1"
+
+    static func processedWorkoutsStorageKey(for uid: String?) -> String {
+        if let uid = uid?.trimmingCharacters(in: .whitespacesAndNewlines), !uid.isEmpty {
+            return "\(processedWorkoutUUIDsKeyPrefix)_\(uid)"
+        }
+        return processedWorkoutUUIDsKeyPrefix
+    }
+
+    private func currentProcessedWorkoutsKey() -> String {
+        Self.processedWorkoutsStorageKey(for: FirebaseService.shared.currentCharacter?.id)
+    }
 
     /// Marks workout UUIDs as processed ONLY after server `awardActivityRewards` confirms receipt,
     /// preventing permanent workout loss on transient network or App Check errors.
     func commitProcessedWorkoutUUIDs(_ ids: [String]) {
         guard !ids.isEmpty else { return }
-        var seenIds = UserDefaults.standard.stringArray(forKey: Self.processedWorkoutUUIDsKey) ?? []
+        let storageKey = currentProcessedWorkoutsKey()
+        var seenIds = UserDefaults.standard.stringArray(forKey: storageKey) ?? []
         var seenSet = Set(seenIds)
         for id in ids where !seenSet.contains(id) {
             seenSet.insert(id)
             seenIds.append(id)
         }
         let trimmed = Array(seenIds.suffix(200))
-        UserDefaults.standard.set(trimmed, forKey: Self.processedWorkoutUUIDsKey)
+        UserDefaults.standard.set(trimmed, forKey: storageKey)
     }
 
     private func fetchSum(for identifier: HKQuantityTypeIdentifier, unit: HKUnit, start: Date, end: Date) async throws -> Double {
@@ -214,7 +241,8 @@ class HealthKitService: ObservableObject {
         )
         
         let workouts = try await descriptor.result(for: healthStore)
-        var seenIds = Set(UserDefaults.standard.stringArray(forKey: Self.processedWorkoutUUIDsKey) ?? [])
+        let storageKey = currentProcessedWorkoutsKey()
+        var seenIds = Set(UserDefaults.standard.stringArray(forKey: storageKey) ?? [])
         var newIds: [String] = []
         var intervals: [(Date, Date)] = []
         for w in workouts {

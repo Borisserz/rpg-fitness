@@ -12,7 +12,7 @@ Short checklist before deploying Firebase changes from `rpg-fitness`.
 ## Firestore Rules & Indexes
 
 - **`scripts/deploy-fitrpg-safe.sh` runs preflight checks** refusing deploy if any sibling ecosystem block (`users`, `reports`, `shared_workouts`, `premium_recipes`, `yoga_users`, `tryon_jobs`, `garments`, `autora_*`, `clans`, `battles`, `world_bosses`, `matchmaking`, `fitrpg_reports`) is missing.
-- Keep all 11 live composite indexes synced in `firestore.indexes.json` (including `autora_*`, `clans`, `matchmaking`, and `users`).
+- Keep all 13 live composite indexes synced in `firestore.indexes.json` (including `autora_*`, `attackers`, `clans`, `matchmaking`, and `users`).
 
 ## General
 

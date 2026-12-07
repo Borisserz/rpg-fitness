@@ -21,10 +21,11 @@ class BattleEngine: ObservableObject {
     }
     
     private var battleTimer: Timer?
+    private var activeSessionId: String?
     
     private init() {}
     
-    func startBossRaid(bossTemplate: Boss, player: Character) {
+    func startBossRaid(bossTemplate: Boss, player: Character, sessionId: String? = nil) {
         let localPlayer = BattlePlayer(
             id: player.id,
             name: player.username,
@@ -49,50 +50,11 @@ class BattleEngine: ObservableObject {
         scaledBoss.currentHealth = scaledBoss.maxHealth
         scaledBoss.attackPower += player.level * 2
         
+        self.activeSessionId = sessionId
         self.activeBoss = scaledBoss
         self.activeBattle = newBattle
         self.droppedLoot = nil
         self.raidRewardSettlement = .idle
-        
-        startTimer()
-    }
-    
-    func startBotDuel(botTemplate: Boss, player: Character, type: BattleType = .duel1v1) {
-        let localPlayer = BattlePlayer(
-            id: player.id,
-            name: player.username,
-            characterClass: player.selectedClass,
-            health: 100 + (player.level * 10), // Use PvP health formula
-            maxHealth: 100 + (player.level * 10),
-            avatarName: player.avatarName
-        )
-        
-        // Scale bot stats based on player level
-        var scaledBot = botTemplate
-        scaledBot.maxHealth += player.level * 30
-        scaledBot.currentHealth = scaledBot.maxHealth
-        scaledBot.attackPower += player.level * 2
-        
-        let oppPlayer = BattlePlayer(
-            id: scaledBot.id,
-            name: scaledBot.name,
-            characterClass: .swordsman, // default for bot
-            health: scaledBot.maxHealth,
-            maxHealth: scaledBot.maxHealth,
-            avatarName: scaledBot.avatarName
-        )
-        
-        let newBattle = Battle(
-            id: "bot_duel_\(UUID().uuidString.prefix(6))",
-            type: type,
-            status: .active,
-            localTeam: [localPlayer],
-            opponentTeam: [oppPlayer],
-            secondsRemaining: 60 // 1 minute for duels
-        )
-        
-        self.activeBoss = scaledBot
-        self.activeBattle = newBattle
         
         startTimer()
     }
@@ -187,15 +149,29 @@ class BattleEngine: ObservableObject {
         battle.winnerId = battle.localTeam.first?.id
         battleTimer?.invalidate()
 
+        guard let sessionId = activeSessionId, !sessionId.isEmpty else {
+            self.raidRewardSettlement = .failed
+            return
+        }
+
         // Server-Side Loot & Rewards resolution
         self.raidRewardSettlement = .settling
-        FirebaseService.shared.resolvePvEBattle(won: true, bossId: boss.id) { result in
+        let reps = battle.localTeam.first?.reps ?? 0
+        let exerciseClass = battle.localTeam.first?.characterClass
+        FirebaseService.shared.resolvePvEBattle(
+            won: true,
+            bossId: boss.id,
+            sessionId: sessionId,
+            reps: reps,
+            exerciseClass: exerciseClass
+        ) { result in
             DispatchQueue.main.async {
                 if !result.success {
                     self.raidRewardSettlement = .failed
                     // lastActionError already set — do not treat as loot win
                     return
                 }
+                self.activeSessionId = nil
                 self.raidRewardSettlement = .settled(xp: result.xp, gold: result.gold)
                 if result.gold > 0 {
                     DailyQuestProgressStore.record(.goldEarned, amount: result.gold)
@@ -318,6 +294,7 @@ class BattleEngine: ObservableObject {
     
     func endBattle() {
         battleTimer?.invalidate()
+        activeSessionId = nil
         activeBattle = nil
         activeBoss = nil
     }

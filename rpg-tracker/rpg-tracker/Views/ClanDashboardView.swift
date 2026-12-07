@@ -185,13 +185,13 @@ struct NoClanView: View {
 
                             Button(action: {
                                 guard !isFull else { return }
-                                HapticManager.success()
+                                HapticManager.selection()
                                 viewModel.joinClan(clan)
                             }) {
                                 Text(LocalizedStringKey(isFull ? "FULL" : "JOIN"))
                                     .font(.system(.caption, design: .monospaced).weight(.black))
                                     .padding(.horizontal, 16)
-                                    .frame(minHeight: 40)
+                                    .frame(minHeight: 44)
                                     .background(isFull ? Color.gray.opacity(0.2) : Theme.mossBright)
                                     .foregroundStyle(isFull ? Theme.textMuted : .white)
                                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -367,9 +367,10 @@ struct CreateClanSheetView: View {
                         dismiss()
                     }) {
                         Text("CANCEL")
-                            .font(.caption)
+                            .font(.caption.weight(.semibold))
                             .foregroundColor(Theme.danger)
-                            .padding(.top, 4)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(PlainButtonStyle())
                 }
@@ -526,10 +527,11 @@ struct ActiveClanView: View {
                                 Image(systemName: "pencil")
                                     .font(.caption.bold())
                                     .foregroundStyle(Theme.kingdomGoldBright)
-                                    .frame(width: 36, height: 36)
+                                    .frame(width: 44, height: 44)
                                     .background(Theme.royalObsidian)
                                     .clipShape(Circle())
                                     .overlay(Circle().stroke(Theme.kingdomGold.opacity(0.4), lineWidth: 1))
+                                    .contentShape(Circle())
                             }
                             .buttonStyle(TactileButtonStyle())
                             .accessibilityLabel("Edit clan description")

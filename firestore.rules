@@ -438,11 +438,35 @@ service cloud.firestore {
         );
     }
 
+    function isValidStatRepDelta(newStats, oldStats, key) {
+      return !(key in newStats)
+        ? !(key in oldStats)
+        : (
+          (key in oldStats && oldStats[key] is int)
+            ? (newStats[key] is int
+               && newStats[key] >= oldStats[key]
+               && newStats[key] <= oldStats[key] + 200)
+            : (newStats[key] is int
+               && newStats[key] >= 0
+               && newStats[key] <= 200)
+        );
+    }
+
+    function fitrpgStatsDeltaOk(newStats, oldStats) {
+      return isValidStatRepDelta(newStats, oldStats, 'totalSquats')
+        && isValidStatRepDelta(newStats, oldStats, 'totalPushups')
+        && isValidStatRepDelta(newStats, oldStats, 'totalPullups')
+        && isValidStatRepDelta(newStats, oldStats, 'totalDips');
+    }
+
     function fitrpgStatsOnUpdateOk() {
       let affected = request.resource.data.diff(resource.data).affectedKeys();
       return !('stats' in affected)
         || ('stats' in request.resource.data
-            && fitrpgStatsMapOk(request.resource.data.stats, isFitRPGProfile(resource.data)));
+            && fitrpgStatsMapOk(request.resource.data.stats, isFitRPGProfile(resource.data))
+            && (!('stats' in resource.data)
+                || !(resource.data.stats is map)
+                || fitrpgStatsDeltaOk(request.resource.data.stats, resource.data.stats)));
     }
 
     // Client-side users/{uid} creation is strictly for sibling apps (FoodTracker,
@@ -763,7 +787,13 @@ service cloud.firestore {
     // Battles — participants only; server-stamped battles allow only surrenderedBy;
     // winnerId/rewardsSettled/participantUids/createdByServer immutable; surrender cannot be overwritten.
     match /battles/{battleId} {
-      allow read: if isSignedIn();
+      allow get: if isSignedIn()
+                 && (resource == null
+                     || (resource.data.participantUids is list
+                         && request.auth.uid in resource.data.participantUids));
+      allow list: if isSignedIn()
+                  && resource.data.participantUids is list
+                  && request.auth.uid in resource.data.participantUids;
       allow create: if isSignedIn()
                     && isValidBattleCreate(request.resource.data);
       allow update: if isSignedIn()

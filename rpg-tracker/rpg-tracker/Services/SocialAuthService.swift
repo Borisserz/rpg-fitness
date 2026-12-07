@@ -417,7 +417,10 @@ final class SocialAuthService {
 
     func signOut(clearRemoteFCMToken: Bool = true, clearDeviceCaches: Bool = false) async throws {
         let leaseID = AuthManager.shared.beginInteractiveSignInLease()
-        defer { AuthManager.shared.endInteractiveSignInLease(leaseID) }
+        defer {
+            AuthManager.shared.endInteractiveSignInLease(leaseID)
+            AuthManager.shared.ensureAnonymousSessionIfNeeded()
+        }
         let prevUid = Auth.auth().currentUser?.uid
         if clearRemoteFCMToken {
             await FirebaseService.shared.clearFCMTokenForSignOut()

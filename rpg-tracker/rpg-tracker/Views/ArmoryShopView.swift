@@ -34,7 +34,7 @@ struct ArmoryShopView: View {
                 )
                 .uberEntrance(index: 0, offsetY: 10)
 
-                EquippedPreviewStrip(character: character, selectedSlot: selectedSlot)
+                EquippedPreviewStrip(character: character, selectedSlot: $selectedSlot)
                     .padding(.horizontal)
                     .padding(.top, 8)
                     .uberEntrance(index: 1)
@@ -235,7 +235,7 @@ private struct ArmoryHeaderView: View {
 
 private struct EquippedPreviewStrip: View {
     let character: Character
-    let selectedSlot: EquipmentSlot
+    @Binding var selectedSlot: EquipmentSlot
 
     private var equippedWeapon: EquipmentItem? {
         guard let id = character.equippedWeaponId else { return nil }
@@ -261,28 +261,35 @@ private struct EquippedPreviewStrip: View {
             ForEach([EquipmentSlot.weapon, .armor, .ring, .amulet], id: \.rawValue) { slot in
                 let item = chipItem(for: slot)
                 let isActive = slot == selectedSlot
-                VStack(spacing: 4) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill((item?.rarity.color ?? Color.gray).opacity(isActive ? 0.25 : 0.1))
-                            .frame(width: 44, height: 44)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .stroke(isActive ? Theme.kingdomGoldBright : Theme.border, lineWidth: isActive ? 2 : 1)
-                            )
+                Button {
+                    HapticManager.selection()
+                    selectedSlot = slot
+                } label: {
+                    VStack(spacing: 4) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill((item?.rarity.color ?? Color.gray).opacity(isActive ? 0.25 : 0.1))
+                                .frame(width: 44, height: 44)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .stroke(isActive ? Theme.kingdomGoldBright : Theme.border, lineWidth: isActive ? 2 : 1)
+                                )
 
-                        ItemIconView(item: item, fallbackIcon: slotIcon(slot))
-                            .frame(width: 28, height: 28)
-                            .foregroundStyle(item?.rarity.color ?? Theme.textMuted)
-                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            ItemIconView(item: item, fallbackIcon: slotIcon(slot))
+                                .frame(width: 28, height: 28)
+                                .foregroundStyle(item?.rarity.color ?? Theme.textMuted)
+                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        }
+
+                        Text(LocalizedStringKey(slot.rawValue.uppercased()))
+                            .font(.system(size: 10, weight: .black, design: .monospaced))
+                            .foregroundStyle(isActive ? Theme.kingdomGoldBright : Theme.textMuted)
+                            .lineLimit(1)
                     }
-
-                    Text(LocalizedStringKey(slot.rawValue.uppercased()))
-                        .font(.system(size: 10, weight: .black, design: .monospaced))
-                        .foregroundStyle(isActive ? Theme.kingdomGoldBright : Theme.textMuted)
-                        .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity)
+                .buttonStyle(.plain)
             }
         }
         .royalCard(cornerRadius: 16, padding: 12, accentColor: Theme.kingdomGold)
@@ -411,7 +418,7 @@ private struct ShopItemList: View {
                         Image(systemName: slot == .ring ? "circle.dotted" : "sparkles")
                             .font(.system(size: 44, weight: .light))
                             .foregroundStyle(Theme.kingdomGold.opacity(0.6))
-                        Text("No \(slot.rawValue)s Available")
+                        Text(AppLanguageManager.shared.localizedFormat("No %@ Available", AppLanguageManager.shared.localized(slot.rawValue)))
                             .font(.system(.headline, design: .monospaced).weight(.black))
                             .foregroundStyle(Theme.textSecondary)
                         Text("Toggle off MY CLASS or level up to browse more gear.")
@@ -454,7 +461,7 @@ private struct ShopItemList: View {
                     .uberScrollDepth()
                 }
 
-                Color.clear.frame(height: 30)
+                Color.clear.frame(height: 100)
             }
             .padding(.horizontal)
             .padding(.top, 10)
@@ -488,9 +495,10 @@ private struct ShopItemRow: View {
         guard !isEquipped, let eq = equippedInSlot else { return nil }
         let pwrDelta = item.combatPowerBonus - eq.combatPowerBonus
         let defDelta = item.defense - eq.defense
+        let vsText = AppLanguageManager.shared.localized("vs equipped")
         var parts: [String] = []
-        if pwrDelta != 0 { parts.append("\(pwrDelta > 0 ? "+" : "")\(pwrDelta) PWR vs equipped") }
-        if defDelta != 0 { parts.append("\(defDelta > 0 ? "+" : "")\(defDelta) DEF vs equipped") }
+        if pwrDelta != 0 { parts.append("\(pwrDelta > 0 ? "+" : "")\(pwrDelta) PWR \(vsText)") }
+        if defDelta != 0 { parts.append("\(defDelta > 0 ? "+" : "")\(defDelta) DEF \(vsText)") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
@@ -528,7 +536,7 @@ private struct ShopItemRow: View {
                         }
 
                         if let restrict = item.classRestriction {
-                            Text("\(restrict.rawValue.uppercased()) ONLY")
+                            Text(AppLanguageManager.shared.localizedFormat("%@ ONLY", AppLanguageManager.shared.localized(restrict.rawValue).uppercased()))
                                 .font(.system(size: 10, weight: .bold, design: .monospaced))
                                 .foregroundStyle(isClassAllowed ? restrict.themeColor : Theme.danger)
                         }

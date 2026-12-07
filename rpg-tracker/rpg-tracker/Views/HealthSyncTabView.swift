@@ -192,6 +192,8 @@ struct HealthSyncTabView: View {
                 let res = try await healthService.syncHealthData(since: char.lastHealthSyncDate)
                 let confirmed = await firebaseService.handleHealthSync(result: res)
                 if confirmed.didFailServerSync {
+                    healthService.lastErrorMessage = firebaseService.lastActionError
+                        ?? AppLanguageManager.shared.localized("Couldn't save Health rewards. Check your connection and retry.")
                     HapticManager.warning()
                 } else {
                     recentResult = confirmed
@@ -199,8 +201,14 @@ struct HealthSyncTabView: View {
                     HapticManager.success()
                 }
             } catch {
+                let nsError = error as NSError
+                if nsError.domain == "HealthKit" && nsError.code == 3 { return }
                 HapticManager.warning()
-                showPermissionHelp = true
+                if HealthKitService.isAuthorizationError(error) {
+                    showPermissionHelp = true
+                } else {
+                    healthService.lastErrorMessage = error.localizedDescription
+                }
             }
         }
     }

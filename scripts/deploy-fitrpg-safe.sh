@@ -17,11 +17,21 @@ required_rule_markers = [
     "match /users/",
     "match /reports/",
     "match /shared_workouts/",
+    "match /legendary_routines/",
+    "match /explore_programs/",
     "match /premium_recipes/",
+    "match /academy_categories/",
+    "match /diets/",
+    "match /fasting_plans/",
+    "match /custom_barcodes/",
+    "match /global_community_foods/",
     "match /yoga_users/",
+    "match /yoga_leaderboard/",
     "match /tryon_jobs/",
     "match /garments/",
+    "match /tryon_cache/",
     "match /autora_listings/",
+    "match /autora_users/",
     "match /autora_messages/",
     "match /autora_chats/",
     "match /clans/",
@@ -37,7 +47,7 @@ if missing_rules:
 
 indexes_data = json.loads(pathlib.Path("firestore.indexes.json").read_text())
 groups = {idx.get("collectionGroup") for idx in indexes_data.get("indexes", [])}
-required_groups = {"autora_listings", "autora_messages", "clans", "matchmaking"}
+required_groups = {"autora_listings", "autora_messages", "attackers", "clans", "matchmaking", "users"}
 missing_groups = sorted(required_groups - groups)
 if missing_groups:
     print(f"ABORT: firestore.indexes.json is missing sibling ecosystem indexes: {missing_groups}", file=sys.stderr)

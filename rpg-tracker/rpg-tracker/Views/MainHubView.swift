@@ -649,11 +649,22 @@ struct HomeDashboardView: View {
     @Binding var toastMessage: String?
     @Binding var showNotifications: Bool
 
-    @State private var showArmoryShop: Bool = false
-    @State private var armoryInitialSlot: EquipmentSlot = .weapon
+    private enum HomeSheet: Identifiable {
+        case armoryShop(EquipmentSlot)
+        case share(RPGShareCardPayload)
+        case healthRewards(HealthSyncResult)
+
+        var id: String {
+            switch self {
+            case .armoryShop(let slot): return "armory_\(slot.rawValue)"
+            case .share(let payload): return "share_\(payload.id)"
+            case .healthRewards: return "healthRewards"
+            }
+        }
+    }
+
+    @State private var activeSheet: HomeSheet? = nil
     @State private var showConstellations: Bool = false
-    @State private var sharePayload: RPGShareCardPayload? = nil
-    @State private var recentHealthResult: HealthSyncResult? = nil
     @State private var showHealthPermissionAlert: Bool = false
 
     private var character: Character? { firebaseService.currentCharacter }
@@ -690,7 +701,7 @@ struct HomeDashboardView: View {
                         char: char,
                         showProfile: $showProfile,
                         showNotifications: $showNotifications,
-                        onShop: { showArmoryShop = true },
+                        onShop: { activeSheet = .armoryShop(.weapon) },
                         onSwitchClass: { showClassSelection = true },
                         onFriends: { showFriends = true }
                     )
@@ -702,14 +713,14 @@ struct HomeDashboardView: View {
                         equippedArmor: equippedArmor,
                         equippedRing: equippedRing,
                         equippedAmulet: equippedAmulet,
-                        onWeaponTap: { armoryInitialSlot = .weapon; showArmoryShop = true },
-                        onArmorTap: { armoryInitialSlot = .armor; showArmoryShop = true },
-                        onRingTap: { armoryInitialSlot = .ring; showArmoryShop = true },
-                        onAmuletTap: { armoryInitialSlot = .amulet; showArmoryShop = true },
+                        onWeaponTap: { activeSheet = .armoryShop(.weapon) },
+                        onArmorTap: { activeSheet = .armoryShop(.armor) },
+                        onRingTap: { activeSheet = .armoryShop(.ring) },
+                        onAmuletTap: { activeSheet = .armoryShop(.amulet) },
                         onSkillPointsTap: { showConstellations = true },
                         onShareTap: {
                             let localizedClass = AppLanguageManager.shared.localized(char.selectedClass.rawValue)
-                            sharePayload = RPGShareCardPayload(
+                            activeSheet = .share(RPGShareCardPayload(
                                 headline: "HERO LEDGER",
                                 subtitle: AppLanguageManager.shared.localizedFormat("%@ · Level %d", localizedClass, char.level),
                                 heroName: char.username,
@@ -724,7 +735,7 @@ struct HomeDashboardView: View {
                                 xpGained: char.xp,
                                 goldGained: char.gold,
                                 streakDays: char.unwrappedStreak
-                            )
+                            ))
                         }
                     )
                     .padding(.horizontal)
@@ -739,7 +750,19 @@ struct HomeDashboardView: View {
 
                     HomeHealthSyncStrip(
                         char: char,
-                        recentResult: $recentHealthResult,
+                        recentResult: Binding(
+                            get: {
+                                if case .healthRewards(let res) = activeSheet { return res }
+                                return nil
+                            },
+                            set: { newVal in
+                                if let res = newVal {
+                                    activeSheet = .healthRewards(res)
+                                } else if case .healthRewards = activeSheet {
+                                    activeSheet = nil
+                                }
+                            }
+                        ),
                         showPermissionHelp: $showHealthPermissionAlert
                     )
                     .padding(.horizontal)
@@ -765,22 +788,18 @@ struct HomeDashboardView: View {
             }
             .readableContainer()
         }
-        .sheet(isPresented: $showArmoryShop) {
-            ArmoryShopView(initialSlot: armoryInitialSlot)
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .armoryShop(let slot):
+                ArmoryShopView(initialSlot: slot)
+            case .share(let payload):
+                RPGShareReceiptSheet(payload: payload)
+            case .healthRewards(let res):
+                HealthRewardsView(result: res)
+            }
         }
         .fullScreenCover(isPresented: $showConstellations) {
             ConstellationSkillTreeView()
-        }
-        .sheet(item: $sharePayload) { payload in
-            RPGShareReceiptSheet(payload: payload)
-        }
-        .sheet(isPresented: Binding(
-            get: { recentHealthResult != nil },
-            set: { if !$0 { recentHealthResult = nil } }
-        )) {
-            if let res = recentHealthResult {
-                HealthRewardsView(result: res)
-            }
         }
         .alert("Health Access Required", isPresented: $showHealthPermissionAlert) {
             #if canImport(UIKit)
@@ -1058,10 +1077,12 @@ struct HeroCard: View {
                                     Image(systemName: "square.and.arrow.up")
                                         .font(.system(size: 12, weight: .bold))
                                         .foregroundStyle(Theme.kingdomGoldBright)
-                                        .frame(width: 32, height: 32)
+                                        .frame(width: 36, height: 36)
                                         .background(Theme.royalObsidian.opacity(0.85))
                                         .clipShape(Circle())
                                         .overlay(Circle().stroke(Theme.kingdomGold.opacity(0.45), lineWidth: 1))
+                                        .frame(minWidth: 44, minHeight: 44)
+                                        .contentShape(Circle())
                                 }
                                 .buttonStyle(TactileButtonStyle())
                                 .accessibilityLabel("Share Hero Card")
@@ -1076,10 +1097,12 @@ struct HeroCard: View {
                                             .font(.system(size: 11, weight: .black, design: .monospaced))
                                     }
                                     .foregroundStyle(Color(hex: "1B1206"))
-                                    .padding(.horizontal, 9)
-                                    .padding(.vertical, 5)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
                                     .background(Theme.kingdomGoldBright)
                                     .clipShape(Capsule())
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
                                 }
                                 .buttonStyle(TactileButtonStyle())
                                 .accessibilityLabel("Spend \(char.statPoints) skill points")
@@ -1313,6 +1336,8 @@ private struct HomeHealthSyncStrip: View {
                 let confirmed = await FirebaseService.shared.handleHealthSync(result: res)
                 await MainActor.run {
                     if confirmed.didFailServerSync {
+                        healthService.lastErrorMessage = FirebaseService.shared.lastActionError
+                            ?? AppLanguageManager.shared.localized("Couldn't save Health rewards. Check your connection and retry.")
                         HapticManager.warning()
                     } else {
                         recentResult = confirmed
@@ -1321,8 +1346,16 @@ private struct HomeHealthSyncStrip: View {
                     }
                 }
             } catch {
-                HapticManager.warning()
-                showPermissionHelp = true
+                let nsError = error as NSError
+                if nsError.domain == "HealthKit" && nsError.code == 3 { return }
+                await MainActor.run {
+                    HapticManager.warning()
+                    if HealthKitService.isAuthorizationError(error) {
+                        showPermissionHelp = true
+                    } else {
+                        healthService.lastErrorMessage = error.localizedDescription
+                    }
+                }
             }
         }
     }
@@ -1704,6 +1737,8 @@ struct NavBarItem: View {
 
                 Text(LocalizedStringKey(label))
                     .font(.system(size: 10, weight: .black, design: .monospaced))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
                     .lineLimit(1)
             }
             .foregroundStyle(isSelected ? Theme.kingdomGoldBright : Theme.textSecondary)

@@ -761,8 +761,14 @@ final class AITrackerEngine: ObservableObject {
             newFeedback = profile.texts.extending
             nextCorrectForm = true
         case .unknown:
-            newFeedback = "Body parts occluded. Adjust camera!"
-            nextCorrectForm = false
+            let isActuallyOccluded = state.lastValidMetricValue == nil || state.missingFramesCount > profile.maxOccludedFrames
+            if isActuallyOccluded {
+                newFeedback = "Body parts occluded. Adjust camera!"
+                nextCorrectForm = false
+            } else {
+                newFeedback = "Get into starting position"
+                nextCorrectForm = true
+            }
         }
 
         if self.isCorrectForm != nextCorrectForm {

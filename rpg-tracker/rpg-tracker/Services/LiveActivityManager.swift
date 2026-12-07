@@ -8,6 +8,16 @@ public final class LiveActivityManager {
     private init() {}
     
     private var activeActivity: Activity<FitRPGLiveActivityAttributes>? = nil
+    private var updateQueueTask: Task<Void, Never>? = nil
+    private var latestUpdateGeneration: UInt64 = 0
+
+    private func enqueueOperation(_ work: @escaping @MainActor () async -> Void) {
+        let previous = updateQueueTask
+        updateQueueTask = Task { @MainActor in
+            await previous?.value
+            await work()
+        }
+    }
     
     @discardableResult
     public func startLiveActivity(
@@ -28,7 +38,7 @@ public final class LiveActivityManager {
             if let prev = previousActive, !toEnd.contains(where: { $0.id == prev.id }) {
                 toEnd.append(prev)
             }
-            Task {
+            enqueueOperation {
                 for stale in toEnd {
                     let finalContent = ActivityContent(state: stale.content.state, staleDate: nil)
                     await stale.end(finalContent, dismissalPolicy: .immediate)
@@ -101,7 +111,10 @@ public final class LiveActivityManager {
             relevanceScore: 100
         )
         
-        Task {
+        latestUpdateGeneration &+= 1
+        let targetGeneration = latestUpdateGeneration
+        enqueueOperation { [weak self] in
+            guard let self, self.latestUpdateGeneration == targetGeneration else { return }
             await activity.update(activityContent)
         }
     }

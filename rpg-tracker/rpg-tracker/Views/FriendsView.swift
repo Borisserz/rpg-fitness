@@ -7,11 +7,33 @@ struct FriendsView: View {
     @EnvironmentObject var firebaseService: FirebaseService
     @EnvironmentObject var multiplayerService: MultiplayerService
 
-    @State private var showTeamLobby = false
+    private enum FriendsSheet: Identifiable {
+        case teamLobby
+        case report(Character)
+
+        var id: String {
+            switch self {
+            case .teamLobby: return "teamLobby"
+            case .report(let player): return "report_\(player.id)"
+            }
+        }
+    }
+
+    private enum FriendsAlert: Identifiable {
+        case removeFriend(Character)
+        case blockPlayer(Character)
+
+        var id: String {
+            switch self {
+            case .removeFriend(let player): return "remove_\(player.id)"
+            case .blockPlayer(let player): return "block_\(player.id)"
+            }
+        }
+    }
+
+    @State private var activeSheet: FriendsSheet? = nil
     @State private var pendingTeamInviteUids: [String] = []
-    @State private var friendToRemove: Character? = nil
-    @State private var playerToReport: Character? = nil
-    @State private var playerToBlock: Character? = nil
+    @State private var activeAlert: FriendsAlert? = nil
     @State private var ugcToast: String? = nil
     @State private var ugcToastTask: Task<Void, Never>? = nil
     @FocusState private var searchFocused: Bool
@@ -85,9 +107,11 @@ struct FriendsView: View {
                         Button { vm.searchText = "" } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .foregroundStyle(Theme.textSecondary)
-                                .frame(width: 36, height: 36)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("Clear search")
                     }
                 }
                 .padding(.horizontal, 14)
@@ -124,6 +148,7 @@ struct FriendsView: View {
                     .refreshable {
                         await vm.refreshAsync()
                     }
+                    .scrollDismissesKeyboard(.interactively)
                 }
             }
             .readableContainer()
@@ -131,10 +156,25 @@ struct FriendsView: View {
         .onAppear {
             vm.refresh()
         }
-        .sheet(isPresented: $showTeamLobby) {
-            TeamLobbyView(onBattleStarted: { dismiss() })
-                .environmentObject(multiplayerService)
-                .environmentObject(firebaseService)
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .teamLobby:
+                TeamLobbyView(onBattleStarted: { dismiss() })
+                    .environmentObject(multiplayerService)
+                    .environmentObject(firebaseService)
+            case .report(let target):
+                ReportUserSheet(targetUsername: target.username) { reason in
+                    firebaseService.submitUserReport(targetUid: target.id, reason: reason) { ok, err in
+                        if ok {
+                            HapticManager.success()
+                            showUgcToast(AppLanguageManager.shared.localized("Report submitted. Thank you."))
+                        } else {
+                            HapticManager.warning()
+                            showUgcToast(err ?? AppLanguageManager.shared.localized("Could not submit report."))
+                        }
+                    }
+                }
+            }
         }
         .onChange(of: multiplayerService.isSearching) { _, searching in
             if searching { dismiss() }
@@ -143,53 +183,41 @@ struct FriendsView: View {
             if battle != nil { dismiss() }
         }
         .alert(
-            "Remove \(friendToRemove?.username ?? "Friend")?",
+            friendsAlertTitle(for: activeAlert),
             isPresented: Binding(
-                get: { friendToRemove != nil },
-                set: { if !$0 { friendToRemove = nil } }
-            )
-        ) {
-            Button("Remove Friend", role: .destructive) {
-                if let target = friendToRemove {
+                get: { activeAlert != nil },
+                set: { if !$0 { activeAlert = nil } }
+            ),
+            presenting: activeAlert
+        ) { alert in
+            switch alert {
+            case .removeFriend(let target):
+                Button("Remove Friend", role: .destructive) {
                     Task { await firebaseService.removeFriendByUid(target.id) }
                     HapticManager.medium()
+                    activeAlert = nil
                 }
-                friendToRemove = nil
-            }
-            Button("Cancel", role: .cancel) { friendToRemove = nil }
-        } message: {
-            Text("You can always send them a new friend request later.")
-        }
-        .alert(
-            "Block \(playerToBlock?.username ?? "Player")?",
-            isPresented: Binding(
-                get: { playerToBlock != nil },
-                set: { if !$0 { playerToBlock = nil } }
-            )
-        ) {
-            Button("Block Player", role: .destructive) {
-                if let target = playerToBlock {
+                Button("Cancel", role: .cancel) { activeAlert = nil }
+            case .blockPlayer(let target):
+                Button("Block Player", role: .destructive) {
                     firebaseService.blockUser(uid: target.id)
                     HapticManager.warning()
                     showUgcToast(AppLanguageManager.shared.localizedFormat("Blocked %@.", target.username))
+                    activeAlert = nil
                 }
-                playerToBlock = nil
+                Button("Cancel", role: .cancel) { activeAlert = nil }
             }
-            Button("Cancel", role: .cancel) { playerToBlock = nil }
-        } message: {
-            Text("Blocked players are hidden from search, requests, and duels. You can unblock them anytime in Profile.")
+        } message: { alert in
+            switch alert {
+            case .removeFriend:
+                Text("You can always send them a new friend request later.")
+            case .blockPlayer:
+                Text("Blocked players are hidden from search, requests, and duels. You can unblock them anytime in Profile.")
+            }
         }
-        .sheet(item: $playerToReport) { target in
-            ReportUserSheet(targetUsername: target.username) { reason in
-                firebaseService.submitUserReport(targetUid: target.id, reason: reason) { ok, err in
-                    if ok {
-                        HapticManager.success()
-                        showUgcToast(AppLanguageManager.shared.localized("Report submitted. Thank you."))
-                    } else {
-                        HapticManager.warning()
-                        showUgcToast(err ?? AppLanguageManager.shared.localized("Could not submit report."))
-                    }
-                }
+        .onChange(of: firebaseService.lastActionError) { _, err in
+            if let err, !err.isEmpty {
+                showUgcToast(err)
             }
         }
         .overlay(alignment: .top) {
@@ -217,25 +245,36 @@ struct FriendsView: View {
         }
     }
 
+    private func friendsAlertTitle(for alert: FriendsAlert?) -> LocalizedStringKey {
+        switch alert {
+        case .removeFriend(let target):
+            return "Remove \(target.username)?"
+        case .blockPlayer(let target):
+            return "Block \(target.username)?"
+        case nil:
+            return ""
+        }
+    }
+
     @ViewBuilder
     private func ugcMoreMenu(for player: Character, includeRemoveFriend: Bool = false) -> some View {
         Menu {
             if includeRemoveFriend {
                 Button(role: .destructive) {
                     HapticManager.warning()
-                    friendToRemove = player
+                    activeAlert = .removeFriend(player)
                 } label: {
                     Label("Remove Friend", systemImage: "person.crop.circle.badge.minus")
                 }
             }
             Button(role: .destructive) {
                 HapticManager.warning()
-                playerToBlock = player
+                activeAlert = .blockPlayer(player)
             } label: {
                 Label("Block Player", systemImage: "nosign")
             }
             Button {
-                playerToReport = player
+                activeSheet = .report(player)
             } label: {
                 Label("Report Player", systemImage: "exclamationmark.bubble")
             }
@@ -243,10 +282,11 @@ struct FriendsView: View {
             Image(systemName: "ellipsis")
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(Theme.textSecondary)
-                .frame(width: 34, height: 40)
+                .frame(minWidth: 44, minHeight: 44)
                 .background(Theme.tavernWoodDark)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.border, lineWidth: 1))
+                .contentShape(Rectangle())
         }
         .accessibilityLabel("More actions for \(player.username)")
     }
@@ -462,9 +502,15 @@ struct FriendsView: View {
                 Text(char.username)
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(Theme.textPrimary)
-                Text("Lv. \(char.level) • \(char.selectedClass.rawValue)")
-                    .font(.system(size: 11, weight: .medium, design: .monospaced))
-                    .foregroundStyle(char.selectedClass.themeColor)
+                HStack(spacing: 6) {
+                    Text("Lv. \(char.level)")
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Theme.textSecondary)
+                    Text("•").foregroundStyle(Theme.textMuted)
+                    Text(LocalizedStringKey(char.selectedClass.rawValue))
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .foregroundStyle(char.selectedClass.themeColor)
+                }
             }
 
             Spacer()
@@ -593,7 +639,7 @@ struct FriendsView: View {
                             return
                         }
                         MultiplayerService.shared.sendTeamInvite(uid: char.id, friendName: char.username)
-                        showTeamLobby = true
+                        activeSheet = .teamLobby
                     }
                 } label: {
                     VStack(spacing: 2) {

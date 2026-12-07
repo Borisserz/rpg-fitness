@@ -53,12 +53,20 @@ struct HealthRewardsView: View {
                                 .font(.system(size: 12, weight: .black, design: .monospaced))
                                 .foregroundStyle(Theme.kingdomGold)
 
-                            HStack(spacing: 12) {
-                                RewardBadge(icon: "star.fill", value: "+\(result.xpGained) XP", color: Theme.warning)
-                                if result.energyGained > 0 {
-                                    RewardBadge(icon: "bolt.fill", value: "+\(result.energyGained) ENERGY", color: Theme.primary)
+                            if result.xpGained == 0 && result.goldGained == 0 && result.energyGained == 0 {
+                                Text("Daily Health Sync cap reached (200 XP / 80g) — daily quests updated!")
+                                    .font(.system(.caption, design: .rounded).weight(.semibold))
+                                    .foregroundStyle(Theme.textSecondary)
+                                    .multilineTextAlignment(.center)
+                                    .padding(.horizontal, 8)
+                            } else {
+                                HStack(spacing: 12) {
+                                    RewardBadge(icon: "star.fill", value: "+\(result.xpGained) XP", color: Theme.warning)
+                                    if result.energyGained > 0 {
+                                        RewardBadge(icon: "bolt.fill", value: "+\(result.energyGained) ENERGY", color: Theme.primary)
+                                    }
+                                    RewardBadge(icon: Theme.goldCoinIcon, value: "+\(result.goldGained) G", color: Theme.kingdomGoldBright)
                                 }
-                                RewardBadge(icon: Theme.goldCoinIcon, value: "+\(result.goldGained) G", color: Theme.kingdomGoldBright)
                             }
                         }
                         .royalCard(cornerRadius: 20, padding: 18, accentColor: Theme.kingdomGold)

@@ -5,6 +5,7 @@ enum BattleArenaSheetType: Identifiable, Equatable {
     case storyStagePrep(stage: Int)
     case storyCameraTracker(exerciseClass: CharacterClass, bossMaxHP: Int, damagePerRep: Int, bossName: String?, bossImage: String?)
     case pvpInviteFriends
+    case bossRaid
     
     var id: String {
         switch self {
@@ -16,6 +17,8 @@ enum BattleArenaSheetType: Identifiable, Equatable {
             return "storyCameraTracker_\(cls.rawValue)_\(hp)_\(dmg)_\(name ?? "")"
         case .pvpInviteFriends:
             return "pvpInviteFriends"
+        case .bossRaid:
+            return "bossRaid"
         }
     }
     
@@ -35,7 +38,6 @@ struct BattleArenaView: View {
     @State private var selectedTab: Int = 0 // 0: Arena, 1: 1v1 Leaderboards
     @State private var showInviteSheet: Bool = false
     @State private var showMatchmakingClassPicker: Bool = false
-    @State private var showBossRaid: Bool = false
     var initialPvPType: BattleType? = nil
     var onSubscreenVisibilityChanged: ((Bool) -> Void)? = nil
     
@@ -116,7 +118,7 @@ struct BattleArenaView: View {
         guard let type = initialPvPType else { return }
         viewModel.selectedPvPType = type
         if type == .bossRaid {
-            showBossRaid = true
+            activeSheet = .bossRaid
         } else if type == .worldBoss {
             viewModel.startQueue(type: .worldBoss)
         } else if type == .clanWar {
@@ -129,9 +131,6 @@ struct BattleArenaView: View {
     @ViewBuilder
     private var arenaWithSheets: some View {
         arenaRootContent
-            .fullScreenCover(isPresented: $showBossRaid) {
-                BossRaidView()
-            }
             .fullScreenCover(item: $activeSheet) { sheet in
                 activeSheetContent(sheet)
             }
@@ -139,9 +138,13 @@ struct BattleArenaView: View {
                 MatchmakingClassPickerSheet(onSelected: { chosenClass in
                     showMatchmakingClassPicker = false
                     if FirebaseService.shared.currentCharacter?.selectedClass != chosenClass {
-                        FirebaseService.shared.switchPrimaryClass(chosenClass) { ok, _ in
+                        FirebaseService.shared.switchPrimaryClass(chosenClass) { ok, err in
                             if ok {
                                 viewModel.startQueue()
+                            } else {
+                                HapticManager.warning()
+                                MultiplayerService.shared.matchmakingError = err
+                                    ?? AppLanguageManager.shared.localized("Couldn't switch class. Try again.")
                             }
                         }
                     } else {
@@ -233,6 +236,8 @@ struct BattleArenaView: View {
             InviteFriendsSheet(viewModel: viewModel)
                 .environmentObject(MultiplayerService.shared)
                 .environmentObject(FirebaseService.shared)
+        case .bossRaid:
+            BossRaidView()
         }
     }
 
@@ -300,7 +305,7 @@ struct BattleArenaView: View {
                                     }
                                 },
                                 selectBossRaid: {
-                                    showBossRaid = true
+                                    activeSheet = .bossRaid
                                 }
                             )
                         }

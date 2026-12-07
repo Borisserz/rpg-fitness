@@ -787,7 +787,7 @@ struct BossRaidCameraView: View {
                 vm.isRepRegistrationPaused = true
                 bossAttackTimer?.invalidate()
                 vm.cameraManager.stopSession()
-                recordSessionRepsIfNeeded()
+                recordSessionRepsIfNeeded(syncStatsLocally: true)
                 onExit(vm.repCount)
             }
             Button("Keep Fighting", role: .cancel) {}
@@ -1156,11 +1156,11 @@ struct BossRaidCameraView: View {
         }
     }
 
-    private func recordSessionRepsIfNeeded() {
+    private func recordSessionRepsIfNeeded(syncStatsLocally: Bool) {
         guard !isWorldBoss, !hasRecordedSessionReps, vm.repCount > 0 else { return }
         hasRecordedSessionReps = true
         let reps = vm.repCount
-        if var live = FirebaseService.shared.currentCharacter {
+        if syncStatsLocally, var live = FirebaseService.shared.currentCharacter {
             live.recordReps(for: characterClass, count: reps)
             FirebaseService.shared.syncCharacter(live)
         }
@@ -1189,8 +1189,9 @@ struct BossRaidCameraView: View {
             return
         }
 
-        // Credit completed solo Boss Raid reps to profile stats, daily quests, and guild reps.
-        recordSessionRepsIfNeeded()
+        // Server `resolvePvEBattle` atomically increments `stats.total*` and class reps;
+        // only record daily quests & guild reps locally to avoid double-counting.
+        recordSessionRepsIfNeeded(syncStatsLocally: false)
         settleBossVictory()
     }
 
@@ -1239,7 +1240,7 @@ struct BossRaidCameraView: View {
         let damageDealt = max(0, boss.maxHP - max(0, vm.bossCurrentHP))
         HapticManager.warning()
 
-        recordSessionRepsIfNeeded()
+        recordSessionRepsIfNeeded(syncStatsLocally: true)
         if !isWorldBoss {
             TrackingManager.shared.track(.pveBattleCompleted(mode: "solo_raid", bossId: boss.id, won: false))
         }
@@ -1354,10 +1355,10 @@ struct BossRaidResultScreen: View {
                                     Text("LOOT DROPPED!")
                                         .font(.system(size: 10, weight: .black, design: .monospaced))
                                         .foregroundStyle(Theme.kingdomGoldBright)
-                                    Text(item.name)
+                                    Text(LocalizedStringKey(item.name))
                                         .font(.system(.subheadline, design: .rounded).weight(.bold))
                                         .foregroundStyle(Theme.textPrimary)
-                                    Text("\(item.rarity.rawValue) · +\(item.combatPowerBonus) PWR")
+                                    Text("\(AppLanguageManager.shared.localized(item.rarity.rawValue)) · +\(item.combatPowerBonus) PWR")
                                         .font(.system(size: 11, design: .monospaced))
                                         .foregroundStyle(item.rarity.color)
                                 }

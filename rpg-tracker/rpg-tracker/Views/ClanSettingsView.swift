@@ -10,8 +10,19 @@ struct ClanSettingsView: View {
         viewModel.userClan ?? clan
     }
 
-    @State private var memberToKick: ClanMember? = nil
-    @State private var showDisbandConfirm: Bool = false
+    private enum ClanSettingsAlert: Identifiable {
+        case kick(ClanMember)
+        case disband
+
+        var id: String {
+            switch self {
+            case .kick(let member): return "kick_\(member.id)"
+            case .disband: return "disband"
+            }
+        }
+    }
+
+    @State private var activeAlert: ClanSettingsAlert? = nil
 
     var body: some View {
         ZStack {
@@ -65,7 +76,7 @@ struct ClanSettingsView: View {
                                     } else {
                                         Button(action: {
                                             HapticManager.warning()
-                                            memberToKick = member
+                                            activeAlert = .kick(member)
                                         }) {
                                             Text("KICK")
                                                 .font(.system(.caption, design: .monospaced).weight(.bold))
@@ -91,7 +102,7 @@ struct ClanSettingsView: View {
 
                             Button(action: {
                                 HapticManager.warning()
-                                showDisbandConfirm = true
+                                activeAlert = .disband
                             }) {
                                 HStack {
                                     Image(systemName: "xmark.bin.fill")
@@ -108,32 +119,49 @@ struct ClanSettingsView: View {
             }
         }
         .alert(
-            "Kick \(memberToKick.map { BlockedUsersStore.isBlocked($0.id) ? "Blocked Player" : $0.username } ?? "Member")?",
+            alertTitle(for: activeAlert),
             isPresented: Binding(
-                get: { memberToKick != nil },
-                set: { if !$0 { memberToKick = nil } }
-            )
-        ) {
-            Button("Kick Member", role: .destructive) {
-                if let member = memberToKick {
+                get: { activeAlert != nil },
+                set: { if !$0 { activeAlert = nil } }
+            ),
+            presenting: activeAlert
+        ) { alert in
+            switch alert {
+            case .kick(let member):
+                Button("Kick Member", role: .destructive) {
                     viewModel.kickMember(memberId: member.id)
                     HapticManager.medium()
+                    activeAlert = nil
                 }
-                memberToKick = nil
+                Button("Cancel", role: .cancel) { activeAlert = nil }
+            case .disband:
+                Button("Disband Forever", role: .destructive) {
+                    viewModel.disbandClan()
+                    HapticManager.heavy()
+                    activeAlert = nil
+                    dismiss()
+                }
+                Button("Cancel", role: .cancel) { activeAlert = nil }
             }
-            Button("Cancel", role: .cancel) { memberToKick = nil }
-        } message: {
-            Text("They will be removed from \(clan.name) immediately.")
+        } message: { alert in
+            switch alert {
+            case .kick:
+                Text("They will be removed from \(clan.name) immediately.")
+            case .disband:
+                Text("All clan members will be removed and clan progress will be permanently erased.")
+            }
         }
-        .alert("Disband Clan?", isPresented: $showDisbandConfirm) {
-            Button("Disband Forever", role: .destructive) {
-                viewModel.disbandClan()
-                HapticManager.heavy()
-                dismiss()
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("All clan members will be removed and clan progress will be permanently erased.")
+    }
+
+    private func alertTitle(for alert: ClanSettingsAlert?) -> LocalizedStringKey {
+        switch alert {
+        case .kick(let member):
+            let name = BlockedUsersStore.isBlocked(member.id) ? "Blocked Player" : member.username
+            return "Kick \(name)?"
+        case .disband:
+            return "Disband Clan?"
+        case nil:
+            return ""
         }
     }
 }

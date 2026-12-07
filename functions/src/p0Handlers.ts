@@ -677,18 +677,20 @@ export async function handleUpdateFitRPGUsername(db: DB, uid: string, rawUsernam
     throw httpsError("invalid-argument", "Use 2–18 letters or numbers. No links or slurs.");
   }
   const lower = nameVerdict.value.toLowerCase();
-  const [byLower, byExact] = await Promise.all([
-    db.collection("users").where("usernameLower", "==", lower).limit(2).get(),
-    db.collection("users").where("username", "==", nameVerdict.value).limit(2).get(),
-  ]);
-  const taken = [...byLower.docs, ...byExact.docs].some((doc) => doc.id !== uid);
-  if (taken) {
-    throw httpsError("already-exists", "This name is already taken. Please choose another.");
-  }
-
   const userRef = db.collection("users").doc(uid);
+  const lowerQuery = db.collection("users").where("usernameLower", "==", lower).limit(2);
+  const exactQuery = db.collection("users").where("username", "==", nameVerdict.value).limit(2);
+
   await db.runTransaction(async (tx) => {
-    const snap = await tx.get(userRef);
+    const [snap, byLower, byExact] = await Promise.all([
+      tx.get(userRef),
+      tx.get(lowerQuery),
+      tx.get(exactQuery),
+    ]);
+    const taken = [...byLower.docs, ...byExact.docs].some((doc) => doc.id !== uid);
+    if (taken) {
+      throw httpsError("already-exists", "This name is already taken. Please choose another.");
+    }
     if (!snap.exists) throw httpsError("not-found", "User not found.");
     const data = snap.data() || {};
     if (!isFitRPGClass(data.selectedClass)) {
@@ -761,6 +763,19 @@ export async function handleSubmitFitRPGReport(
       return { alreadyReported: true };
     }
 
+    // Per-user hourly report rate limit (max 10 distinct reports/hour)
+    const MAX_REPORTS_PER_HOUR = 10;
+    const currentHourKey = Math.floor(Date.now() / 3_600_000);
+    const prevHourKey = Number(reporterData.fitrpgReportHourKey || 0);
+    const prevHourCount = prevHourKey === currentHourKey ? Number(reporterData.fitrpgReportHourCount || 0) : 0;
+    if (prevHourCount >= MAX_REPORTS_PER_HOUR) {
+      throw httpsError("resource-exhausted", "Too many reports submitted recently. Please try again later.");
+    }
+    const reporterRateUpdate = {
+      fitrpgReportHourKey: currentHourKey,
+      fitrpgReportHourCount: prevHourCount + 1,
+    };
+
     if (targetType === "clan") {
       const clanRef = db.collection("clans").doc(targetId);
       const clanSnap = await tx.get(clanRef);
@@ -780,6 +795,7 @@ export async function handleSubmitFitRPGReport(
         }
         tx.update(clanRef, clanUpdates);
       }
+      tx.update(reporterRef, reporterRateUpdate);
       tx.set(reportRef, {
         app: "fitrpg",
         targetType: "clan",
@@ -830,6 +846,7 @@ export async function handleSubmitFitRPGReport(
       }
       tx.update(targetRef, userUpdates);
     }
+    tx.update(reporterRef, reporterRateUpdate);
     tx.set(reportRef, {
       app: "fitrpg",
       targetType: "player",
@@ -950,18 +967,16 @@ export async function handleCreateFitRPGHero(
   }
   const lower = nameVerdict.value.toLowerCase();
 
-  const [byLower, byExact] = await Promise.all([
-    db.collection("users").where("usernameLower", "==", lower).limit(2).get(),
-    db.collection("users").where("username", "==", nameVerdict.value).limit(2).get(),
-  ]);
-  const taken = [...byLower.docs, ...byExact.docs].some((doc) => doc.id !== uid);
-  if (taken) {
-    throw httpsError("already-exists", "This name is already taken. Please choose another.");
-  }
-
   const userRef = db.collection("users").doc(uid);
+  const lowerQuery = db.collection("users").where("usernameLower", "==", lower).limit(2);
+  const exactQuery = db.collection("users").where("username", "==", nameVerdict.value).limit(2);
+
   const created = await db.runTransaction(async (tx) => {
-    const snap = await tx.get(userRef);
+    const [snap, byLower, byExact] = await Promise.all([
+      tx.get(userRef),
+      tx.get(lowerQuery),
+      tx.get(exactQuery),
+    ]);
     const existing = snap.exists ? (snap.data() as Record<string, unknown>) : {};
     const built = buildFitRPGHeroInitPayload(uid, nameVerdict.value, data.selectedClass, existing);
     if (!built.ok) {
@@ -972,6 +987,10 @@ export async function handleCreateFitRPGHero(
         throw httpsError("invalid-argument", "Invalid character class.");
       }
       throw httpsError("invalid-argument", "Use 2–18 letters or numbers. No links or slurs.");
+    }
+    const taken = [...byLower.docs, ...byExact.docs].some((doc) => doc.id !== uid);
+    if (taken) {
+      throw httpsError("already-exists", "This name is already taken. Please choose another.");
     }
     const now = admin.firestore.FieldValue.serverTimestamp();
     tx.set(

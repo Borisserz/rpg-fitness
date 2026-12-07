@@ -101,7 +101,7 @@ struct InventoryView: View {
                             Image(systemName: "backpack.fill")
                                 .font(.system(size: 42))
                                 .foregroundStyle(Theme.kingdomGold.opacity(0.6))
-                            Text("No \(selectedTab.rawValue.lowercased()) owned yet")
+                            Text(AppLanguageManager.shared.localizedFormat("No %@ owned yet", AppLanguageManager.shared.localized(selectedTab.rawValue).lowercased()))
                                 .font(.headline)
                                 .foregroundStyle(Theme.textSecondary)
 
@@ -288,7 +288,7 @@ struct InventoryItemSheet: View {
                         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
 
                     if let restricted = item.classRestriction {
-                        Text("Class: \(restricted.rawValue)")
+                        Text(AppLanguageManager.shared.localizedFormat("Class: %@", AppLanguageManager.shared.localized(restricted.rawValue)))
                             .font(.caption)
                             .foregroundStyle(restricted == character.selectedClass ? Theme.success : Theme.danger)
                     } else {
@@ -353,7 +353,8 @@ struct InventoryItemSheet: View {
                 Button(action: {}) {
                     HStack {
                         Image(systemName: "lock.fill")
-                        Text("WRONG CLASS (\(item.classRestriction?.rawValue.uppercased() ?? ""))")
+                        let restrictedLabel = item.classRestriction.map { AppLanguageManager.shared.localized($0.rawValue).uppercased() } ?? ""
+                        Text(AppLanguageManager.shared.localizedFormat("WRONG CLASS (%@)", restrictedLabel))
                     }
                 }
                 .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger, biome: .tavernMoss))

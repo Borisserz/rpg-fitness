@@ -1951,9 +1951,8 @@ extension Image {
 
 extension View {
     func loadLocalAvatar(named name: String) -> PlatformImage? {
-        let resolvedName = BattleAvatar.canonicalName(name) ?? "avatar_knight"
+        guard let resolvedName = BattleAvatar.canonicalName(name) else { return nil }
         return BattleAvatar.loadPlatformImage(named: resolvedName)
-            ?? BattleAvatar.loadPlatformImage(named: "avatar_knight")
     }
 }
 

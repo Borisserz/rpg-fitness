@@ -39,7 +39,18 @@ class FriendsVM: ObservableObject {
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                guard let self = self, let char = FirebaseService.shared.currentCharacter else { return }
+                guard let self = self else { return }
+                guard let char = FirebaseService.shared.currentCharacter else {
+                    self.fetchTask?.cancel()
+                    self.searchTask?.cancel()
+                    self.friends = []
+                    self.friendRequests = []
+                    self.searchResults = []
+                    self.pendingRequestUids.removeAll()
+                    self.isLoading = false
+                    self.searchIsLoading = false
+                    return
+                }
                 self.fetchData(for: char)
             }
             .store(in: &cancellables)
@@ -99,6 +110,8 @@ class FriendsVM: ObservableObject {
     private func performSearch(query: String) {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count >= 2 else {
+            searchTask?.cancel()
+            searchIsLoading = false
             searchResults = []
             return
         }

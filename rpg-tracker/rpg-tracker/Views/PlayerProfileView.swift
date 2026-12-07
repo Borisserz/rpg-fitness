@@ -40,18 +40,43 @@ struct PlayerProfileView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var notificationManager = NotificationManager.shared
 
+    private enum ProfileSheet: Identifiable {
+        case armoryShop
+        case avatarSelector
+        case share(RPGShareCardPayload)
+        case legal(LegalDocumentRef)
+        case blockedPlayers
+
+        var id: String {
+            switch self {
+            case .armoryShop: return "armoryShop"
+            case .avatarSelector: return "avatarSelector"
+            case .share(let payload): return "share_\(payload.id)"
+            case .legal(let doc): return "legal_\(doc.id)"
+            case .blockedPlayers: return "blockedPlayers"
+            }
+        }
+    }
+
+    private enum ProfileCover: Identifiable {
+        case inventory
+        case constellations
+
+        var id: String {
+            switch self {
+            case .inventory: return "inventory"
+            case .constellations: return "constellations"
+            }
+        }
+    }
+
     @State private var profileToastMessage: String? = nil
     @State private var toastDismissTask: Task<Void, Never>? = nil
-    @State private var showArmoryShop = false
     @State private var isEditingUsername = false
     @State private var usernameInput = ""
     @State private var usernameError: String? = nil
-    @State private var showAvatarSelector = false
-    @State private var showInventory = false
-    @State private var showConstellations = false
-    @State private var sharePayload: RPGShareCardPayload? = nil
-    @State private var legalDocument: LegalDocumentRef? = nil
-    @State private var showBlockedSheet = false
+    @State private var activeSheet: ProfileSheet? = nil
+    @State private var activeCover: ProfileCover? = nil
 
     // Account Linking & Deletion State
     @State private var isAuthBusy = false
@@ -151,7 +176,7 @@ struct PlayerProfileView: View {
                     HStack {
                         Button(action: {
                             let localizedClass = AppLanguageManager.shared.localized(character.selectedClass.rawValue)
-                            sharePayload = RPGShareCardPayload(
+                            activeSheet = .share(RPGShareCardPayload(
                                 headline: "HERO LEDGER",
                                 subtitle: AppLanguageManager.shared.localizedFormat("%@ · Level %d", localizedClass, character.level),
                                 heroName: character.username,
@@ -167,7 +192,7 @@ struct PlayerProfileView: View {
                                 xpGained: character.xp,
                                 goldGained: character.gold,
                                 streakDays: character.unwrappedStreak
-                            )
+                            ))
                         }) {
                             HStack(spacing: 6) {
                                 Image(systemName: "square.and.arrow.up")
@@ -192,7 +217,7 @@ struct PlayerProfileView: View {
 
                     // Profile Main Card
                     VStack(spacing: 16) {
-                        Button(action: { showAvatarSelector = true }) {
+                        Button(action: { activeSheet = .avatarSelector }) {
                             ZStack {
                                 UbernaturalOrbitalAura(
                                     primaryColor: character.selectedClass.themeColor,
@@ -409,7 +434,7 @@ struct PlayerProfileView: View {
 
                         Button(action: {
                             HapticManager.medium()
-                            showArmoryShop = true
+                            activeSheet = .armoryShop
                         }) {
                             HStack(spacing: 8) {
                                 Image(systemName: "cart.fill")
@@ -421,7 +446,7 @@ struct PlayerProfileView: View {
                         HStack(spacing: 10) {
                             Button(action: {
                                 HapticManager.medium()
-                                showInventory = true
+                                activeCover = .inventory
                             }) {
                                 HStack(spacing: 6) {
                                     Image(systemName: "backpack.fill")
@@ -432,7 +457,7 @@ struct PlayerProfileView: View {
 
                             Button(action: {
                                 HapticManager.medium()
-                                showConstellations = true
+                                activeCover = .constellations
                             }) {
                                 HStack(spacing: 6) {
                                     Image(systemName: "sparkles")
@@ -708,13 +733,14 @@ struct PlayerProfileView: View {
                                             .foregroundStyle(Theme.textMuted)
                                     }
                                     .padding(14)
+                                    .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                                 Divider().background(Theme.border)
                             }
 
                             Button {
-                                legalDocument = LegalDocumentRef(name: "privacy", title: "Privacy Policy")
+                                activeSheet = .legal(LegalDocumentRef(name: "privacy", title: "Privacy Policy"))
                             } label: {
                                 HStack(spacing: 12) {
                                     Image(systemName: "hand.raised.fill")
@@ -729,13 +755,14 @@ struct PlayerProfileView: View {
                                         .foregroundStyle(Theme.textMuted)
                                 }
                                 .padding(14)
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
 
                             Divider().background(Theme.border)
 
                             Button {
-                                legalDocument = LegalDocumentRef(name: "terms", title: "Terms of Use")
+                                activeSheet = .legal(LegalDocumentRef(name: "terms", title: "Terms of Use"))
                             } label: {
                                 HStack(spacing: 12) {
                                     Image(systemName: "doc.text.fill")
@@ -750,6 +777,7 @@ struct PlayerProfileView: View {
                                         .foregroundStyle(Theme.textMuted)
                                 }
                                 .padding(14)
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
 
@@ -771,13 +799,15 @@ struct PlayerProfileView: View {
                                         .foregroundStyle(Theme.textMuted)
                                 }
                                 .padding(14)
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
 
+                            let _ = firebaseService.blockedUsersRevision
                             if !BlockedUsersStore.blockedUIDs.isEmpty {
                                 Divider().background(Theme.border)
                                 Button {
-                                    showBlockedSheet = true
+                                    activeSheet = .blockedPlayers
                                 } label: {
                                     HStack(spacing: 12) {
                                         Image(systemName: "nosign")
@@ -792,6 +822,7 @@ struct PlayerProfileView: View {
                                             .foregroundStyle(Theme.textMuted)
                                     }
                                     .padding(14)
+                                    .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -823,7 +854,7 @@ struct PlayerProfileView: View {
                             .padding(.top, 4)
                     }
                     .padding(.horizontal)
-                    .padding(.bottom, 40)
+                    .padding(.bottom, 100)
                 }
                 .readableContainer()
             }
@@ -841,63 +872,65 @@ struct PlayerProfileView: View {
             SubscreenPixelCompanionView(kind: .profileSlimePotion, bottomPadding: 24)
                 .zIndex(80)
         }
-        .sheet(isPresented: $showArmoryShop) {
-            ArmoryShopView()
-        }
-        .fullScreenCover(isPresented: $showInventory) {
-            InventoryView()
-        }
-        .sheet(isPresented: $showAvatarSelector) {
-            AvatarSelectorView(selectedAvatar: Binding(
-                get: { character.avatarName ?? "avatar_knight" },
-                set: { newAvatar in
-                    var updated = character
-                    updated.avatarName = newAvatar
-                    firebaseService.syncCharacter(updated)
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .armoryShop:
+                ArmoryShopView()
+            case .avatarSelector:
+                AvatarSelectorView(selectedAvatar: Binding(
+                    get: { character.avatarName ?? "avatar_knight" },
+                    set: { newAvatar in
+                        var updated = character
+                        updated.avatarName = newAvatar
+                        firebaseService.syncCharacter(updated)
+                    }
+                ), accentColor: Theme.kingdomGoldBright)
+            case .share(let payload):
+                RPGShareReceiptSheet(payload: payload)
+            case .legal(let doc):
+                NavigationStack {
+                    LegalDocumentView(documentName: doc.name)
+                        .navigationTitle(LocalizedStringKey(doc.title))
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { activeSheet = nil }
+                            }
+                        }
                 }
-            ), accentColor: Theme.kingdomGoldBright)
-        }
-        .fullScreenCover(isPresented: $showConstellations) {
-            ConstellationSkillTreeView()
-        }
-        .sheet(item: $sharePayload) { payload in
-            RPGShareReceiptSheet(payload: payload)
-        }
-        .sheet(item: $legalDocument) { doc in
-            NavigationStack {
-                LegalDocumentView(documentName: doc.name)
-                    .navigationTitle(LocalizedStringKey(doc.title))
+            case .blockedPlayers:
+                NavigationStack {
+                    List {
+                        let _ = firebaseService.blockedUsersRevision
+                        ForEach(Array(BlockedUsersStore.blockedUIDs).sorted(), id: \.self) { uid in
+                            HStack {
+                                Text("Player \("••••\(String(uid.suffix(6)))")")
+                                    .font(.system(.caption, design: .monospaced))
+                                    .lineLimit(1)
+                                Spacer()
+                                Button("Unblock") {
+                                    firebaseService.unblockUser(uid: uid)
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                        }
+                    }
+                    .navigationTitle("Blocked Players")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { legalDocument = nil }
+                            Button("Done") { activeSheet = nil }
                         }
                     }
+                }
             }
         }
-        .sheet(isPresented: $showBlockedSheet) {
-            NavigationStack {
-                List {
-                    ForEach(Array(BlockedUsersStore.blockedUIDs).sorted(), id: \.self) { uid in
-                        HStack {
-                            Text("Player \("••••\(String(uid.suffix(6)))")")
-                                .font(.system(.caption, design: .monospaced))
-                                .lineLimit(1)
-                            Spacer()
-                            Button("Unblock") {
-                                firebaseService.unblockUser(uid: uid)
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                    }
-                }
-                .navigationTitle("Blocked Players")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { showBlockedSheet = false }
-                    }
-                }
+        .fullScreenCover(item: $activeCover) { cover in
+            switch cover {
+            case .inventory:
+                InventoryView()
+            case .constellations:
+                ConstellationSkillTreeView()
             }
         }
         .alert(

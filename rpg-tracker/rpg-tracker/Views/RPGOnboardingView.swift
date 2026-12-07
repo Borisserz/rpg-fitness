@@ -2,11 +2,22 @@ import SwiftUI
 import AuthenticationServices
 
 struct RPGOnboardingView: View {
+    private enum OnboardingSheet: Identifiable {
+        case legal(LegalDocumentRef)
+        case returningSignIn
+
+        var id: String {
+            switch self {
+            case .legal(let doc): return "legal_\(doc.id)"
+            case .returningSignIn: return "returningSignIn"
+            }
+        }
+    }
+
     let onComplete: () -> Void
     @State private var currentSlide: Int = 0
     @State private var isTransitioning: Bool = false
-    @State private var onboardingLegalDoc: LegalDocumentRef? = nil
-    @State private var showReturningSignInSheet: Bool = false
+    @State private var activeSheet: OnboardingSheet? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let dialogues: [NPCDialogue] = [
@@ -234,13 +245,13 @@ struct RPGOnboardingView: View {
                                     .multilineTextAlignment(.center)
                                 HStack(spacing: 6) {
                                     Button("Terms of Use") {
-                                        onboardingLegalDoc = LegalDocumentRef(name: "terms", title: "Terms of Use")
+                                        activeSheet = .legal(LegalDocumentRef(name: "terms", title: "Terms of Use"))
                                     }
                                     .foregroundStyle(Theme.kingdomGoldBright)
                                     Text("&")
                                         .foregroundStyle(Theme.textMuted)
                                     Button("Privacy Policy") {
-                                        onboardingLegalDoc = LegalDocumentRef(name: "privacy", title: "Privacy Policy")
+                                        activeSheet = .legal(LegalDocumentRef(name: "privacy", title: "Privacy Policy"))
                                     }
                                     .foregroundStyle(Theme.kingdomGoldBright)
                                 }
@@ -275,22 +286,24 @@ struct RPGOnboardingView: View {
             .readableContainer()
         }
         .hideNavigationBar()
-        .sheet(item: $onboardingLegalDoc) { doc in
-            NavigationStack {
-                LegalDocumentView(documentName: doc.name)
-                    .navigationTitle(LocalizedStringKey(doc.title))
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { onboardingLegalDoc = nil }
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .legal(let doc):
+                NavigationStack {
+                    LegalDocumentView(documentName: doc.name)
+                        .navigationTitle(LocalizedStringKey(doc.title))
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { activeSheet = nil }
+                            }
                         }
-                    }
-            }
-        }
-        .sheet(isPresented: $showReturningSignInSheet) {
-            ReturningHeroSignInSheet {
-                showReturningSignInSheet = false
-                enterTavern()
+                }
+            case .returningSignIn:
+                ReturningHeroSignInSheet {
+                    activeSheet = nil
+                    enterTavern()
+                }
             }
         }
     }
@@ -298,14 +311,15 @@ struct RPGOnboardingView: View {
     private var returningSignInButton: some View {
         Button {
             HapticManager.selection()
-            showReturningSignInSheet = true
+            activeSheet = .returningSignIn
         } label: {
             Text("Already have a hero? Sign in")
                 .font(.system(size: 12, weight: .semibold, design: .rounded))
                 .foregroundStyle(Theme.kingdomGoldBright.opacity(0.92))
                 .underline()
                 .padding(.vertical, 6)
-                .frame(minHeight: 36)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(isTransitioning)
@@ -324,6 +338,7 @@ private struct ReturningHeroSignInSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var isBusy = false
     @State private var errorMessage: String? = nil
+    @State private var legalDoc: LegalDocumentRef? = nil
 
     var body: some View {
         ZStack {
@@ -410,6 +425,26 @@ private struct ReturningHeroSignInSheet: View {
                             .foregroundStyle(Theme.danger)
                             .multilineTextAlignment(.center)
                     }
+
+                    VStack(spacing: 4) {
+                        Text("By continuing you agree to our")
+                            .foregroundStyle(Theme.textMuted)
+                            .multilineTextAlignment(.center)
+                        HStack(spacing: 6) {
+                            Button("Terms of Use") {
+                                legalDoc = LegalDocumentRef(name: "terms", title: "Terms of Use")
+                            }
+                            .foregroundStyle(Theme.kingdomGoldBright)
+                            Text("&")
+                                .foregroundStyle(Theme.textMuted)
+                            Button("Privacy Policy") {
+                                legalDoc = LegalDocumentRef(name: "privacy", title: "Privacy Policy")
+                            }
+                            .foregroundStyle(Theme.kingdomGoldBright)
+                        }
+                    }
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .padding(.top, 4)
                 }
                 .royalCard(cornerRadius: 22, padding: 22, accentColor: Theme.kingdomGold)
                 .padding(.horizontal, 22)
@@ -419,6 +454,18 @@ private struct ReturningHeroSignInSheet: View {
             .readableContainer(maxWidth: 480)
         }
         .presentationDetents([.medium, .large])
+        .sheet(item: $legalDoc) { doc in
+            NavigationStack {
+                LegalDocumentView(documentName: doc.name)
+                    .navigationTitle(LocalizedStringKey(doc.title))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { legalDoc = nil }
+                        }
+                    }
+            }
+        }
     }
 
     private func performExistingSignIn(_ action: @escaping () async throws -> Void) {

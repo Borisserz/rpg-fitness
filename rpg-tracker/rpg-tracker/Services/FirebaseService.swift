@@ -105,22 +105,28 @@ class FirebaseService: ObservableObject {
         return CharacterClass(rawValue: rawClass) != nil
     }
 
+    private var activeSessionUid: String? = nil
+
     init() {
         AuthManager.shared.$currentUser
             .sink { [weak self] user in
                 guard let self else { return }
                 if let user {
-                    self.listenToWorldBoss()
-                    self.startListeningToCharacter(uid: user.uid)
-                    self.fetchLeaderboards()
-                    Task { [weak self] in
-                        await BlockedUsersStore.syncWithServer(ownerUid: user.uid)
-                        await MainActor.run {
-                            self?.blockedUsersRevision += 1
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        if let prevUid = self.activeSessionUid, prevUid != user.uid {
+                            self.resetSessionForSignOut(preserveLoadingState: true)
                         }
+                        self.activeSessionUid = user.uid
+                        self.listenToWorldBoss()
+                        self.startListeningToCharacter(uid: user.uid)
+                        self.fetchLeaderboards()
+                        await BlockedUsersStore.syncWithServer(ownerUid: user.uid)
+                        self.blockedUsersRevision += 1
                     }
                 } else {
                     Task { @MainActor [weak self] in
+                        self?.activeSessionUid = nil
                         self?.resetSessionForSignOut()
                     }
                 }
@@ -128,7 +134,14 @@ class FirebaseService: ObservableObject {
             .store(in: &cancellables)
     }
     
-    // MARK: - World Boss listener
+    static func shouldEmitLevelUpEvent(previous: Character?, updated: Character) -> Bool {
+        guard let previous,
+              previous.id == updated.id,
+              previous.selectedClass == updated.selectedClass else {
+            return false
+        }
+        return updated.level > previous.level
+    }
     private var worldBossListener: ListenerRegistration?
     
     private func listenToWorldBoss() {
@@ -207,11 +220,11 @@ class FirebaseService: ObservableObject {
                     do {
                         let char = try snapshot.data(as: Character.self)
                         DispatchQueue.main.async {
-                            let previousLevel = (self.currentCharacter?.id == char.id) ? self.currentCharacter?.level : nil
+                            let shouldLevelUp = Self.shouldEmitLevelUpEvent(previous: self.currentCharacter, updated: char)
                             self.isLoadingCharacter = false
                             self.currentCharacter = char
                             self.writeWidgetSnapshot(from: char)
-                            if let prev = previousLevel, char.level > prev {
+                            if shouldLevelUp {
                                 self.recentLevelUpEvent = char.level
                             }
                             self.applyEnergyRegenIfNeeded()
@@ -387,8 +400,12 @@ class FirebaseService: ObservableObject {
                 await MainActor.run {
                     if var live = self.currentCharacter {
                         live.selectedClass = newClass
-                        if let w = dict?["equippedWeaponId"] as? String { live.equippedWeaponId = w }
-                        if let a = dict?["equippedArmorId"] as? String { live.equippedArmorId = a }
+                        if let dict, dict.keys.contains("equippedWeaponId") {
+                            live.equippedWeaponId = dict["equippedWeaponId"] as? String
+                        }
+                        if let dict, dict.keys.contains("equippedArmorId") {
+                            live.equippedArmorId = dict["equippedArmorId"] as? String
+                        }
                         self.currentCharacter = live
                         self.writeWidgetSnapshot(from: live)
                     }
@@ -648,6 +665,12 @@ class FirebaseService: ObservableObject {
             } catch {
                 if Self.isDailyCapError(error) {
                     await MainActor.run {
+                        if safeReps > 0 {
+                            DailyQuestProgressStore.recordExercise(for: performedClass, amount: safeReps)
+                            if self.currentCharacter?.clanId != nil {
+                                self.addClanReps(min(safeReps, 50))
+                            }
+                        }
                         TrackingManager.shared.track(.pveBattleCompleted(mode: "story", bossId: "stage_\(stage)", won: true))
                         completion(StoryStageRewardOutcome(xp: 0, gold: 0, reachedDailyCap: true))
                     }
@@ -686,9 +709,9 @@ class FirebaseService: ObservableObject {
         let remaining = min(localRemaining, serverRemaining)
         let cappedReps = min(reps, remaining, 50)
         if cappedReps <= 0 {
-            // Practice mode: daily XP/Gold cap already reached — still record lifetime exercise stats cleanly.
+            // Practice mode: daily XP/Gold cap already reached — still record lifetime exercise stats, daily quests, and guild reps.
+            let statReps = min(reps, 200)
             if var live = self.currentCharacter, live.id == originalUid {
-                let statReps = min(reps, 200)
                 switch performedClass {
                 case .archer: live.stats.totalSquats += statReps
                 case .mage: live.stats.totalPushups += statReps
@@ -696,6 +719,10 @@ class FirebaseService: ObservableObject {
                 case .healer: live.stats.totalDips += statReps
                 }
                 self.syncCharacter(live)
+            }
+            DailyQuestProgressStore.recordExercise(for: performedClass, amount: statReps)
+            if self.currentCharacter?.clanId != nil {
+                self.addClanReps(min(statReps, 50))
             }
             TrackingManager.shared.track(.workoutCompleted(exerciseClass: performedClass.rawValue, reps: reps, capped: true))
             completion(0, 0, 0, true)
@@ -900,14 +927,19 @@ class FirebaseService: ObservableObject {
         exerciseClass: CharacterClass? = nil,
         completion: @escaping (PvEResolveResult) -> Void
     ) {
+        guard let sessionId, !sessionId.isEmpty else {
+            DispatchQueue.main.async {
+                self.lastActionError = "Missing raid session. Please start a new raid."
+                completion(PvEResolveResult(success: false, droppedItemId: nil, xp: 0, gold: 0))
+            }
+            return
+        }
         let functions = Functions.functions()
         var payload: [String: Any] = [
             "won": won,
-            "bossId": bossId
+            "bossId": bossId,
+            "sessionId": sessionId
         ]
-        if let sessionId, !sessionId.isEmpty {
-            payload["sessionId"] = sessionId
-        }
         let safeReps = min(120, max(0, reps))
         if safeReps > 0 {
             payload["reps"] = safeReps
@@ -1184,24 +1216,42 @@ class FirebaseService: ObservableObject {
         return characters
     }
     
-    func acceptFriendRequest(from uid: String) async {
+    @discardableResult
+    func acceptFriendRequest(from uid: String) async -> Bool {
         let functions = Functions.functions()
         do {
             _ = try await functions.httpsCallable("acceptFriendRequest").call(["senderUid": uid])
+            return true
         } catch {
+            await MainActor.run {
+                self.lastActionError = Self.userFacingCallableError(
+                    error,
+                    fallback: AppLanguageManager.shared.localized("Couldn't accept friend request. Try again.")
+                )
+            }
             #if DEBUG
             print("Failed to accept friend request: \(error)")
             #endif
+            return false
         }
     }
     
-    func declineFriendRequest(from uid: String) {
+    func declineFriendRequest(from uid: String, completion: ((Bool) -> Void)? = nil) {
         let functions = Functions.functions()
-        functions.httpsCallable("declineFriendRequest").call(["senderUid": uid]) { _, error in
-            if let error = error {
-                #if DEBUG
-                print("Failed to decline friend request: \(error)")
-                #endif
+        functions.httpsCallable("declineFriendRequest").call(["senderUid": uid]) { [weak self] _, error in
+            DispatchQueue.main.async {
+                if let error = error {
+                    self?.lastActionError = Self.userFacingCallableError(
+                        error,
+                        fallback: AppLanguageManager.shared.localized("Couldn't decline friend request. Try again.")
+                    )
+                    #if DEBUG
+                    print("Failed to decline friend request: \(error)")
+                    #endif
+                    completion?(false)
+                } else {
+                    completion?(true)
+                }
             }
         }
     }
@@ -1721,6 +1771,7 @@ class FirebaseService: ObservableObject {
     func addClanReps(_ reps: Int) {
         let amount = min(50, max(0, reps))
         guard amount > 0, let clan = userClan, let char = currentCharacter else { return }
+        let previousClan = clan
         var updated = clan
         updated.totalReps += amount
         if let index = updated.members.firstIndex(where: { $0.id == char.id }) {
@@ -1732,7 +1783,10 @@ class FirebaseService: ObservableObject {
                 _ = try await Functions.functions().httpsCallable("addClanReps").call(["reps": amount])
             } catch {
                 await MainActor.run {
-                    self.lastActionError = "Couldn't save guild reps."
+                    if self.userClan?.id == previousClan.id {
+                        self.userClan = previousClan
+                    }
+                    self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't save guild reps.")
                 }
             }
         }
@@ -2118,9 +2172,34 @@ class FirebaseService: ObservableObject {
         }
     }
 
+    /// Pre-validates item ownership, slot compatibility, and class restriction before optimistic equip.
+    static func validateEquipEligibility(itemId: String, slot: EquipmentSlot, for char: Character) -> String? {
+        guard char.ownedEquipmentIds.contains(itemId) else {
+            return AppLanguageManager.shared.localized("You don't own this item.")
+        }
+        guard let item = EquipmentItem.findItem(by: itemId) else {
+            return AppLanguageManager.shared.localized("Item not found.")
+        }
+        guard item.slot == slot else {
+            return AppLanguageManager.shared.localized("Item does not fit this equipment slot.")
+        }
+        if let restricted = item.classRestriction, restricted != char.selectedClass {
+            return AppLanguageManager.shared.localizedFormat(
+                "This item is restricted to %@.",
+                AppLanguageManager.shared.localized(restricted.rawValue)
+            )
+        }
+        return nil
+    }
+
     func equipItem(itemId: String, slot: EquipmentSlot, completion: ((Bool, String?) -> Void)? = nil) {
         guard var char = currentCharacter else {
             completion?(false, "No hero loaded.")
+            return
+        }
+        if let validationError = Self.validateEquipEligibility(itemId: itemId, slot: slot, for: char) {
+            self.lastActionError = validationError
+            completion?(false, validationError)
             return
         }
         let previous = equippedSnapshot(from: char)
@@ -2145,13 +2224,13 @@ class FirebaseService: ObservableObject {
                         restoreEquipped(previous, on: &rolled)
                         self.currentCharacter = rolled
                     }
-                    let message = (error as NSError).localizedDescription
-                    let friendly = message.lowercased().contains("own")
-                        ? "You don't own this item."
-                        : "Couldn't equip. Try again."
+                    let friendly = Self.userFacingCallableError(
+                        error,
+                        fallback: AppLanguageManager.shared.localized("Couldn't equip. Try again.")
+                    )
                     self.lastActionError = friendly
                     #if DEBUG
-                    print("Error equipping item: \(message)")
+                    print("Error equipping item: \(error.localizedDescription)")
                     #endif
                     completion?(false, friendly)
                 }
@@ -2468,48 +2547,83 @@ class FirebaseService: ObservableObject {
         return !code.isEmpty
     }
 
-    /// Reauthenticate, revoke Apple token while user is live (FoodTracker pattern), then atomically delete FitRPG data/Auth.
+    /// Orchestrates FitRPG account deletion in strict safety order:
+    /// 1. Run server cleanup first (with `deferAuthDelete` when Apple revocation is needed).
+    /// 2. Only when `authDeleteSafe == true`, revoke Apple token (best effort), clear local session, and delete/sign out Auth.
+    /// 3. When `authDeleteSafe == false` (shared ecosystem account: FoodTracker / WorkoutTracker / Yoga), NEVER revoke Apple token or delete Firebase Auth — only sign out locally.
+    static func runAccountDeletionPipeline(
+        appleAuthCode: String?,
+        cleanup: (_ deferAuthDelete: Bool) async throws -> (authDeleteSafe: Bool, authDeletedOnServer: Bool),
+        revokeAppleToken: (_ appleAuthCode: String?) async -> String?,
+        clearLocalSession: (_ revocationWarning: String?) async -> Void,
+        deleteOrSignOutAuth: (_ authDeletedOnServer: Bool) async -> Void,
+        signOutSharedAccount: () async throws -> Void
+    ) async throws -> String? {
+        let deferAuthDelete = shouldDeferServerAuthDelete(appleAuthCode: appleAuthCode)
+        let cleanupResult = try await cleanup(deferAuthDelete)
+        if cleanupResult.authDeleteSafe {
+            let revocationWarning = await revokeAppleToken(appleAuthCode)
+            await clearLocalSession(revocationWarning)
+            await deleteOrSignOutAuth(cleanupResult.authDeletedOnServer)
+            return revocationWarning
+        } else {
+            try await signOutSharedAccount()
+            return nil
+        }
+    }
+
+    /// Reauthenticate, run scoped FitRPG cleanup, then (if non-shared) revoke Apple token while Auth is still live and delete Auth.
     /// Returns an optional non-fatal warning (e.g., if Apple revocation endpoint was unreachable) so deletion still finishes cleanly.
     func deleteAccountAndData() async throws -> String? {
         let leaseID = await MainActor.run { AuthManager.shared.beginInteractiveSignInLease() }
         defer {
             Task { @MainActor in
                 AuthManager.shared.endInteractiveSignInLease(leaseID)
+                AuthManager.shared.ensureAnonymousSessionIfNeeded()
             }
         }
 
         let appleAuthCode = try await SocialAuthService.shared.reauthenticateForDeletion()
         let uid = await MainActor.run { self.currentCharacter?.id ?? Auth.auth().currentUser?.uid ?? "" }
-        let revocationWarning = await SocialAuthService.shared.revokeAppleTokenBestEffort(appleAuthCode)
-        let cleanup = try await deleteFitRPGAccountData(uid: uid, deferAuthDelete: false)
-        await MainActor.run {
-            TrackingManager.shared.track(.accountDeleted(sharedAccount: !cleanup.authDeleteSafe))
-        }
-        if cleanup.authDeleteSafe {
-            await MainActor.run {
-                SocialAuthService.shared.clearLocalProvidersForAccountChange(for: uid)
-                self.resetSessionForSignOut(clearDeviceCaches: true)
-                if let revocationWarning, !revocationWarning.isEmpty {
-                    AuthManager.shared.pendingAccountNotice = revocationWarning
+        return try await Self.runAccountDeletionPipeline(
+            appleAuthCode: appleAuthCode,
+            cleanup: { deferAuthDelete in
+                let result = try await self.deleteFitRPGAccountData(uid: uid, deferAuthDelete: deferAuthDelete)
+                await MainActor.run {
+                    TrackingManager.shared.track(.accountDeleted(sharedAccount: !result.authDeleteSafe))
                 }
+                return result
+            },
+            revokeAppleToken: { code in
+                await SocialAuthService.shared.revokeAppleTokenBestEffort(code)
+            },
+            clearLocalSession: { revocationWarning in
+                await MainActor.run {
+                    SocialAuthService.shared.clearLocalProvidersForAccountChange(for: uid)
+                    self.resetSessionForSignOut(clearDeviceCaches: true)
+                    if let revocationWarning, !revocationWarning.isEmpty {
+                        AuthManager.shared.pendingAccountNotice = revocationWarning
+                    }
+                }
+            },
+            deleteOrSignOutAuth: { authDeletedOnServer in
+                if authDeletedOnServer {
+                    // Server already deleted Firebase Auth atomically; clear local Auth session cache.
+                    try? Auth.auth().signOut()
+                } else {
+                    try? await AuthManager.shared.deleteCurrentUser()
+                    try? Auth.auth().signOut()
+                }
+                await MainActor.run {
+                    AuthManager.shared.refreshCurrentUserState()
+                }
+            },
+            signOutSharedAccount: {
+                // Shared ecosystem account (FoodTracker / WorkoutTracker / etc.):
+                // NEVER revoke Apple token or delete shared `users/{uid}.fcmToken` so sibling app logins & notifications stay intact.
+                try await SocialAuthService.shared.signOut(clearRemoteFCMToken: false, clearDeviceCaches: true)
             }
-            if cleanup.authDeletedOnServer {
-                // Server already deleted Firebase Auth atomically; clear local Auth session cache.
-                try? Auth.auth().signOut()
-            } else {
-                try? await AuthManager.shared.deleteCurrentUser()
-                try? Auth.auth().signOut()
-            }
-            await MainActor.run {
-                AuthManager.shared.refreshCurrentUserState()
-            }
-            return revocationWarning
-        } else {
-            // Shared ecosystem account (FoodTracker / WorkoutTracker / etc.):
-            // NEVER delete shared `users/{uid}.fcmToken` so sibling app notifications stay intact.
-            try await SocialAuthService.shared.signOut(clearRemoteFCMToken: false, clearDeviceCaches: true)
-            return nil
-        }
+        )
     }
 
     /// Removes this device's FCM token from the current user document before signing out so push notifications never leak to the next user.
@@ -2543,6 +2657,7 @@ class FirebaseService: ObservableObject {
         lastWidgetReloadAt = .distantPast
 
         currentCharacter = nil
+        activeBattle = nil
         userClan = nil
         activeWorldBoss = nil
         worldBossStatus = .loading
@@ -2567,6 +2682,7 @@ class FirebaseService: ObservableObject {
         UserDefaults.standard.removeObject(forKey: "saved_character")
         UserDefaults.standard.removeObject(forKey: "fitrpg_processed_hk_workouts_v1")
         if let prevUid, !prevUid.isEmpty {
+            UserDefaults.standard.removeObject(forKey: HealthKitService.processedWorkoutsStorageKey(for: prevUid))
             UserDefaults.standard.removeObject(forKey: "lastEnergyRegenAt_\(prevUid)")
         }
         if clearDeviceCaches {

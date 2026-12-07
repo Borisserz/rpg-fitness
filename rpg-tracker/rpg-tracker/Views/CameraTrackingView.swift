@@ -115,11 +115,14 @@ struct CameraTrackingView: View {
                 viewModel.cameraManager.checkPermission()
             } else {
                 viewModel.cameraManager.stopSession()
+                viewModel.endWorkoutLiveActivity()
                 BattleEngine.shared.isCombatPaused = false
             }
         }
         .onChange(of: viewModel.isPersonDetected) { _, detected in
-            BattleEngine.shared.isCombatPaused = !detected
+            if isInCombatSession {
+                BattleEngine.shared.isCombatPaused = !detected
+            }
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
@@ -411,8 +414,8 @@ struct CameraTrackingView: View {
                             .frame(width: 100, height: 100)
                             .overlay(Circle().stroke(Theme.danger, lineWidth: 2))
 
-                        if let bImg = bossImage {
-                            Image(bImg)
+                        if let bImg = bossImage, let uiImg = BattleAvatar.loadPlatformImage(named: bImg) {
+                            Image(platformImage: uiImg)
                                 .resizable()
                                 .scaledToFit()
                                 .frame(width: 92, height: 92)
@@ -544,7 +547,7 @@ struct CameraTrackingView: View {
 
                         Spacer()
 
-                    if !viewModel.cameraManager.isSimulator && viewModel.cameraManager.isAuthorized {
+                    if !viewModel.cameraManager.isSimulator && viewModel.cameraManager.isAuthorized && viewModel.cameraManager.cameraError == nil {
                         Button(action: {
                             HapticManager.selection()
                             viewModel.cameraManager.switchCamera()
@@ -922,6 +925,7 @@ struct CameraTrackingView: View {
         isSubmittingWorkout = true
         UIApplication.shared.isIdleTimerDisabled = false
         viewModel.cameraManager.stopSession()
+        viewModel.endWorkoutLiveActivity()
         ASCIIBackgroundEventBus.shared.triggerBurst(.windGust, intensity: 1.5)
         FirebaseService.shared.awardWorkoutRewards(
             reps: viewModel.repCount,

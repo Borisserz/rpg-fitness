@@ -206,7 +206,7 @@ class DungeonVM: ObservableObject {
 
     func exitDungeon() {
         stopTimers()
-        recordSessionRepsIfNeeded()
+        recordSessionRepsIfNeeded(syncStatsLocally: Self.shouldSyncLifetimeStatsLocally(forServerSettledVictory: false))
         BattleEngine.shared.activeBattle = nil
         BattleEngine.shared.activeBoss = nil
     }
@@ -316,7 +316,7 @@ class DungeonVM: ObservableObject {
 
         if playerHP <= 0 {
             stopTimers()
-            recordSessionRepsIfNeeded()
+            recordSessionRepsIfNeeded(syncStatsLocally: Self.shouldSyncLifetimeStatsLocally(forServerSettledVictory: false))
             TrackingManager.shared.track(.pveBattleCompleted(mode: "dungeon", bossId: "dungeon", won: false))
             phase = .defeat
         }
@@ -341,8 +341,14 @@ class DungeonVM: ObservableObject {
         grantVictoryRewards()
     }
 
+    static func shouldSyncLifetimeStatsLocally(forServerSettledVictory: Bool) -> Bool {
+        !forServerSettledVictory
+    }
+
     private func grantVictoryRewards() {
-        recordSessionRepsIfNeeded()
+        // Server `resolvePvEBattle` atomically increments `stats.total*` and `progressions[cls].totalReps`.
+        // Skip local `syncCharacter` on victory to prevent double-counting lifetime reps.
+        recordSessionRepsIfNeeded(syncStatsLocally: Self.shouldSyncLifetimeStatsLocally(forServerSettledVictory: true))
         let cls = FirebaseService.shared.currentCharacter?.selectedClass
         let reps = totalSessionReps
         let sessionId = activeSessionId
@@ -381,18 +387,20 @@ class DungeonVM: ObservableObject {
         }
     }
 
-    private func recordSessionRepsIfNeeded() {
+    private func recordSessionRepsIfNeeded(syncStatsLocally: Bool) {
         guard !hasRecordedSessionReps, totalSessionReps > 0 else { return }
         hasRecordedSessionReps = true
         guard var char = FirebaseService.shared.currentCharacter else { return }
         let reps = totalSessionReps
-        switch char.selectedClass {
-        case .archer:    char.stats.totalSquats += reps
-        case .mage:      char.stats.totalPushups += reps
-        case .swordsman: char.stats.totalPullups += reps
-        case .healer:    char.stats.totalDips += reps
+        if syncStatsLocally {
+            switch char.selectedClass {
+            case .archer:    char.stats.totalSquats += reps
+            case .mage:      char.stats.totalPushups += reps
+            case .swordsman: char.stats.totalPullups += reps
+            case .healer:    char.stats.totalDips += reps
+            }
+            FirebaseService.shared.syncCharacter(char)
         }
-        FirebaseService.shared.syncCharacter(char)
         DailyQuestProgressStore.recordExercise(for: char.selectedClass, amount: reps)
         FirebaseService.shared.addClanReps(reps)
     }

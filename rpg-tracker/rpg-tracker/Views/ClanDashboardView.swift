@@ -550,7 +550,7 @@ struct ActiveClanView: View {
                             }
                             .foregroundStyle(Color(hex: "1B1206"))
                             .padding(.horizontal, 14)
-                            .frame(minHeight: 38)
+                            .frame(minHeight: 44)
                             .background(Theme.kingdomGoldBright)
                             .clipShape(Capsule())
                         }
@@ -564,7 +564,7 @@ struct ActiveClanView: View {
                             }
                             .foregroundStyle(.white)
                             .padding(.horizontal, 14)
-                            .frame(minHeight: 38)
+                            .frame(minHeight: 44)
                             .background(Theme.danger.opacity(0.85))
                             .clipShape(Capsule())
                         }
@@ -595,7 +595,8 @@ struct ActiveClanView: View {
 
                     let _ = FirebaseService.shared.blockedUsersRevision
                     ForEach(clan.members) { member in
-                        let isBlocked = BlockedUsersStore.isBlocked(member.id)
+                        let isMe = member.id == FirebaseService.shared.currentCharacter?.id
+                        let isBlocked = !isMe && BlockedUsersStore.isBlocked(member.id)
                         HStack(spacing: 12) {
                             Circle()
                                 .fill(member.characterClass.themeColor.opacity(0.18))
@@ -607,28 +608,41 @@ struct ActiveClanView: View {
                                 )
 
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(isBlocked ? "Blocked Player" : member.username)
-                                    .font(.subheadline.weight(.bold))
-                                    .foregroundStyle(isBlocked ? Theme.textMuted : Theme.textPrimary)
-                                Text("Lvl \(member.level) • \(member.characterClass.rawValue)")
+                                HStack(spacing: 5) {
+                                    Text(isBlocked ? AppLanguageManager.shared.localized("Blocked Player") : member.username)
+                                        .font(.subheadline.weight(.bold))
+                                        .foregroundStyle(isMe ? Theme.kingdomGoldBright : (isBlocked ? Theme.textMuted : Theme.textPrimary))
+                                        .lineLimit(1)
+                                    if isMe {
+                                        Text("YOU")
+                                            .font(.system(size: 8, weight: .black, design: .monospaced))
+                                            .foregroundStyle(Color(hex: "1B1206"))
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 2)
+                                            .background(Theme.kingdomGoldBright)
+                                            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                                    }
+                                }
+                                Text("LVL \(member.level) · \(member.characterClass.localizedName)")
                                     .font(.caption)
                                     .foregroundStyle(Theme.textSecondary)
+                                    .lineLimit(1)
                             }
 
-                            Spacer()
+                            Spacer(minLength: 4)
 
                             VStack(alignment: .trailing, spacing: 2) {
-                                Text("\(member.repsContributed) Reps")
+                                Text("\(member.repsContributed) \(AppLanguageManager.shared.localized("reps"))")
                                     .font(.system(.caption, design: .monospaced).weight(.bold))
                                     .foregroundStyle(Theme.textPrimary)
                                     .monospacedDigit()
 
-                                HStack(spacing: 6) {
-                                    Text(member.role.rawValue)
+                                HStack(spacing: 4) {
+                                    Text(LocalizedStringKey(member.role.rawValue))
                                         .font(.system(size: 10, design: .monospaced))
                                         .foregroundStyle(Theme.kingdomGold)
 
-                                    if clan.leaderId == FirebaseService.shared.currentCharacter?.id && member.id != FirebaseService.shared.currentCharacter?.id {
+                                    if clan.leaderId == FirebaseService.shared.currentCharacter?.id && !isMe {
                                         Menu {
                                             Button("Transfer Leadership") {
                                                 viewModel.changeMemberRole(memberId: member.id, newRole: .leader)
@@ -643,18 +657,23 @@ struct ActiveClanView: View {
                                             Image(systemName: "arrow.up.and.down.circle.fill")
                                                 .foregroundStyle(Theme.kingdomGoldBright)
                                                 .font(.subheadline)
+                                                .frame(width: 44, height: 44)
+                                                .contentShape(Rectangle())
                                         }
+                                        .accessibilityLabel("Change member role")
                                     }
 
-                                    PlayerSafetyMenu(
-                                        targetUid: member.id,
-                                        displayName: member.username,
-                                        contextLabel: "Clan Member"
-                                    )
+                                    if !isMe {
+                                        PlayerSafetyMenu(
+                                            targetUid: member.id,
+                                            displayName: member.username,
+                                            contextLabel: "Clan Member"
+                                        )
+                                    }
                                 }
                             }
                         }
-                        .tavernCard(cornerRadius: 12, padding: 10, accentColor: member.characterClass.themeColor, showMoss: false)
+                        .tavernCard(cornerRadius: 12, padding: 10, accentColor: isMe ? Theme.kingdomGoldBright : member.characterClass.themeColor, showMoss: false)
                     }
                 }
             }
@@ -798,7 +817,7 @@ struct ActiveClanView: View {
                                         Text("BATTLE (WAR)")
                                             .font(.system(size: 11, weight: .bold, design: .monospaced))
                                             .padding(.horizontal, 14)
-                                            .frame(minHeight: 40)
+                                            .frame(minHeight: 44)
                                             .background(attacksUsed >= 3 ? Color.gray.opacity(0.2) : Theme.danger)
                                             .foregroundStyle(attacksUsed >= 3 ? Theme.textMuted : .white)
                                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -1406,9 +1425,8 @@ struct ClanTreasuryCard: View {
                     viewModel.depositGold(amount: 100)
                 }) {
                     Text("+100 GOLD")
-                        .font(.system(size: 10, weight: .black, design: .monospaced))
-                        .padding(.vertical, 10)
-                        .frame(maxWidth: .infinity)
+                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                        .frame(maxWidth: .infinity, minHeight: 44)
                         .background(playerGold >= 100 ? Theme.gold.opacity(0.22) : Color.white.opacity(0.05))
                         .foregroundColor(playerGold >= 100 ? Theme.goldBright : Theme.textMuted)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -1422,9 +1440,8 @@ struct ClanTreasuryCard: View {
                     viewModel.depositGold(amount: 500)
                 }) {
                     Text("+500 GOLD")
-                        .font(.system(size: 10, weight: .black, design: .monospaced))
-                        .padding(.vertical, 10)
-                        .frame(maxWidth: .infinity)
+                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                        .frame(maxWidth: .infinity, minHeight: 44)
                         .background(playerGold >= 500 ? Theme.gold.opacity(0.22) : Color.white.opacity(0.05))
                         .foregroundColor(playerGold >= 500 ? Theme.goldBright : Theme.textMuted)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -1569,12 +1586,12 @@ struct ClanBuffsCard: View {
                                 }
                             }) {
                                 Text(activatingBuff == buff ? "..." : "\(buff.cost)g")
-                                    .font(.system(size: 10, weight: .black, design: .monospaced))
+                                    .font(.system(size: 11, weight: .black, design: .monospaced))
                                     .foregroundStyle(canAfford ? Theme.royalObsidian : Theme.textMuted)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
+                                    .padding(.horizontal, 12)
+                                    .frame(minHeight: 44)
                                     .background(canAfford ? Theme.kingdomGoldBright : Color.white.opacity(0.08))
-                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             }
                             .disabled(!canAfford || activatingBuff != nil)
                             .buttonStyle(TactileButtonStyle())

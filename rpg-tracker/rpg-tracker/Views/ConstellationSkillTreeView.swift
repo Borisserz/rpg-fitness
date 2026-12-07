@@ -24,6 +24,7 @@ struct ConstellationSkillTreeView: View {
     @State private var edgeFlashTrim: CGFloat = 1.0
     @State private var feedbackMessage: String? = nil
     @State private var feedbackIsError: Bool = false
+    @State private var feedbackDismissTask: Task<Void, Never>? = nil
 
     private var character: Character {
         firebaseService.currentCharacter ?? Character(id: "local", username: "Hero", selectedClass: .archer)
@@ -95,7 +96,7 @@ struct ConstellationSkillTreeView: View {
                             .font(.system(size: 14, weight: .black, design: .rounded))
                             .foregroundColor(Theme.kingdomGoldBright)
                             .lineLimit(1)
-                        Text(character.selectedClass.rawValue.uppercased())
+                        Text(character.selectedClass.localizedName.uppercased())
                             .font(.system(size: 10, weight: .bold, design: .monospaced))
                             .foregroundColor(activeClassColor)
                             .tracking(1.4)
@@ -291,7 +292,7 @@ struct ConstellationSkillTreeView: View {
                     .font(.system(size: 13, weight: .bold))
                     .foregroundColor(Theme.kingdomGoldBright)
 
-                Text("\(unlockedCount) / \(nodes.count) STARS AWAKENED")
+                Text(AppLanguageManager.shared.localizedFormat("%d / %d STARS AWAKENED", unlockedCount, nodes.count))
                     .font(.system(size: 11, weight: .black, design: .monospaced))
                     .foregroundColor(Theme.kingdomGoldBright)
                     .tracking(0.8)
@@ -524,7 +525,7 @@ struct ConstellationSkillTreeView: View {
                             .foregroundColor(Theme.textPrimary)
                             .textCase(.uppercase)
                     }
-                    Text("STAR SIGN: +1 \(node.stat)")
+                    Text(AppLanguageManager.shared.localizedFormat("STAR SIGN: +1 %@", AppLanguageManager.shared.localized(node.stat)))
                         .font(.system(size: 11, weight: .bold, design: .monospaced))
                         .foregroundColor(Theme.kingdomGold)
                 }
@@ -549,7 +550,7 @@ struct ConstellationSkillTreeView: View {
                     .font(.system(size: 12, weight: .bold))
                     .foregroundColor(unlocked ? Theme.kingdomGoldBright : activeClassColor)
 
-                Text(node.perkSummary)
+                Text(LocalizedStringKey(node.perkSummary))
                     .font(.system(size: 12, weight: .black, design: .monospaced))
                     .foregroundColor(.white)
                     .tracking(0.4)
@@ -644,7 +645,10 @@ struct ConstellationSkillTreeView: View {
             feedbackMessage = message
             feedbackIsError = isError
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3.2) {
+        feedbackDismissTask?.cancel()
+        feedbackDismissTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(3.2))
+            guard !Task.isCancelled else { return }
             if feedbackMessage == message {
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
                     feedbackMessage = nil
@@ -664,7 +668,8 @@ struct ConstellationSkillTreeView: View {
                     .foregroundColor(Theme.textPrimary)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
+            .frame(minHeight: 44)
+            .padding(.vertical, 6)
             .background(color.opacity(0.14))
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(

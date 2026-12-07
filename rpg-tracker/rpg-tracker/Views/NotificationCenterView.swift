@@ -25,7 +25,7 @@ struct NotificationCenterView: View {
                                 .font(.caption.weight(.bold))
                                 .foregroundStyle(Theme.kingdomGoldBright)
                                 .padding(.horizontal, 12)
-                                .frame(minHeight: 36)
+                                .frame(minHeight: 44)
                                 .background(Theme.kingdomGold.opacity(0.16))
                                 .clipShape(Capsule())
                         }
@@ -142,6 +142,7 @@ struct NotificationCard: View {
                         Text(notification.title)
                             .font(.subheadline.weight(.bold))
                             .foregroundStyle(notification.isRead ? Theme.textSecondary : Theme.textPrimary)
+                            .lineLimit(2)
 
                         Spacer()
 

@@ -33,6 +33,7 @@ struct FriendsView: View {
 
     @State private var activeSheet: FriendsSheet? = nil
     @State private var pendingTeamInviteUids: [String] = []
+    @State private var isStartingTeamLobby: Bool = false
     @State private var activeAlert: FriendsAlert? = nil
     @State private var ugcToast: String? = nil
     @State private var ugcToastTask: Task<Void, Never>? = nil
@@ -437,6 +438,7 @@ struct FriendsView: View {
                 Text(player.username)
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
                 HStack(spacing: 6) {
                     Text("Lv. \(player.level)")
                         .font(.system(size: 11, weight: .semibold, design: .monospaced))
@@ -456,7 +458,7 @@ struct FriendsView: View {
                         .font(.system(size: 12, weight: .bold, design: .monospaced))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 14)
-                        .frame(minHeight: 40)
+                        .frame(minHeight: 44)
                         .background(Theme.mossBright)
                         .clipShape(Capsule())
                 }
@@ -475,7 +477,7 @@ struct FriendsView: View {
                         .font(.system(size: 12, weight: .bold, design: .monospaced))
                         .foregroundStyle(Color(hex: "1B1206"))
                         .padding(.horizontal, 14)
-                        .frame(minHeight: 40)
+                        .frame(minHeight: 44)
                         .background(Theme.kingdomGoldBright)
                         .clipShape(Capsule())
                 }
@@ -490,18 +492,27 @@ struct FriendsView: View {
     private func friendRequestRow(char: Character) -> some View {
         HStack(spacing: 12) {
             ZStack {
-                Circle()
-                    .fill(char.selectedClass.themeColor.opacity(0.18))
-                    .frame(width: 48, height: 48)
-                Image(systemName: char.selectedClass.iconName)
-                    .font(.title3)
-                    .foregroundStyle(char.selectedClass.themeColor)
+                if let av = char.avatarName, let uiImg = loadLocalAvatar(named: av) {
+                    Image(platformImage: uiImg)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 48, height: 48)
+                        .clipShape(Circle())
+                } else {
+                    Circle()
+                        .fill(char.selectedClass.themeColor.opacity(0.18))
+                        .frame(width: 48, height: 48)
+                    Image(systemName: char.selectedClass.iconName)
+                        .font(.title3)
+                        .foregroundStyle(char.selectedClass.themeColor)
+                }
             }
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(char.username)
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
                 HStack(spacing: 6) {
                     Text("Lv. \(char.level)")
                         .font(.system(size: 11, weight: .semibold, design: .monospaced))
@@ -622,15 +633,18 @@ struct FriendsView: View {
                 .accessibilityLabel("Challenge \(char.username) to 1v1")
 
                 Button {
+                    guard !isStartingTeamLobby else { return }
                     firebaseService.applyEnergyRegenIfNeeded()
                     guard (firebaseService.currentCharacter?.energy ?? 0) >= 10 else {
                         HapticManager.warning()
-                        showUgcToast("Not enough energy! 3v3 requires 10 Energy.")
+                        showUgcToast(AppLanguageManager.shared.localized("Not enough energy! 3v3 requires 10 Energy."))
                         return
                     }
                     HapticManager.medium()
+                    isStartingTeamLobby = true
                     pendingTeamInviteUids = [char.id]
                     Task { @MainActor in
+                        defer { isStartingTeamLobby = false }
                         guard let ticketId = await MultiplayerService.shared.initTeamLobbyAndWait(), !ticketId.isEmpty else {
                             pendingTeamInviteUids.removeAll { $0 == char.id }
                             if let err = MultiplayerService.shared.matchmakingError, !err.isEmpty {
@@ -643,16 +657,21 @@ struct FriendsView: View {
                     }
                 } label: {
                     VStack(spacing: 2) {
-                        Image(systemName: "person.3.fill")
-                            .font(.caption.bold())
-                        Text("3v3")
-                            .font(.system(size: 10, weight: .black, design: .monospaced))
+                        if isStartingTeamLobby {
+                            ProgressView().controlSize(.mini).tint(.white)
+                        } else {
+                            Image(systemName: "person.3.fill")
+                                .font(.caption.bold())
+                            Text("3v3")
+                                .font(.system(size: 10, weight: .black, design: .monospaced))
+                        }
                     }
                     .foregroundStyle(.white)
                     .frame(width: 44, height: 44)
                     .background(Theme.mossBright)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
+                .disabled(isStartingTeamLobby)
                 .buttonStyle(TactileButtonStyle())
                 .accessibilityLabel("Invite \(char.username) to 3v3")
 

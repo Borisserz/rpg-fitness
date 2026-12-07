@@ -63,8 +63,8 @@ struct ClassSelectionView: View {
                                         .font(.system(size: 11, weight: .bold, design: .rounded))
                                 }
                                 .foregroundStyle(Theme.textSecondary)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 44)
                                 .background(Theme.cardBackground.opacity(0.75))
                                 .clipShape(Capsule())
                                 .overlay(Capsule().stroke(Color.white.opacity(0.14), lineWidth: 1))
@@ -130,9 +130,8 @@ struct ClassSelectionView: View {
                                             .font(.system(size: 10, weight: .bold, design: .monospaced))
                                     }
                                     .foregroundColor(viewModel.selectedClass.themeColor)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                                    .frame(minHeight: 34)
+                                    .padding(.horizontal, 12)
+                                    .frame(minHeight: 44)
                                     .background(viewModel.selectedClass.themeColor.opacity(0.14))
                                     .clipShape(Capsule())
                                 }
@@ -144,11 +143,24 @@ struct ClassSelectionView: View {
                                     .foregroundColor(viewModel.selectedClass.themeColor)
                                     .font(.system(size: 15))
 
-                                TextField("Enter hero name...", text: $viewModel.username)
+                                TextField("Enter hero name...", text: Binding(
+                                    get: { viewModel.username },
+                                    set: {
+                                        if $0.count <= 18 { viewModel.username = $0 }
+                                        if viewModel.showError { viewModel.showError = false }
+                                    }
+                                ))
                                     .font(.system(.subheadline, design: .rounded).weight(.semibold))
                                     .foregroundColor(Theme.textPrimary)
                                     .tint(viewModel.selectedClass.themeColor)
+                                    .autocorrectionDisabled()
+                                    .textInputAutocapitalization(.never)
                                     .submitLabel(.done)
+
+                                Text("\(viewModel.username.count)/18")
+                                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                    .foregroundColor(Theme.textMuted)
+                                    .monospacedDigit()
 
                                 if !viewModel.username.isEmpty {
                                     Image(systemName: "checkmark.circle.fill")
@@ -382,11 +394,6 @@ struct ClassSelectionView: View {
                 )
                 .readableContainer()
             }
-        }
-        .alert("Error", isPresented: $viewModel.showError) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(viewModel.errorMessage)
         }
     }
 

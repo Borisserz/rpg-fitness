@@ -67,7 +67,7 @@ struct InventoryView: View {
                             .foregroundStyle(Theme.kingdomGoldBright)
                             .tracking(1.0)
 
-                        Text("\(ownedWeapons.count + ownedArmors.count + ownedRings.count + ownedAmulets.count) ITEMS")
+                        Text(AppLanguageManager.shared.localizedFormat("%d ITEMS", ownedWeapons.count + ownedArmors.count + ownedRings.count + ownedAmulets.count))
                             .font(.system(.caption, design: .monospaced))
                             .foregroundStyle(Theme.textSecondary)
                     }
@@ -106,6 +106,7 @@ struct InventoryView: View {
                                 .foregroundStyle(Theme.textSecondary)
 
                             Button("Visit Armory Shop") {
+                                HapticManager.selection()
                                 showArmoryShop = true
                             }
                             .buttonStyle(KingdomGoldButtonStyle(verticalPadding: 12))
@@ -262,6 +263,27 @@ struct InventoryItemSheet: View {
         return false
     }
 
+    private var equippedInSameSlot: EquipmentItem? {
+        switch item.slot {
+        case .weapon: return character.equippedWeapon
+        case .armor: return character.equippedArmor
+        case .ring: return character.equippedRing
+        case .amulet: return character.equippedAmulet
+        }
+    }
+
+    private var comparisonDelta: (text: String, isNetUpgrade: Bool)? {
+        guard !isEquipped, let eq = equippedInSameSlot else { return nil }
+        let pwrDelta = item.combatPowerBonus - eq.combatPowerBonus
+        let defDelta = item.defense - eq.defense
+        let vsText = AppLanguageManager.shared.localized("vs equipped")
+        var parts: [String] = []
+        if pwrDelta != 0 { parts.append("\(pwrDelta > 0 ? "+" : "")\(pwrDelta) PWR \(vsText)") }
+        if defDelta != 0 { parts.append("\(defDelta > 0 ? "+" : "")\(defDelta) DEF \(vsText)") }
+        guard !parts.isEmpty else { return nil }
+        return (parts.joined(separator: " · "), (pwrDelta + defDelta) >= 0)
+    }
+
     var body: some View {
         VStack(spacing: 18) {
             HStack(alignment: .top) {
@@ -308,6 +330,13 @@ struct InventoryItemSheet: View {
                 .font(.subheadline)
                 .foregroundStyle(Theme.textSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
+
+            if let delta = comparisonDelta {
+                Text(delta.text)
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .foregroundStyle(delta.isNetUpgrade ? Theme.success : Theme.warning)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
 
             HStack {
                 if item.slot == .weapon || item.combatPowerBonus > 0 {

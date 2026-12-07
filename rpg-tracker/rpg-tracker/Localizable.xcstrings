@@ -17317,6 +17317,74 @@
           }
         }
       }
+    },
+    "ENERGY %d/%d": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ENERGY %d/%d"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ЭНЕРГИЯ %d/%d"
+          }
+        }
+      }
+    },
+    "For %@ class — switch class to equip": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For %@ class — switch class to equip"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для класса %@ — переключите класс, чтобы надеть"
+          }
+        }
+      }
+    },
+    "%d ITEMS": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d ITEMS"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ПРЕДМЕТОВ: %d"
+          }
+        }
+      }
+    },
+    "%d / %d STARS AWAKENED": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d / %d STARS AWAKENED"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ПРОБУЖДЕНО ЗВЁЗД: %d / %d"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -210,6 +210,7 @@ struct RPGOnboardingView: View {
                             }
 
                             Button(action: {
+                                HapticManager.selection()
                                 withAnimation(reduceMotion ? nil : Theme.Motion.card) {
                                     currentSlide += 1
                                 }
@@ -244,14 +245,24 @@ struct RPGOnboardingView: View {
                                     .foregroundStyle(Theme.textMuted)
                                     .multilineTextAlignment(.center)
                                 HStack(spacing: 6) {
-                                    Button("Terms of Use") {
+                                    Button {
+                                        HapticManager.selection()
                                         activeSheet = .legal(LegalDocumentRef(name: "terms", title: "Terms of Use"))
+                                    } label: {
+                                        Text("Terms of Use")
+                                            .padding(.vertical, 8)
+                                            .contentShape(Rectangle())
                                     }
                                     .foregroundStyle(Theme.kingdomGoldBright)
                                     Text("&")
                                         .foregroundStyle(Theme.textMuted)
-                                    Button("Privacy Policy") {
+                                    Button {
+                                        HapticManager.selection()
                                         activeSheet = .legal(LegalDocumentRef(name: "privacy", title: "Privacy Policy"))
+                                    } label: {
+                                        Text("Privacy Policy")
+                                            .padding(.vertical, 8)
+                                            .contentShape(Rectangle())
                                     }
                                     .foregroundStyle(Theme.kingdomGoldBright)
                                 }
@@ -431,14 +442,24 @@ private struct ReturningHeroSignInSheet: View {
                             .foregroundStyle(Theme.textMuted)
                             .multilineTextAlignment(.center)
                         HStack(spacing: 6) {
-                            Button("Terms of Use") {
+                            Button {
+                                HapticManager.selection()
                                 legalDoc = LegalDocumentRef(name: "terms", title: "Terms of Use")
+                            } label: {
+                                Text("Terms of Use")
+                                    .padding(.vertical, 8)
+                                    .contentShape(Rectangle())
                             }
                             .foregroundStyle(Theme.kingdomGoldBright)
                             Text("&")
                                 .foregroundStyle(Theme.textMuted)
-                            Button("Privacy Policy") {
+                            Button {
+                                HapticManager.selection()
                                 legalDoc = LegalDocumentRef(name: "privacy", title: "Privacy Policy")
+                            } label: {
+                                Text("Privacy Policy")
+                                    .padding(.vertical, 8)
+                                    .contentShape(Rectangle())
                             }
                             .foregroundStyle(Theme.kingdomGoldBright)
                         }

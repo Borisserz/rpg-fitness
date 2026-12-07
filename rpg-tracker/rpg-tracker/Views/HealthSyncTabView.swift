@@ -12,6 +12,7 @@ struct HealthSyncTabView: View {
     @State private var showRewards: Bool = false
     @State private var recentResult: HealthSyncResult? = nil
     @State private var showPermissionHelp: Bool = false
+    @State private var isRequestingSync: Bool = false
 
     private var lastSyncText: String {
         guard let date = firebaseService.currentCharacter?.lastHealthSyncDate else {
@@ -106,7 +107,7 @@ struct HealthSyncTabView: View {
                             Circle()
                                 .fill(healthService.isAuthorized ? Theme.danger : Theme.primary)
                                 .frame(width: 44, height: 44)
-                            if healthService.isSyncing {
+                            if healthService.isSyncing || isRequestingSync {
                                 ProgressView()
                                     .tint(.white)
                             } else {
@@ -118,7 +119,7 @@ struct HealthSyncTabView: View {
                         .frame(minWidth: 44, minHeight: 44)
                     }
                     .buttonStyle(TactileButtonStyle())
-                    .disabled(healthService.isSyncing || !healthService.isAvailable)
+                    .disabled(healthService.isSyncing || isRequestingSync || !healthService.isAvailable)
                     .accessibilityLabel("Sync Apple Health")
                 }
                 .padding(16)
@@ -181,7 +182,10 @@ struct HealthSyncTabView: View {
     }
 
     private func performSync() {
+        guard !isRequestingSync && !healthService.isSyncing else { return }
+        isRequestingSync = true
         Task {
+            defer { Task { @MainActor in isRequestingSync = false } }
             do {
                 if !healthService.isAuthorized {
                     try await healthService.requestAuthorization()

@@ -486,8 +486,20 @@ assert(findBlockedTerm("сunt") !== null, "Cyrillic с lookalike caught");
   assert(sw.ok && sw.activeClassLevel === 3, "class switch payload includes activeClassLevel");
 }
 
-// P1 Rules Parity: lastPvEResolveAt MUST be protected in firestore.rules
+// P1 Rules Parity: lastPvEResolveAt and report rate-limit keys MUST be protected in firestore.rules
 assert(protectedKeys.includes("lastPvEResolveAt"), "firestore.rules fitrpgProtectedKeys() must include lastPvEResolveAt");
+assert(protectedKeys.includes("fitrpgReportHourKey"), "firestore.rules fitrpgProtectedKeys() must include fitrpgReportHourKey");
+assert(protectedKeys.includes("fitrpgReportHourCount"), "firestore.rules fitrpgProtectedKeys() must include fitrpgReportHourCount");
+
+// BE-P1-1: FitRPG-only user who submitted a UGC report MUST still pass fitrpgAuthDeleteSafe() (App Store 5.1.1(v))
+assert(
+  fitrpgAuthDeleteSafe(
+    ["username", "selectedClass", "fitrpgReportHourKey", "fitrpgReportHourCount"],
+    ["notifications", "fitrpg_blocked"],
+    "Archer"
+  ) === true,
+  "FitRPG-only user with report rate-limit keys must remain eligible for Auth deletion"
+);
 
 // P0-1 Account Deletion: defer server auth.deleteUser when client must revoke Sign in with Apple token first
 assert(shouldDeleteAuthOnServer(true, false) === true, "solo account without defer deletes Auth on server");

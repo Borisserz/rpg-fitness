@@ -364,7 +364,7 @@ struct ClassSelectionView: View {
                         RPGPrimaryButtonStyle(
                             colors: viewModel.selectedClass.gradientColors,
                             cornerRadius: 16,
-                            textColor: .white,
+                            textColor: viewModel.selectedClass.contrastingForeground,
                             verticalPadding: 15,
                             biome: .tavernMoss,
                             withMoss: false
@@ -374,7 +374,7 @@ struct ClassSelectionView: View {
                         RoundedRectangle(cornerRadius: 18, style: .continuous)
                             .fill(Theme.background)
                     )
-                    .disabled(!viewModel.isSwitchingExistingCharacter && viewModel.isSubmitting)
+                    .disabled(viewModel.isSubmitting)
                     .opacity(isReady ? 1.0 : 0.78)
                 }
                 .padding(.horizontal, 20)

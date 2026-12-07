@@ -46,9 +46,10 @@ Paste into App Store Connect → App Review Information → Notes.
 - **Path:** **Profile → Account & Cloud Save → Delete Account** (two-step confirmation).
 - Deletes FitRPG character data, handles **Sign in with Apple token revocation**, and performs server-side Firebase Auth cleanup for FitRPG-only accounts.
 
-## Analytics, Diagnostics & Privacy Nutrition Labels
+## Analytics, Diagnostics, Push & Privacy Nutrition Labels
 
 - Uses **Firebase Analytics (`FirebaseAnalyticsCore`)** without IDFA/AdSupport (no App Tracking Transparency prompt required; `NSPrivacyTracking = false`) and **Firebase Crashlytics** for crash diagnostics.
+- **`UIBackgroundModes = remote-notification` (Guideline 2.5.4):** Used solely for Firebase Cloud Messaging push delivery (incoming friend duel invites, 3v3 team invites, Clan War phase alerts, and World Boss respawn/raid notifications).
 - **App Store Connect Privacy Nutrition Labels note:** Labels match `PrivacyInfo.xcprivacy` (`NSPrivacyTracking = false`) and **MUST include `Other Diagnostic Data` (Not Linked to User, App Functionality)** as declared by `FirebaseCrashlytics`.
 
 ## Monetization

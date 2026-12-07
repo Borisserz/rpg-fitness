@@ -35,6 +35,8 @@ export const FITRPG_DOC_KEYS = new Set<string>([
   "lastWorkoutDate",
   "fitrpgDeletedAt",
   "fitrpgReportCount",
+  "fitrpgReportHourKey",
+  "fitrpgReportHourCount",
   "fitrpgModerationStatus",
   "pendingWorldBossXp",
   "worldBossAttackCount",

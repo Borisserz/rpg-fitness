@@ -667,11 +667,12 @@ private struct ShopItemRow: View {
                                 enabled: false
                             ) {}
                         } else {
+                            let equipForeground = FirebaseService.shared.currentCharacter?.selectedClass.contrastingForeground ?? .white
                             ActionButton(
                                 label: isBusy ? "PROCESSING..." : "EQUIP",
                                 icon: "checkmark.circle.fill",
                                 color: accentColor,
-                                textColor: .white,
+                                textColor: equipForeground,
                                 enabled: !isBusy
                             ) { onAction(.equip) }
                         }

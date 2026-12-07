@@ -370,6 +370,7 @@ service cloud.firestore {
         'claimedDailyQuests', 'currentLevel',
         'claimedClanBossCycles', 'fitrpgRewardBudget',
         'fitrpgReportCount', 'fitrpgModerationStatus',
+        'fitrpgReportHourKey', 'fitrpgReportHourCount',
         'unlockedConstellationIds', 'currentStreak', 'bestStreak', 'lastWorkoutDate',
         'pveResolveCount', 'pveResolveWindowStart', 'lastPvEResolveAt',
         'pvpResolveCount', 'pvpResolveWindowStart',
@@ -699,20 +700,26 @@ service cloud.firestore {
       return isValidMatchmakingTicketBase(data)
         && data.uid == request.auth.uid
         && 'createdAt' in data
-        && isServerTimestamp(data, 'createdAt');
+        && isServerTimestamp(data, 'createdAt')
+        // Clients cannot seed pendingInvites directly; inviteToTeam3v3 CF writes invites via Admin SDK after block checks.
+        && (!('pendingInvites' in data)
+            || (data.pendingInvites is list && data.pendingInvites.size() == 0));
     }
 
     function isValidMatchmakingUpdate() {
       let affected = request.resource.data.diff(resource.data).affectedKeys();
       // Owner only (accept/decline/join/match actions use Admin SDK CFs);
-      // uid, createdAt, and battleId are immutable; status stays in client-allowed queue states.
+      // uid, createdAt, battleId, pendingInvites, and targetUid are immutable;
+      // status stays in client-allowed queue states.
       return resource.data.uid == request.auth.uid
         && isValidMatchmakingTicketBase(request.resource.data)
         && request.resource.data.uid == resource.data.uid
         && !('createdAt' in affected)
         && (!('createdAt' in resource.data)
             || request.resource.data.createdAt == resource.data.createdAt)
-        && !('battleId' in affected);
+        && !('battleId' in affected)
+        && !('pendingInvites' in affected)
+        && !('targetUid' in affected);
     }
 
     // Users Collection (and all its subcollections like notifications)

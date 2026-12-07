@@ -389,7 +389,8 @@ struct BossSelectionScreen: View {
                                         Image(systemName: cls.iconName)
                                             .font(.system(size: 20, weight: .bold))
                                             .foregroundStyle(isChosen ? cls.themeColor : Theme.textMuted)
-                                        Text(LocalizedStringKey(cls.rawValue.uppercased()))
+                                        Text(LocalizedStringKey(cls.rawValue))
+                                            .textCase(.uppercase)
                                             .font(.system(size: 10, weight: .black, design: .monospaced))
                                             .foregroundStyle(isChosen ? Theme.textPrimary : Theme.textMuted)
                                             .lineLimit(1)
@@ -480,11 +481,13 @@ struct BossCard: View {
                     Image(systemName: boss.element.icon)
                         .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(boss.element.color)
-                    Text(LocalizedStringKey(boss.element.rawValue.uppercased()))
+                    Text(LocalizedStringKey(boss.element.rawValue))
+                        .textCase(.uppercase)
                         .font(.system(size: 10, weight: .bold, design: .monospaced))
                         .foregroundStyle(boss.element.color)
                 }
-                Text(LocalizedStringKey(boss.name.uppercased()))
+                Text(LocalizedStringKey(boss.name))
+                    .textCase(.uppercase)
                     .font(.system(size: 18, weight: .black, design: .monospaced))
                     .foregroundStyle(.white)
                 Text(LocalizedStringKey(boss.title))
@@ -862,7 +865,8 @@ struct BossRaidCameraView: View {
                             Image(systemName: boss.element.icon)
                                 .font(.system(size: 10, weight: .bold))
                                 .foregroundStyle(boss.element.color)
-                            Text(LocalizedStringKey(boss.element.rawValue.uppercased()))
+                            Text(LocalizedStringKey(boss.element.rawValue))
+                        .textCase(.uppercase)
                                 .font(.system(size: 10, weight: .black, design: .monospaced))
                                 .foregroundStyle(boss.element.color)
                                 .tracking(1.1)
@@ -895,7 +899,8 @@ struct BossRaidCameraView: View {
                         Image(systemName: "flame.fill")
                             .font(.system(size: 10))
                             .foregroundStyle(characterClass.themeColor)
-                        Text(LocalizedStringKey(characterClass.primaryExercise.uppercased()))
+                        Text(LocalizedStringKey(characterClass.primaryExercise))
+                            .textCase(.uppercase)
                             .font(.system(size: 10, weight: .black, design: .monospaced))
                             .foregroundStyle(.white)
                             .lineLimit(1)
@@ -968,7 +973,8 @@ struct BossRaidCameraView: View {
 
                 VStack(spacing: 8) {
                     HStack(spacing: 8) {
-                        Text(LocalizedStringKey(boss.name.uppercased()))
+                        Text(LocalizedStringKey(boss.name))
+                    .textCase(.uppercase)
                             .font(.system(size: 16, weight: .black, design: .monospaced))
                             .foregroundStyle(.white)
                             .lineLimit(1)
@@ -1334,7 +1340,10 @@ struct BossRaidResultScreen: View {
                                 .font(.system(size: 28, weight: .black, design: .monospaced))
                                 .foregroundStyle(result.victory ? Theme.kingdomGoldBright : Theme.danger)
 
-                            Text(result.victory ? boss.name.uppercased() + " HAS FALLEN" : "YOU WERE SLAIN BY " + boss.name.uppercased())
+                            let localizedBoss = AppLanguageManager.shared.localized(boss.name).uppercased()
+                            Text(result.victory
+                                 ? AppLanguageManager.shared.localizedFormat("%@ HAS FALLEN", localizedBoss)
+                                 : AppLanguageManager.shared.localizedFormat("YOU WERE SLAIN BY %@", localizedBoss))
                                 .font(.system(size: 12, design: .monospaced))
                                 .foregroundStyle(Theme.textSecondary)
                                 .multilineTextAlignment(.center)
@@ -1439,15 +1448,17 @@ struct BossRaidResultScreen: View {
                         }
                         .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.kingdomGoldBright, biome: .royalKingdom))
 
-                        Button(action: onPlayAgain) {
-                            HStack(spacing: 8) {
-                                Image(systemName: "arrow.clockwise")
-                                Text("TRY AGAIN")
+                        if !isWorldBoss {
+                            Button(action: onPlayAgain) {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "arrow.clockwise")
+                                    Text("TRY AGAIN")
+                                }
                             }
+                            .buttonStyle(KingdomGoldButtonStyle())
                         }
-                        .buttonStyle(KingdomGoldButtonStyle())
 
-                        Button("BACK TO ARENA", action: onExit)
+                        Button(LocalizedStringKey(isWorldBoss ? "BACK TO WORLD BOSS" : "BACK TO ARENA"), action: onExit)
                             .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.textSecondary, biome: .tavernMoss))
                     }
                     .padding(.bottom, 32)

@@ -206,7 +206,8 @@ class CameraTrackingVM: ObservableObject {
         lastRepTimestamp = now
         
         // Apply damage if combat details are configured
-        if bossMaxHP > 0 {
+        let drivenByBattleEngine = (!isDungeonMode && BattleEngine.shared.activeBattle != nil && BattleEngine.shared.activeBoss != nil)
+        if bossMaxHP > 0 && !drivenByBattleEngine {
             let actualDmg = Int(Double(damagePerRep) * activeCombo)
             bossCurrentHP = max(0, bossCurrentHP - actualDmg)
             
@@ -224,6 +225,13 @@ class CameraTrackingVM: ObservableObject {
                 MultiplayerService.shared.registerRepetition(isCorrectForm: self.isCorrectForm, isCritical: isCritical)
             } else if BattleEngine.shared.activeBattle != nil {
                 BattleEngine.shared.registerPlayerRepetition(isCorrectForm: self.isCorrectForm, isCritical: isCritical)
+                if let boss = BattleEngine.shared.activeBoss {
+                    bossCurrentHP = max(0, boss.currentHealth)
+                    if bossMaxHP > 0 && Double(bossCurrentHP) / Double(bossMaxHP) <= 0.25 {
+                        hpBarBurn = true
+                        hpBarShake = true
+                    }
+                }
             }
             // Free-train: quests + daily cap advanced once on FINISH via awardWorkoutRewards.
         }

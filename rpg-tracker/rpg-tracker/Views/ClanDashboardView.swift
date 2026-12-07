@@ -77,6 +77,7 @@ struct NoClanView: View {
     @ObservedObject private var firebaseService = FirebaseService.shared
     @State private var showCreateClanSheet: Bool = false
     @State private var clanQuery: String = ""
+    @State private var joiningClanId: String? = nil
 
     private var filteredClans: [Clan] {
         let q = clanQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -183,21 +184,33 @@ struct NoClanView: View {
                                 targetClanId: clan.id
                             )
 
+                            let isJoiningThis = joiningClanId == clan.id
                             Button(action: {
-                                guard !isFull else { return }
+                                guard !isFull, joiningClanId == nil else { return }
                                 HapticManager.selection()
+                                joiningClanId = clan.id
                                 viewModel.joinClan(clan)
+                                Task { @MainActor in
+                                    try? await Task.sleep(for: .seconds(2.0))
+                                    if joiningClanId == clan.id { joiningClanId = nil }
+                                }
                             }) {
-                                Text(LocalizedStringKey(isFull ? "FULL" : "JOIN"))
-                                    .font(.system(.caption, design: .monospaced).weight(.black))
-                                    .padding(.horizontal, 16)
-                                    .frame(minHeight: 44)
-                                    .background(isFull ? Color.gray.opacity(0.2) : Theme.mossBright)
-                                    .foregroundStyle(isFull ? Theme.textMuted : .white)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                Group {
+                                    if isJoiningThis {
+                                        ProgressView().tint(.white)
+                                    } else {
+                                        Text(LocalizedStringKey(isFull ? "FULL" : "JOIN"))
+                                            .font(.system(.caption, design: .monospaced).weight(.black))
+                                    }
+                                }
+                                .padding(.horizontal, 16)
+                                .frame(minWidth: 68, minHeight: 44)
+                                .background(isFull ? Color.gray.opacity(0.2) : Theme.mossBright)
+                                .foregroundStyle(isFull ? Theme.textMuted : .white)
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             }
                             .buttonStyle(TactileButtonStyle())
-                            .disabled(isFull)
+                            .disabled(isFull || joiningClanId != nil)
                         }
 
                         Divider().background(Theme.border)
@@ -226,6 +239,7 @@ struct CreateClanSheetView: View {
     @ObservedObject var viewModel: ClanVM
     @Environment(\.dismiss) private var dismiss
     @State private var validationError: String? = nil
+    @State private var isCreating: Bool = false
     
     let emblems = [
         "shield.fill", "flame.fill", "bolt.fill", "crown.fill",
@@ -334,6 +348,7 @@ struct CreateClanSheetView: View {
                     }
 
                     Button(action: {
+                        guard !isCreating else { return }
                         guard let cleanedName = UGCText.clanName(viewModel.clanNameInput) else {
                             validationError = "Use 2–24 letters or numbers. No links or offensive words."
                             return
@@ -348,20 +363,33 @@ struct CreateClanSheetView: View {
                             viewModel.clanDescriptionInput = cleanedDesc
                         }
                         validationError = nil
-                        viewModel.createClan()
-                        dismiss()
+                        isCreating = true
+                        viewModel.createClan { result in
+                            isCreating = false
+                            switch result {
+                            case .success:
+                                dismiss()
+                            case .failure(let error):
+                                validationError = error.localizedDescription
+                            }
+                        }
                     }) {
-                        Text("ESTABLISH CLAN")
-                            .fontWeight(.bold)
-                            .frame(maxWidth: .infinity)
-                            .padding()
-                            .background(Theme.primary)
-                            .foregroundColor(.white)
-                            .cornerRadius(12)
+                        HStack(spacing: 8) {
+                            if isCreating {
+                                ProgressView().tint(.white)
+                            }
+                            Text("ESTABLISH CLAN")
+                                .fontWeight(.bold)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                        .background(Theme.primary)
+                        .foregroundColor(.white)
+                        .cornerRadius(12)
                     }
                     .buttonStyle(TactileButtonStyle())
-                    .disabled(viewModel.clanNameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .opacity(viewModel.clanNameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.6 : 1.0)
+                    .disabled(isCreating || viewModel.clanNameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .opacity((isCreating || viewModel.clanNameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) ? 0.6 : 1.0)
                     
                     Button(action: {
                         dismiss()
@@ -1386,6 +1414,7 @@ struct LiveCountdownView: View {
 struct ClanTreasuryCard: View {
     let clan: Clan
     let viewModel: ClanVM
+    @State private var isDepositing: Bool = false
     
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -1421,8 +1450,14 @@ struct ClanTreasuryCard: View {
                 let playerGold = FirebaseService.shared.currentCharacter?.gold ?? 0
                 
                 Button(action: {
+                    guard !isDepositing, playerGold >= 100 else { return }
+                    isDepositing = true
                     HapticManager.medium()
                     viewModel.depositGold(amount: 100)
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(900))
+                        isDepositing = false
+                    }
                 }) {
                     Text("+100 GOLD")
                         .font(.system(size: 11, weight: .black, design: .monospaced))
@@ -1432,12 +1467,19 @@ struct ClanTreasuryCard: View {
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(playerGold >= 100 ? Theme.gold.opacity(0.5) : Color.clear, lineWidth: 1))
                 }
-                .disabled(playerGold < 100)
+                .disabled(isDepositing || playerGold < 100)
+                .opacity(isDepositing ? 0.65 : 1.0)
                 .buttonStyle(TactileButtonStyle())
                 
                 Button(action: {
+                    guard !isDepositing, playerGold >= 500 else { return }
+                    isDepositing = true
                     HapticManager.medium()
                     viewModel.depositGold(amount: 500)
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(900))
+                        isDepositing = false
+                    }
                 }) {
                     Text("+500 GOLD")
                         .font(.system(size: 11, weight: .black, design: .monospaced))
@@ -1447,7 +1489,8 @@ struct ClanTreasuryCard: View {
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(playerGold >= 500 ? Theme.gold.opacity(0.5) : Color.clear, lineWidth: 1))
                 }
-                .disabled(playerGold < 500)
+                .disabled(isDepositing || playerGold < 500)
+                .opacity(isDepositing ? 0.65 : 1.0)
                 .buttonStyle(TactileButtonStyle())
             }
         }

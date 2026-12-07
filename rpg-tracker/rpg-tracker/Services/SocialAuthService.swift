@@ -187,9 +187,10 @@ final class SocialAuthService {
                 TrackingManager.shared.track(.accountLinked(provider: providerName.lowercased()))
                 return
             } catch {
-                // Recover previous session so MainHubView never deadlocks on TavernLoadingStateView.
+                // Recover full previous session (character, world boss, notifications, duels, block list)
+                // so MainHubView never deadlocks or stays half-dead after a failed account switch.
                 if let prevUid, !prevUid.isEmpty {
-                    FirebaseService.shared.startListeningToCharacter(uid: prevUid)
+                    FirebaseService.shared.resumeSession(for: prevUid)
                 } else {
                     FirebaseService.shared.isLoadingCharacter = false
                 }

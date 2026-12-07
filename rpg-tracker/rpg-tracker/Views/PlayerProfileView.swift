@@ -579,7 +579,7 @@ struct PlayerProfileView: View {
                             .foregroundStyle(Theme.kingdomGoldBright)
                     }
                     .padding(.horizontal, 12)
-                    .frame(minHeight: 36)
+                    .frame(minHeight: 44)
                     .background(Theme.royalObsidian.opacity(0.75))
                     .clipShape(Capsule())
                     .overlay(Capsule().stroke(Theme.kingdomGold.opacity(0.3), lineWidth: 1))
@@ -692,6 +692,8 @@ struct PlayerProfileView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "backpack.fill")
                         Text("BAG")
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.72)
                     }
                 }
                 .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.kingdomGoldBright, verticalPadding: 13, biome: .royalKingdom))
@@ -703,6 +705,8 @@ struct PlayerProfileView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "sparkles")
                         Text("CONSTELLATIONS")
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.72)
                     }
                 }
                 .buttonStyle(TavernMossButtonStyle(colors: [Theme.mossBright, Theme.mossDark], accent: Theme.kingdomGold, verticalPadding: 13))

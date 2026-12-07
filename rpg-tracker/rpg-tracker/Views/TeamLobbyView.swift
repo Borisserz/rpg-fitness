@@ -104,6 +104,13 @@ struct TeamLobbyView: View {
                 if !isEmbedded {
                     dismiss()
                 }
+            } else if multiplayerService.activeBattle == nil {
+                isStarting = false
+            }
+        }
+        .onChange(of: multiplayerService.matchmakingError) { _, error in
+            if error != nil {
+                isStarting = false
             }
         }
         .onChange(of: multiplayerService.activeBattle) { _, battle in

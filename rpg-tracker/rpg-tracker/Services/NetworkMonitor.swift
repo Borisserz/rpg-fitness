@@ -50,7 +50,7 @@ final class NetworkMonitor: ObservableObject {
 
         if !wasConnected && path.status == .satisfied {
             if AuthManager.shared.currentUser == nil {
-                AuthManager.shared.retryAnonymousSignIn()
+                AuthManager.shared.ensureAnonymousSessionIfNeeded()
             }
             FirebaseService.shared.fetchLeaderboards()
         }

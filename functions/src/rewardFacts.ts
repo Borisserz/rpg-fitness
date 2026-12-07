@@ -491,6 +491,25 @@ export function isWithinWorldBossGraceWindow(
 }
 
 /**
+ * Prevents repeated consolation-loot farming and post-death rank sniping during
+ * the 65-second world boss grace window: at most one grace attack per user per boss cycle.
+ */
+export function canClaimWorldBossGraceAttack(
+  attackerData: {
+    bossStartedAtMs?: unknown;
+    graceAttackClaimed?: unknown;
+  } | null | undefined,
+  bossStartedAtMs: number
+): boolean {
+  if (!attackerData) return true;
+  const sameCycle = Number(attackerData.bossStartedAtMs || 0) === bossStartedAtMs;
+  if (sameCycle && attackerData.graceAttackClaimed === true) {
+    return false;
+  }
+  return true;
+}
+
+/**
  * Dynamically scales World Boss HP based on recent active attacker count so solo/early
  * communities can defeat bosses within a 7-day cycle while large communities scale up to 30M HP.
  */

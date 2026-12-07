@@ -145,6 +145,27 @@ class FirebaseService: ObservableObject {
             .store(in: &cancellables)
     }
 
+    /// Restores all Firestore listeners, notifications, duels, and block list for a signed-in UID.
+    /// Used after failed account switches so the previous session never stays half-dead.
+    @MainActor
+    func resumeSession(for uid: String) {
+        guard !uid.isEmpty else {
+            isLoadingCharacter = false
+            return
+        }
+        activeSessionUid = uid
+        listenToWorldBoss()
+        startListeningToCharacter(uid: uid)
+        fetchLeaderboards()
+        NotificationManager.shared.listenForInAppNotifications(userId: uid)
+        MultiplayerService.shared.listenForIncomingDuels()
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            await BlockedUsersStore.syncWithServer(ownerUid: uid)
+            self.blockedUsersRevision += 1
+        }
+    }
+
     func retryCharacterLoad() {
         guard let uid = Auth.auth().currentUser?.uid ?? AuthManager.shared.currentUser?.uid else { return }
         characterLoadError = nil
@@ -802,16 +823,18 @@ class FirebaseService: ObservableObject {
                         capped: confirmedXP == 0 && confirmedGold == 0
                     )
                 )
-                // Server atomically increments `stats.total*` whenever `serverCreditedReps > 0`.
-                // Only record locally when server hit daily cap (Practice Mode fallback).
-                if serverCreditedReps == 0 {
+                // Server atomically increments `stats.total*` for `serverCreditedReps`.
+                // Credit any extra reps above the daily reward cap (or all reps if server hit daily cap) locally.
+                let totalRecordedReps = min(reps, 200)
+                let extraLocalStatReps = max(0, totalRecordedReps - serverCreditedReps)
+                if extraLocalStatReps > 0 {
                     await MainActor.run {
                         if var live = self.currentCharacter, live.id == originalUid {
                             switch performedClass {
-                            case .archer: live.stats.totalSquats += cappedReps
-                            case .mage: live.stats.totalPushups += cappedReps
-                            case .swordsman: live.stats.totalPullups += cappedReps
-                            case .healer: live.stats.totalDips += cappedReps
+                            case .archer: live.stats.totalSquats += extraLocalStatReps
+                            case .mage: live.stats.totalPushups += extraLocalStatReps
+                            case .swordsman: live.stats.totalPullups += extraLocalStatReps
+                            case .healer: live.stats.totalDips += extraLocalStatReps
                             }
                             self.syncCharacter(live)
                         }
@@ -841,12 +864,12 @@ class FirebaseService: ObservableObject {
 
                 await MainActor.run {
                     CameraTrackingVM.recordFreeTrainingRepsAwarded(cappedReps)
-                    DailyQuestProgressStore.recordExercise(for: performedClass, amount: cappedReps)
+                    DailyQuestProgressStore.recordExercise(for: performedClass, amount: totalRecordedReps)
                     if confirmedGold > 0 {
                         DailyQuestProgressStore.record(.goldEarned, amount: confirmedGold)
                     }
                     if self.userClan != nil {
-                        self.addClanReps(cappedReps)
+                        self.addClanReps(min(totalRecordedReps, 50))
                     }
                     if let c = self.currentCharacter, c.id == originalUid {
                         self.writeWidgetSnapshot(from: c)
@@ -1086,14 +1109,22 @@ class FirebaseService: ObservableObject {
         }
     }
     // MARK: - Clan Operations
-    func createClan(name: String, description: String, emblem: String) {
-        guard let char = currentCharacter else { return }
+    func createClan(name: String, description: String, emblem: String, completion: ((Result<String, Error>) -> Void)? = nil) {
+        guard currentCharacter != nil else {
+            let err = NSError(domain: "FitRPG", code: -1, userInfo: [NSLocalizedDescriptionKey: AppLanguageManager.shared.localized("No active hero found.")])
+            completion?(.failure(err))
+            return
+        }
         guard let cleanName = UGCText.clanName(name) else {
-            lastActionError = "Clan name is not allowed."
+            let msg = AppLanguageManager.shared.localized("Clan name is not allowed.")
+            lastActionError = msg
+            completion?(.failure(NSError(domain: "FitRPG", code: -2, userInfo: [NSLocalizedDescriptionKey: msg])))
             return
         }
         guard let cleanDescription = UGCText.clanDescription(description) else {
-            lastActionError = "Clan description is not allowed."
+            let msg = AppLanguageManager.shared.localized("Clan description is not allowed.")
+            lastActionError = msg
+            completion?(.failure(NSError(domain: "FitRPG", code: -3, userInfo: [NSLocalizedDescriptionKey: msg])))
             return
         }
         let cleanEmblem = UGCText.clanEmblem(emblem) ?? "shield.fill"
@@ -1107,18 +1138,21 @@ class FirebaseService: ObservableObject {
                 let clanId = (result.data as? [String: Any])?["clanId"] as? String
                 await MainActor.run {
                     guard let clanId else {
-                        self.lastActionError = "Couldn't create clan. Try again."
+                        let msg = AppLanguageManager.shared.localized("Couldn't create clan. Try again.")
+                        self.lastActionError = msg
+                        completion?(.failure(NSError(domain: "FitRPG", code: -4, userInfo: [NSLocalizedDescriptionKey: msg])))
                         return
                     }
-                    var updated = self.currentCharacter ?? char
-                    updated.clanId = clanId
-                    self.syncCharacter(updated)
+                    self.currentCharacter?.clanId = clanId
                     self.startListeningToClan(clanId: clanId)
                     TrackingManager.shared.track(.clanAction(action: "create"))
+                    completion?(.success(clanId))
                 }
             } catch {
                 await MainActor.run {
-                    self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't create clan. Try again.")
+                    let msg = Self.userFacingCallableError(error, fallback: AppLanguageManager.shared.localized("Couldn't create clan. Try again."))
+                    self.lastActionError = msg
+                    completion?(.failure(NSError(domain: "FitRPG", code: -5, userInfo: [NSLocalizedDescriptionKey: msg])))
                 }
             }
         }
@@ -1283,8 +1317,9 @@ class FirebaseService: ObservableObject {
         }
     }
     
-    /// Last spend charge id for matchmaking refund (must match server ledger).
-    private(set) var lastEnergyChargeId: String?
+    /// Pending spend charge IDs for matchmaking refunds (FIFO queue so concurrent calls never clobber each other).
+    private var pendingEnergyChargeIds: [String] = []
+    var lastEnergyChargeId: String? { pendingEnergyChargeIds.last }
 
     /// Awaits server `adjustEnergy(op: "spend")` before returning so `pendingEnergyCharges`
     /// is committed before matchmaking CFs run (prevents 20-energy double-charge race).
@@ -1295,7 +1330,7 @@ class FirebaseService: ObservableObject {
             self.applyEnergyRegenIfNeeded()
             guard var char = self.currentCharacter, char.energy >= amount else { return nil }
             let prev = char.energy
-            self.lastEnergyChargeId = chargeId
+            self.pendingEnergyChargeIds.append(chargeId)
             char.energy -= amount
             self.currentCharacter = char
             self.scheduleEnergyRestoredNotification(for: char.energy, maxEnergy: char.maxEnergy)
@@ -1313,8 +1348,9 @@ class FirebaseService: ObservableObject {
                         live.energy = energy
                         self.currentCharacter = live
                     }
-                    if let serverCharge = data["chargeId"] as? String {
-                        self.lastEnergyChargeId = serverCharge
+                    if let serverCharge = data["chargeId"] as? String,
+                       let idx = self.pendingEnergyChargeIds.lastIndex(of: chargeId) {
+                        self.pendingEnergyChargeIds[idx] = serverCharge
                     }
                 }
             }
@@ -1325,8 +1361,8 @@ class FirebaseService: ObservableObject {
                     live.energy = previousEnergy
                     self.currentCharacter = live
                 }
-                if self.lastEnergyChargeId == chargeId {
-                    self.lastEnergyChargeId = nil
+                if let idx = self.pendingEnergyChargeIds.lastIndex(of: chargeId) {
+                    self.pendingEnergyChargeIds.remove(at: idx)
                 }
                 self.lastActionError = Self.userFacingCallableError(
                     error,
@@ -1344,7 +1380,7 @@ class FirebaseService: ObservableObject {
         guard char.energy >= amount else { return false }
         
         let chargeId = UUID().uuidString
-        lastEnergyChargeId = chargeId
+        pendingEnergyChargeIds.append(chargeId)
         char.energy -= amount
         self.currentCharacter = char
         scheduleEnergyRestoredNotification(for: char.energy, maxEnergy: char.maxEnergy)
@@ -1356,8 +1392,9 @@ class FirebaseService: ObservableObject {
                 if let data = result.data as? [String: Any], let energy = data["energy"] as? Int {
                     await MainActor.run {
                         self.currentCharacter?.energy = energy
-                        if let serverCharge = data["chargeId"] as? String {
-                            self.lastEnergyChargeId = serverCharge
+                        if let serverCharge = data["chargeId"] as? String,
+                           let idx = self.pendingEnergyChargeIds.lastIndex(of: chargeId) {
+                            self.pendingEnergyChargeIds[idx] = serverCharge
                         }
                     }
                 }
@@ -1368,8 +1405,8 @@ class FirebaseService: ObservableObject {
                         c.energy = min(c.maxEnergy, c.energy + amount)
                         self.currentCharacter = c
                     }
-                    if self.lastEnergyChargeId == chargeId {
-                        self.lastEnergyChargeId = nil
+                    if let idx = self.pendingEnergyChargeIds.lastIndex(of: chargeId) {
+                        self.pendingEnergyChargeIds.remove(at: idx)
                     }
                     self.lastActionError = "Not enough energy (server)."
                 }
@@ -1381,12 +1418,11 @@ class FirebaseService: ObservableObject {
     func refundEnergy(amount: Int) {
         guard amount > 0 else { return }
         guard var char = currentCharacter else { return }
-        let chargeId = lastEnergyChargeId
-        lastEnergyChargeId = nil
-        guard let chargeId else {
+        guard !pendingEnergyChargeIds.isEmpty else {
             lastActionError = "Couldn't refund energy (no spend charge)."
             return
         }
+        let chargeId = pendingEnergyChargeIds.removeLast()
         let preview = min(amount, max(0, char.maxEnergy - char.energy))
         char.energy = min(char.maxEnergy, char.energy + preview)
         self.currentCharacter = char
@@ -1404,7 +1440,7 @@ class FirebaseService: ObservableObject {
                         c.energy = max(0, c.energy - preview)
                         self.currentCharacter = c
                     }
-                    self.lastEnergyChargeId = chargeId
+                    self.pendingEnergyChargeIds.append(chargeId)
                     self.lastActionError = "Couldn't refund energy."
                 }
             }
@@ -1783,7 +1819,7 @@ class FirebaseService: ObservableObject {
                     self.currentListenedClanId = nil
                     if var updated = self.currentCharacter {
                         updated.clanId = nil
-                        self.syncCharacter(updated)
+                        self.currentCharacter = updated
                     }
                     TrackingManager.shared.track(.clanAction(action: "leave"))
                 }
@@ -2623,7 +2659,7 @@ class FirebaseService: ObservableObject {
         cleanup: (_ deferAuthDelete: Bool) async throws -> (authDeleteSafe: Bool, authDeletedOnServer: Bool),
         revokeAppleToken: (_ appleAuthCode: String?) async -> String?,
         clearLocalSession: (_ revocationWarning: String?) async -> Void,
-        deleteOrSignOutAuth: (_ authDeletedOnServer: Bool) async -> Void,
+        deleteOrSignOutAuth: (_ authDeletedOnServer: Bool) async throws -> Void,
         signOutSharedAccount: () async throws -> Void
     ) async throws -> String? {
         let deferAuthDelete = shouldDeferServerAuthDelete(appleAuthCode: appleAuthCode)
@@ -2631,7 +2667,7 @@ class FirebaseService: ObservableObject {
         if cleanupResult.authDeleteSafe {
             let revocationWarning = await revokeAppleToken(appleAuthCode)
             await clearLocalSession(revocationWarning)
-            await deleteOrSignOutAuth(cleanupResult.authDeletedOnServer)
+            try await deleteOrSignOutAuth(cleanupResult.authDeletedOnServer)
             return revocationWarning
         } else {
             try await signOutSharedAccount()
@@ -2666,8 +2702,10 @@ class FirebaseService: ObservableObject {
             },
             clearLocalSession: { revocationWarning in
                 await MainActor.run {
+                    UserDefaults.standard.set(true, forKey: Self.pendingLocalDataWipeKey)
                     SocialAuthService.shared.clearLocalProvidersForAccountChange(for: uid)
                     self.resetSessionForSignOut(clearDeviceCaches: true)
+                    UserDefaults.standard.removeObject(forKey: Self.pendingLocalDataWipeKey)
                     if let revocationWarning, !revocationWarning.isEmpty {
                         AuthManager.shared.pendingAccountNotice = revocationWarning
                     }
@@ -2678,7 +2716,13 @@ class FirebaseService: ObservableObject {
                     // Server already deleted Firebase Auth atomically; clear local Auth session cache.
                     try? Auth.auth().signOut()
                 } else {
-                    try? await AuthManager.shared.deleteCurrentUser()
+                    do {
+                        try await AuthManager.shared.deleteCurrentUser()
+                    } catch {
+                        // Retry once on transient network hiccup before surfacing error (App Store 5.1.1(v)).
+                        try? await Task.sleep(for: .milliseconds(500))
+                        try await AuthManager.shared.deleteCurrentUser()
+                    }
                     try? Auth.auth().signOut()
                 }
                 await MainActor.run {
@@ -2691,6 +2735,18 @@ class FirebaseService: ObservableObject {
                 try await SocialAuthService.shared.signOut(clearRemoteFCMToken: false, clearDeviceCaches: true)
             }
         )
+    }
+
+    private static let pendingLocalDataWipeKey = "pendingLocalDataWipeAfterAccountDeletion_v1"
+
+    /// Completes any local cache/session wipe that was interrupted by force-quit mid-deletion (FoodTracker pattern).
+    @MainActor
+    func completePendingAccountDeletionWipeIfNeeded() {
+        guard UserDefaults.standard.bool(forKey: Self.pendingLocalDataWipeKey) else { return }
+        let uid = Auth.auth().currentUser?.uid
+        SocialAuthService.shared.clearLocalProvidersForAccountChange(for: uid)
+        resetSessionForSignOut(clearDeviceCaches: true)
+        UserDefaults.standard.removeObject(forKey: Self.pendingLocalDataWipeKey)
     }
 
     /// Removes this device's FCM token from the current user document before signing out so push notifications never leak to the next user.
@@ -2733,7 +2789,7 @@ class FirebaseService: ObservableObject {
         leaderboardLoadingTypes = []
         leaderboardErrors = [:]
         lastActionError = nil
-        lastEnergyChargeId = nil
+        pendingEnergyChargeIds.removeAll()
         lastPvPSettlement = nil
         lastClanWarSettlement = nil
         lastWorldBossDamage = nil

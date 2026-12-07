@@ -140,9 +140,13 @@ class HealthKitService: ObservableObject {
         self.isSyncing = true
         defer { self.isSyncing = false }
         
-        // Clamp lookback to max 24 hours to prevent unbounded multi-week accumulation
+        // Clamp lookback to max 24 hours to prevent unbounded multi-week accumulation.
+        // Align daily quest totals (`daySteps` / `dayCalories`) to UTC midnight to match `DailyQuestProgressStore`.
         let endDate = Date()
         let maxLookback = endDate.addingTimeInterval(-86_400)
+        var utcCalendar = Calendar(identifier: .gregorian)
+        utcCalendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt
+        let utcDayStart = utcCalendar.startOfDay(for: endDate)
         let defaultStart = Calendar.current.startOfDay(for: endDate)
         let startDate = max(lastSync ?? defaultStart, maxLookback)
         
@@ -152,14 +156,14 @@ class HealthKitService: ObservableObject {
         
         async let steps = fetchSum(for: .stepCount, unit: .count(), start: startDate, end: endDate)
         async let calories = fetchSum(for: .activeEnergyBurned, unit: .kilocalorie(), start: startDate, end: endDate)
-        async let daySteps = fetchSum(for: .stepCount, unit: .count(), start: defaultStart, end: endDate)
-        async let dayCalories = fetchSum(for: .activeEnergyBurned, unit: .kilocalorie(), start: defaultStart, end: endDate)
+        async let daySteps = fetchSum(for: .stepCount, unit: .count(), start: utcDayStart, end: endDate)
+        async let dayCalories = fetchSum(for: .activeEnergyBurned, unit: .kilocalorie(), start: utcDayStart, end: endDate)
         async let workoutSummary = fetchWorkoutMinutes(start: startDate, end: endDate)
         
         let totalSteps = try await steps
         let totalCalories = try await calories
-        let cumulativeDaySteps = max(totalSteps, (try? await daySteps) ?? totalSteps)
-        let cumulativeDayCalories = max(totalCalories, (try? await dayCalories) ?? totalCalories)
+        let cumulativeDaySteps = (try? await daySteps) ?? 0
+        let cumulativeDayCalories = (try? await dayCalories) ?? 0
         let (totalMins, newWorkoutUUIDs) = try await workoutSummary
 
         let receivedAnyData = totalSteps > 0 || totalCalories > 0 || cumulativeDaySteps > 0 || cumulativeDayCalories > 0 || totalMins > 0

@@ -3323,12 +3323,14 @@ struct MatchmakingClassPickerSheet: View {
                                 .glow(color: isSelected ? charClass.themeColor.opacity(0.3) : .clear, radius: 5)
                                 
                                 VStack(spacing: 2) {
-                                    Text(charClass.rawValue.uppercased())
+                                    Text(LocalizedStringKey(charClass.rawValue))
+                                        .textCase(.uppercase)
                                         .font(.system(.caption, design: .monospaced))
                                         .fontWeight(.black)
                                         .foregroundColor(isSelected ? Theme.textPrimary : Theme.textSecondary)
                                     
-                                    Text(charClass.primaryExercise.uppercased())
+                                    Text(LocalizedStringKey(charClass.primaryExercise))
+                                        .textCase(.uppercase)
                                         .font(.system(size: 8, weight: .bold, design: .monospaced))
                                         .foregroundColor(isSelected ? charClass.themeColor : Theme.textMuted)
                                 }
@@ -3352,7 +3354,7 @@ struct MatchmakingClassPickerSheet: View {
                 HStack(spacing: 8) {
                     Image(systemName: "flame.fill")
                         .foregroundColor(tempClassSelection.themeColor)
-                    Text("ACTIVE COMPETING EXERCISE: \(tempClassSelection.primaryExercise.uppercased())")
+                    Text(AppLanguageManager.shared.localizedFormat("ACTIVE COMPETING EXERCISE: %@", AppLanguageManager.shared.localized(tempClassSelection.primaryExercise).uppercased()))
                         .font(.system(size: 9, weight: .bold, design: .monospaced))
                         .foregroundColor(Theme.textSecondary)
                     Spacer()
@@ -3374,7 +3376,7 @@ struct MatchmakingClassPickerSheet: View {
                     Text("FIND EQUAL-EXERCISE MATCH")
                         .tracking(1.2)
                 }
-                .buttonStyle(RPGPrimaryButtonStyle(colors: tempClassSelection.gradientColors))
+                .buttonStyle(RPGPrimaryButtonStyle(colors: tempClassSelection.gradientColors, textColor: tempClassSelection.contrastingForeground))
                 .padding(.horizontal, 24)
                 .padding(.bottom, 24)
                 }

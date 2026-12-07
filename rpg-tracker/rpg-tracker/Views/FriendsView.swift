@@ -37,6 +37,7 @@ struct FriendsView: View {
     @State private var activeAlert: FriendsAlert? = nil
     @State private var ugcToast: String? = nil
     @State private var ugcToastTask: Task<Void, Never>? = nil
+    @State private var inFlightPlayerIds: Set<String> = []
     @FocusState private var searchFocused: Bool
 
     var isEmbedded: Bool = false
@@ -178,10 +179,10 @@ struct FriendsView: View {
             }
         }
         .onChange(of: multiplayerService.isSearching) { _, searching in
-            if searching { dismiss() }
+            if searching && !isEmbedded { dismiss() }
         }
         .onChange(of: multiplayerService.activeBattle) { _, battle in
-            if battle != nil { dismiss() }
+            if battle != nil && !isEmbedded { dismiss() }
         }
         .alert(
             friendsAlertTitle(for: activeAlert),
@@ -452,8 +453,17 @@ struct FriendsView: View {
 
             Spacer()
 
+            let isBusy = inFlightPlayerIds.contains(player.id)
             if incomingReq {
-                Button { vm.acceptRequest(from: player.id) } label: {
+                Button {
+                    guard !isBusy else { return }
+                    inFlightPlayerIds.insert(player.id)
+                    vm.acceptRequest(from: player.id)
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(1.5))
+                        inFlightPlayerIds.remove(player.id)
+                    }
+                } label: {
                     Label("Accept", systemImage: "checkmark")
                         .font(.system(size: 12, weight: .bold, design: .monospaced))
                         .foregroundStyle(.white)
@@ -463,6 +473,8 @@ struct FriendsView: View {
                         .clipShape(Capsule())
                 }
                 .buttonStyle(TactileButtonStyle())
+                .disabled(isBusy)
+                .opacity(isBusy ? 0.6 : 1.0)
             } else if alreadyFriend {
                 Label("Friends", systemImage: "checkmark.seal.fill")
                     .font(.system(size: 12, weight: .bold, design: .monospaced))
@@ -472,7 +484,15 @@ struct FriendsView: View {
                     .font(.system(size: 12, weight: .bold, design: .monospaced))
                     .foregroundStyle(Theme.warning)
             } else {
-                Button { vm.sendFriendRequest(to: player.id) } label: {
+                Button {
+                    guard !isBusy else { return }
+                    inFlightPlayerIds.insert(player.id)
+                    vm.sendFriendRequest(to: player.id)
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(1.5))
+                        inFlightPlayerIds.remove(player.id)
+                    }
+                } label: {
                     Label("Add", systemImage: "person.badge.plus")
                         .font(.system(size: 12, weight: .bold, design: .monospaced))
                         .foregroundStyle(Color(hex: "1B1206"))
@@ -482,6 +502,8 @@ struct FriendsView: View {
                         .clipShape(Capsule())
                 }
                 .buttonStyle(TactileButtonStyle())
+                .disabled(isBusy)
+                .opacity(isBusy ? 0.6 : 1.0)
             }
             ugcMoreMenu(for: player)
         }
@@ -526,8 +548,17 @@ struct FriendsView: View {
 
             Spacer()
 
+            let isBusy = inFlightPlayerIds.contains(char.id)
             HStack(spacing: 10) {
-                Button(action: { vm.acceptRequest(from: char.id) }) {
+                Button(action: {
+                    guard !isBusy else { return }
+                    inFlightPlayerIds.insert(char.id)
+                    vm.acceptRequest(from: char.id)
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(1.5))
+                        inFlightPlayerIds.remove(char.id)
+                    }
+                }) {
                     Image(systemName: "checkmark")
                         .font(.body.bold())
                         .foregroundStyle(.white)
@@ -536,9 +567,19 @@ struct FriendsView: View {
                         .clipShape(Circle())
                 }
                 .buttonStyle(TactileButtonStyle())
+                .disabled(isBusy)
+                .opacity(isBusy ? 0.6 : 1.0)
                 .accessibilityLabel("Accept friend request")
 
-                Button(action: { vm.declineRequest(from: char.id) }) {
+                Button(action: {
+                    guard !isBusy else { return }
+                    inFlightPlayerIds.insert(char.id)
+                    vm.declineRequest(from: char.id)
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(1.5))
+                        inFlightPlayerIds.remove(char.id)
+                    }
+                }) {
                     Image(systemName: "xmark")
                         .font(.body.bold())
                         .foregroundStyle(Theme.textSecondary)
@@ -547,6 +588,8 @@ struct FriendsView: View {
                         .clipShape(Circle())
                 }
                 .buttonStyle(TactileButtonStyle())
+                .disabled(isBusy)
+                .opacity(isBusy ? 0.6 : 1.0)
                 .accessibilityLabel("Decline friend request")
 
                 ugcMoreMenu(for: char)

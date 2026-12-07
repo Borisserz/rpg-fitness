@@ -142,9 +142,10 @@ class MultiplayerService: ObservableObject {
             .whereField("status", isEqualTo: MatchmakingStatus.waitingForFriend.rawValue)
             .addSnapshotListener { [weak self] snapshot, error in
                 guard let self = self else { return }
+                let friendIds = Set(FirebaseService.shared.currentCharacter?.unwrappedFriends ?? [])
                 let allowedTicket = snapshot?.documents
                     .compactMap { try? $0.data(as: MatchmakingTicket.self) }
-                    .first { !BlockedUsersStore.isBlocked($0.uid) }
+                    .first { friendIds.contains($0.uid) && !BlockedUsersStore.isBlocked($0.uid) }
                 if let ticket = allowedTicket {
                     // Show only if not already fighting
                     if self.activeBattle == nil && !self.isSearching {
@@ -162,9 +163,10 @@ class MultiplayerService: ObservableObject {
             .whereField("status", isEqualTo: MatchmakingStatus.searchingTeammates.rawValue)
             .addSnapshotListener { [weak self] snapshot, error in
                 guard let self = self else { return }
+                let friendIds = Set(FirebaseService.shared.currentCharacter?.unwrappedFriends ?? [])
                 let allowedTicket = snapshot?.documents
                     .compactMap { try? $0.data(as: MatchmakingTicket.self) }
-                    .first { !BlockedUsersStore.isBlocked($0.uid) }
+                    .first { friendIds.contains($0.uid) && !BlockedUsersStore.isBlocked($0.uid) }
                 if let ticket = allowedTicket {
                     if self.activeBattle == nil && !self.isSearching {
                         self.incomingTeamInvite = ticket
@@ -284,6 +286,11 @@ class MultiplayerService: ObservableObject {
                 self.teamLobbyTicketId = nil
                 self.currentTicketId = nil
                 self.matchmakingError = AppLanguageManager.shared.localized("Not enough energy for 3v3 (need 10).")
+                return nil
+            }
+            // If user cancelled while consumeEnergyAsync was in-flight, refund immediately and abort.
+            guard !Task.isCancelled, self.isInTeamLobby else {
+                FirebaseService.shared.refundEnergy(amount: 10)
                 return nil
             }
             self.pendingMatchEnergyCharge = 10
@@ -744,6 +751,11 @@ class MultiplayerService: ObservableObject {
                 self.matchmakingError = AppLanguageManager.shared.localized("Not enough energy for a duel (need 10).")
                 return
             }
+            // If user cancelled while consumeEnergyAsync was in-flight, refund immediately and abort.
+            guard !Task.isCancelled, self.isSearching else {
+                FirebaseService.shared.refundEnergy(amount: 10)
+                return
+            }
             self.pendingMatchEnergyCharge = 10
 
             do {
@@ -991,11 +1003,14 @@ class MultiplayerService: ObservableObject {
 
         Task {
             let spent = await FirebaseService.shared.consumeEnergyAsync(amount: 10)
-            guard spent, self.isSearching else {
+            guard spent else {
                 self.isSearching = false
-                if !spent {
-                    self.matchmakingError = AppLanguageManager.shared.localized("Not enough energy (need 10).")
-                }
+                self.matchmakingError = AppLanguageManager.shared.localized("Not enough energy (need 10).")
+                return
+            }
+            // If user cancelled while consumeEnergyAsync was in-flight, refund immediately so 10 EN is never leaked.
+            guard !Task.isCancelled, self.isSearching else {
+                FirebaseService.shared.refundEnergy(amount: 10)
                 return
             }
             self.pendingMatchEnergyCharge = 10
@@ -1415,29 +1430,37 @@ class MultiplayerService: ObservableObject {
                     return
                 }
             }
+            // Server returned success=false or omitted battleId: tear down cleanly instead of sticking on Searching.
+            self.teardownFailedBotFallback(error: nil)
         } catch {
             #if DEBUG
             print("Failed to trigger opponent bot fallback on server: \(error)")
             #endif
-            // Never launch an unstamped local battle that will fail `resolvePvPBattle` after 60s.
-            // Tear down cleanly, refund energy, and surface a retryable error.
-            self.matchmakingListener?.remove()
-            self.matchmakingListener = nil
-            self.opponentFallbackTimer?.invalidate()
-            self.opponentFallbackTimer = nil
-            self.teammateFallbackTimer?.invalidate()
-            self.teammateFallbackTimer = nil
-            if let tid = self.currentTicketId {
-                self.currentTicketId = nil
-                Task { try? await self.db.collection("matchmaking").document(tid).delete() }
-            }
-            self.isSearching = false
-            self.isBattleStarting = false
-            self.refundPendingMatchEnergy()
-            self.matchmakingError = FirebaseService.userFacingCallableError(
-                error,
-                fallback: AppLanguageManager.shared.localized("Could not start match. Check your connection and try again.")
-            )
+            self.teardownFailedBotFallback(error: error)
+        }
+    }
+
+    private func teardownFailedBotFallback(error: Error?) {
+        // Never launch an unstamped local battle that will fail `resolvePvPBattle` after 60s.
+        // Tear down cleanly, refund energy, and surface a retryable error.
+        self.matchmakingListener?.remove()
+        self.matchmakingListener = nil
+        self.opponentFallbackTimer?.invalidate()
+        self.opponentFallbackTimer = nil
+        self.teammateFallbackTimer?.invalidate()
+        self.teammateFallbackTimer = nil
+        if let tid = self.currentTicketId {
+            self.currentTicketId = nil
+            Task { try? await self.db.collection("matchmaking").document(tid).delete() }
+        }
+        self.isSearching = false
+        self.isBattleStarting = false
+        self.refundPendingMatchEnergy()
+        let fallbackMsg = AppLanguageManager.shared.localized("Could not start match. Check your connection and try again.")
+        if let error {
+            self.matchmakingError = FirebaseService.userFacingCallableError(error, fallback: fallbackMsg)
+        } else {
+            self.matchmakingError = fallbackMsg
         }
     }
 
@@ -1486,7 +1509,7 @@ class MultiplayerService: ObservableObject {
         self.clanWarSettlementFailed = false
         self.transitionTimer?.invalidate()
         if self.activeBattle == nil {
-            self.transitionTimer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: false) { [weak self] _ in
+            self.transitionTimer = Timer.scheduledTimer(withTimeInterval: 12.0, repeats: false) { [weak self] _ in
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     #if DEBUG
@@ -1496,6 +1519,8 @@ class MultiplayerService: ObservableObject {
                     self.isSearching = false
                     self.currentTicketId = nil
                     self.battleListener?.remove()
+                    self.battleListener = nil
+                    self.matchmakingError = AppLanguageManager.shared.localized("Connection timed out while joining battle. Check your connection.")
                 }
             }
         }

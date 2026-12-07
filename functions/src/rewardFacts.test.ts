@@ -1,6 +1,7 @@
 import { PVE_GOLD_CAP, PVE_XP_CAP } from "./economyHelpers";
 import {
   activityRewardFromFacts,
+  canClaimWorldBossGraceAttack,
   claimClanBossChest,
   computeWorldBossMaxHealth,
   dailyQuestIdsForUtcDay,
@@ -288,6 +289,24 @@ assert(
 assert(
   computeWorldBossMaxHealth("boss_goblin", 1) < computeWorldBossMaxHealth("boss_dragon", 1),
   "goblin scales lighter than dragon"
+);
+
+// BE-P1-2: World Boss 65s grace window allows at most one consolation attack per user per cycle
+assert(
+  canClaimWorldBossGraceAttack(null, 1000) === true,
+  "first grace attack with no prior attacker doc is allowed"
+);
+assert(
+  canClaimWorldBossGraceAttack({ bossStartedAtMs: 1000, graceAttackClaimed: false }, 1000) === true,
+  "grace attack allowed when prior live attack has not claimed grace"
+);
+assert(
+  canClaimWorldBossGraceAttack({ bossStartedAtMs: 1000, graceAttackClaimed: true }, 1000) === false,
+  "second grace attack in same boss cycle is rejected"
+);
+assert(
+  canClaimWorldBossGraceAttack({ bossStartedAtMs: 1000, graceAttackClaimed: true }, 2000) === true,
+  "grace attack is allowed again in a new boss cycle"
 );
 
 console.log("rewardFacts.test.ts: OK");

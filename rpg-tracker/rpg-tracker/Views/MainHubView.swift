@@ -1296,6 +1296,7 @@ private struct HomeHealthSyncStrip: View {
     @Binding var recentResult: HealthSyncResult?
     @Binding var showPermissionHelp: Bool
     @ObservedObject private var healthService = HealthKitService.shared
+    @State private var isRequestingSync: Bool = false
 
     private var syncStatusText: String {
         guard let date = char.lastHealthSyncDate else {
@@ -1337,7 +1338,7 @@ private struct HomeHealthSyncStrip: View {
 
                 Button(action: triggerQuickSync) {
                     HStack(spacing: 5) {
-                        if healthService.isSyncing {
+                        if healthService.isSyncing || isRequestingSync {
                             ProgressView()
                                 .scaleEffect(0.8)
                                 .tint(.white)
@@ -1351,7 +1352,7 @@ private struct HomeHealthSyncStrip: View {
                 }
                 .buttonStyle(TavernMossButtonStyle(colors: [Theme.mossBright, Theme.mossDark], accent: Theme.kingdomGold, verticalPadding: 10))
                 .frame(minWidth: 82)
-                .disabled(healthService.isSyncing || !healthService.isAvailable)
+                .disabled(healthService.isSyncing || isRequestingSync || !healthService.isAvailable)
             }
 
             if let err = healthService.lastErrorMessage, !err.isEmpty {
@@ -1368,9 +1369,9 @@ private struct HomeHealthSyncStrip: View {
                         healthService.lastErrorMessage = nil
                     } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(Theme.textMuted)
-                            .frame(width: 28, height: 28)
+                            .frame(minWidth: 44, minHeight: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -1383,8 +1384,11 @@ private struct HomeHealthSyncStrip: View {
     }
 
     private func triggerQuickSync() {
+        guard !isRequestingSync && !healthService.isSyncing else { return }
+        isRequestingSync = true
         healthService.lastErrorMessage = nil
         Task {
+            defer { Task { @MainActor in isRequestingSync = false } }
             do {
                 if !healthService.isAuthorized {
                     try await healthService.requestAuthorization()
@@ -1556,9 +1560,14 @@ private struct DailyBonusChestCard: View {
             Spacer(minLength: 6)
 
             if canClaim {
-                Button("OPEN", action: onClaim)
-                    .buttonStyle(KingdomGoldButtonStyle(verticalPadding: 10))
-                    .frame(width: 82)
+                Button(action: onClaim) {
+                    Text("OPEN")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+                .buttonStyle(KingdomGoldButtonStyle(verticalPadding: 10))
+                .frame(minWidth: 88)
+                .fixedSize(horizontal: true, vertical: false)
             } else if isClaimed {
                 Image(systemName: "checkmark.seal.fill")
                     .font(.system(size: 22))
@@ -1644,9 +1653,12 @@ struct DailyQuestCard: View {
                 Button(action: onClaim) {
                     Text("CLAIM")
                         .font(.system(size: 11, weight: .black, design: .monospaced))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                 }
                 .buttonStyle(KingdomGoldButtonStyle(verticalPadding: 9))
-                .frame(width: 78)
+                .frame(minWidth: 88)
+                .fixedSize(horizontal: true, vertical: false)
             } else {
                 VStack(alignment: .trailing, spacing: 4) {
                     (isClaimed ? Text("DONE") : Text("+\(quest.xpReward) XP"))

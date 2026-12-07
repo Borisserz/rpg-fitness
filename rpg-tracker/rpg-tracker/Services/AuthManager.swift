@@ -119,22 +119,29 @@ final class AuthManager: ObservableObject {
         }
     }
     
+    private var isAnonymousSignInInFlight = false
+
     private func signInAnonymously() {
+        guard !isAnonymousSignInInFlight else { return }
+        isAnonymousSignInInFlight = true
         isConnecting = true
         Auth.auth().signInAnonymously { [weak self] authResult, error in
-            guard let self = self else { return }
-            if let error = error {
-                #if DEBUG
-                print("Error signing in anonymously: \(error.localizedDescription)")
-                #endif
-                self.isConnecting = false
-                self.authError = error.localizedDescription
-            } else {
-                #if DEBUG
-                print("Signed in anonymously with uid: \(authResult?.user.uid ?? "")")
-                #endif
-                self.isConnecting = false
-                self.authError = nil
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isAnonymousSignInInFlight = false
+                if let error {
+                    #if DEBUG
+                    print("Error signing in anonymously: \(error.localizedDescription)")
+                    #endif
+                    self.isConnecting = false
+                    self.authError = error.localizedDescription
+                } else {
+                    #if DEBUG
+                    print("Signed in anonymously with uid: \(authResult?.user.uid ?? "")")
+                    #endif
+                    self.isConnecting = false
+                    self.authError = nil
+                }
             }
         }
     }

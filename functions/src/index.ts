@@ -106,6 +106,7 @@ import {
 } from "./p0Handlers";
 import {
     activityRewardFromFacts,
+    canClaimWorldBossGraceAttack,
     checkAndIncrementDailyClanWarAttacks,
     claimClanBossChest,
     computeWorldBossMaxHP,
@@ -1273,6 +1274,12 @@ export const attackWorldBoss = fitRpgOnCall(async (data, context) => {
             ? bossData.startedAt.toMillis()
             : Number(bossData.startedAt || 0);
         const attackerData = attackerDoc.exists ? attackerDoc.data() : null;
+        if (inGraceWindow && !canClaimWorldBossGraceAttack(attackerData, bossStartedAtMs)) {
+            throw new functions.https.HttpsError(
+                "failed-precondition",
+                "World boss grace attack already claimed for this cycle."
+            );
+        }
         const sameBossCycle = attackerData && Number(attackerData.bossStartedAtMs || 0) === bossStartedAtMs;
         const prevAttackerDamage = sameBossCycle
             ? Math.max(0, Math.floor(Number(attackerData?.damage) || 0))
@@ -1294,24 +1301,26 @@ export const attackWorldBoss = fitRpgOnCall(async (data, context) => {
             }
             transaction.update(bossRef, bossUpdates);
         } else {
-            // Grace-window consolation raid: boss died mid-set within last 65s
+            // Grace-window consolation raid: boss died mid-set within last 65s (allowed once per cycle)
             graceWindowUsed = true;
             consolationXp = Math.round(Math.min(200, Math.max(20, safeReps * 3)) * (1 + bonuses.xpBonus));
             consolationGold = Math.round(Math.min(60, Math.max(10, Math.floor(safeReps * 0.8))) * (1 + bonuses.goldBonus));
             transaction.update(bossRef, { topAttackers });
         }
 
-        transaction.set(
-            attackerRef,
-            {
-                uid,
-                damage: nextUserDamage,
-                bossTemplateId: bossData.bossTemplateId || "",
-                bossStartedAtMs,
-                updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-            },
-            { merge: true }
-        );
+        const attackerPayload: Record<string, any> = {
+            uid,
+            damage: nextUserDamage,
+            bossTemplateId: bossData.bossTemplateId || "",
+            bossStartedAtMs,
+            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        };
+        if (graceWindowUsed) {
+            attackerPayload.graceAttackClaimed = true;
+        } else if (!sameBossCycle) {
+            attackerPayload.graceAttackClaimed = false;
+        }
+        transaction.set(attackerRef, attackerPayload, { merge: true });
 
         const nextEnergy = energy - WORLD_BOSS_ATTACK_ENERGY;
         // Reset regen clock when dropping below maxEnergy so stale timestamps cannot refund free energy
@@ -1592,22 +1601,38 @@ export const processWorldBossCycle = functions.runWith({ timeoutSeconds: 300, me
         }
 
         // ONLY mark rewardsSettled & spawn next boss AFTER all attacker payouts succeed!
+        // Wrap spawn in a transaction so duplicate Pub/Sub deliveries cannot overwrite a freshly spawned boss.
         const randomTemplateId = WORLD_BOSS_ROTATION[Math.floor(Math.random() * WORLD_BOSS_ROTATION.length)];
         const dynamicHealth = computeWorldBossMaxHP(sortedAttackers.length);
         const nextStartedAt = admin.firestore.Timestamp.now();
-        await bossRef.update({ rewardsSettled: true });
-        await pruneStaleWorldBossAttackers(nextStartedAt.toMillis());
-        await bossRef.set({
-            id: "current",
-            bossTemplateId: randomTemplateId,
-            maxHealth: dynamicHealth,
-            currentHealth: dynamicHealth,
-            isActive: true,
-            startedAt: nextStartedAt,
-            topAttackers: {},
-            rewardsSettled: false,
+        const didSpawn = await db.runTransaction(async (tx) => {
+            const freshSnap = await tx.get(bossRef);
+            if (!freshSnap.exists) return false;
+            const freshData = freshSnap.data() || {};
+            const freshStartedMs = freshData.startedAt?.toMillis
+                ? freshData.startedAt.toMillis()
+                : Number(freshData.startedAt || 0);
+            if (freshStartedMs !== settlement.bossStartedAtMs || freshData.rewardsSettled === true) {
+                return false;
+            }
+            tx.set(bossRef, {
+                id: "current",
+                bossTemplateId: randomTemplateId,
+                maxHealth: dynamicHealth,
+                currentHealth: dynamicHealth,
+                isActive: true,
+                startedAt: nextStartedAt,
+                topAttackers: {},
+                rewardsSettled: false,
+            });
+            return true;
         });
-        console.log(`Spawned new world boss: ${randomTemplateId} (${dynamicHealth} HP)`);
+        if (didSpawn) {
+            await pruneStaleWorldBossAttackers(nextStartedAt.toMillis());
+            console.log(`Spawned new world boss: ${randomTemplateId} (${dynamicHealth} HP)`);
+        } else {
+            console.log("Skipped duplicate world boss spawn (already settled by concurrent execution).");
+        }
     } else if (settlement.action === "spawned") {
         await pruneStaleWorldBossAttackers(settlement.newBossStartedAtMs);
         console.log(`Spawned new world boss: ${settlement.templateId}`);
@@ -2856,9 +2881,10 @@ export const startPvEBattle = fitRpgOnCall(async (data, context) => {
     }
 
     const requestedBossId = typeof payload.bossId === "string" ? payload.bossId.trim() : "";
-    const resolvedBossId = mode === "dungeon"
-        ? "dungeon"
-        : (requestedBossId || "");
+    const resolvedBossId = mode === "dungeon" ? "dungeon" : requestedBossId;
+    if (mode === "boss_raid" && !resolvedBossId) {
+        throw new functions.https.HttpsError("invalid-argument", "bossId is required for boss_raid.");
+    }
     if (resolvedBossId && !pveBossReward(resolvedBossId, true).ok) {
         throw new functions.https.HttpsError("invalid-argument", "Unknown PvE bossId.");
     }
@@ -3769,23 +3795,26 @@ export const cleanupFitRPGAccount = fitRpgOnCall(async (data, context) => {
         }
     }
 
-    // Scrub deleted uid from friends' `friends` and `friendRequests` arrays (best effort, batched).
+    // Scrub deleted uid from existing FitRPG friends' `friends` and `friendRequests` arrays (never recreate deleted docs).
     if (friendUidsToScrub.length > 0) {
         for (let i = 0; i < friendUidsToScrub.length; i += 200) {
             const chunk = friendUidsToScrub.slice(i, i + 200);
-            const batch = db.batch();
-            for (const friendUid of chunk) {
-                batch.set(
-                    db.collection("users").doc(friendUid),
-                    {
+            try {
+                const refs = chunk.map((friendUid) => db.collection("users").doc(friendUid));
+                const snaps = await db.getAll(...refs);
+                const batch = db.batch();
+                let updates = 0;
+                for (const snap of snaps) {
+                    if (!snap.exists || !isFitRPGClass(snap.data()?.selectedClass)) continue;
+                    batch.update(snap.ref, {
                         friends: admin.firestore.FieldValue.arrayRemove(uid),
                         friendRequests: admin.firestore.FieldValue.arrayRemove(uid),
-                    },
-                    { merge: true }
-                );
-            }
-            try {
-                await batch.commit();
+                    });
+                    updates++;
+                }
+                if (updates > 0) {
+                    await batch.commit();
+                }
             } catch (err) {
                 console.warn("cleanupFitRPGAccount friend scrub batch failed:", err);
             }

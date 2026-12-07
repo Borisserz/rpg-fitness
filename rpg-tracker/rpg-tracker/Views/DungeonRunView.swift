@@ -491,7 +491,8 @@ private struct DungeonCombatView: View {
                                 Image(systemName: "flame.fill")
                                     .font(.system(size: 10))
                                     .foregroundStyle(boss.color)
-                                Text(LocalizedStringKey(boss.name.uppercased()))
+                                Text(LocalizedStringKey(boss.name))
+                                    .textCase(.uppercase)
                                     .font(.system(size: 12, weight: .black, design: .monospaced))
                                     .foregroundStyle(boss.color)
                             }
@@ -838,7 +839,8 @@ private struct DungeonWaveClearView: View {
                                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(nextBoss.color.opacity(0.6), lineWidth: 1.5))
 
                             VStack(alignment: .leading, spacing: 5) {
-                                Text(LocalizedStringKey(nextBoss.name.uppercased()))
+                                Text(LocalizedStringKey(nextBoss.name))
+                                    .textCase(.uppercase)
                                     .font(.system(size: 15, weight: .black, design: .monospaced))
                                     .foregroundStyle(nextBoss.color)
                                 Text(LocalizedStringKey(nextBoss.subtitle))
@@ -1253,10 +1255,11 @@ struct HolographicLootCard: View {
                 )
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(LocalizedStringKey(loot.name.uppercased()))
+                Text(LocalizedStringKey(loot.name))
+                    .textCase(.uppercase)
                     .font(.system(size: 14, weight: .black))
                     .foregroundStyle(loot.rarity.color)
-                Text("\(loot.rarity.rawValue.uppercased()) · \(loot.slot.rawValue.uppercased())")
+                Text("\(AppLanguageManager.shared.localized(loot.rarity.rawValue).uppercased()) · \(AppLanguageManager.shared.localized(loot.slot.rawValue).uppercased())")
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
                     .foregroundStyle(Theme.textSecondary)
             }

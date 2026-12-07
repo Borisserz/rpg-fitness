@@ -129,6 +129,7 @@ struct FitRPGApp: App {
                 #if DEBUG
                 if previewRoute != nil { return }
                 #endif
+                FirebaseService.shared.completePendingAccountDeletionWipeIfNeeded()
                 TrackingManager.shared.track(.appOpened(source: "launch"))
                 await RemoteConfigManager.shared.fetchCloudValues()
                 await versionManager.checkVersion()

@@ -242,7 +242,7 @@ struct ConstellationSkillTreeView: View {
                             .padding(.horizontal, 18)
                         }
                     }
-                    .padding(.bottom, 28)
+                    .padding(.bottom, 96)
                     .readableContainer()
                 }
             }

@@ -250,7 +250,8 @@ struct RPGOnboardingView: View {
                                         activeSheet = .legal(LegalDocumentRef(name: "terms", title: "Terms of Use"))
                                     } label: {
                                         Text("Terms of Use")
-                                            .padding(.vertical, 8)
+                                            .frame(minHeight: 44)
+                                            .padding(.horizontal, 4)
                                             .contentShape(Rectangle())
                                     }
                                     .foregroundStyle(Theme.kingdomGoldBright)
@@ -261,7 +262,8 @@ struct RPGOnboardingView: View {
                                         activeSheet = .legal(LegalDocumentRef(name: "privacy", title: "Privacy Policy"))
                                     } label: {
                                         Text("Privacy Policy")
-                                            .padding(.vertical, 8)
+                                            .frame(minHeight: 44)
+                                            .padding(.horizontal, 4)
                                             .contentShape(Rectangle())
                                     }
                                     .foregroundStyle(Theme.kingdomGoldBright)
@@ -447,7 +449,8 @@ private struct ReturningHeroSignInSheet: View {
                                 legalDoc = LegalDocumentRef(name: "terms", title: "Terms of Use")
                             } label: {
                                 Text("Terms of Use")
-                                    .padding(.vertical, 8)
+                                    .frame(minHeight: 44)
+                                    .padding(.horizontal, 4)
                                     .contentShape(Rectangle())
                             }
                             .foregroundStyle(Theme.kingdomGoldBright)
@@ -458,7 +461,8 @@ private struct ReturningHeroSignInSheet: View {
                                 legalDoc = LegalDocumentRef(name: "privacy", title: "Privacy Policy")
                             } label: {
                                 Text("Privacy Policy")
-                                    .padding(.vertical, 8)
+                                    .frame(minHeight: 44)
+                                    .padding(.horizontal, 4)
                                     .contentShape(Rectangle())
                             }
                             .foregroundStyle(Theme.kingdomGoldBright)

@@ -97,28 +97,52 @@ class ClanVM: ObservableObject {
     func refreshCurrentLeaderboard() async {
         if leaderboardType == "clans" {
             isClansLoading = true
-            await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-                self.fetchClans {
-                    cont.resume()
-                }
+            defer { isClansLoading = false }
+            do {
+                let snapshot = try await Firestore.firestore().collection("clans")
+                    .order(by: "trophies", descending: true)
+                    .limit(to: 50)
+                    .getDocuments()
+                let clans = snapshot.documents
+                    .compactMap { try? $0.data(as: Clan.self) }
+                    .filter { $0.fitrpgModerationStatus != "hidden" }
+                    .sorted {
+                        if $0.trophies != $1.trophies { return $0.trophies > $1.trophies }
+                        if $0.level != $1.level { return $0.level > $1.level }
+                        return $0.totalReps > $1.totalReps
+                    }
+                self.searchResults = clans
+                self.leaderboardClans = clans
+            } catch {
+                #if DEBUG
+                print("refreshCurrentLeaderboard clans error: \(error)")
+                #endif
             }
-            isClansLoading = false
         } else {
             await firebaseService.fetchLeaderboardsAsync(for: [leaderboardType])
         }
     }
     
-    func createClan() {
+    func createClan(completion: ((Result<Void, Error>) -> Void)? = nil) {
         let cleanName = clanNameInput.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanDesc = clanDescriptionInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanName.isEmpty else { return }
+        guard !cleanName.isEmpty else {
+            completion?(.failure(NSError(domain: "FitRPG", code: -1, userInfo: [NSLocalizedDescriptionKey: AppLanguageManager.shared.localized("Enter a clan name.")])))
+            return
+        }
         
         let desc = cleanDesc.isEmpty ? "A standard clan for RPG fitness enthusiasts." : cleanDesc
-        firebaseService.createClan(name: cleanName, description: desc, emblem: clanEmblemInput)
-        
-        clanNameInput = ""
-        clanDescriptionInput = ""
-        clanEmblemInput = "shield.fill"
+        firebaseService.createClan(name: cleanName, description: desc, emblem: clanEmblemInput) { [weak self] result in
+            switch result {
+            case .success:
+                self?.clanNameInput = ""
+                self?.clanDescriptionInput = ""
+                self?.clanEmblemInput = "shield.fill"
+                completion?(.success(()))
+            case .failure(let error):
+                completion?(.failure(error))
+            }
+        }
     }
     
     func joinClan(_ clan: Clan) {

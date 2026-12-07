@@ -66,13 +66,13 @@ struct TrainingSelectionView: View {
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 14) {
                         // Tactile Detent Dial for Target Reps + Quick Launch
-                        HStack(spacing: 14) {
+                        HStack(spacing: 10) {
                             RPGDetentKnob(
                                 value: $targetRepsGoal,
                                 range: 10...50,
                                 step: 5,
                                 accentColor: activeHeroClass.themeColor,
-                                size: 54,
+                                size: 48,
                                 accessibilityLabel: "Session Rep Target"
                             )
 
@@ -80,9 +80,11 @@ struct TrainingSelectionView: View {
                                 Text("SESSION TARGET")
                                     .font(.system(size: 10, weight: .black, design: .monospaced))
                                     .foregroundStyle(Theme.textMuted)
-                                    .tracking(1.2)
+                                    .tracking(1.0)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
 
-                                HStack(alignment: .center, spacing: 6) {
+                                HStack(alignment: .center, spacing: 4) {
                                     Button {
                                         let next = max(10, safeGoal - 5)
                                         if next != targetRepsGoal {

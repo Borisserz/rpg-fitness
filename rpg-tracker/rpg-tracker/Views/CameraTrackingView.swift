@@ -215,7 +215,7 @@ struct CameraTrackingView: View {
                 }
                 .padding(.top, 12)
 
-                Text("\(viewModel.selectedClass.rawValue.uppercased()) CAMP")
+                Text(AppLanguageManager.shared.localizedFormat("%@ CAMP", AppLanguageManager.shared.localized(viewModel.selectedClass.rawValue).uppercased()))
                     .font(.system(.title, design: .rounded).weight(.black))
                     .foregroundStyle(Theme.textPrimary)
                     .tracking(1.6)
@@ -710,7 +710,8 @@ struct CameraTrackingView: View {
             Color.black.opacity(0.86)
                 .ignoresSafeArea()
 
-            VStack(spacing: 22) {
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 22) {
                 VStack(spacing: 8) {
                     Text("TRAINING COMPLETED!")
                         .font(.system(size: 24, weight: .black, design: .monospaced))
@@ -817,7 +818,10 @@ struct CameraTrackingView: View {
             }
             .royalCard(cornerRadius: 24, padding: 24, accentColor: Theme.kingdomGoldBright)
             .padding(.horizontal, 24)
+            .padding(.vertical, 20)
             .readableContainer(maxWidth: 500)
+            }
+            .scrollBounceBehavior(.basedOnSize)
         }
         .transition(.opacity)
         .zIndex(1000)

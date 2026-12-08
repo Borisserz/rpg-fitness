@@ -135,7 +135,7 @@ struct WorldBossDashboardView: View {
                         .onAppear { scheduleBossLoadTimeout() }
                     }
                 }
-                .padding(.bottom, 115)
+                .padding(.bottom, 160)
                 .readableContainer()
             }
         }
@@ -455,7 +455,7 @@ struct WorldBossDashboardView: View {
                 }
 
                 if let cls = resolved {
-                    Text("LVL \(cls.level) · \(cls.selectedClass.localizedName)")
+                    Text("\(AppLanguageManager.shared.localized("LVL")) \(cls.level) · \(cls.selectedClass.localizedName)")
                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
                         .foregroundStyle(cls.selectedClass.themeColor)
                         .lineLimit(1)

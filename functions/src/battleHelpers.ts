@@ -210,8 +210,9 @@ export const EARLY_SURRENDER_MIN_ELAPSED_MS = 15_000;
 export const EARLY_SURRENDER_MIN_STRIKES = 3;
 
 /**
- * Anti-win-trade guard: detects instant/early surrenders (< 15s AND < 3 total strikes)
- * so players cannot farm free XP/Gold/Trophies via 1-second surrenders.
+ * Anti-win-trade guard: detects instant/early surrenders (< 15s OR < 3 total strikes)
+ * so players cannot farm free XP/Gold/Trophies via 1-second surrenders or by surrendering
+ * immediately and waiting >= 15s before calling resolvePvPBattle.
  * Once `battle.earlySurrender === true` is persisted, returns true symmetrically for all participants.
  */
 export function isEarlyWinTradeSurrender(
@@ -231,13 +232,6 @@ export function isEarlyWinTradeSurrender(
   if (typeof battle.surrenderedBy !== "string" || battle.surrenderedBy.length === 0) {
     return false;
   }
-  if (battle.createdAtMs == null || !Number.isFinite(battle.createdAtMs)) {
-    return false;
-  }
-  const elapsed = nowMs - battle.createdAtMs;
-  if (elapsed >= EARLY_SURRENDER_MIN_ELAPSED_MS) {
-    return false;
-  }
   let strikeCountSum = 0;
   if (battle.strikeCounts && typeof battle.strikeCounts === "object") {
     for (const val of Object.values(battle.strikeCounts)) {
@@ -247,7 +241,16 @@ export function isEarlyWinTradeSurrender(
   }
   const totalReps = teamReps(battle.localTeam || []) + teamReps(battle.opponentTeam || []);
   const totalStrikes = Math.max(strikeCountSum, totalReps);
-  return totalStrikes < EARLY_SURRENDER_MIN_STRIKES;
+  if (totalStrikes < EARLY_SURRENDER_MIN_STRIKES) {
+    return true;
+  }
+  if (battle.createdAtMs != null && Number.isFinite(battle.createdAtMs)) {
+    const elapsed = nowMs - battle.createdAtMs;
+    if (elapsed < EARLY_SURRENDER_MIN_ELAPSED_MS) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -516,4 +519,25 @@ export function sortClassLeaderboard<T extends Record<string, any>>(
     if (repsDiff !== 0) return repsDiff;
     return String(a.id || "").localeCompare(String(b.id || ""));
   });
+}
+
+/**
+ * Merges and deduplicates multiple leaderboard candidate scans by player UID (`id`),
+ * preserving first-seen entries and skipping records without a valid string `id`.
+ */
+export function mergeLeaderboardPlayers<T extends Record<string, any>>(
+  ...scans: Array<readonly T[] | null | undefined>
+): T[] {
+  const seen = new Set<string>();
+  const merged: T[] = [];
+  for (const scan of scans) {
+    if (!Array.isArray(scan)) continue;
+    for (const player of scan) {
+      const id = typeof player?.id === "string" ? player.id : "";
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      merged.push(player);
+    }
+  }
+  return merged;
 }

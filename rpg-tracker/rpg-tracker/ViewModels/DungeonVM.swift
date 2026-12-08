@@ -208,8 +208,6 @@ class DungeonVM: ObservableObject {
     func exitDungeon() {
         stopTimers()
         recordSessionRepsIfNeeded(syncStatsLocally: Self.shouldSyncLifetimeStatsLocally(forServerSettledVictory: false))
-        BattleEngine.shared.activeBattle = nil
-        BattleEngine.shared.activeBoss = nil
     }
 
     /// Called by CameraTrackingVM / rep detection callback

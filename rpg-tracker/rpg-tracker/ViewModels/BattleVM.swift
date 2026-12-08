@@ -19,44 +19,6 @@ class BattleVM: ObservableObject {
     nonisolated deinit {}
     
     init() {
-        // Bind to BattleEngine activeBattle state for Boss Raids
-        BattleEngine.shared.$activeBattle
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] battle in
-                guard let self = self else { return }
-                if battle == nil {
-                    if self.activeBattle?.type == .bossRaid {
-                        self.activeBattle = nil
-                        self.duelFinished = false
-                        self.showCameraTracker = false
-                    }
-                    return
-                }
-                // Only process if it's a bossRaid
-                if battle?.type == .bossRaid {
-                    let oldBattle = self.activeBattle
-                    self.activeBattle = battle
-                    
-                    if oldBattle == nil && battle != nil && battle?.status == .active {
-                        self.showCameraTracker = true
-                    }
-                    
-                    if let battle = battle, battle.status == .completed {
-                        self.duelFinished = true
-                        if let winnerId = battle.winnerId {
-                            if winnerId == self.firebaseService.currentCharacter?.id {
-                                self.winnerName = "VICTORY!"
-                            } else {
-                                self.winnerName = "DEFEAT!"
-                            }
-                        } else {
-                            self.winnerName = "DRAW!"
-                        }
-                    }
-                }
-            }
-            .store(in: &cancellables)
-            
         // Bind to MultiplayerService activeBattle state for real 1v1, team3v3, clanWar PvP
         MultiplayerService.shared.$activeBattle
             .receive(on: DispatchQueue.main)
@@ -68,12 +30,9 @@ class BattleVM: ObservableObject {
                 // would never be cleared → battle screen would stay visible forever.
                 // Handle nil explicitly first.
                 if battle == nil {
-                    // Never clobber a solo Boss Raid driven by BattleEngine.shared.
-                    if self.activeBattle?.type != .bossRaid {
-                        self.activeBattle = nil
-                        self.duelFinished = false
-                        self.showCameraTracker = false
-                    }
+                    self.activeBattle = nil
+                    self.duelFinished = false
+                    self.showCameraTracker = false
                     return
                 }
                 
@@ -186,7 +145,6 @@ class BattleVM: ObservableObject {
     }
     
     func endMatch() {
-        BattleEngine.shared.endBattle()
         MultiplayerService.shared.leaveMatch()
         duelFinished = false
         showCameraTracker = false

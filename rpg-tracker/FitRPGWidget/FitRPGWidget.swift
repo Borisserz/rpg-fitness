@@ -150,6 +150,7 @@ struct CharacterProgressWidgetEntryView: View {
                             .font(.system(size: 12, weight: .black, design: .monospaced))
                             .foregroundStyle(kingdomGold)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.7)
 
                         Spacer()
 
@@ -416,6 +417,8 @@ struct LiveActivityLockScreenView: View {
                         Text(isRussian ? "СВОБОДНЫЙ РЕЖИМ" : "FREE MODE")
                             .font(.system(size: 18, weight: .black, design: .monospaced))
                             .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                     }
                 }
             }

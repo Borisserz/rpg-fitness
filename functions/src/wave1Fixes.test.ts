@@ -237,7 +237,7 @@ function createMockDb(initialDocs: Record<string, Record<string, any>>) {
   assert(reduced.damage < unreduced.damage, "defender damageReduction lowers damage taken");
 }
 
-// 2. Anti-win-trade early surrender detection
+// 2. Anti-win-trade early surrender detection (< 15s OR < 3 total strikes)
 {
   const t0 = 1_700_000_000_000;
   assert(
@@ -263,8 +263,8 @@ function createMockDb(initialDocs: Record<string, Record<string, any>>) {
         opponentTeam: [{ id: "u2", reps: 2 }],
       },
       t0 + 5_000
-    ) === false,
-    "surrender with >= 3 total strikes is not early win-trade"
+    ) === true,
+    "surrender < 15s is still early win-trade even with >= 3 strikes"
   );
   assert(
     isEarlyWinTradeSurrender(
@@ -274,8 +274,21 @@ function createMockDb(initialDocs: Record<string, Record<string, any>>) {
         strikeCounts: {},
       },
       t0 + 20_000
+    ) === true,
+    "surrender with < 3 strikes is early win-trade even after >= 15s (blocks delayed settle bypass)"
+  );
+  assert(
+    isEarlyWinTradeSurrender(
+      {
+        surrenderedBy: "u1",
+        createdAtMs: t0,
+        strikeCounts: { u1: 2, u2: 1 },
+        localTeam: [{ id: "u1", reps: 2 }],
+        opponentTeam: [{ id: "u2", reps: 1 }],
+      },
+      t0 + 20_000
     ) === false,
-    "surrender >= 15s elapsed is not early win-trade"
+    "surrender >= 15s elapsed AND >= 3 total strikes is legitimate"
   );
 }
 

@@ -213,19 +213,27 @@ struct Battle: Codable, Identifiable, Equatable {
             applyLocalSurrender(by: surrenderedBy)
             return
         }
-        let myAlive = localTeam.contains { $0.health > 0 }
-        let oppAlive = opponentTeam.contains { $0.health > 0 }
-        let myReps = localTeam.map(\.reps).reduce(0, +)
-        let oppReps = opponentTeam.map(\.reps).reduce(0, +)
-        let myHP = localTeam.map(\.health).reduce(0, +)
-        let oppHP = opponentTeam.map(\.health).reduce(0, +)
+        let myTeamOnOpponentSide = !myUid.isEmpty
+            && opponentTeam.contains { $0.id == myUid }
+            && !localTeam.contains { $0.id == myUid }
+        let myTeam = myTeamOnOpponentSide ? opponentTeam : localTeam
+        let otherTeam = myTeamOnOpponentSide ? localTeam : opponentTeam
 
-        if !oppAlive && myAlive { winnerId = myUid }
-        else if !myAlive && oppAlive { winnerId = opponentTeam.first?.id ?? "opp" }
-        else if myReps > oppReps { winnerId = myUid }
-        else if oppReps > myReps { winnerId = opponentTeam.first?.id ?? "opp" }
-        else if myHP > oppHP { winnerId = myUid }
-        else if oppHP > myHP { winnerId = opponentTeam.first?.id ?? "opp" }
+        let myAlive = myTeam.contains { $0.health > 0 }
+        let oppAlive = otherTeam.contains { $0.health > 0 }
+        let myReps = myTeam.map(\.reps).reduce(0, +)
+        let oppReps = otherTeam.map(\.reps).reduce(0, +)
+        let myHP = myTeam.map(\.health).reduce(0, +)
+        let oppHP = otherTeam.map(\.health).reduce(0, +)
+        let myWinnerId = myUid.isEmpty ? (myTeam.first?.id ?? "local") : myUid
+        let otherWinnerId = otherTeam.first?.id ?? "opp"
+
+        if !oppAlive && myAlive { winnerId = myWinnerId }
+        else if !myAlive && oppAlive { winnerId = otherWinnerId }
+        else if myReps > oppReps { winnerId = myWinnerId }
+        else if oppReps > myReps { winnerId = otherWinnerId }
+        else if myHP > oppHP { winnerId = myWinnerId }
+        else if oppHP > myHP { winnerId = otherWinnerId }
         else { winnerId = "draw" }
     }
 }

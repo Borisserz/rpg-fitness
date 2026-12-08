@@ -41,7 +41,7 @@ enum CharacterClass: String, Codable, CaseIterable, Identifiable {
         case .swordsman:
             return "Performs pull-ups to slam blades. Extreme single-target melee damage, massive health pool, acts as team tank."
         case .healer:
-            return "Performs chest/tricep dips to restore vitality. Heals wounds, grants shields, and revives fallen allies."
+            return "Performs chest/tricep dips to restore vitality. Heals injured allies and keeps the team standing in battle."
         }
     }
     
@@ -424,20 +424,16 @@ struct Character: Codable, Identifiable {
     }
     
     mutating func buyArmor(_ armor: EquipmentItem) {
-        guard gold >= armor.cost else { return }
+        guard !ownedEquipmentIds.contains(armor.id), gold >= armor.cost else { return }
         gold -= armor.cost
-        if !ownedEquipmentIds.contains(armor.id) {
-            ownedEquipmentIds.append(armor.id)
-        }
+        ownedEquipmentIds.append(armor.id)
     }
 
     /// Universal buy: deducts gold and adds to owned list regardless of slot.
     mutating func buyItem(_ item: EquipmentItem) {
-        guard gold >= item.cost else { return }
+        guard !ownedEquipmentIds.contains(item.id), gold >= item.cost else { return }
         gold -= item.cost
-        if !ownedEquipmentIds.contains(item.id) {
-            ownedEquipmentIds.append(item.id)
-        }
+        ownedEquipmentIds.append(item.id)
     }
     
     mutating func equipArmor(itemId: String) {
@@ -525,7 +521,13 @@ struct Character: Codable, Identifiable {
     
     var combatPower: Int {
         let levelMultiplier = 1.0 + (Double(level - 1) * 0.1)
-        let gearBonus = (equippedWeapon?.combatPowerBonus ?? 0) + (equippedArmor?.combatPowerBonus ?? 0) + (equippedRing?.combatPowerBonus ?? 0) + (equippedAmulet?.combatPowerBonus ?? 0)
+        let equippedSlots: [EquipmentItem?] = [equippedWeapon, equippedArmor, equippedRing, equippedAmulet]
+        var gearBonus = 0
+        for item in equippedSlots {
+            if let item, item.classRestriction == nil || item.classRestriction == selectedClass {
+                gearBonus += item.combatPowerBonus
+            }
+        }
         
         // All 4 attributes contribute to Combat Power (primary 2x, secondary 1x, off-stats 0.5x)
         let statBonus: Int
@@ -540,7 +542,8 @@ struct Character: Codable, Identifiable {
             statBonus = baseVitality * 2 + baseIntelligence + (baseStrength + baseDexterity) / 2
         }
         
-        return Int(Double(basePower + selectedClass.baseCombatPower + statBonus + gearBonus) * levelMultiplier)
+        let raw = Int(Double(basePower + selectedClass.baseCombatPower + statBonus + gearBonus) * levelMultiplier)
+        return min(10_000, max(50, raw))
     }
 
     mutating func recordWorkoutStreak(on date: Date = Date()) {
@@ -599,7 +602,7 @@ struct Character: Codable, Identifiable {
             leveledUp = true
         }
         progressions[selectedClass.rawValue] = prog
-        currentLevel = prog.level
+        currentLevel = maxClassLevel
         return leveledUp
     }
 

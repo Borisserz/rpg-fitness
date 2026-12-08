@@ -1051,5 +1051,6 @@ struct SpellEffectView: View {
             isIncomingToPlayer: false,
             createdAt: effect.createdAt
         )
+        .allowsHitTesting(false)
     }
 }

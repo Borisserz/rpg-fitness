@@ -87,6 +87,8 @@ class MultiplayerService: ObservableObject {
     private var currentSearchType: BattleType = .duel1v1
     // Guard flag: prevents leaveMatch() from canceling a match that is in progress of being established
     @Published private(set) var isBattleStarting: Bool = false
+    /// Prevents competing matchmaking snapshots or double-fired timers while `triggerOpponentBotFallback` is awaiting the CF.
+    private var isBotFallbackInFlight: Bool = false
     /// Ticket ID for a 3v3 lobby joined as a guest (cancelled via `leaveTeamMatchmaking` CF).
     private var joinedTeamTicketId: String? = nil
     /// Prevents duplicate XP/gold grants when battle snapshots keep firing after completion.
@@ -97,8 +99,13 @@ class MultiplayerService: ObservableObject {
     private var teamLobbyReadyTask: Task<String?, Never>? = nil
     /// Cancellable timeout while a 3v3 guest waits for the host to start the match.
     private var guestWaitTimeoutTask: Task<Void, Never>? = nil
-    /// Tracks a completed PvP battle whose settlement failed while offline so reconnect retries it.
-    private var pendingOfflineSettlementBattleId: String? = nil
+    private struct PendingOfflineSettlement {
+        let battleId: String
+        let surrenderPayload: [String: Any]?
+        let isClanWar: Bool
+    }
+    /// Tracks a completed or surrendered battle whose Firestore write or CF settlement failed offline so reconnect retries it.
+    private var pendingOfflineSettlement: PendingOfflineSettlement? = nil
     /// True while a 3v3 invite guest is waiting for the host to launch the match.
     @Published var isWaitingForTeamHost: Bool = false
     /// Live 60s countdown while waiting for a challenged friend to respond to a 1v1 duel.
@@ -112,13 +119,44 @@ class MultiplayerService: ObservableObject {
 
     func markPendingOfflineSettlement(battleId: String) {
         guard !battleId.isEmpty else { return }
-        pendingOfflineSettlementBattleId = battleId
+        if let existing = pendingOfflineSettlement, existing.battleId == battleId {
+            return
+        }
+        pendingOfflineSettlement = PendingOfflineSettlement(
+            battleId: battleId,
+            surrenderPayload: nil,
+            isClanWar: false
+        )
     }
 
     func retryPendingSettlementOnReconnect() {
-        guard let battleId = pendingOfflineSettlementBattleId else { return }
-        pendingOfflineSettlementBattleId = nil
-        FirebaseService.shared.resolvePvPBattle(battleId: battleId)
+        guard let pending = pendingOfflineSettlement else { return }
+        pendingOfflineSettlement = nil
+        if let payload = pending.surrenderPayload {
+            Task {
+                do {
+                    try await db.collection("battles").document(pending.battleId).updateData(payload)
+                } catch {
+                    #if DEBUG
+                    print("retryPendingSettlementOnReconnect surrender replay failed: \(error)")
+                    #endif
+                    TrackingManager.shared.recordError(error, context: "retrySurrender:\(pending.battleId)")
+                    self.pendingOfflineSettlement = pending
+                    return
+                }
+                if pending.isClanWar {
+                    self.clanWarSettlementFailed = false
+                    FirebaseService.shared.recordClanWarAttack(won: false, battleId: pending.battleId)
+                } else {
+                    FirebaseService.shared.resolvePvPBattle(battleId: pending.battleId)
+                }
+            }
+        } else if pending.isClanWar {
+            self.clanWarSettlementFailed = false
+            FirebaseService.shared.recordClanWarAttack(won: false, battleId: pending.battleId)
+        } else {
+            FirebaseService.shared.resolvePvPBattle(battleId: pending.battleId)
+        }
     }
 
     /// Delays host ticket deletion so 3v3 human guests reliably observe `status == .matched`.
@@ -1177,7 +1215,7 @@ class MultiplayerService: ObservableObject {
     private func listenToTicketAsHost(docRef: DocumentReference, type: BattleType) {
         self.matchmakingListener?.remove()
         self.matchmakingListener = docRef.addSnapshotListener { [weak self] snapshot, error in
-            guard let self = self, let snapshot = snapshot, snapshot.exists else { return }
+            guard let self = self, !self.isBotFallbackInFlight, let snapshot = snapshot, snapshot.exists else { return }
             guard let ticket = try? snapshot.data(as: MatchmakingTicket.self) else { return }
             
             if ticket.status == .searchingTeammates {
@@ -1199,7 +1237,11 @@ class MultiplayerService: ObservableObject {
                     // 10s gives real players two scan windows (0s + 2.5s) while guaranteeing a fast bot match.
                     self.opponentFallbackTimer = Timer.scheduledTimer(withTimeInterval: 10.0, repeats: false) { [weak self] _ in
                         Task { @MainActor [weak self] in
-                            guard let self, self.currentTicketId == capturedTicketId, !self.isBattleStarting else { return }
+                            guard let self,
+                                  self.currentTicketId == capturedTicketId,
+                                  !self.isBattleStarting,
+                                  !self.isBotFallbackInFlight,
+                                  self.isSearching else { return }
                             await self.triggerOpponentBotFallback(ticket: ticket, type: type)
                         }
                     }
@@ -1210,7 +1252,10 @@ class MultiplayerService: ObservableObject {
                     Task { @MainActor [weak self] in
                         guard let self = self else { return }
                         try? await Task.sleep(nanoseconds: 2_500_000_000)
-                        guard self.currentTicketId == capturedTicketId, !self.isBattleStarting, self.isSearching else { return }
+                        guard self.currentTicketId == capturedTicketId,
+                              !self.isBattleStarting,
+                              !self.isBotFallbackInFlight,
+                              self.isSearching else { return }
                         
                         guard let char = FirebaseService.shared.currentCharacter else { return }
                         let snapshot = try? await self.db.collection("matchmaking")
@@ -1220,6 +1265,10 @@ class MultiplayerService: ObservableObject {
                             .getDocuments()
                         
                         let myTicketDoc = try? await docRef.getDocument()
+                        guard self.currentTicketId == capturedTicketId,
+                              !self.isBattleStarting,
+                              !self.isBotFallbackInFlight,
+                              self.isSearching else { return }
                         guard let myCurrentTicket = try? myTicketDoc?.data(as: MatchmakingTicket.self),
                               myCurrentTicket.status == .searchingOpponent else { return }
                         
@@ -1271,6 +1320,8 @@ class MultiplayerService: ObservableObject {
                 if self.activeBattle == nil && !self.isBattleStarting {
                     self.matchmakingListener?.remove()
                     self.matchmakingListener = nil
+                    self.guestWaitTimeoutTask?.cancel()
+                    self.guestWaitTimeoutTask = nil
                     self.joinedTeamTicketId = nil
                     self.isWaitingForTeamHost = false
                     self.isSearching = false
@@ -1285,8 +1336,31 @@ class MultiplayerService: ObservableObject {
                 // Guard against leaveMatch race condition
                 self.isBattleStarting = true
                 self.matchmakingListener?.remove()
+                self.guestWaitTimeoutTask?.cancel()
+                self.guestWaitTimeoutTask = nil
+                self.joinedTeamTicketId = nil
                 self.listenToBattle(battleId: battleId)
             }
+        }
+
+        // Cancellable 120s timeout so open-queue 3v3 guests never hang indefinitely if the host disappears.
+        self.guestWaitTimeoutTask?.cancel()
+        self.guestWaitTimeoutTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 120_000_000_000)
+            guard !Task.isCancelled, let self = self else { return }
+            guard self.joinedTeamTicketId == ticketId,
+                  self.activeBattle == nil,
+                  !self.isBattleStarting else { return }
+            self.matchmakingListener?.remove()
+            self.matchmakingListener = nil
+            self.joinedTeamTicketId = nil
+            self.isWaitingForTeamHost = false
+            self.isSearching = false
+            self.refundPendingMatchEnergy()
+            self.matchmakingError = AppLanguageManager.shared.localized("The team lobby timed out.")
+            _ = try? await Functions.functions().httpsCallable("leaveTeamMatchmaking").call([
+                "ticketId": ticketId
+            ])
         }
     }
 
@@ -1352,6 +1426,9 @@ class MultiplayerService: ObservableObject {
 
     private func triggerOpponentBotFallback(ticket: MatchmakingTicket, type: BattleType) async {
         guard let ticketId = ticket.id else { return }
+        guard !isBotFallbackInFlight, !isBattleStarting, isSearching, currentTicketId == ticketId else { return }
+        isBotFallbackInFlight = true
+        defer { isBotFallbackInFlight = false }
         
         let functions = Functions.functions()
         do {
@@ -1359,6 +1436,7 @@ class MultiplayerService: ObservableObject {
                 "ticketId": ticketId,
                 "type": type.rawValue
             ])
+            guard !self.isBattleStarting, self.isSearching, self.currentTicketId == ticketId else { return }
             if let data = result.data as? [String: Any], let success = data["success"] as? Bool, success {
                 #if DEBUG
                 print("Successfully triggered opponent bot fallback via server")
@@ -1431,6 +1509,7 @@ class MultiplayerService: ObservableObject {
             #if DEBUG
             print("Failed to trigger opponent bot fallback on server: \(error)")
             #endif
+            guard !self.isBattleStarting, self.isSearching, self.currentTicketId == ticketId else { return }
             self.teardownFailedBotFallback(error: error)
         }
     }
@@ -1952,9 +2031,10 @@ class MultiplayerService: ObservableObject {
         transitionTimer?.invalidate()
         transitionTimer = nil
         rewardsAwardedBattleIds.removeAll()
-        pendingOfflineSettlementBattleId = nil
+        pendingOfflineSettlement = nil
         clanWarSettlementFailed = false
         isBattleStarting = false
+        isBotFallbackInFlight = false
         leaveMatch()
     }
 
@@ -2027,16 +2107,34 @@ class MultiplayerService: ObservableObject {
             guard claimedHere else { return }
             if shouldSettlePvP {
                 if !persistedSurrender || !NetworkMonitor.shared.isConnected {
-                    self.pendingOfflineSettlementBattleId = battleId
+                    self.pendingOfflineSettlement = PendingOfflineSettlement(
+                        battleId: battleId,
+                        surrenderPayload: persistedSurrender ? nil : payload,
+                        isClanWar: false
+                    )
                 } else {
                     FirebaseService.shared.resolvePvPBattle(battleId: battleId)
                 }
             } else if isClanWar {
                 if persistedSurrender {
-                    // Close Clan War forfeit free-retry exploit: record the surrendered war attack immediately
-                    // after `surrenderedBy` has been persisted to Firestore.
-                    FirebaseService.shared.recordClanWarAttack(won: false, battleId: battleId)
+                    if !NetworkMonitor.shared.isConnected {
+                        self.pendingOfflineSettlement = PendingOfflineSettlement(
+                            battleId: battleId,
+                            surrenderPayload: nil,
+                            isClanWar: true
+                        )
+                        self.clanWarSettlementFailed = true
+                    } else {
+                        // Close Clan War forfeit free-retry exploit: record the surrendered war attack immediately
+                        // after `surrenderedBy` has been persisted to Firestore.
+                        FirebaseService.shared.recordClanWarAttack(won: false, battleId: battleId)
+                    }
                 } else {
+                    self.pendingOfflineSettlement = PendingOfflineSettlement(
+                        battleId: battleId,
+                        surrenderPayload: payload,
+                        isClanWar: true
+                    )
                     self.clanWarSettlementFailed = true
                 }
             }

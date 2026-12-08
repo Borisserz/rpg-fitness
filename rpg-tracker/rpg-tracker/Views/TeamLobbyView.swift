@@ -200,7 +200,7 @@ struct TeamSlotCard: View {
             if case .joined(_, _, let cls) = slot.state {
                 Text(LocalizedStringKey(cls.rawValue.uppercased()))
                     .font(.system(size: 10, weight: .black, design: .monospaced))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(cls.contrastingForeground)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
                     .background(cls.themeColor)

@@ -202,38 +202,6 @@ final class FitRPGCoreTests: XCTestCase {
         XCTAssertEqual(DailyQuestEngine.currentCount(for: mixQuest), 10, "25 squats + 0 pushups must cap squats at 10 for q_mix_20")
     }
 
-    func testBattleEngineCritAndImmediateBossVictory() {
-        let engine = BattleEngine.shared
-        defer { engine.endBattle() }
-
-        let hero = Character(id: "u_boss_test", username: "Tester", selectedClass: .swordsman)
-        let boss = Boss(
-            id: "goblin_king",
-            name: "Goblin King",
-            description: "Test Boss",
-            difficulty: .easy,
-            maxHealth: 1,
-            currentHealth: 1,
-            attackPower: 5,
-            avatarName: "boss_goblin_brute",
-            isGlobalWorldBoss: false,
-            attackInterval: 5.0,
-            skills: [],
-            xpReward: 100,
-            goldReward: 25,
-            lootDropChance: 0.2,
-            possibleLootRarity: [.common]
-        )
-        engine.startBossRaid(bossTemplate: boss, player: hero)
-        // Force remaining HP to 1 so one critical rep kills immediately
-        engine.activeBoss?.currentHealth = 1
-
-        engine.registerPlayerRepetition(isCorrectForm: true, isCritical: true)
-        XCTAssertEqual(engine.activeBoss?.currentHealth, 0)
-        XCTAssertEqual(engine.activeBattle?.status, .completed, "Killing boss on a rep must complete battle immediately without waiting for timer")
-        XCTAssertEqual(engine.activeBattle?.winnerId, hero.id)
-    }
-
     func testClientWritableUserKeysExcludeServerProtectedFields() {
         let keys = FirebaseService.clientWritableUserKeys
         XCTAssertTrue(keys.contains("id"))
@@ -1001,40 +969,7 @@ final class FitRPGCoreTests: XCTestCase {
         )
     }
 
-    // MARK: - Wave 0 P0 Regression Tests (BattleEngine & DungeonVM)
-
-    func testBattleEngineBossRaidWithoutSessionIdFailsSettlementSafely() {
-        let engine = BattleEngine.shared
-        defer { engine.endBattle() }
-
-        let hero = Character(id: "u_boss_nosession", username: "Tester", selectedClass: .swordsman)
-        let boss = Boss(
-            id: "goblin_king",
-            name: "Goblin King",
-            description: "Test Boss",
-            difficulty: .easy,
-            maxHealth: 1,
-            currentHealth: 1,
-            attackPower: 5,
-            avatarName: "boss_goblin_brute",
-            isGlobalWorldBoss: false,
-            attackInterval: 5.0,
-            skills: [],
-            xpReward: 100,
-            goldReward: 25,
-            lootDropChance: 0.2,
-            possibleLootRarity: [.common]
-        )
-        engine.startBossRaid(bossTemplate: boss, player: hero, sessionId: nil)
-        engine.activeBoss?.currentHealth = 1
-        engine.registerPlayerRepetition(isCorrectForm: true, isCritical: true)
-
-        XCTAssertEqual(
-            engine.raidRewardSettlement,
-            .failed,
-            "Without a server-stamped sessionId, BattleEngine must fail settlement immediately instead of calling resolvePvEBattle without sessionId"
-        )
-    }
+    // MARK: - Wave 0 P0 Regression Tests (DungeonVM)
 
     func testDungeonVictoryDefersLifetimeStatsToServerWhileDefeatSyncsLocally() {
         XCTAssertFalse(
@@ -1617,5 +1552,118 @@ final class FitRPGCoreTests: XCTestCase {
         XCTAssertEqual(DailyQuestProgressStore.utcDayKey(for: jan5Late), "2026-01-05")
         XCTAssertEqual(DailyQuestProgressStore.utcDayKey(for: jan6), "2026-01-06")
         XCTAssertEqual(DailyQuestProgressStore.utcDayKey(for: dec31), "2026-12-31")
+    }
+
+    // MARK: - Wave 3A & 3B Core Mechanics Regression Tests
+
+    func testBossTemplatesComplyWithEconomyCaps() {
+        XCTAssertFalse(Boss.templates.isEmpty)
+        for boss in Boss.templates {
+            XCTAssertLessThanOrEqual(boss.xpReward, FitRPGEconomyCaps.pveXP, "\(boss.id) xpReward exceeds pveXP cap")
+            XCTAssertLessThanOrEqual(boss.goldReward, FitRPGEconomyCaps.pveGold, "\(boss.id) goldReward exceeds pveGold cap")
+            XCTAssertLessThanOrEqual(boss.lootDropChance, 0.35, "\(boss.id) lootDropChance exceeds server 0.35 cap")
+        }
+    }
+
+    func testCharacterBuyItemDuplicateGuardAndCombatPowerFilteringAndClamp() {
+        let weapon = try! XCTUnwrap(EquipmentItem.findWeapon(by: "wpn_com_1"))
+        var hero = Character(
+            id: "u_buy",
+            username: "Shopper",
+            selectedClass: .archer,
+            gold: 500,
+            ownedEquipmentIds: []
+        )
+        hero.buyItem(weapon)
+        XCTAssertEqual(hero.gold, 500 - weapon.cost)
+        XCTAssertEqual(hero.ownedEquipmentIds.filter { $0 == weapon.id }.count, 1)
+
+        // Second purchase of already-owned item must NOT deduct gold or duplicate ID
+        hero.buyItem(weapon)
+        XCTAssertEqual(hero.gold, 500 - weapon.cost)
+        XCTAssertEqual(hero.ownedEquipmentIds.filter { $0 == weapon.id }.count, 1)
+
+        // Class-restricted gear for another class must NOT add combat power
+        let baseCP = hero.combatPower
+        let swordsmanWeapon = try! XCTUnwrap(EquipmentItem.findWeapon(by: "wpn_leg_3"))
+        XCTAssertEqual(swordsmanWeapon.classRestriction, .swordsman)
+        hero.equippedWeaponId = swordsmanWeapon.id
+        XCTAssertEqual(hero.combatPower, baseCP, "Swordsman-only weapon must contribute 0 CP when equipped on Archer")
+
+        let archerWeapon = try! XCTUnwrap(EquipmentItem.findWeapon(by: "wpn_leg_1"))
+        XCTAssertEqual(archerWeapon.classRestriction, .archer)
+        hero.equippedWeaponId = archerWeapon.id
+        XCTAssertGreaterThan(hero.combatPower, baseCP, "Matching class weapon must add CP")
+
+        // Clamp upper bound at 10_000 and lower bound at 50
+        var maxed = Character(
+            id: "u_max",
+            username: "Titan",
+            selectedClass: .swordsman,
+            level: 200,
+            basePower: 5000,
+            baseStrength: 500
+        )
+        XCTAssertEqual(maxed.combatPower, 10_000)
+        maxed.basePower = -10_000
+        XCTAssertEqual(maxed.combatPower, 50)
+    }
+
+    func testCharacterNormalizeProgressionPreservesMaxClassLevel() {
+        var hero = Character(
+            id: "u_multi",
+            username: "MultiClass",
+            selectedClass: .archer,
+            progressions: [
+                CharacterClass.swordsman.rawValue: ClassProgression(level: 7, xp: 0, totalReps: 200, storyStage: 4),
+                CharacterClass.archer.rawValue: ClassProgression(level: 1, xp: 200, totalReps: 10, storyStage: 1),
+                CharacterClass.mage.rawValue: ClassProgression(level: 1, xp: 0, totalReps: 0, storyStage: 1),
+                CharacterClass.healer.rawValue: ClassProgression(level: 1, xp: 0, totalReps: 0, storyStage: 1)
+            ]
+        )
+        let leveled = hero.normalizeProgression()
+        XCTAssertTrue(leveled)
+        XCTAssertEqual(hero.level, 2)
+        XCTAssertEqual(hero.currentLevel, 7, "currentLevel must reflect max across all 4 class progressions")
+    }
+
+    func testBattleDeriveClientWinnerIdWhenMyUidIsOnOpponentTeam() {
+        let host = BattlePlayer(id: "u_host", name: "Host", characterClass: .swordsman, health: 100, maxHealth: 100, reps: 10)
+        let guest = BattlePlayer(id: "u_guest", name: "Guest", characterClass: .archer, health: 100, maxHealth: 100, reps: 18)
+
+        // Guest (on opponentTeam) wins by reps
+        var guestWin = Battle(
+            id: "b_opp_win",
+            type: .duel1v1,
+            status: .completed,
+            localTeam: [host],
+            opponentTeam: [guest]
+        )
+        guestWin.deriveClientWinnerId(preferringMyUid: "u_guest")
+        XCTAssertEqual(guestWin.winnerId, "u_guest", "Caller on opponentTeam with more reps must be derived as winner")
+
+        // Host (on localTeam) wins by reps when called from guest perspective
+        let hostAhead = BattlePlayer(id: "u_host", name: "Host", characterClass: .swordsman, health: 100, maxHealth: 100, reps: 25)
+        var hostWin = Battle(
+            id: "b_local_win",
+            type: .duel1v1,
+            status: .completed,
+            localTeam: [hostAhead],
+            opponentTeam: [guest]
+        )
+        hostWin.deriveClientWinnerId(preferringMyUid: "u_guest")
+        XCTAssertEqual(hostWin.winnerId, "u_host", "When caller is on opponentTeam and localTeam has more reps, localTeam must win")
+
+        // Equal reps and HP -> draw
+        let guestTied = BattlePlayer(id: "u_guest", name: "Guest", characterClass: .archer, health: 100, maxHealth: 100, reps: 10)
+        var tied = Battle(
+            id: "b_draw",
+            type: .duel1v1,
+            status: .completed,
+            localTeam: [host],
+            opponentTeam: [guestTied]
+        )
+        tied.deriveClientWinnerId(preferringMyUid: "u_guest")
+        XCTAssertEqual(tied.winnerId, "draw")
     }
 }

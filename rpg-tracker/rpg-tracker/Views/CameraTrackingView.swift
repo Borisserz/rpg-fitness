@@ -3,7 +3,6 @@ import SwiftUI
 struct CameraTrackingView: View {
     @ObservedObject var firebaseService = FirebaseService.shared
     @ObservedObject private var multiplayerService = MultiplayerService.shared
-    @ObservedObject private var battleEngine = BattleEngine.shared
     @StateObject private var viewModel: CameraTrackingVM
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -37,21 +36,14 @@ struct CameraTrackingView: View {
         self.bossName = bossName
         self.bossImage = bossImage
         let hasMultiplayerBattle = MultiplayerService.shared.activeBattle != nil
-        let hasEngineBattle = BattleEngine.shared.activeBattle != nil
-        let isEngineBoss = BattleEngine.shared.activeBoss != nil
-        let engineBossHP = BattleEngine.shared.activeBoss?.maxHealth
-
-        let hasBoss = (bossMaxHP ?? 0) > 0 || isEngineBoss
-        self._isWorkoutStarted = State(initialValue: hasMultiplayerBattle || hasEngineBattle || hasBoss)
-
-        let finalBossHP = bossMaxHP ?? engineBossHP
-        let finalDamage = damagePerRep ?? (isEngineBoss ? max(10, Int(Double(FirebaseService.shared.currentCharacter?.combatPower ?? 10) * 0.15)) : nil)
+        let hasBoss = (bossMaxHP ?? 0) > 0
+        self._isWorkoutStarted = State(initialValue: hasMultiplayerBattle || hasBoss)
 
         _viewModel = StateObject(wrappedValue: CameraTrackingVM(
             selectedClass: selectedClass,
             targetReps: targetReps,
-            bossMaxHP: finalBossHP,
-            damagePerRep: finalDamage,
+            bossMaxHP: bossMaxHP,
+            damagePerRep: damagePerRep,
             bossName: bossName,
             bossImage: bossImage,
             onComplete: onComplete
@@ -59,7 +51,7 @@ struct CameraTrackingView: View {
     }
 
     private var isInCombatSession: Bool {
-        (viewModel.bossMaxHP > 0) || (multiplayerService.activeBattle != nil) || (battleEngine.activeBattle != nil)
+        (viewModel.bossMaxHP > 0) || (multiplayerService.activeBattle != nil)
     }
 
     private var remainingFreeTrainingRewardReps: Int {
@@ -102,7 +94,7 @@ struct CameraTrackingView: View {
         .hideNavigationBar()
         .onAppear {
             vfxFeed.warmUp(for: viewModel.selectedClass)
-            if multiplayerService.activeBattle != nil || battleEngine.activeBattle != nil || viewModel.bossMaxHP > 0 {
+            if multiplayerService.activeBattle != nil || viewModel.bossMaxHP > 0 {
                 isWorkoutStarted = true
             }
             if isWorkoutStarted {
@@ -117,12 +109,6 @@ struct CameraTrackingView: View {
             } else {
                 viewModel.cameraManager.stopSession()
                 viewModel.endWorkoutLiveActivity()
-                BattleEngine.shared.isCombatPaused = false
-            }
-        }
-        .onChange(of: viewModel.isPersonDetected) { _, detected in
-            if isInCombatSession {
-                BattleEngine.shared.isCombatPaused = !detected
             }
         }
         .onDisappear {
@@ -131,7 +117,6 @@ struct CameraTrackingView: View {
             hitOverlayTask?.cancel()
             viewModel.stopCompletion()
             viewModel.cameraManager.stopSession()
-            BattleEngine.shared.isCombatPaused = false
             ORFXAssetStore.shared.clearTransientCaches()
         }
         .onChange(of: viewModel.repCount) { oldVal, newVal in
@@ -294,7 +279,7 @@ struct CameraTrackingView: View {
     // MARK: - Split Combat Layout
 
     private func combatLayout(geo: GeometryProxy) -> some View {
-        let battle = multiplayerService.activeBattle ?? battleEngine.activeBattle
+        let battle = multiplayerService.activeBattle
         let isLandscape = geo.size.width > geo.size.height
         let splitLength = max(0, (isLandscape ? geo.size.width : geo.size.height) - 3)
 
@@ -349,8 +334,10 @@ struct CameraTrackingView: View {
                 if let battle = battle, let opponent = battle.opponentTeam.first {
                     VStack(spacing: 4) {
                         Text(opponent.name.uppercased())
-                            .font(.system(size: 15, weight: .black, design: .monospaced))
+                            .font(.system(size: 18, weight: .black, design: .monospaced))
                             .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                         Text(LocalizedStringKey(opponent.characterClass.rawValue.uppercased()))
                             .font(.system(size: 11, weight: .bold, design: .monospaced))
                             .foregroundStyle(opponent.characterClass.themeColor)
@@ -365,9 +352,14 @@ struct CameraTrackingView: View {
                     .frame(maxWidth: 230)
 
                     Text("HP: \(max(0, opponent.health)) / \(max(1, opponent.maxHealth))")
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.88))
+                        .font(.system(size: 18, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.white)
                         .monospacedDigit()
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(Color.black.opacity(0.68))
+                        .clipShape(Capsule())
+                        .shadow(color: .black.opacity(0.55), radius: 4, y: 2)
 
                     ZStack {
                         Circle()
@@ -395,9 +387,11 @@ struct CameraTrackingView: View {
                     }
                     .scaleEffect(showHitOverlay && !reduceMotion ? 1.12 : 1.0)
                 } else if viewModel.bossMaxHP > 0 {
-                    Text(bossName?.uppercased() ?? "WORLD BOSS")
-                        .font(.system(size: 15, weight: .black, design: .monospaced))
+                    Text(bossName?.uppercased() ?? AppLanguageManager.shared.localized("WORLD BOSS"))
+                        .font(.system(size: 18, weight: .black, design: .monospaced))
                         .foregroundStyle(Theme.danger)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
 
                     CombatHealthBarView(
                         currentHP: viewModel.bossCurrentHP,
@@ -409,9 +403,14 @@ struct CameraTrackingView: View {
                     .frame(maxWidth: 240)
 
                     Text("HP: \(viewModel.bossCurrentHP) / \(viewModel.bossMaxHP)")
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.88))
+                        .font(.system(size: 18, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.white)
                         .monospacedDigit()
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(Color.black.opacity(0.68))
+                        .clipShape(Capsule())
+                        .shadow(color: .black.opacity(0.55), radius: 4, y: 2)
 
                     ZStack {
                         Circle()
@@ -422,7 +421,7 @@ struct CameraTrackingView: View {
                         if let bImg = bossImage, let uiImg = BattleAvatar.loadPlatformImage(named: bImg) {
                             Image(platformImage: uiImg)
                                 .resizable()
-                                .scaledToFit()
+                                .scaledToFill()
                                 .frame(width: 92, height: 92)
                                 .clipShape(Circle())
                         } else {
@@ -875,7 +874,7 @@ struct CameraTrackingView: View {
 
     @ViewBuilder
     private var finishWorkoutCTA: some View {
-        if viewModel.bossMaxHP == 0 && multiplayerService.activeBattle == nil && battleEngine.activeBattle == nil {
+        if viewModel.bossMaxHP == 0 && multiplayerService.activeBattle == nil {
             Button(action: {
                 if viewModel.repCount == 0 {
                     dismiss()
@@ -1050,12 +1049,14 @@ struct ButtonToggleStyle: ToggleStyle {
                 .foregroundStyle(configuration.isOn ? .white : Theme.textSecondary)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
+                .frame(minHeight: 44)
                 .background(configuration.isOn ? color.opacity(0.8) : Theme.cardSurface.opacity(0.8))
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .stroke(configuration.isOn ? color : Theme.border, lineWidth: 1.5)
                 )
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(.plain)
     }

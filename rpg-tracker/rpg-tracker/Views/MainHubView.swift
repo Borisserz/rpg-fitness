@@ -22,7 +22,6 @@ private enum HubSheet: Identifiable, Equatable {
 struct MainHubView: View {
     @ObservedObject var firebaseService = FirebaseService.shared
     @ObservedObject var multiplayerService = MultiplayerService.shared
-    @ObservedObject var battleEngine = BattleEngine.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var currentTab: Int = 0
@@ -38,7 +37,6 @@ struct MainHubView: View {
     private var hideBottomNavBar: Bool {
         currentTab == 2 && (
             multiplayerService.activeBattle != nil
-            || battleEngine.activeBattle != nil
             || multiplayerService.isSearching
             || isArenaSubscreenOpen
         )
@@ -844,7 +842,7 @@ struct HomeDashboardView: View {
                         .uberEntrance(index: 6)
                         .uberScrollDepth()
 
-                    Color.clear.frame(height: 112)
+                    Color.clear.frame(height: 160)
                 }
             }
             .readableContainer()
@@ -914,7 +912,7 @@ struct DashboardNavBar: View {
                     .overlay(Circle().stroke(Theme.kingdomGold.opacity(0.8), lineWidth: 2))
 
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("LV \(char.level) · \(AppLanguageManager.shared.localized(char.selectedClass.rawValue.uppercased()))")
+                        Text("\(AppLanguageManager.shared.localized("LVL")) \(char.level) · \(AppLanguageManager.shared.localized(char.selectedClass.rawValue.uppercased()))")
                             .font(.system(size: 10, weight: .black, design: .monospaced))
                             .foregroundStyle(char.selectedClass.themeColor)
                             .lineLimit(1)
@@ -1123,7 +1121,7 @@ struct HeroCard: View {
                                 HStack(spacing: 4) {
                                     Image(systemName: "flame.fill")
                                         .font(.system(size: 11, weight: .bold))
-                                    Text(char.unwrappedStreak > 0 ? "\(char.unwrappedStreak)d" : "0d")
+                                    Text("\(max(0, char.unwrappedStreak))\(AppLanguageManager.shared.selectedOption.languageCode == "ru" ? "д" : "d")")
                                         .font(.system(size: 11, weight: .black, design: .monospaced))
                                         .monospacedDigit()
                                 }
@@ -1441,7 +1439,7 @@ private struct HomeHealthSyncStrip: View {
         isRequestingSync = true
         healthService.lastErrorMessage = nil
         Task {
-            defer { Task { @MainActor in isRequestingSync = false } }
+            defer { isRequestingSync = false }
             do {
                 if !healthService.isAuthorized {
                     try await healthService.requestAuthorization()
@@ -1487,6 +1485,9 @@ struct DailyQuestsSection: View {
         let secs = Int(DailyQuestEngine.secondsUntilReset)
         let h = secs / 3600
         let m = (secs % 3600) / 60
+        if AppLanguageManager.shared.selectedOption.languageCode == "ru" {
+            return "\(h)ч \(m)м"
+        }
         return "\(h)h \(m)m"
     }
 
@@ -1619,7 +1620,7 @@ private struct DailyBonusChestCard: View {
                         .minimumScaleFactor(0.75)
                 }
                 .buttonStyle(KingdomGoldButtonStyle(verticalPadding: 10))
-                .frame(minWidth: 88)
+                .frame(minWidth: 88, minHeight: 44)
                 .fixedSize(horizontal: true, vertical: false)
             } else if isClaimed {
                 Image(systemName: "checkmark.seal.fill")
@@ -1710,7 +1711,7 @@ struct DailyQuestCard: View {
                         .minimumScaleFactor(0.75)
                 }
                 .buttonStyle(KingdomGoldButtonStyle(verticalPadding: 9))
-                .frame(minWidth: 88)
+                .frame(minWidth: 88, minHeight: 44)
                 .fixedSize(horizontal: true, vertical: false)
             } else {
                 VStack(alignment: .trailing, spacing: 4) {
@@ -1721,7 +1722,7 @@ struct DailyQuestCard: View {
                         .background((isClaimed ? Theme.success : Theme.info).opacity(0.14))
                         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     if !isClaimed && quest.goldReward > 0 {
-                        Text("+\(quest.goldReward)g")
+                        Text("+\(quest.goldReward)\(AppLanguageManager.shared.selectedOption.languageCode == "ru" ? "з" : "g")")
                             .font(.system(size: 10, weight: .black, design: .monospaced))
                             .foregroundStyle(Theme.kingdomGoldBright)
                             .padding(.horizontal, 7).padding(.vertical, 3)
@@ -1899,11 +1900,19 @@ struct ClassSwitcherPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("ACTIVE HERO CLASS")
-                .font(.system(size: 11, weight: .bold, design: .monospaced))
-                .foregroundStyle(Theme.textSecondary)
-                .tracking(1.4)
-                .padding(.horizontal)
+            HStack(spacing: 8) {
+                Text("ACTIVE HERO CLASS")
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .foregroundStyle(Theme.textSecondary)
+                    .tracking(1.4)
+
+                if isSwitchingClass {
+                    ProgressView()
+                        .scaleEffect(0.7)
+                        .tint(Theme.kingdomGoldBright)
+                }
+            }
+            .padding(.horizontal)
 
             HStack(spacing: 8) {
                 ForEach(CharacterClass.allCases) { charClass in
@@ -1960,7 +1969,7 @@ struct ClassSwitcherPanel: View {
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.75)
 
-                                Text("LV \(lvl)")
+                                Text("\(AppLanguageManager.shared.localized("LVL")) \(lvl)")
                                     .font(.system(size: 10, weight: .bold, design: .monospaced))
                                     .foregroundStyle(isSelected ? Theme.kingdomGoldBright : Theme.textMuted)
                             }
@@ -1976,6 +1985,8 @@ struct ClassSwitcherPanel: View {
                         .scaleEffect(isSelected ? 1.02 : 0.98)
                     }
                     .buttonStyle(TactileButtonStyle(shedMossOnPress: true))
+                    .disabled(isSwitchingClass)
+                    .opacity(isSwitchingClass ? 0.65 : 1.0)
                 }
             }
             .padding(.horizontal)

@@ -322,18 +322,11 @@ struct BattleArenaView: View {
                 .overlay(
                     Group {
                         if viewModel.duelFinished {
-                            if viewModel.selectedPvPType == .bossRaid {
-                                BossRaidResultOverlay(
-                                    winnerTitle: viewModel.winnerName,
-                                    closeAction: viewModel.endMatch
-                                )
-                            } else {
-                                DuelResultOverlay(
-                                    winnerTitle: viewModel.winnerName,
-                                    battle: viewModel.activeBattle,
-                                    closeAction: viewModel.endMatch
-                                )
-                            }
+                            DuelResultOverlay(
+                                winnerTitle: viewModel.winnerName,
+                                battle: viewModel.activeBattle,
+                                closeAction: viewModel.endMatch
+                            )
                         }
                         if showStoryWinOverlay {
                             StoryWinOverlay(
@@ -493,7 +486,7 @@ struct PvPModeSelectorView: View {
                 }
                 .padding(.horizontal, 16)
 
-                Color.clear.frame(height: 112)
+                Color.clear.frame(height: 160)
             }
             .readableContainer()
         }
@@ -942,15 +935,14 @@ struct CombatArenaView: View {
         self.battle = battle
         self.viewModel = viewModel
 
-        let dmg = max(10, Int(Double(FirebaseService.shared.currentCharacter?.combatPower ?? 10) * 0.15))
         let cls = viewModel.currentClass
         let oppName = battle.type == .bossRaid ? nil : (battle.opponentTeam.first?.name ?? "Rival")
 
         _cameraVM = StateObject(wrappedValue: CameraTrackingVM(
             selectedClass: cls,
             targetReps: nil,
-            bossMaxHP: battle.type == .bossRaid ? BattleEngine.shared.activeBoss?.maxHealth : nil,
-            damagePerRep: battle.type == .bossRaid ? dmg : nil,
+            bossMaxHP: nil,
+            damagePerRep: nil,
             isDungeonMode: false,
             pvpOpponentName: oppName,
             onComplete: nil
@@ -1088,11 +1080,6 @@ struct CombatArenaView: View {
                 }
             }
         }
-        .onChange(of: cameraVM.isPersonDetected) { _, detected in
-            if !showCountdown {
-                BattleEngine.shared.isCombatPaused = !detected
-            }
-        }
         .sensoryFeedback(.increase, trigger: cameraVM.repCount)
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
@@ -1105,7 +1092,6 @@ struct CombatArenaView: View {
             let canStartCamera = cameraVM.cameraManager.isAuthorized || cameraVM.cameraManager.isSimulator
             showCountdown = canStartCamera
             cameraVM.isRepRegistrationPaused = canStartCamera
-            BattleEngine.shared.isCombatPaused = true
             if canStartCamera {
                 hasStartedCountdown = true
                 startCountdownThenBattleClock()
@@ -1135,12 +1121,10 @@ struct CombatArenaView: View {
             ORFXAssetStore.shared.clearTransientCaches()
             localTimerTask?.invalidate()
             localTimerTask = nil
-            BattleEngine.shared.isCombatPaused = false
         }
         .confirmationDialog("Forfeit Match?", isPresented: $showForfeitConfirm, titleVisibility: .visible) {
             Button("Forfeit & Leave", role: .destructive) {
                 if battle.type == .bossRaid {
-                    BattleEngine.shared.endBattle()
                     viewModel.endMatch()
                 } else {
                     // Online PvP / 3v3 / Clan War: let surrenderMatch() apply local completion
@@ -1267,45 +1251,7 @@ struct CombatArenaView: View {
 
                 Spacer(minLength: 6)
 
-                if battle.type == .bossRaid {
-                    if let boss = BattleEngine.shared.activeBoss {
-                        VStack(spacing: 8) {
-                            Text(boss.name)
-                                .font(.system(size: 15, weight: .black, design: .monospaced))
-                                .foregroundStyle(Theme.danger)
-
-                            Image(boss.avatarName)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(height: min(geo.size.height, geo.size.width) * (isLandscape ? 0.30 : 0.20))
-                                .shadow(color: Theme.danger.opacity(0.4), radius: 14)
-
-                            VStack(spacing: 4) {
-                                HStack {
-                                    Text("BOSS HP")
-                                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                        .foregroundStyle(Theme.danger)
-                                    Spacer()
-                                    Text("\(boss.currentHealth) / \(boss.maxHealth)")
-                                        .font(.system(size: 11, weight: .black, design: .monospaced))
-                                        .foregroundStyle(.white)
-                                        .monospacedDigit()
-                                }
-                                CombatHealthBarView(
-                                    currentHP: boss.currentHealth,
-                                    maxHP: max(1, boss.maxHealth),
-                                    colors: [Theme.danger, Color.orange],
-                                    height: 10,
-                                    showCriticalPulse: Double(boss.currentHealth) / Double(max(1, boss.maxHealth)) < 0.3
-                                )
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .tavernCard(cornerRadius: 12, padding: 0, accentColor: Theme.danger, showMoss: false)
-                            .padding(.horizontal, 20)
-                        }
-                    }
-                } else if battle.type == .duel1v1 || battle.type == .clanWar {
+                if battle.type == .duel1v1 || battle.type == .clanWar {
                     let _ = firebaseService.blockedUsersRevision
                     if let opponent = battle.opponentTeam.first {
                         let isOppBlocked = BlockedUsersStore.isBlocked(opponent.id)
@@ -1551,7 +1497,6 @@ struct CombatArenaView: View {
             withAnimation(.easeOut(duration: 0.25)) {
                 showCountdown = false
             }
-            BattleEngine.shared.isCombatPaused = !cameraVM.isPersonDetected
             startBattleClock()
         }
     }
@@ -2132,148 +2077,6 @@ struct DuelResultOverlay: View {
     }
 }
 
-struct BossRaidResultOverlay: View {
-    @ObservedObject var engine = BattleEngine.shared
-    let winnerTitle: String
-    let closeAction: () -> Void
-    @State private var sharePayload: RPGShareCardPayload? = nil
-
-    private var settledRewards: (xp: Int, gold: Int)? {
-        if case let .settled(xp, gold) = engine.raidRewardSettlement {
-            return (xp, gold)
-        }
-        return nil
-    }
-    private var bossXP: Int { settledRewards?.xp ?? 0 }
-    private var bossGold: Int { settledRewards?.gold ?? 0 }
-
-    var body: some View {
-        ZStack {
-            Color.black.opacity(0.86)
-                .ignoresSafeArea()
-
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 22) {
-                    Text(LocalizedStringKey(winnerTitle))
-                        .font(.system(size: 32, weight: .black, design: .rounded))
-                        .foregroundStyle(winnerTitle == "VICTORY!" ? Theme.kingdomGoldBright : Theme.danger)
-
-                    VStack(spacing: 12) {
-                        Text(LocalizedStringKey(winnerTitle == "VICTORY!" ? "BOSS DEFEATED" : "YOU FELL IN BATTLE"))
-                            .font(.system(size: 11, weight: .bold, design: .monospaced))
-                            .foregroundStyle(Theme.textMuted)
-
-                        if winnerTitle == "VICTORY!" {
-                            if case .settling = engine.raidRewardSettlement {
-                                ProgressView()
-                                    .tint(Theme.kingdomGoldBright)
-                                    .padding(.vertical, 8)
-                            } else if case .failed = engine.raidRewardSettlement {
-                                Text("Couldn't confirm raid rewards. Check your connection.")
-                                    .font(.caption)
-                                    .foregroundStyle(Theme.danger)
-                                    .multilineTextAlignment(.center)
-                            } else {
-                                HStack(spacing: 24) {
-                                    RewardBadge(icon: "star.fill", value: "+\(bossXP) XP", color: Theme.success)
-                                    RewardBadge(icon: Theme.goldCoinIcon, value: AppLanguageManager.shared.localizedFormat("+%lld Gold", bossGold), color: Theme.kingdomGoldBright)
-                                }
-                            }
-
-                            if let droppedLoot = engine.droppedLoot {
-                                Divider()
-                                    .background(Theme.border)
-                                    .padding(.vertical, 6)
-
-                                Text("LOOT SECURED")
-                                    .font(.system(.caption, design: .monospaced).weight(.black))
-                                    .foregroundStyle(droppedLoot.rarity.color)
-
-                                HStack(spacing: 14) {
-                                    ItemIconView(item: droppedLoot, fallbackIcon: "shield.fill")
-                                        .frame(width: 44, height: 44)
-                                        .foregroundStyle(droppedLoot.rarity.color)
-                                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                                .stroke(droppedLoot.rarity.color, lineWidth: 1.5)
-                                        )
-
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(LocalizedStringKey(droppedLoot.name))
-                                            .font(.subheadline.weight(.bold))
-                                            .foregroundStyle(Theme.textPrimary)
-                                        Text("\(AppLanguageManager.shared.localized(droppedLoot.rarity.rawValue)) \(AppLanguageManager.shared.localized(droppedLoot.slot.rawValue))")
-                                            .font(.caption)
-                                            .foregroundStyle(droppedLoot.rarity.color)
-                                    }
-                                    Spacer()
-                                }
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 10)
-                                .background(Color.white.opacity(0.05))
-                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            }
-                        } else {
-                            Text("The Boss proved too powerful. Train harder and challenge again.")
-                                .font(.subheadline)
-                                .foregroundStyle(Theme.textSecondary)
-                                .multilineTextAlignment(.center)
-                        }
-                    }
-                    .tavernCard(cornerRadius: 16, padding: 16, accentColor: Theme.kingdomGold, showMoss: false)
-
-                    if winnerTitle == "VICTORY!" {
-                        Button(action: {
-                            let char = FirebaseService.shared.currentCharacter
-                            let cls = char?.selectedClass ?? .swordsman
-                            let bossName = AppLanguageManager.shared.localized(engine.activeBoss?.name ?? "Raid Boss")
-                            sharePayload = RPGShareCardPayload(
-                                headline: "BOSS VANQUISHED",
-                                subtitle: bossName,
-                                heroName: char?.username ?? "Hero",
-                                heroClass: cls,
-                                level: char?.level ?? 1,
-                                metricValue: AppLanguageManager.shared.localized("VICTORY"),
-                                metricLabel: "RAID STATUS",
-                                funComparison: engine.droppedLoot.map {
-                                    AppLanguageManager.shared.localizedFormat("Secured %@!", AppLanguageManager.shared.localized($0.name))
-                                } ?? AppLanguageManager.shared.localizedFormat("Defeated %@", bossName),
-                                xpGained: bossXP,
-                                goldGained: bossGold,
-                                streakDays: char?.unwrappedStreak ?? 1
-                            )
-                        }) {
-                            HStack(spacing: 8) {
-                                Image(systemName: "square.and.arrow.up")
-                                Text("SHARE RAID CARD")
-                            }
-                        }
-                        .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.kingdomGoldBright, biome: .royalKingdom))
-                    }
-
-                    Button(action: {
-                        HapticManager.medium()
-                        closeAction()
-                    }) {
-                        Text("CONFIRM & CLOSE")
-                            .tracking(1.0)
-                    }
-                    .buttonStyle(KingdomGoldButtonStyle())
-                }
-                .royalCard(cornerRadius: 24, padding: 24, accentColor: winnerTitle == "VICTORY!" ? Theme.kingdomGoldBright : Theme.danger)
-                .padding(.horizontal, 26)
-                .padding(.vertical, 32)
-                .readableContainer(maxWidth: 480)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-        }
-        .sheet(item: $sharePayload) { payload in
-            RPGShareReceiptSheet(payload: payload)
-        }
-    }
-}
-
 // 7. PvP 1v1 Leaderboards list view (uses .arena background)
 struct PvPLeaderboardView: View {
     @ObservedObject var firebaseService = FirebaseService.shared
@@ -2371,7 +2174,7 @@ struct PvPLeaderboardView: View {
                         }
                     }
                     .padding(.horizontal)
-                    .padding(.bottom, 112)
+                    .padding(.bottom, 160)
                 }
                 .refreshable {
                     await firebaseService.fetchLeaderboardsAsync(for: ["pvp_1v1"])
@@ -2422,7 +2225,7 @@ struct PvPLeaderboardView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                     }
                 }
-                Text("LVL \(player.level) · \(player.selectedClass.localizedName)")
+                Text("\(AppLanguageManager.shared.localized("LVL")) \(player.level) · \(player.selectedClass.localizedName)")
                     .font(.system(size: 10, weight: .semibold, design: .monospaced))
                     .foregroundStyle(player.selectedClass.themeColor)
                     .lineLimit(1)
@@ -2548,7 +2351,7 @@ struct StoryMapView: View {
                             .frame(width: contentWidth, height: totalMapHeight)
                             .frame(maxWidth: .infinity)
 
-                            Color.clear.frame(height: 115)
+                            Color.clear.frame(height: 160)
                         }
                     }
                     .task {

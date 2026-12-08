@@ -75,8 +75,10 @@ extension AppDelegate: MessagingDelegate {
             #if DEBUG
             print("FCM Token Received: \(token)")
             #endif
-            // Safe to call directly if firebase service is initialized
-            FirebaseService.shared.updateFCMToken(token)
+            // Safe to call on MainActor once FirebaseService is initialized
+            Task { @MainActor in
+                FirebaseService.shared.updateFCMToken(token)
+            }
         }
     }
 }
@@ -130,7 +132,7 @@ struct FitRPGApp: App {
                 if previewRoute != nil { return }
                 #endif
                 FirebaseService.shared.completePendingAccountDeletionWipeIfNeeded()
-                if MultiplayerService.shared.activeBattle == nil && BattleEngine.shared.activeBattle == nil {
+                if MultiplayerService.shared.activeBattle == nil {
                     await LiveActivityManager.shared.endLiveActivity()
                 }
                 TrackingManager.shared.track(.appOpened(source: "launch"))
@@ -552,10 +554,9 @@ private struct FitRPGConnectingView: View {
 
 private struct FitRPGOfflineBannerHost: View {
     @ObservedObject private var multiplayerService = MultiplayerService.shared
-    @ObservedObject private var battleEngine = BattleEngine.shared
 
     var body: some View {
-        if multiplayerService.activeBattle != nil || battleEngine.activeBattle != nil {
+        if multiplayerService.activeBattle != nil {
             // Never bury an active camera PvP battle underneath a full-screen offline cover;
             // show a non-blocking banner while preserving live combat & retrying settlement on reconnect.
             VStack {

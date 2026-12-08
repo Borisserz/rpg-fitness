@@ -41,6 +41,16 @@ struct HealthSyncTabView: View {
         }
     }
 
+    private var headerTitle: String {
+        if healthService.isSyncing { return "Syncing..." }
+        switch healthService.connectionState {
+        case .connected: return "Health Connected"
+        case .linkedPendingData: return "Health Linked"
+        case .notConnected: return "Connect Apple Health"
+        case .unavailable: return "Apple Health Unavailable"
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -85,7 +95,7 @@ struct HealthSyncTabView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(LocalizedStringKey(healthService.isSyncing ? "Syncing..." : (healthService.isAuthorized ? "Health Connected" : "Connect Apple Health")))
+                        Text(LocalizedStringKey(headerTitle))
                             .font(.system(.subheadline, design: .rounded).weight(.bold))
                             .foregroundStyle(Theme.textPrimary)
 
@@ -137,6 +147,31 @@ struct HealthSyncTabView: View {
                 }
                 .padding(14)
 
+                if healthService.lastSyncReturnedZero && healthService.lastErrorMessage == nil {
+                    HStack(spacing: 8) {
+                        Image(systemName: "info.circle.fill")
+                            .foregroundStyle(Theme.warning)
+                        Text("Seeing 0? Enable Steps, Calories & Workouts in Apple Health → Sharing → Apps → FitRPG.")
+                            .font(.system(.caption, design: .rounded))
+                            .foregroundStyle(Theme.textSecondary)
+                        Spacer()
+                        #if canImport(UIKit)
+                        Button("Open Health Settings") {
+                            if let url = URL(string: UIApplication.openSettingsURLString) {
+                                openURL(url)
+                            }
+                        }
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .foregroundStyle(Theme.kingdomGoldBright)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                        #endif
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 12)
+                }
+
                 if let err = healthService.lastErrorMessage {
                     HStack(spacing: 8) {
                         Image(systemName: "exclamationmark.triangle.fill")
@@ -187,7 +222,7 @@ struct HealthSyncTabView: View {
         guard !isRequestingSync && !healthService.isSyncing else { return }
         isRequestingSync = true
         Task {
-            defer { Task { @MainActor in isRequestingSync = false } }
+            defer { isRequestingSync = false }
             do {
                 if !healthService.isAuthorized {
                     try await healthService.requestAuthorization()

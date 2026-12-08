@@ -216,7 +216,7 @@ struct TrainingSelectionView: View {
                             .uberScrollDepth()
                         }
 
-                        Color.clear.frame(height: 115)
+                        Color.clear.frame(height: 160)
                     }
                     .padding(.horizontal, 20)
                     .readableContainer()

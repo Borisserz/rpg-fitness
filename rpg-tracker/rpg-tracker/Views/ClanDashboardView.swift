@@ -229,7 +229,7 @@ struct NoClanView: View {
                 }
             }
 
-            Spacer().frame(height: 110)
+            Spacer().frame(height: 160)
         }
     }
 }
@@ -240,6 +240,7 @@ struct CreateClanSheetView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var validationError: String? = nil
     @State private var isCreating: Bool = false
+    @FocusState private var isDescriptionFocused: Bool
     
     let emblems = [
         "shield.fill", "flame.fill", "bolt.fill", "crown.fill",
@@ -310,6 +311,7 @@ struct CreateClanSheetView: View {
                             get: { viewModel.clanDescriptionInput },
                             set: { if $0.count <= 200 { viewModel.clanDescriptionInput = $0 } }
                         ))
+                        .focused($isDescriptionFocused)
                         .font(.caption)
                         .foregroundColor(Theme.textPrimary)
                         .padding(8)
@@ -317,6 +319,14 @@ struct CreateClanSheetView: View {
                         .scrollContentBackground(.hidden)
                         .background(Theme.secondaryCard)
                         .cornerRadius(10)
+                        .toolbar {
+                            ToolbarItemGroup(placement: .keyboard) {
+                                Spacer()
+                                Button(AppLanguageManager.shared.localized("Done")) {
+                                    isDescriptionFocused = false
+                                }
+                            }
+                        }
                     }
                     .overlay(
                         RoundedRectangle(cornerRadius: 10)
@@ -434,6 +444,7 @@ struct ActiveClanView: View {
     @State private var showWarBattle: Bool = false
     @State private var showSettings: Bool = false
     @State private var showLeaveConfirm: Bool = false
+    @FocusState private var isDescriptionFocused: Bool
 
     var body: some View {
         VStack(spacing: 20) {
@@ -460,7 +471,7 @@ struct ActiveClanView: View {
                             .foregroundStyle(Theme.textMuted)
 
                         HStack(spacing: 6) {
-                            Text("LVL \(clan.level)")
+                            Text("\(AppLanguageManager.shared.localized("LVL")) \(clan.level)")
                                 .font(.system(size: 11, weight: .bold, design: .monospaced))
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 3)
@@ -508,6 +519,7 @@ struct ActiveClanView: View {
                                 get: { editedDescription },
                                 set: { if $0.count <= 150 { editedDescription = $0 } }
                             ))
+                            .focused($isDescriptionFocused)
                             .font(.subheadline)
                             .foregroundStyle(Theme.textPrimary)
                             .padding(8)
@@ -515,6 +527,14 @@ struct ActiveClanView: View {
                             .scrollContentBackground(.hidden)
                             .background(Theme.royalObsidian)
                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .toolbar {
+                                ToolbarItemGroup(placement: .keyboard) {
+                                    Spacer()
+                                    Button(AppLanguageManager.shared.localized("Done")) {
+                                        isDescriptionFocused = false
+                                    }
+                                }
+                            }
                         }
                         .overlay(
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -661,7 +681,7 @@ struct ActiveClanView: View {
                                             .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                                     }
                                 }
-                                Text("LVL \(member.level) · \(member.characterClass.localizedName)")
+                                Text("\(AppLanguageManager.shared.localized("LVL")) \(member.level) · \(member.characterClass.localizedName)")
                                     .font(.caption)
                                     .foregroundStyle(Theme.textSecondary)
                                     .lineLimit(1)
@@ -890,7 +910,7 @@ struct ActiveClanView: View {
                 }
             }
 
-            Spacer().frame(height: 110)
+            Spacer().frame(height: 160)
         }
         .fullScreenCover(isPresented: $showWarBattle) {
             NavigationStack {
@@ -1056,7 +1076,7 @@ struct LeaderboardListView: View {
                                 Spacer(minLength: 6)
 
                                 VStack(alignment: .trailing, spacing: 3) {
-                                    Text("LVL \(clan.level)")
+                                    Text("\(AppLanguageManager.shared.localized("LVL")) \(clan.level)")
                                         .font(.system(.caption, design: .monospaced).weight(.bold))
                                         .foregroundStyle(Theme.textPrimary)
                                         .monospacedDigit()
@@ -1135,7 +1155,7 @@ struct LeaderboardListView: View {
                                 Spacer(minLength: 6)
 
                                 VStack(alignment: .trailing, spacing: 3) {
-                                    Text("LVL \(displayLevel)")
+                                    Text("\(AppLanguageManager.shared.localized("LVL")) \(displayLevel)")
                                         .font(.system(.caption, design: .monospaced).weight(.bold))
                                         .foregroundStyle(Theme.textPrimary)
                                         .monospacedDigit()
@@ -2088,6 +2108,7 @@ struct ClanTavernSceneCard: View {
 struct ClanTavernMemberDetailModal: View {
     let member: ClanMember
     let onClose: () -> Void
+    @State private var isSafetyActionInFlight: Bool = false
     private var isBlocked: Bool { BlockedUsersStore.isBlocked(member.id) }
     private var displayUsername: String { isBlocked ? AppLanguageManager.shared.localized("Blocked Player") : member.username }
     
@@ -2151,18 +2172,21 @@ struct ClanTavernMemberDetailModal: View {
                             .background(Theme.border)
                         HStack(spacing: 10) {
                             Button {
+                                guard !isSafetyActionInFlight else { return }
+                                isSafetyActionInFlight = true
                                 HapticManager.medium()
                                 FirebaseService.shared.submitUserReport(
                                     targetUid: member.id,
                                     reason: "Inappropriate clan member content (\(member.username))"
                                 ) { ok, err in
                                     DispatchQueue.main.async {
+                                        isSafetyActionInFlight = false
                                         FirebaseService.shared.lastActionError = ok
                                             ? AppLanguageManager.shared.localized("Report submitted. Thank you.")
                                             : (err ?? AppLanguageManager.shared.localized("Could not submit report."))
+                                        onClose()
                                     }
                                 }
-                                onClose()
                             } label: {
                                 Label("Report", systemImage: "flag.fill")
                                     .font(.system(size: 11, weight: .bold, design: .monospaced))
@@ -2173,8 +2197,12 @@ struct ClanTavernMemberDetailModal: View {
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(TactileButtonStyle())
+                            .disabled(isSafetyActionInFlight)
+                            .opacity(isSafetyActionInFlight ? 0.55 : 1.0)
 
                             Button {
+                                guard !isSafetyActionInFlight else { return }
+                                isSafetyActionInFlight = true
                                 HapticManager.warning()
                                 FirebaseService.shared.blockUser(uid: member.id)
                                 FirebaseService.shared.lastActionError = AppLanguageManager.shared.localizedFormat("Blocked %@.", member.username)
@@ -2189,6 +2217,8 @@ struct ClanTavernMemberDetailModal: View {
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(TactileButtonStyle())
+                            .disabled(isSafetyActionInFlight)
+                            .opacity(isSafetyActionInFlight ? 0.55 : 1.0)
                         }
                     }
                 }

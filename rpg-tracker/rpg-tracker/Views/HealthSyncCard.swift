@@ -6,6 +6,7 @@ import UIKit
 struct HealthRewardsView: View {
     let result: HealthSyncResult
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         ZStack {
@@ -39,6 +40,19 @@ struct HealthRewardsView: View {
                                 .font(.system(.caption, design: .rounded))
                                 .foregroundStyle(Theme.textMuted)
                                 .multilineTextAlignment(.center)
+
+                            #if canImport(UIKit)
+                            Button("Open Health Settings") {
+                                if let url = URL(string: UIApplication.openSettingsURLString) {
+                                    openURL(url)
+                                }
+                            }
+                            .font(.system(size: 12, weight: .bold, design: .monospaced))
+                            .foregroundStyle(Theme.kingdomGoldBright)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                            #endif
                         }
                         .tavernCard(cornerRadius: 20, padding: 24, accentColor: Theme.mossBright)
                     } else {

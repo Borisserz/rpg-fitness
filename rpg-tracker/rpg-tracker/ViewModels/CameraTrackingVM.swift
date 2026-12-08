@@ -85,8 +85,7 @@ class CameraTrackingVM: ObservableObject {
             self.targetReps = targetReps
         }
         
-        let duration = BattleEngine.shared.activeBattle?.secondsRemaining
-            ?? MultiplayerService.shared.activeBattle?.secondsRemaining
+        let duration = MultiplayerService.shared.activeBattle?.secondsRemaining
             ?? 60
         self.endDate = Date().addingTimeInterval(TimeInterval(duration))
         
@@ -94,7 +93,6 @@ class CameraTrackingVM: ObservableObject {
         
         setupBindings()
         let isCombatSession = (maxHP > 0)
-            || (BattleEngine.shared.activeBattle != nil)
             || (MultiplayerService.shared.activeBattle != nil)
             || (bossName != nil)
             || (pvpOpponentName != nil)
@@ -148,6 +146,15 @@ class CameraTrackingVM: ObservableObject {
                     confidences: self.cameraManager.jointConfidences,
                     aspectRatio: Double(self.cameraManager.videoAspectRatio)
                 )
+            }
+            .store(in: &cancellables)
+
+        cameraManager.$isFrontCamera
+            .dropFirst()
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.engine.resetCurrentRep()
             }
             .store(in: &cancellables)
             
@@ -206,8 +213,7 @@ class CameraTrackingVM: ObservableObject {
         lastRepTimestamp = now
         
         // Apply damage if combat details are configured
-        let drivenByBattleEngine = (!isDungeonMode && BattleEngine.shared.activeBattle != nil && BattleEngine.shared.activeBoss != nil)
-        if bossMaxHP > 0 && !drivenByBattleEngine {
+        if bossMaxHP > 0 {
             let actualDmg = Int(Double(damagePerRep) * activeCombo)
             bossCurrentHP = max(0, bossCurrentHP - actualDmg)
             
@@ -223,15 +229,6 @@ class CameraTrackingVM: ObservableObject {
             let isCritical = activeCombo >= 1.5
             if MultiplayerService.shared.activeBattle != nil {
                 MultiplayerService.shared.registerRepetition(isCorrectForm: self.isCorrectForm, isCritical: isCritical)
-            } else if BattleEngine.shared.activeBattle != nil {
-                BattleEngine.shared.registerPlayerRepetition(isCorrectForm: self.isCorrectForm, isCritical: isCritical)
-                if let boss = BattleEngine.shared.activeBoss {
-                    bossCurrentHP = max(0, boss.currentHealth)
-                    if bossMaxHP > 0 && Double(bossCurrentHP) / Double(bossMaxHP) <= 0.25 {
-                        hpBarBurn = true
-                        hpBarShake = true
-                    }
-                }
             }
             // Free-train: quests + daily cap advanced once on FINISH via awardWorkoutRewards.
         }
@@ -314,8 +311,8 @@ class CameraTrackingVM: ObservableObject {
             }
             return nil
         }()
-        let bName = bossName ?? pvpLabel ?? BattleEngine.shared.activeBoss?.name
-        let bImg = bossImage ?? BattleEngine.shared.activeBoss?.avatarName
+        let bName = bossName ?? pvpLabel
+        let bImg = bossImage
         let exercise = AppLanguageManager.shared.localized(selectedClass.primaryExercise)
         
         ownedLiveActivityId = LiveActivityManager.shared.startLiveActivity(

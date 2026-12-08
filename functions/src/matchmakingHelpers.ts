@@ -172,3 +172,21 @@ export function sanitizeMatchmakingTeamEntries(
   }
   return out;
 }
+
+export const MATCHMAKING_PUSH_COOLDOWN_MS = 60_000;
+
+/**
+ * Per-creator cooldown guard for `onMatchmakingTicketCreated` push/in-app fanout.
+ * Blocks rapid create/delete matchmaking ticket loops from spamming friends or clan members.
+ */
+export function isMatchmakingPushAllowed(
+  lastPushAtMs: unknown,
+  nowMs: number = Date.now(),
+  cooldownMs: number = MATCHMAKING_PUSH_COOLDOWN_MS
+): boolean {
+  const prev = Number(lastPushAtMs);
+  if (!Number.isFinite(prev) || prev <= 0) return true;
+  const elapsed = nowMs - prev;
+  if (elapsed < 0) return false;
+  return elapsed >= cooldownMs;
+}

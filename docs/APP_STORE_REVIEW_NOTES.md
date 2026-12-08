@@ -13,7 +13,7 @@ Paste into App Store Connect → App Review Information → Notes.
 ## Sign-in
 
 - **Instant Guest Mode:** Automatic Firebase Anonymous Auth on first launch (no paywall or mandatory registration).
-- **Optional Cloud Linking:** Users may optionally link **Sign in with Apple** or **Continue with Google** during onboarding or anytime later in **Profile → Settings → Account & Cloud Save** to preserve progress across iPhone and iPad.
+- **Optional Cloud Linking:** Users may optionally link **Sign in with Apple** or **Google Sign-In** during onboarding or anytime later in **Profile → Settings → Account & Cloud Save** to preserve progress across iPhone and iPad.
 
 ## On-Device Camera Rep Tracking (Vision)
 

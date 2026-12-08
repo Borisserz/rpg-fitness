@@ -2110,6 +2110,7 @@ private struct CanvasAtmosphericLayer: View {
             drawForegroundLivingDetails(in: &context, size: canvasSize, time: time)
         }
         .ignoresSafeArea()
+        .allowsHitTesting(false)
     }
 
     private func drawCombatShockwave(in context: inout GraphicsContext, size: CGSize, time: TimeInterval) {

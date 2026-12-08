@@ -18,9 +18,9 @@ struct WorldBossAttackOutcome: Equatable {
     let consolationGold: Int
 }
 
+@MainActor
 class FirebaseService: ObservableObject {
     @Published var currentCharacter: Character?
-    @Published var activeBattle: Battle?
     @Published var userClan: Clan?
     @Published var leaderboards: [String: [Character]] = [:]
     @Published var leaderboardClans: [Clan] = []
@@ -64,7 +64,6 @@ class FirebaseService: ObservableObject {
     }
     
     private var cancellables = Set<AnyCancellable>()
-    private var battleTimer: Timer?
     private var energyRegenTimer: Timer?
     private var isRegenInFlight: Bool = false
     private var pendingFCMToken: String?
@@ -394,22 +393,17 @@ class FirebaseService: ObservableObject {
     func logExerciseReps(exercise: CharacterClass, reps: Int) async {
         let clampedReps = Self.clampedRepLogCount(reps)
         guard clampedReps > 0 else { return }
-        let originalUid: String? = await MainActor.run {
-            guard let live = self.currentCharacter, !live.id.isEmpty else { return nil }
-            return live.id
-        }
-        guard let uid = originalUid, Auth.auth().currentUser != nil else { return }
+        guard let live = self.currentCharacter, !live.id.isEmpty, Auth.auth().currentUser != nil else { return }
+        let uid = live.id
 
-        await MainActor.run {
-            if var live = self.currentCharacter, live.id == uid {
-                switch exercise {
-                case .archer:    live.stats.totalSquats += clampedReps
-                case .mage:      live.stats.totalPushups += clampedReps
-                case .swordsman: live.stats.totalPullups += clampedReps
-                case .healer:    live.stats.totalDips += clampedReps
-                }
-                self.currentCharacter = live
+        if var live = self.currentCharacter, live.id == uid {
+            switch exercise {
+            case .archer:    live.stats.totalSquats += clampedReps
+            case .mage:      live.stats.totalPushups += clampedReps
+            case .swordsman: live.stats.totalPullups += clampedReps
+            case .healer:    live.stats.totalDips += clampedReps
             }
+            self.currentCharacter = live
         }
 
         do {
@@ -420,16 +414,14 @@ class FirebaseService: ObservableObject {
                 "reps": clampedReps
             ])
         } catch {
-            await MainActor.run {
-                if var live = self.currentCharacter, live.id == uid {
-                    switch exercise {
-                    case .archer:    live.stats.totalSquats = max(0, live.stats.totalSquats - clampedReps)
-                    case .mage:      live.stats.totalPushups = max(0, live.stats.totalPushups - clampedReps)
-                    case .swordsman: live.stats.totalPullups = max(0, live.stats.totalPullups - clampedReps)
-                    case .healer:    live.stats.totalDips = max(0, live.stats.totalDips - clampedReps)
-                    }
-                    self.currentCharacter = live
+            if var live = self.currentCharacter, live.id == uid {
+                switch exercise {
+                case .archer:    live.stats.totalSquats = max(0, live.stats.totalSquats - clampedReps)
+                case .mage:      live.stats.totalPushups = max(0, live.stats.totalPushups - clampedReps)
+                case .swordsman: live.stats.totalPullups = max(0, live.stats.totalPullups - clampedReps)
+                case .healer:    live.stats.totalDips = max(0, live.stats.totalDips - clampedReps)
                 }
+                self.currentCharacter = live
             }
             #if DEBUG
             print("logExerciseReps failed: \(error)")
@@ -455,14 +447,11 @@ class FirebaseService: ObservableObject {
         let trimmed = avatarName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
-        let targetUid: String? = await MainActor.run {
-            guard var char = self.currentCharacter else { return nil }
-            char.avatarName = trimmed
-            self.currentCharacter = char
-            self.writeWidgetSnapshot(from: char)
-            return char.id
-        }
-        guard let uid = targetUid, !uid.isEmpty else { return }
+        guard var char = self.currentCharacter, !char.id.isEmpty else { return }
+        char.avatarName = trimmed
+        self.currentCharacter = char
+        self.writeWidgetSnapshot(from: char)
+        let uid = char.id
 
         let payload = Self.buildUpdateAvatarPayload(trimmed)
         do {
@@ -476,15 +465,8 @@ class FirebaseService: ObservableObject {
 
     func syncCharacter(_ character: Character) {
         let updated = character
-        if Thread.isMainThread {
-            self.currentCharacter = updated
-            self.writeWidgetSnapshot(from: updated)
-        } else {
-            DispatchQueue.main.async {
-                self.currentCharacter = updated
-                self.writeWidgetSnapshot(from: updated)
-            }
-        }
+        self.currentCharacter = updated
+        self.writeWidgetSnapshot(from: updated)
 
         guard let data = Self.buildSyncCharacterPayload(for: updated) else { return }
         // Merge so we never wipe sibling-app or server-owned economy fields.
@@ -527,31 +509,27 @@ class FirebaseService: ObservableObject {
                     "selectedClass": newClass.rawValue
                 ])
                 let dict = res.data as? [String: Any]
-                await MainActor.run {
-                    if var live = self.currentCharacter {
-                        live.selectedClass = newClass
-                        if let dict, dict.keys.contains("equippedWeaponId") {
-                            live.equippedWeaponId = dict["equippedWeaponId"] as? String
-                        }
-                        if let dict, dict.keys.contains("equippedArmorId") {
-                            live.equippedArmorId = dict["equippedArmorId"] as? String
-                        }
-                        self.currentCharacter = live
-                        self.writeWidgetSnapshot(from: live)
+                if var live = self.currentCharacter {
+                    live.selectedClass = newClass
+                    if let dict, dict.keys.contains("equippedWeaponId") {
+                        live.equippedWeaponId = dict["equippedWeaponId"] as? String
                     }
-                    TrackingManager.shared.track(.classSwitched(toClass: newClass.rawValue))
-                    completion?(true, nil)
+                    if let dict, dict.keys.contains("equippedArmorId") {
+                        live.equippedArmorId = dict["equippedArmorId"] as? String
+                    }
+                    self.currentCharacter = live
+                    self.writeWidgetSnapshot(from: live)
                 }
+                TrackingManager.shared.track(.classSwitched(toClass: newClass.rawValue))
+                completion?(true, nil)
             } catch {
-                await MainActor.run {
-                    if self.currentCharacter?.id == previous.id {
-                        self.currentCharacter = previous
-                        self.writeWidgetSnapshot(from: previous)
-                    }
-                    let msg = Self.userFacingCallableError(error, fallback: AppLanguageManager.shared.localized("Couldn't switch class. Try again."))
-                    self.lastActionError = msg
-                    completion?(false, msg)
+                if self.currentCharacter?.id == previous.id {
+                    self.currentCharacter = previous
+                    self.writeWidgetSnapshot(from: previous)
                 }
+                let msg = Self.userFacingCallableError(error, fallback: AppLanguageManager.shared.localized("Couldn't switch class. Try again."))
+                self.lastActionError = msg
+                completion?(false, msg)
             }
         }
     }
@@ -567,23 +545,19 @@ class FirebaseService: ObservableObject {
                 _ = try await Functions.functions().httpsCallable("updateFitRPGUsername").call([
                     "username": newName
                 ])
-                await MainActor.run {
-                    if var live = self.currentCharacter {
-                        live.username = newName
-                        self.currentCharacter = live
-                        self.writeWidgetSnapshot(from: live)
-                    }
-                    completion(true, nil)
+                if var live = self.currentCharacter {
+                    live.username = newName
+                    self.currentCharacter = live
+                    self.writeWidgetSnapshot(from: live)
                 }
+                completion(true, nil)
             } catch {
                 let fallback = AppLanguageManager.shared.localized("Could not update hero name.")
                 let nsErr = error as NSError
                 let msg = (nsErr.domain == FunctionsErrorDomain && nsErr.code == FunctionsErrorCode.alreadyExists.rawValue)
                     ? AppLanguageManager.shared.localized("This name is already taken. Please choose another.")
                     : Self.userFacingCallableError(error, fallback: fallback)
-                await MainActor.run {
-                    completion(false, msg)
-                }
+                completion(false, msg)
             }
         }
     }
@@ -626,25 +600,6 @@ class FirebaseService: ObservableObject {
         }
     }
     
-    /// Local/offline PvP does not mint. Ranked rewards go through `resolvePvPBattle`.
-    /// A bare xp/gold sum is not a reward fact, so this no longer writes economy.
-    func awardBattleRewards(xp: Int, gold: Int, isPvP: Bool = false, isPvPWinner: Bool? = nil, reason: String = "activity") {
-        _ = (xp, gold, isPvPWinner, reason)
-        if isPvP {
-            #if DEBUG
-            print("Skipping server mint for local/offline PvP — use resolvePvPBattle for ranked rewards.")
-            #endif
-            return
-        }
-        if Thread.isMainThread {
-            lastActionError = "Couldn't save rewards. Check your connection."
-        } else {
-            DispatchQueue.main.async { [weak self] in
-                self?.lastActionError = "Couldn't save rewards. Check your connection."
-            }
-        }
-    }
-
     static func isNetworkOrUnavailableError(_ error: Error) -> Bool {
         let ns = error as NSError
         if ns.domain == NSURLErrorDomain {
@@ -658,14 +613,7 @@ class FirebaseService: ObservableObject {
     }
 
     func resolvePvPBattle(battleId: String) {
-        let markSettling = {
-            self.lastPvPSettlement = PvPSettlementResult(status: .settling)
-        }
-        if Thread.isMainThread {
-            markSettling()
-        } else {
-            DispatchQueue.main.async(execute: markSettling)
-        }
+        self.lastPvPSettlement = PvPSettlementResult(status: .settling)
         Task {
             func callResolve() async throws -> [String: Any]? {
                 let result = try await Functions.functions().httpsCallable("resolvePvPBattle").call([
@@ -702,28 +650,24 @@ class FirebaseService: ObservableObject {
                     xp = mapped.xp
                     gold = mapped.gold
                 }
-                await MainActor.run {
-                    self.lastPvPSettlement = PvPSettlementResult(
-                        status: .settled(outcome: outcome, xp: xp, gold: gold)
-                    )
-                    if gold > 0 {
-                        DailyQuestProgressStore.record(.goldEarned, amount: gold)
-                    }
-                    if outcome == "win" {
-                        DailyQuestProgressStore.record(.pvpMatch)
-                        AppReviewManager.shared.recordPositiveMilestone()
-                    }
-                    TrackingManager.shared.track(.pvpMatchCompleted(mode: "pvp", outcome: outcome, surrendered: false))
+                self.lastPvPSettlement = PvPSettlementResult(
+                    status: .settled(outcome: outcome, xp: xp, gold: gold)
+                )
+                if gold > 0 {
+                    DailyQuestProgressStore.record(.goldEarned, amount: gold)
                 }
+                if outcome == "win" {
+                    DailyQuestProgressStore.record(.pvpMatch)
+                    AppReviewManager.shared.recordPositiveMilestone()
+                }
+                TrackingManager.shared.track(.pvpMatchCompleted(mode: "pvp", outcome: outcome, surrendered: false))
             } catch {
                 let shouldRetryOnReconnect = Self.isNetworkOrUnavailableError(error)
-                await MainActor.run {
-                    if shouldRetryOnReconnect || !NetworkMonitor.shared.isConnected {
-                        MultiplayerService.shared.markPendingOfflineSettlement(battleId: battleId)
-                    }
-                    self.lastPvPSettlement = PvPSettlementResult(status: .failed)
-                    self.lastActionError = AppLanguageManager.shared.localized("Couldn't settle PvP rewards.")
+                if shouldRetryOnReconnect || !NetworkMonitor.shared.isConnected {
+                    MultiplayerService.shared.markPendingOfflineSettlement(battleId: battleId)
                 }
+                self.lastPvPSettlement = PvPSettlementResult(status: .failed)
+                self.lastActionError = AppLanguageManager.shared.localized("Couldn't settle PvP rewards.")
                 TrackingManager.shared.recordError(error, context: "resolvePvPBattle")
                 #if DEBUG
                 print("resolvePvPBattle failed: \(error)")
@@ -768,47 +712,41 @@ class FirebaseService: ObservableObject {
                 let serverCreditedReps = Self.intValue(data?["creditedReps"])
                 let isCapped = (data?["capped"] as? Bool == true)
                     || (data?["reason"] as? String == "daily_cap")
-                await MainActor.run {
-                    if safeReps > 0 {
-                        // Server atomically credits `stats.total*` and `progressions[cls]` when `creditedReps > 0`
-                        // (including first-time story completion with `reps > 0`). Only log via `rep_log` if server credited 0 reps.
-                        if serverCreditedReps == 0, self.currentCharacter?.id == currentChar.id {
-                            Task {
-                                await self.logExerciseReps(exercise: performedClass, reps: safeReps)
-                            }
-                        }
-                        DailyQuestProgressStore.recordExercise(for: performedClass, amount: safeReps)
-                        if self.userClan != nil {
-                            self.addClanReps(safeReps)
+                if safeReps > 0 {
+                    // Server atomically credits `stats.total*` and `progressions[cls]` when `creditedReps > 0`
+                    // (including first-time story completion with `reps > 0`). Only log via `rep_log` if server credited 0 reps.
+                    if serverCreditedReps == 0, self.currentCharacter?.id == currentChar.id {
+                        Task {
+                            await self.logExerciseReps(exercise: performedClass, reps: safeReps)
                         }
                     }
-                    if awardedGold > 0 {
-                        DailyQuestProgressStore.record(.goldEarned, amount: awardedGold)
+                    DailyQuestProgressStore.recordExercise(for: performedClass, amount: safeReps)
+                    if self.userClan != nil {
+                        self.addClanReps(safeReps)
                     }
-                    TrackingManager.shared.track(.pveBattleCompleted(mode: "story", bossId: "stage_\(stage)", won: true))
-                    completion(StoryStageRewardOutcome(xp: awardedXP, gold: awardedGold, reachedDailyCap: isCapped))
                 }
+                if awardedGold > 0 {
+                    DailyQuestProgressStore.record(.goldEarned, amount: awardedGold)
+                }
+                TrackingManager.shared.track(.pveBattleCompleted(mode: "story", bossId: "stage_\(stage)", won: true))
+                completion(StoryStageRewardOutcome(xp: awardedXP, gold: awardedGold, reachedDailyCap: isCapped))
             } catch {
                 if Self.isDailyCapError(error) {
-                    await MainActor.run {
-                        if safeReps > 0 {
-                            DailyQuestProgressStore.recordExercise(for: performedClass, amount: safeReps)
-                            if self.currentCharacter?.clanId != nil {
-                                self.addClanReps(min(safeReps, 50))
-                            }
+                    if safeReps > 0 {
+                        DailyQuestProgressStore.recordExercise(for: performedClass, amount: safeReps)
+                        if self.currentCharacter?.clanId != nil {
+                            self.addClanReps(min(safeReps, 50))
                         }
-                        TrackingManager.shared.track(.pveBattleCompleted(mode: "story", bossId: "stage_\(stage)", won: true))
-                        completion(StoryStageRewardOutcome(xp: 0, gold: 0, reachedDailyCap: true))
                     }
+                    TrackingManager.shared.track(.pveBattleCompleted(mode: "story", bossId: "stage_\(stage)", won: true))
+                    completion(StoryStageRewardOutcome(xp: 0, gold: 0, reachedDailyCap: true))
                     return
                 }
-                await MainActor.run {
-                    self.lastActionError = Self.userFacingCallableError(
-                        error,
-                        fallback: AppLanguageManager.shared.localized("Couldn't save story rewards. Check your connection.")
-                    )
-                    completion(nil)
-                }
+                self.lastActionError = Self.userFacingCallableError(
+                    error,
+                    fallback: AppLanguageManager.shared.localized("Couldn't save story rewards. Check your connection.")
+                )
+                completion(nil)
                 #if DEBUG
                 print("awardStoryStageRewards failed: \(error)")
                 #endif
@@ -876,12 +814,10 @@ class FirebaseService: ObservableObject {
                     // Server cap already reached on another device or via Story replay — treat as graceful Practice Mode.
                     activitySucceeded = true
                 } else {
-                    await MainActor.run {
-                        self.lastActionError = Self.userFacingCallableError(
-                            error,
-                            fallback: AppLanguageManager.shared.localized("Couldn't save workout rewards.")
-                        )
-                    }
+                    self.lastActionError = Self.userFacingCallableError(
+                        error,
+                        fallback: AppLanguageManager.shared.localized("Couldn't save workout rewards.")
+                    )
                     TrackingManager.shared.recordError(error, context: "awardWorkoutRewards")
                     #if DEBUG
                     print("awardWorkoutRewards CF failed: \(error)")
@@ -911,11 +847,9 @@ class FirebaseService: ObservableObject {
                     if let data = result.data as? [String: Any] {
                         confirmedEnergy = Self.intValue(data["trainAwarded"])
                         if let serverEnergy = data["energy"] as? Int {
-                            await MainActor.run {
-                                if var c = self.currentCharacter, c.id == originalUid {
-                                    c.energy = serverEnergy
-                                    self.currentCharacter = c
-                                }
+                            if var c = self.currentCharacter, c.id == originalUid {
+                                c.energy = serverEnergy
+                                self.currentCharacter = c
                             }
                         }
                     }
@@ -926,24 +860,20 @@ class FirebaseService: ObservableObject {
                     confirmedEnergy = 0
                 }
 
-                await MainActor.run {
-                    CameraTrackingVM.recordFreeTrainingRepsAwarded(cappedReps)
-                    DailyQuestProgressStore.recordExercise(for: performedClass, amount: totalRecordedReps)
-                    if confirmedGold > 0 {
-                        DailyQuestProgressStore.record(.goldEarned, amount: confirmedGold)
-                    }
-                    if self.userClan != nil {
-                        self.addClanReps(min(totalRecordedReps, 50))
-                    }
-                    if let c = self.currentCharacter, c.id == originalUid {
-                        self.writeWidgetSnapshot(from: c)
-                    }
-                    completion(confirmedXP, confirmedGold, confirmedEnergy, true)
+                CameraTrackingVM.recordFreeTrainingRepsAwarded(cappedReps)
+                DailyQuestProgressStore.recordExercise(for: performedClass, amount: totalRecordedReps)
+                if confirmedGold > 0 {
+                    DailyQuestProgressStore.record(.goldEarned, amount: confirmedGold)
                 }
+                if self.userClan != nil {
+                    self.addClanReps(min(totalRecordedReps, 50))
+                }
+                if let c = self.currentCharacter, c.id == originalUid {
+                    self.writeWidgetSnapshot(from: c)
+                }
+                completion(confirmedXP, confirmedGold, confirmedEnergy, true)
             } else {
-                await MainActor.run {
-                    completion(0, 0, 0, false)
-                }
+                completion(0, 0, 0, false)
             }
         }
     }
@@ -987,21 +917,17 @@ class FirebaseService: ObservableObject {
                         code: 1,
                         userInfo: [NSLocalizedDescriptionKey: AppLanguageManager.shared.localized("Couldn't start PvE battle. Try again.")]
                     )
-                    await MainActor.run {
-                        self?.lastActionError = err.localizedDescription
-                        completion(.failure(err))
-                    }
+                    self?.lastActionError = err.localizedDescription
+                    completion(.failure(err))
                     return
                 }
                 let serverEnergy = data?["energy"] as? Int
-                await MainActor.run {
-                    if let self, let serverEnergy, var live = self.currentCharacter {
-                        live.energy = serverEnergy
-                        self.currentCharacter = live
-                        self.scheduleEnergyRestoredNotification(for: live.energy, maxEnergy: live.maxEnergy)
-                    }
-                    completion(.success(sessionId))
+                if let self, let serverEnergy, var live = self.currentCharacter {
+                    live.energy = serverEnergy
+                    self.currentCharacter = live
+                    self.scheduleEnergyRestoredNotification(for: live.energy, maxEnergy: live.maxEnergy)
                 }
+                completion(.success(sessionId))
             } catch {
                 let ns = error as NSError
                 let serverMsg = ns.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1022,10 +948,8 @@ class FirebaseService: ObservableObject {
                     code: ns.code,
                     userInfo: [NSLocalizedDescriptionKey: message]
                 )
-                await MainActor.run {
-                    self?.lastActionError = message
-                    completion(.failure(wrapped))
-                }
+                self?.lastActionError = message
+                completion(.failure(wrapped))
                 #if DEBUG
                 print("startPvEBattle failed: \(error)")
                 #endif
@@ -1042,10 +966,8 @@ class FirebaseService: ObservableObject {
         completion: @escaping (PvEResolveResult) -> Void
     ) {
         guard let sessionId, !sessionId.isEmpty else {
-            DispatchQueue.main.async {
-                self.lastActionError = "Missing raid session. Please start a new raid."
-                completion(PvEResolveResult(success: false, droppedItemId: nil, xp: 0, gold: 0))
-            }
+            self.lastActionError = "Missing raid session. Please start a new raid."
+            completion(PvEResolveResult(success: false, droppedItemId: nil, xp: 0, gold: 0))
             return
         }
         let functions = Functions.functions()
@@ -1141,31 +1063,27 @@ class FirebaseService: ObservableObject {
                 ])
                 let dict = res.data as? [String: Any]
                 let outcome = Self.parseWorldBossAttackOutcome(dict)
-                await MainActor.run {
-                    if let outcome {
-                        self.lastWorldBossDamage = outcome.damage
-                    }
-                    // Server atomically increments `stats.total*` and `progressions[cls].totalReps`;
-                    // only update local daily quest progress and clan reps here.
-                    if let live = self.currentCharacter {
-                        DailyQuestProgressStore.recordExercise(for: live.selectedClass, amount: clampedReps)
-                    }
-                    if self.currentCharacter?.clanId != nil {
-                        self.addClanReps(clampedReps)
-                    }
-                    if let outcome {
-                        TrackingManager.shared.track(.worldBossAttacked(reps: clampedReps, damage: outcome.damage))
-                    }
-                    completion?(outcome)
+                if let outcome {
+                    self.lastWorldBossDamage = outcome.damage
                 }
+                // Server atomically increments `stats.total*` and `progressions[cls].totalReps`;
+                // only update local daily quest progress and clan reps here.
+                if let live = self.currentCharacter {
+                    DailyQuestProgressStore.recordExercise(for: live.selectedClass, amount: clampedReps)
+                }
+                if self.currentCharacter?.clanId != nil {
+                    self.addClanReps(clampedReps)
+                }
+                if let outcome {
+                    TrackingManager.shared.track(.worldBossAttacked(reps: clampedReps, damage: outcome.damage))
+                }
+                completion?(outcome)
             } catch {
-                await MainActor.run {
-                    self.lastActionError = Self.userFacingCallableError(
-                        error,
-                        fallback: AppLanguageManager.shared.localized("World Boss attack failed. Energy may not have been charged.")
-                    )
-                    completion?(nil)
-                }
+                self.lastActionError = Self.userFacingCallableError(
+                    error,
+                    fallback: AppLanguageManager.shared.localized("World Boss attack failed. Energy may not have been charged.")
+                )
+                completion?(nil)
                 #if DEBUG
                 print("Error attacking world boss: \(error)")
                 #endif
@@ -1200,56 +1118,47 @@ class FirebaseService: ObservableObject {
                     "emblem": cleanEmblem
                 ])
                 let clanId = (result.data as? [String: Any])?["clanId"] as? String
-                await MainActor.run {
-                    guard let clanId else {
-                        let msg = AppLanguageManager.shared.localized("Couldn't create clan. Try again.")
-                        self.lastActionError = msg
-                        completion?(.failure(NSError(domain: "FitRPG", code: -4, userInfo: [NSLocalizedDescriptionKey: msg])))
-                        return
-                    }
-                    self.currentCharacter?.clanId = clanId
-                    self.startListeningToClan(clanId: clanId)
-                    TrackingManager.shared.track(.clanAction(action: "create"))
-                    completion?(.success(clanId))
-                }
-            } catch {
-                await MainActor.run {
-                    let msg = Self.userFacingCallableError(error, fallback: AppLanguageManager.shared.localized("Couldn't create clan. Try again."))
+                guard let clanId else {
+                    let msg = AppLanguageManager.shared.localized("Couldn't create clan. Try again.")
                     self.lastActionError = msg
-                    completion?(.failure(NSError(domain: "FitRPG", code: -5, userInfo: [NSLocalizedDescriptionKey: msg])))
+                    completion?(.failure(NSError(domain: "FitRPG", code: -4, userInfo: [NSLocalizedDescriptionKey: msg])))
+                    return
                 }
+                self.currentCharacter?.clanId = clanId
+                self.startListeningToClan(clanId: clanId)
+                TrackingManager.shared.track(.clanAction(action: "create"))
+                completion?(.success(clanId))
+            } catch {
+                let msg = Self.userFacingCallableError(error, fallback: AppLanguageManager.shared.localized("Couldn't create clan. Try again."))
+                self.lastActionError = msg
+                completion?(.failure(NSError(domain: "FitRPG", code: -5, userInfo: [NSLocalizedDescriptionKey: msg])))
             }
         }
     }
     
     @discardableResult
     func sendFriendRequest(to targetUid: String, completion: ((Bool) -> Void)? = nil) async -> Bool {
-        let hasChar = await MainActor.run { self.currentCharacter != nil }
-        guard hasChar else {
-            await MainActor.run { completion?(false) }
+        guard self.currentCharacter != nil else {
+            completion?(false)
             return false
         }
         if BlockedUsersStore.isBlocked(targetUid) {
-            await MainActor.run {
-                self.lastActionError = "You've blocked this player."
-                completion?(false)
-            }
+            self.lastActionError = "You've blocked this player."
+            completion?(false)
             return false
         }
         let functions = Functions.functions()
         do {
             // Server `sendFriendRequest` CF writes the in-app notification via Admin SDK.
             _ = try await functions.httpsCallable("sendFriendRequest").call(["targetUid": targetUid])
-            await MainActor.run { completion?(true) }
+            completion?(true)
             return true
         } catch {
-            await MainActor.run {
-                self.lastActionError = Self.userFacingCallableError(
-                    error,
-                    fallback: "Couldn't send friend request. Try again."
-                )
-                completion?(false)
-            }
+            self.lastActionError = Self.userFacingCallableError(
+                error,
+                fallback: "Couldn't send friend request. Try again."
+            )
+            completion?(false)
             #if DEBUG
             print("Failed to send friend request: \(error)")
             #endif
@@ -1294,19 +1203,15 @@ class FirebaseService: ObservableObject {
         guard var char = currentCharacter else { return }
         let previousFriends = char.friends
         char.friends = char.unwrappedFriends.filter { $0 != uid }
-        await MainActor.run {
-            self.currentCharacter = char
-        }
+        self.currentCharacter = char
         do {
             _ = try await Functions.functions().httpsCallable("removeFriend").call(["targetUid": uid])
         } catch {
-            await MainActor.run {
-                if var rolled = self.currentCharacter {
-                    rolled.friends = previousFriends
-                    self.currentCharacter = rolled
-                }
-                self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't remove friend.")
+            if var rolled = self.currentCharacter {
+                rolled.friends = previousFriends
+                self.currentCharacter = rolled
             }
+            self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't remove friend.")
             #if DEBUG
             print("removeFriend CF failed: \(error)")
             #endif
@@ -1348,12 +1253,10 @@ class FirebaseService: ObservableObject {
             _ = try await functions.httpsCallable("acceptFriendRequest").call(["senderUid": uid])
             return true
         } catch {
-            await MainActor.run {
-                self.lastActionError = Self.userFacingCallableError(
-                    error,
-                    fallback: AppLanguageManager.shared.localized("Couldn't accept friend request. Try again.")
-                )
-            }
+            self.lastActionError = Self.userFacingCallableError(
+                error,
+                fallback: AppLanguageManager.shared.localized("Couldn't accept friend request. Try again.")
+            )
             #if DEBUG
             print("Failed to accept friend request: \(error)")
             #endif
@@ -1390,49 +1293,41 @@ class FirebaseService: ObservableObject {
     func consumeEnergyAsync(amount: Int) async -> Bool {
         guard amount > 0 else { return false }
         let chargeId = UUID().uuidString
-        let previousEnergy: Int? = await MainActor.run {
-            self.applyEnergyRegenIfNeeded()
-            guard var char = self.currentCharacter, char.energy >= amount else { return nil }
-            let prev = char.energy
-            self.pendingEnergyChargeIds.append(chargeId)
-            char.energy -= amount
-            self.currentCharacter = char
-            self.scheduleEnergyRestoredNotification(for: char.energy, maxEnergy: char.maxEnergy)
-            return prev
-        }
-        guard let previousEnergy else { return false }
+        self.applyEnergyRegenIfNeeded()
+        guard var char = self.currentCharacter, char.energy >= amount else { return false }
+        let previousEnergy = char.energy
+        self.pendingEnergyChargeIds.append(chargeId)
+        char.energy -= amount
+        self.currentCharacter = char
+        self.scheduleEnergyRestoredNotification(for: char.energy, maxEnergy: char.maxEnergy)
 
         do {
             let result = try await Functions.functions().httpsCallable("adjustEnergy").call([
                 "op": "spend", "amount": amount, "chargeId": chargeId
             ])
             if let data = result.data as? [String: Any], let energy = data["energy"] as? Int {
-                await MainActor.run {
-                    if var live = self.currentCharacter {
-                        live.energy = energy
-                        self.currentCharacter = live
-                    }
-                    if let serverCharge = data["chargeId"] as? String,
-                       let idx = self.pendingEnergyChargeIds.lastIndex(of: chargeId) {
-                        self.pendingEnergyChargeIds[idx] = serverCharge
-                    }
+                if var live = self.currentCharacter {
+                    live.energy = energy
+                    self.currentCharacter = live
+                }
+                if let serverCharge = data["chargeId"] as? String,
+                   let idx = self.pendingEnergyChargeIds.lastIndex(of: chargeId) {
+                    self.pendingEnergyChargeIds[idx] = serverCharge
                 }
             }
             return true
         } catch {
-            await MainActor.run {
-                if var live = self.currentCharacter, live.energy == previousEnergy - amount {
-                    live.energy = previousEnergy
-                    self.currentCharacter = live
-                }
-                if let idx = self.pendingEnergyChargeIds.lastIndex(of: chargeId) {
-                    self.pendingEnergyChargeIds.remove(at: idx)
-                }
-                self.lastActionError = Self.userFacingCallableError(
-                    error,
-                    fallback: AppLanguageManager.shared.localized("Not enough energy (need 10)")
-                )
+            if var live = self.currentCharacter, live.energy == previousEnergy - amount {
+                live.energy = previousEnergy
+                self.currentCharacter = live
             }
+            if let idx = self.pendingEnergyChargeIds.lastIndex(of: chargeId) {
+                self.pendingEnergyChargeIds.remove(at: idx)
+            }
+            self.lastActionError = Self.userFacingCallableError(
+                error,
+                fallback: AppLanguageManager.shared.localized("Not enough energy (need 10)")
+            )
             return false
         }
     }
@@ -1454,26 +1349,22 @@ class FirebaseService: ObservableObject {
                     "op": "spend", "amount": amount, "chargeId": chargeId
                 ])
                 if let data = result.data as? [String: Any], let energy = data["energy"] as? Int {
-                    await MainActor.run {
-                        self.currentCharacter?.energy = energy
-                        if let serverCharge = data["chargeId"] as? String,
-                           let idx = self.pendingEnergyChargeIds.lastIndex(of: chargeId) {
-                            self.pendingEnergyChargeIds[idx] = serverCharge
-                        }
+                    self.currentCharacter?.energy = energy
+                    if let serverCharge = data["chargeId"] as? String,
+                       let idx = self.pendingEnergyChargeIds.lastIndex(of: chargeId) {
+                        self.pendingEnergyChargeIds[idx] = serverCharge
                     }
                 }
             } catch {
-                await MainActor.run {
-                    // Roll back optimistic spend
-                    if var c = self.currentCharacter {
-                        c.energy = min(c.maxEnergy, c.energy + amount)
-                        self.currentCharacter = c
-                    }
-                    if let idx = self.pendingEnergyChargeIds.lastIndex(of: chargeId) {
-                        self.pendingEnergyChargeIds.remove(at: idx)
-                    }
-                    self.lastActionError = "Not enough energy (server)."
+                // Roll back optimistic spend
+                if var c = self.currentCharacter {
+                    c.energy = min(c.maxEnergy, c.energy + amount)
+                    self.currentCharacter = c
                 }
+                if let idx = self.pendingEnergyChargeIds.lastIndex(of: chargeId) {
+                    self.pendingEnergyChargeIds.remove(at: idx)
+                }
+                self.lastActionError = "Not enough energy (server)."
             }
         }
         return true
@@ -1495,18 +1386,16 @@ class FirebaseService: ObservableObject {
                 let payload: [String: Any] = ["op": "refund", "amount": amount, "chargeId": chargeId]
                 let result = try await Functions.functions().httpsCallable("adjustEnergy").call(payload)
                 if let data = result.data as? [String: Any], let energy = data["energy"] as? Int {
-                    await MainActor.run { self.currentCharacter?.energy = energy }
+                    self.currentCharacter?.energy = energy
                 }
             } catch {
-                await MainActor.run {
-                    if preview > 0, var c = self.currentCharacter {
-                        // Roll back optimistic refund; restore charge id for a retry if needed.
-                        c.energy = max(0, c.energy - preview)
-                        self.currentCharacter = c
-                    }
-                    self.pendingEnergyChargeIds.append(chargeId)
-                    self.lastActionError = "Couldn't refund energy."
+                if preview > 0, var c = self.currentCharacter {
+                    // Roll back optimistic refund; restore charge id for a retry if needed.
+                    c.energy = max(0, c.energy - preview)
+                    self.currentCharacter = c
                 }
+                self.pendingEnergyChargeIds.append(chargeId)
+                self.lastActionError = "Couldn't refund energy."
             }
         }
     }
@@ -1555,40 +1444,36 @@ class FirebaseService: ObservableObject {
             do {
                 let result = try await Functions.functions().httpsCallable("adjustEnergy").call(["op": "regen"])
                 if let data = result.data as? [String: Any], let energy = data["energy"] as? Int {
-                    await MainActor.run {
-                        self.isRegenInFlight = false
-                        if var c = self.currentCharacter {
-                            c.energy = energy
-                            self.currentCharacter = c
-                            // Align local throttle with server stamp (CF sets lastEnergyRegenAt).
-                            UserDefaults.standard.set(Date(), forKey: key)
-                            if c.energy < c.maxEnergy {
-                                let remaining = c.maxEnergy - c.energy
-                                NotificationManager.shared.scheduleEnergyRestored(
-                                    inSeconds: TimeInterval(remaining) * Self.energyRegenInterval
-                                )
-                            }
+                    self.isRegenInFlight = false
+                    if var c = self.currentCharacter {
+                        c.energy = energy
+                        self.currentCharacter = c
+                        // Align local throttle with server stamp (CF sets lastEnergyRegenAt).
+                        UserDefaults.standard.set(Date(), forKey: key)
+                        if c.energy < c.maxEnergy {
+                            let remaining = c.maxEnergy - c.energy
+                            NotificationManager.shared.scheduleEnergyRestored(
+                                inSeconds: TimeInterval(remaining) * Self.energyRegenInterval
+                            )
                         }
                     }
                 } else {
-                    await MainActor.run { self.isRegenInFlight = false }
+                    self.isRegenInFlight = false
                 }
             } catch {
-                await MainActor.run {
-                    self.isRegenInFlight = false
-                    if previewAmount > 0, var c = self.currentCharacter {
-                        c.energy = max(0, c.energy - previewAmount)
-                        self.currentCharacter = c
-                    }
-                    if let storedLast {
-                        UserDefaults.standard.set(storedLast, forKey: key)
-                    } else {
-                        UserDefaults.standard.removeObject(forKey: key)
-                    }
-                    #if DEBUG
-                    print("adjustEnergy regen failed: \(error)")
-                    #endif
+                self.isRegenInFlight = false
+                if previewAmount > 0, var c = self.currentCharacter {
+                    c.energy = max(0, c.energy - previewAmount)
+                    self.currentCharacter = c
                 }
+                if let storedLast {
+                    UserDefaults.standard.set(storedLast, forKey: key)
+                } else {
+                    UserDefaults.standard.removeObject(forKey: key)
+                }
+                #if DEBUG
+                print("adjustEnergy regen failed: \(error)")
+                #endif
             }
         }
     }
@@ -1648,33 +1533,27 @@ class FirebaseService: ObservableObject {
                 confirmedXP = Self.intValue(data["xp"])
                 confirmedGold = Self.intValue(data["gold"])
             }
-            await MainActor.run {
-                if !result.processedWorkoutUUIDs.isEmpty {
-                    HealthKitService.shared.commitProcessedWorkoutUUIDs(result.processedWorkoutUUIDs)
-                }
-                HealthKitService.shared.commitRewardedDayTotals(
-                    steps: result.dailyTotalSteps,
-                    calories: result.dailyTotalCalories,
-                    dayKey: result.utcDayKey
-                )
+            if !result.processedWorkoutUUIDs.isEmpty {
+                HealthKitService.shared.commitProcessedWorkoutUUIDs(result.processedWorkoutUUIDs)
             }
+            HealthKitService.shared.commitRewardedDayTotals(
+                steps: result.dailyTotalSteps,
+                calories: result.dailyTotalCalories,
+                dayKey: result.utcDayKey
+            )
             if confirmedGold > 0 {
                 DailyQuestProgressStore.record(.goldEarned, amount: confirmedGold)
             }
         } catch {
             didFail = true
             let msg = Self.userFacingCallableError(error, fallback: AppLanguageManager.shared.localized("Couldn't save Health Sync rewards."))
-            await MainActor.run {
-                self.lastActionError = msg
-            }
+            self.lastActionError = msg
             #if DEBUG
             print("health sync rewards failed: \(error)")
             #endif
         }
 
-        await MainActor.run {
-            TrackingManager.shared.track(.healthSyncCompleted(succeeded: !didFail))
-        }
+        TrackingManager.shared.track(.healthSyncCompleted(succeeded: !didFail))
 
         return HealthSyncResult(
             steps: result.steps,
@@ -1701,16 +1580,12 @@ class FirebaseService: ObservableObject {
                     "clanId": clan.id,
                     "description": clean
                 ])
-                await MainActor.run {
-                    if var live = self.userClan, live.id == clan.id {
-                        live.description = clean
-                        self.userClan = live
-                    }
+                if var live = self.userClan, live.id == clan.id {
+                    live.description = clean
+                    self.userClan = live
                 }
             } catch {
-                await MainActor.run {
-                    self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't update the clan.")
-                }
+                self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't update the clan.")
             }
         }
     }
@@ -1733,21 +1608,17 @@ class FirebaseService: ObservableObject {
             do {
                 let result = try await Functions.functions().httpsCallable("depositClanGold").call(["amount": amount])
                 if let data = result.data as? [String: Any] {
-                    await MainActor.run {
-                        if let serverGold = data["gold"] as? Int {
-                            self.currentCharacter?.gold = serverGold
-                        }
-                        if let serverTreasury = data["treasuryGold"] as? Int {
-                            self.userClan?.treasuryGold = serverTreasury
-                        }
+                    if let serverGold = data["gold"] as? Int {
+                        self.currentCharacter?.gold = serverGold
+                    }
+                    if let serverTreasury = data["treasuryGold"] as? Int {
+                        self.userClan?.treasuryGold = serverTreasury
                     }
                 }
             } catch {
-                await MainActor.run {
-                    self.currentCharacter?.gold = prevUserGold
-                    self.userClan?.treasuryGold = prevTreasury
-                    self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't deposit gold.")
-                }
+                self.currentCharacter?.gold = prevUserGold
+                self.userClan?.treasuryGold = prevTreasury
+                self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't deposit gold.")
                 #if DEBUG
                 print("depositClanGold CF failed: \(error)")
                 #endif
@@ -1773,24 +1644,20 @@ class FirebaseService: ObservableObject {
                     "buffId": buff.rawValue
                 ])
                 if let data = result.data as? [String: Any] {
-                    await MainActor.run {
-                        if let treasury = data["treasuryGold"] as? Int {
-                            self.userClan?.treasuryGold = treasury
-                        }
-                        if let buffs = data["activeBuffs"] as? [String: Double] {
-                            self.userClan?.activeBuffs = buffs
-                        }
-                        completion(true, "\(buff.title) activated!")
+                    if let treasury = data["treasuryGold"] as? Int {
+                        self.userClan?.treasuryGold = treasury
                     }
+                    if let buffs = data["activeBuffs"] as? [String: Double] {
+                        self.userClan?.activeBuffs = buffs
+                    }
+                    completion(true, "\(buff.title) activated!")
                 } else {
-                    await MainActor.run { completion(true, "\(buff.title) activated!") }
+                    completion(true, "\(buff.title) activated!")
                 }
             } catch {
                 let friendly = Self.userFacingCallableError(error, fallback: "Couldn't activate blessing.")
-                await MainActor.run {
-                    self.lastActionError = friendly
-                    completion(false, friendly)
-                }
+                self.lastActionError = friendly
+                completion(false, friendly)
                 #if DEBUG
                 print("activateClanBuff CF failed: \(error)")
                 #endif
@@ -1803,20 +1670,16 @@ class FirebaseService: ObservableObject {
         Task {
             do {
                 _ = try await Functions.functions().httpsCallable("joinClan").call(["clanId": clan.id])
-                await MainActor.run {
-                    var updated = self.currentCharacter ?? char
-                    updated.clanId = clan.id
-                    self.currentCharacter = updated
-                    self.startListeningToClan(clanId: clan.id)
-                    TrackingManager.shared.track(.clanAction(action: "join"))
-                }
+                var updated = self.currentCharacter ?? char
+                updated.clanId = clan.id
+                self.currentCharacter = updated
+                self.startListeningToClan(clanId: clan.id)
+                TrackingManager.shared.track(.clanAction(action: "join"))
             } catch {
-                await MainActor.run {
-                    self.lastActionError = Self.userFacingCallableError(
-                        error,
-                        fallback: AppLanguageManager.shared.localized("Couldn't join that clan.")
-                    )
-                }
+                self.lastActionError = Self.userFacingCallableError(
+                    error,
+                    fallback: AppLanguageManager.shared.localized("Couldn't join that clan.")
+                )
             }
         }
     }
@@ -1831,9 +1694,7 @@ class FirebaseService: ObservableObject {
                     "role": newRole.rawValue
                 ])
             } catch {
-                await MainActor.run {
-                    self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't change that role.")
-                }
+                self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't change that role.")
             }
         }
     }
@@ -1847,9 +1708,7 @@ class FirebaseService: ObservableObject {
                     "memberId": memberId
                 ])
             } catch {
-                await MainActor.run {
-                    self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't remove that member.")
-                }
+                self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't remove that member.")
             }
         }
     }
@@ -1859,20 +1718,16 @@ class FirebaseService: ObservableObject {
         Task {
             do {
                 _ = try await Functions.functions().httpsCallable("disbandClan").call([:])
-                await MainActor.run {
-                    self.userClan = nil
-                    self.clanListener?.remove()
-                    self.currentListenedClanId = nil
-                    if var updated = self.currentCharacter {
-                        updated.clanId = nil
-                        self.currentCharacter = updated
-                    }
-                    TrackingManager.shared.track(.clanAction(action: "disband"))
+                self.userClan = nil
+                self.clanListener?.remove()
+                self.currentListenedClanId = nil
+                if var updated = self.currentCharacter {
+                    updated.clanId = nil
+                    self.currentCharacter = updated
                 }
+                TrackingManager.shared.track(.clanAction(action: "disband"))
             } catch {
-                await MainActor.run {
-                    self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't disband the clan.")
-                }
+                self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't disband the clan.")
             }
         }
     }
@@ -1882,20 +1737,16 @@ class FirebaseService: ObservableObject {
         Task {
             do {
                 _ = try await Functions.functions().httpsCallable("leaveClan").call([:])
-                await MainActor.run {
-                    self.userClan = nil
-                    self.clanListener?.remove()
-                    self.currentListenedClanId = nil
-                    if var updated = self.currentCharacter {
-                        updated.clanId = nil
-                        self.currentCharacter = updated
-                    }
-                    TrackingManager.shared.track(.clanAction(action: "leave"))
+                self.userClan = nil
+                self.clanListener?.remove()
+                self.currentListenedClanId = nil
+                if var updated = self.currentCharacter {
+                    updated.clanId = nil
+                    self.currentCharacter = updated
                 }
+                TrackingManager.shared.track(.clanAction(action: "leave"))
             } catch {
-                await MainActor.run {
-                    self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't leave the clan.")
-                }
+                self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't leave the clan.")
             }
         }
     }
@@ -1914,12 +1765,10 @@ class FirebaseService: ObservableObject {
             do {
                 _ = try await Functions.functions().httpsCallable("addClanReps").call(["reps": amount])
             } catch {
-                await MainActor.run {
-                    if self.userClan?.id == previousClan.id {
-                        self.userClan = previousClan
-                    }
-                    self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't save guild reps.")
+                if self.userClan?.id == previousClan.id {
+                    self.userClan = previousClan
                 }
+                self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't save guild reps.")
             }
         }
     }
@@ -1952,9 +1801,7 @@ class FirebaseService: ObservableObject {
                     #endif
                 }
                 // Clan listener picks up server-written activeWar state
-                await MainActor.run {
-                    completion?(true)
-                }
+                completion?(true)
             } catch {
                 #if DEBUG
                 print("Error starting clan war: \(error.localizedDescription)")
@@ -1975,10 +1822,8 @@ class FirebaseService: ObservableObject {
                 } else {
                     message = "Couldn't start clan war. Try again in a moment."
                 }
-                await MainActor.run {
-                    self.lastActionError = message
-                    completion?(false)
-                }
+                self.lastActionError = message
+                completion?(false)
             }
         }
     }
@@ -2002,17 +1847,13 @@ class FirebaseService: ObservableObject {
                 let functions = Functions.functions()
                 _ = try await functions.httpsCallable("cancelClanWarSearch").call()
                 // Clan listener clears activeWar from server write
-                await MainActor.run {
-                    completion?(true)
-                }
+                completion?(true)
             } catch {
                 #if DEBUG
                 print("Error canceling clan war search: \(error.localizedDescription)")
                 #endif
-                await MainActor.run {
-                    self.lastActionError = "Couldn't cancel war search. Try again."
-                    completion?(false)
-                }
+                self.lastActionError = "Couldn't cancel war search. Try again."
+                completion?(false)
             }
         }
     }
@@ -2031,32 +1872,28 @@ class FirebaseService: ObservableObject {
                 let xp = Self.intValue(dict?["xp"])
                 let gold = Self.intValue(dict?["gold"])
                 let scoreAdded = Self.intValue(dict?["scoreAdded"])
-                await MainActor.run {
-                    MultiplayerService.shared.clanWarSettlementFailed = false
-                    self.lastClanWarSettlement = ClanWarSettlementResult(
-                        battleId: battleId ?? "",
-                        won: serverWon,
-                        xp: xp,
-                        gold: gold,
-                        scoreAdded: scoreAdded
-                    )
-                    if gold > 0 {
-                        DailyQuestProgressStore.record(.goldEarned, amount: gold)
-                    }
-                    TrackingManager.shared.track(.clanAction(action: serverWon ? "war_win" : "war_loss"))
+                MultiplayerService.shared.clanWarSettlementFailed = false
+                self.lastClanWarSettlement = ClanWarSettlementResult(
+                    battleId: battleId ?? "",
+                    won: serverWon,
+                    xp: xp,
+                    gold: gold,
+                    scoreAdded: scoreAdded
+                )
+                if gold > 0 {
+                    DailyQuestProgressStore.record(.goldEarned, amount: gold)
                 }
+                TrackingManager.shared.track(.clanAction(action: serverWon ? "war_win" : "war_loss"))
             } catch {
                 #if DEBUG
                 print("Error recording clan war attack: \(error.localizedDescription)")
                 #endif
                 TrackingManager.shared.recordError(error, context: "recordClanWarAttack")
-                await MainActor.run {
-                    MultiplayerService.shared.clanWarSettlementFailed = true
-                    self.lastActionError = Self.userFacingCallableError(
-                        error,
-                        fallback: AppLanguageManager.shared.localized("War attack failed. No score was recorded — try again.")
-                    )
-                }
+                MultiplayerService.shared.clanWarSettlementFailed = true
+                self.lastActionError = Self.userFacingCallableError(
+                    error,
+                    fallback: AppLanguageManager.shared.localized("War attack failed. No score was recorded — try again.")
+                )
             }
         }
     }
@@ -2084,11 +1921,9 @@ class FirebaseService: ObservableObject {
         let requestedTypes = uniqueTypes.filter { $0 != "friends" }
         let blocked = BlockedUsersStore.blockedUIDs
 
-        await MainActor.run {
-            for t in uniqueTypes {
-                self.leaderboardLoadingTypes.insert(t)
-                self.leaderboardErrors.removeValue(forKey: t)
-            }
+        for t in uniqueTypes {
+            self.leaderboardLoadingTypes.insert(t)
+            self.leaderboardErrors.removeValue(forKey: t)
         }
 
         if !requestedTypes.isEmpty {
@@ -2118,22 +1953,18 @@ class FirebaseService: ObservableObject {
                         }
                     }
 
-                    await MainActor.run {
-                        for (k, v) in decodedPlayers {
-                            self.leaderboards[k] = v
-                        }
-                        if let decodedClans {
-                            self.leaderboardClans = decodedClans
-                        }
-                        for t in requestedTypes {
-                            self.leaderboardLoadingTypes.remove(t)
-                        }
+                    for (k, v) in decodedPlayers {
+                        self.leaderboards[k] = v
+                    }
+                    if let decodedClans {
+                        self.leaderboardClans = decodedClans
+                    }
+                    for t in requestedTypes {
+                        self.leaderboardLoadingTypes.remove(t)
                     }
                 } else {
-                    await MainActor.run {
-                        for t in requestedTypes {
-                            self.leaderboardLoadingTypes.remove(t)
-                        }
+                    for t in requestedTypes {
+                        self.leaderboardLoadingTypes.remove(t)
                     }
                 }
             } catch {
@@ -2144,25 +1975,21 @@ class FirebaseService: ObservableObject {
                     error,
                     fallback: AppLanguageManager.shared.localized("Could not load rankings. Pull to refresh.")
                 )
-                await MainActor.run {
-                    for t in requestedTypes {
-                        self.leaderboardLoadingTypes.remove(t)
-                        self.leaderboardErrors[t] = message
-                    }
-                    self.fetchLeaderboardsFallback(for: requestedTypes)
+                for t in requestedTypes {
+                    self.leaderboardLoadingTypes.remove(t)
+                    self.leaderboardErrors[t] = message
                 }
+                self.fetchLeaderboardsFallback(for: requestedTypes)
             }
         }
 
         // Populate friends leaderboard only when explicitly requested (avoid redundant reads on other tabs)
         if wantsFriends {
-            if let char = await MainActor.run(body: { self.currentCharacter }) {
+            if let char = self.currentCharacter {
                 let friendUids = char.unwrappedFriends.filter { !blocked.contains($0) }
                 if friendUids.isEmpty {
-                    await MainActor.run {
-                        self.leaderboards["friends"] = [char]
-                        self.leaderboardLoadingTypes.remove("friends")
-                    }
+                    self.leaderboards["friends"] = [char]
+                    self.leaderboardLoadingTypes.remove("friends")
                 } else {
                     let fetchedFriends = await self.fetchCharacters(byUids: friendUids)
                     var combined = fetchedFriends.filter { !blocked.contains($0.id) }
@@ -2174,15 +2001,11 @@ class FirebaseService: ObservableObject {
                         if $0.stats.totalReps != $1.stats.totalReps { return $0.stats.totalReps > $1.stats.totalReps }
                         return $0.unwrappedPvPTrophies > $1.unwrappedPvPTrophies
                     }
-                    await MainActor.run {
-                        self.leaderboards["friends"] = combined
-                        self.leaderboardLoadingTypes.remove("friends")
-                    }
-                }
-            } else {
-                await MainActor.run {
+                    self.leaderboards["friends"] = combined
                     self.leaderboardLoadingTypes.remove("friends")
                 }
+            } else {
+                self.leaderboardLoadingTypes.remove("friends")
             }
         }
     }
@@ -2218,24 +2041,20 @@ class FirebaseService: ObservableObject {
                 let result = try await Functions.functions().httpsCallable("allocateStatPoint").call(payload)
                 if let data = result.data as? [String: Any],
                    let remainingSP = data["statPoints"] as? Int {
-                    await MainActor.run {
-                        self.currentCharacter?.statPoints = remainingSP
-                        completion(true, nil)
-                    }
+                    self.currentCharacter?.statPoints = remainingSP
+                    completion(true, nil)
                 } else {
-                    await MainActor.run { completion(true, nil) }
+                    completion(true, nil)
                 }
             } catch {
-                await MainActor.run {
-                    if var rolled = self.currentCharacter {
-                        rolled.rollbackStatPoint(stat: stat)
-                        self.currentCharacter = rolled
-                        self.writeWidgetSnapshot(from: rolled)
-                    }
-                    let friendly = Self.userFacingCallableError(error, fallback: "Couldn't allocate stat point.")
-                    self.lastActionError = friendly
-                    completion(false, friendly)
+                if var rolled = self.currentCharacter {
+                    rolled.rollbackStatPoint(stat: stat)
+                    self.currentCharacter = rolled
+                    self.writeWidgetSnapshot(from: rolled)
                 }
+                let friendly = Self.userFacingCallableError(error, fallback: "Couldn't allocate stat point.")
+                self.lastActionError = friendly
+                completion(false, friendly)
                 #if DEBUG
                 print("allocateStatPoint CF failed: \(error)")
                 #endif
@@ -2274,20 +2093,16 @@ class FirebaseService: ObservableObject {
                 if goldForQuest > 0 {
                     DailyQuestProgressStore.record(.goldEarned, amount: goldForQuest)
                 }
-                await MainActor.run {
-                    TrackingManager.shared.track(.dailyQuestClaimed(questId: quest.id))
-                    completion?(true)
-                }
+                TrackingManager.shared.track(.dailyQuestClaimed(questId: quest.id))
+                completion?(true)
             } catch {
-                await MainActor.run {
-                    if var live = self.currentCharacter {
-                        live.claimedDailyQuests = prevClaimedMap
-                        self.currentCharacter = live
-                    }
-                    DailyQuestProgressStore.unmarkClaimed(questId: quest.id)
-                    self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't claim quest reward.")
-                    completion?(false)
+                if var live = self.currentCharacter {
+                    live.claimedDailyQuests = prevClaimedMap
+                    self.currentCharacter = live
                 }
+                DailyQuestProgressStore.unmarkClaimed(questId: quest.id)
+                self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't claim quest reward.")
+                completion?(false)
                 #if DEBUG
                 print("claimDailyQuest CF failed: \(error)")
                 #endif
@@ -2323,20 +2138,16 @@ class FirebaseService: ObservableObject {
                 ])
                 let awardedGold = Self.intValue((res.data as? [String: Any])?["gold"])
                 DailyQuestProgressStore.record(.goldEarned, amount: awardedGold > 0 ? awardedGold : bonusGold)
-                await MainActor.run {
-                    TrackingManager.shared.track(.dailyQuestClaimed(questId: "daily_bonus_chest"))
-                    completion?(true)
-                }
+                TrackingManager.shared.track(.dailyQuestClaimed(questId: "daily_bonus_chest"))
+                completion?(true)
             } catch {
-                await MainActor.run {
-                    if var live = self.currentCharacter {
-                        live.claimedDailyQuests = prevClaimedMap
-                        self.currentCharacter = live
-                    }
-                    DailyQuestStore.shared.unmarkClaimed("daily_bonus_chest")
-                    self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't open Royal Bounty Chest.")
-                    completion?(false)
+                if var live = self.currentCharacter {
+                    live.claimedDailyQuests = prevClaimedMap
+                    self.currentCharacter = live
                 }
+                DailyQuestStore.shared.unmarkClaimed("daily_bonus_chest")
+                self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't open Royal Bounty Chest.")
+                completion?(false)
                 #if DEBUG
                 print("claimDailyBonusChest CF failed: \(error)")
                 #endif
@@ -2385,27 +2196,23 @@ class FirebaseService: ObservableObject {
                     "itemId": itemId,
                     "slot": slot.rawValue
                 ])
-                await MainActor.run {
-                    DailyQuestProgressStore.record(.equipItem)
-                    TrackingManager.shared.track(.itemEquipped(itemId: itemId, unequip: false))
-                    completion?(true, nil)
-                }
+                DailyQuestProgressStore.record(.equipItem)
+                TrackingManager.shared.track(.itemEquipped(itemId: itemId, unequip: false))
+                completion?(true, nil)
             } catch {
-                await MainActor.run {
-                    if var rolled = self.currentCharacter {
-                        restoreEquipped(previous, on: &rolled)
-                        self.currentCharacter = rolled
-                    }
-                    let friendly = Self.userFacingCallableError(
-                        error,
-                        fallback: AppLanguageManager.shared.localized("Couldn't equip. Try again.")
-                    )
-                    self.lastActionError = friendly
-                    #if DEBUG
-                    print("Error equipping item: \(error.localizedDescription)")
-                    #endif
-                    completion?(false, friendly)
+                if var rolled = self.currentCharacter {
+                    restoreEquipped(previous, on: &rolled)
+                    self.currentCharacter = rolled
                 }
+                let friendly = Self.userFacingCallableError(
+                    error,
+                    fallback: AppLanguageManager.shared.localized("Couldn't equip. Try again.")
+                )
+                self.lastActionError = friendly
+                #if DEBUG
+                print("Error equipping item: \(error.localizedDescription)")
+                #endif
+                completion?(false, friendly)
             }
         }
     }
@@ -2426,23 +2233,19 @@ class FirebaseService: ObservableObject {
                     "slot": slot.rawValue,
                     "unequip": true
                 ])
-                await MainActor.run {
-                    TrackingManager.shared.track(.itemEquipped(itemId: slot.rawValue, unequip: true))
-                    completion?(true, nil)
-                }
+                TrackingManager.shared.track(.itemEquipped(itemId: slot.rawValue, unequip: true))
+                completion?(true, nil)
             } catch {
-                await MainActor.run {
-                    if var rolled = self.currentCharacter {
-                        restoreEquipped(previous, on: &rolled)
-                        self.currentCharacter = rolled
-                    }
-                    let friendly = "Couldn't unequip. Try again."
-                    self.lastActionError = friendly
-                    #if DEBUG
-                    print("Error unequipping item: \(error.localizedDescription)")
-                    #endif
-                    completion?(false, friendly)
+                if var rolled = self.currentCharacter {
+                    restoreEquipped(previous, on: &rolled)
+                    self.currentCharacter = rolled
                 }
+                let friendly = "Couldn't unequip. Try again."
+                self.lastActionError = friendly
+                #if DEBUG
+                print("Error unequipping item: \(error.localizedDescription)")
+                #endif
+                completion?(false, friendly)
             }
         }
     }
@@ -2486,19 +2289,15 @@ class FirebaseService: ObservableObject {
                 let result = try await functions.httpsCallable("purchaseItem").call(["itemId": itemId])
                 let data = result.data as? [String: Any]
                 let already = data?["alreadyOwned"] as? Bool ?? false
-                await MainActor.run {
-                    if !already {
-                        let cost = EquipmentItem.findItem(by: itemId)?.cost ?? 0
-                        TrackingManager.shared.track(.itemPurchased(itemId: itemId, cost: cost))
-                    }
-                    completion(true, already ? "Already owned" : "Purchase complete!")
+                if !already {
+                    let cost = EquipmentItem.findItem(by: itemId)?.cost ?? 0
+                    TrackingManager.shared.track(.itemPurchased(itemId: itemId, cost: cost))
                 }
+                completion(true, already ? "Already owned" : "Purchase complete!")
             } catch {
                 let msg = Self.userFacingCallableError(error, fallback: "Purchase failed. Try again.")
-                await MainActor.run {
-                    self.lastActionError = msg
-                    completion(false, msg)
-                }
+                self.lastActionError = msg
+                completion(false, msg)
             }
         }
     }
@@ -2599,19 +2398,15 @@ class FirebaseService: ObservableObject {
                     "reason": cleanReason
                 ])
                 let already = (res.data as? [String: Any])?["alreadyReported"] as? Bool ?? false
-                await MainActor.run {
-                    TrackingManager.shared.track(.ugcReported(targetType: targetType))
-                    if already {
-                        completion(true, AppLanguageManager.shared.localized("You already reported this."))
-                    } else {
-                        completion(true, AppLanguageManager.shared.localized("Report submitted. Thank you."))
-                    }
+                TrackingManager.shared.track(.ugcReported(targetType: targetType))
+                if already {
+                    completion(true, AppLanguageManager.shared.localized("You already reported this."))
+                } else {
+                    completion(true, AppLanguageManager.shared.localized("Report submitted. Thank you."))
                 }
             } catch {
                 let msg = Self.userFacingCallableError(error, fallback: AppLanguageManager.shared.localized("Could not submit report."))
-                await MainActor.run {
-                    completion(false, msg)
-                }
+                completion(false, msg)
             }
         }
     }
@@ -2629,10 +2424,8 @@ class FirebaseService: ObservableObject {
         Task { [weak self] in
             guard let self else { return }
             let fetched = await self.fetchCharacters(byUids: missingIds)
-            await MainActor.run {
-                for char in fetched {
-                    self.worldBossAttackers[char.id] = char
-                }
+            for char in fetched {
+                self.worldBossAttackers[char.id] = char
             }
         }
     }
@@ -2676,29 +2469,25 @@ class FirebaseService: ObservableObject {
                 let data = result.data as? [String: Any]
                 let gold = Self.intValue(data?["gold"])
                 let claimed = Self.intValue(data?["claimedCycles"])
-                await MainActor.run {
-                    // Firestore listener delivers authoritative XP/Gold — only update claimedCycles locally so we never double-add.
-                    if var char = self.currentCharacter, claimed > 0 {
-                        char.claimedClanBossCycles = claimed
-                        if let clanId = char.clanId, !clanId.isEmpty {
-                            var budget = char.fitrpgRewardBudget ?? FitRPGRewardBudget()
-                            var perClan = budget.clanBossClaimedByClan ?? [:]
-                            perClan[clanId] = claimed
-                            budget.clanBossClaimedByClan = perClan
-                            char.fitrpgRewardBudget = budget
-                        }
-                        self.currentCharacter = char
+                // Firestore listener delivers authoritative XP/Gold — only update claimedCycles locally so we never double-add.
+                if var char = self.currentCharacter, claimed > 0 {
+                    char.claimedClanBossCycles = claimed
+                    if let clanId = char.clanId, !clanId.isEmpty {
+                        var budget = char.fitrpgRewardBudget ?? FitRPGRewardBudget()
+                        var perClan = budget.clanBossClaimedByClan ?? [:]
+                        perClan[clanId] = claimed
+                        budget.clanBossClaimedByClan = perClan
+                        char.fitrpgRewardBudget = budget
                     }
-                    if gold > 0 {
-                        DailyQuestProgressStore.record(.goldEarned, amount: gold)
-                    }
-                    completion(true)
+                    self.currentCharacter = char
                 }
+                if gold > 0 {
+                    DailyQuestProgressStore.record(.goldEarned, amount: gold)
+                }
+                completion(true)
             } catch {
-                await MainActor.run {
-                    self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't claim the boss chest.")
-                    completion(false)
-                }
+                self.lastActionError = Self.userFacingCallableError(error, fallback: "Couldn't claim the boss chest.")
+                completion(false)
             }
         }
     }
@@ -2747,37 +2536,31 @@ class FirebaseService: ObservableObject {
     /// Reauthenticate, run scoped FitRPG cleanup, then (if non-shared) revoke Apple token while Auth is still live and delete Auth.
     /// Returns an optional non-fatal warning (e.g., if Apple revocation endpoint was unreachable) so deletion still finishes cleanly.
     func deleteAccountAndData() async throws -> String? {
-        let leaseID = await MainActor.run { AuthManager.shared.beginInteractiveSignInLease() }
+        let leaseID = AuthManager.shared.beginInteractiveSignInLease()
         defer {
-            Task { @MainActor in
-                AuthManager.shared.endInteractiveSignInLease(leaseID)
-                AuthManager.shared.ensureAnonymousSessionIfNeeded()
-            }
+            AuthManager.shared.endInteractiveSignInLease(leaseID)
+            AuthManager.shared.ensureAnonymousSessionIfNeeded()
         }
 
         let appleAuthCode = try await SocialAuthService.shared.reauthenticateForDeletion()
-        let uid = await MainActor.run { self.currentCharacter?.id ?? Auth.auth().currentUser?.uid ?? "" }
+        let uid = self.currentCharacter?.id ?? Auth.auth().currentUser?.uid ?? ""
         return try await Self.runAccountDeletionPipeline(
             appleAuthCode: appleAuthCode,
             cleanup: { deferAuthDelete in
                 let result = try await self.deleteFitRPGAccountData(uid: uid, deferAuthDelete: deferAuthDelete)
-                await MainActor.run {
-                    TrackingManager.shared.track(.accountDeleted(sharedAccount: !result.authDeleteSafe))
-                }
+                TrackingManager.shared.track(.accountDeleted(sharedAccount: !result.authDeleteSafe))
                 return result
             },
             revokeAppleToken: { code in
                 await SocialAuthService.shared.revokeAppleTokenBestEffort(code)
             },
             clearLocalSession: { revocationWarning in
-                await MainActor.run {
-                    UserDefaults.standard.set(true, forKey: Self.pendingLocalDataWipeKey)
-                    SocialAuthService.shared.clearLocalProvidersForAccountChange(for: uid)
-                    self.resetSessionForSignOut(clearDeviceCaches: true)
-                    UserDefaults.standard.removeObject(forKey: Self.pendingLocalDataWipeKey)
-                    if let revocationWarning, !revocationWarning.isEmpty {
-                        AuthManager.shared.pendingAccountNotice = revocationWarning
-                    }
+                UserDefaults.standard.set(true, forKey: Self.pendingLocalDataWipeKey)
+                SocialAuthService.shared.clearLocalProvidersForAccountChange(for: uid)
+                self.resetSessionForSignOut(clearDeviceCaches: true)
+                UserDefaults.standard.removeObject(forKey: Self.pendingLocalDataWipeKey)
+                if let revocationWarning, !revocationWarning.isEmpty {
+                    AuthManager.shared.pendingAccountNotice = revocationWarning
                 }
             },
             deleteOrSignOutAuth: { authDeletedOnServer in
@@ -2794,9 +2577,7 @@ class FirebaseService: ObservableObject {
                     }
                     try? Auth.auth().signOut()
                 }
-                await MainActor.run {
-                    AuthManager.shared.refreshCurrentUserState()
-                }
+                AuthManager.shared.refreshCurrentUserState()
             },
             signOutSharedAccount: {
                 // Shared ecosystem account (FoodTracker / WorkoutTracker / etc.):
@@ -2849,7 +2630,6 @@ class FirebaseService: ObservableObject {
         lastWidgetReloadAt = .distantPast
 
         currentCharacter = nil
-        activeBattle = nil
         userClan = nil
         activeWorldBoss = nil
         worldBossStatus = .loading
@@ -2866,22 +2646,24 @@ class FirebaseService: ObservableObject {
         characterLoadError = nil
         isLoadingCharacter = preserveLoadingState
 
-        BattleEngine.shared.endBattle()
         NotificationManager.shared.stopListening()
         NotificationManager.shared.clearAllLocalNotificationsAndBadge()
         Task { await LiveActivityManager.shared.endLiveActivity() }
         MultiplayerService.shared.stopAllListenersForSignOut()
         DailyQuestProgressStore.resetForAccountSwitch()
         CameraTrackingVM.resetFreeTrainingForAccountSwitch()
+        HealthKitService.shared.resetInMemoryState()
         SharedWidgetStore.clear()
         UserDefaults.standard.removeObject(forKey: "saved_character")
         UserDefaults.standard.removeObject(forKey: "fitrpg_processed_hk_workouts_v1")
         if let prevUid, !prevUid.isEmpty {
-            UserDefaults.standard.removeObject(forKey: HealthKitService.processedWorkoutsStorageKey(for: prevUid))
             UserDefaults.standard.removeObject(forKey: "lastEnergyRegenAt_\(prevUid)")
         }
         if clearDeviceCaches {
             let defaults = UserDefaults.standard
+            if let prevUid, !prevUid.isEmpty {
+                defaults.removeObject(forKey: HealthKitService.processedWorkoutsStorageKey(for: prevUid))
+            }
             defaults.removeObject(forKey: "preferred_starter_class")
             defaults.removeObject(forKey: "hasCompletedOnboarding")
             defaults.removeObject(forKey: "training_rep_goal")

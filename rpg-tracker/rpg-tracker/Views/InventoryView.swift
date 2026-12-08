@@ -143,6 +143,7 @@ struct InventoryView: View {
                 ZStack {
                     Color.black.opacity(0.65)
                         .ignoresSafeArea()
+                        .contentShape(Rectangle())
                         .onTapGesture {
                             withAnimation(reduceMotion ? nil : Theme.Motion.easeOut) { selectedItem = nil }
                         }
@@ -161,29 +162,6 @@ struct InventoryView: View {
         .sheet(isPresented: $showArmoryShop) {
             ArmoryShopView(initialSlot: selectedTab)
         }
-    }
-}
-
-struct TabButton: View {
-    var title: String
-    var isSelected: Bool
-    var action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Text(LocalizedStringKey(title))
-                .font(.system(size: 11, weight: .black, design: .monospaced))
-                .foregroundStyle(isSelected ? Color.black : Theme.textSecondary)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity)
-                .background {
-                    if isSelected {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(Theme.kingdomGoldBright)
-                    }
-                }
-        }
-        .buttonStyle(TactileButtonStyle())
     }
 }
 

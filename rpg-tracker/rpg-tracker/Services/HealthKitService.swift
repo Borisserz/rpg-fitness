@@ -55,12 +55,28 @@ enum HealthConnectionState: Equatable {
 class HealthKitService: ObservableObject {
     static let shared = HealthKitService()
     
+    struct CreditedWorkoutInterval: Codable, Equatable {
+        let start: Date
+        let end: Date
+    }
+
     @Published var isAuthorized: Bool = false
     @Published var hasRequestedAuthorization: Bool = false
     @Published var hasConfirmedHealthData: Bool = false
     @Published var lastSyncReturnedZero: Bool = false
     @Published var isSyncing: Bool = false
     @Published var lastErrorMessage: String? = nil
+    @Published var lastSyncDate: Date? = nil
+
+    private var pendingWorkoutIntervalsByUUID: [String: CreditedWorkoutInterval] = [:]
+
+    func resetInMemoryState() {
+        hasConfirmedHealthData = false
+        lastSyncReturnedZero = false
+        lastErrorMessage = nil
+        lastSyncDate = nil
+        pendingWorkoutIntervalsByUUID.removeAll()
+    }
 
     var connectionState: HealthConnectionState {
         guard isAvailable else { return .unavailable }
@@ -221,6 +237,7 @@ class HealthKitService: ObservableObject {
         } else {
             lastSyncReturnedZero = true
         }
+        lastSyncDate = endDate
         
         // Preview capped to match server awardActivityRewards daily cap (server response is authoritative).
         let rawXP = Int(Double(deltaSteps) / 10.0) + Int(Double(deltaCalories) * 5.0) + (totalMins * 10)
@@ -241,6 +258,7 @@ class HealthKitService: ObservableObject {
     }
     
     private static let processedWorkoutUUIDsKeyPrefix = "fitrpg_processed_hk_workouts_v1"
+    private static let creditedWorkoutIntervalsKeyPrefix = "fitrpg_credited_hk_intervals_v1"
     private static let rewardedDayTotalsKeyPrefix = "fitrpg_hk_rewarded_day_v1"
 
     static func processedWorkoutsStorageKey(for uid: String?) -> String {
@@ -248,6 +266,89 @@ class HealthKitService: ObservableObject {
             return "\(processedWorkoutUUIDsKeyPrefix)_\(uid)"
         }
         return processedWorkoutUUIDsKeyPrefix
+    }
+
+    static func creditedWorkoutIntervalsStorageKey(for uid: String?) -> String {
+        if let uid = uid?.trimmingCharacters(in: .whitespacesAndNewlines), !uid.isEmpty {
+            return "\(creditedWorkoutIntervalsKeyPrefix)_\(uid)"
+        }
+        return creditedWorkoutIntervalsKeyPrefix
+    }
+
+    static func mergeIntervals(_ intervals: [CreditedWorkoutInterval]) -> [CreditedWorkoutInterval] {
+        let valid = intervals.filter { $0.end > $0.start }.sorted { $0.start < $1.start }
+        var merged: [CreditedWorkoutInterval] = []
+        for iv in valid {
+            if let last = merged.last, iv.start <= last.end {
+                merged[merged.count - 1] = CreditedWorkoutInterval(start: last.start, end: max(last.end, iv.end))
+            } else {
+                merged.append(iv)
+            }
+        }
+        return merged
+    }
+
+    /// Returns total uncredited duration (seconds) of `newIntervals` after merging overlaps
+    /// and subtracting time already covered by `creditedIntervals`.
+    static func uncreditedDurationSeconds(
+        newIntervals: [CreditedWorkoutInterval],
+        creditedIntervals: [CreditedWorkoutInterval]
+    ) -> TimeInterval {
+        let mergedNew = mergeIntervals(newIntervals)
+        guard !mergedNew.isEmpty else { return 0 }
+        let mergedCredited = mergeIntervals(creditedIntervals)
+        guard !mergedCredited.isEmpty else {
+            return mergedNew.reduce(0.0) { $0 + $1.end.timeIntervalSince($1.start) }
+        }
+
+        var totalSeconds: TimeInterval = 0
+        for candidate in mergedNew {
+            var remainingStart = candidate.start
+            let candidateEnd = candidate.end
+            for credited in mergedCredited {
+                if credited.end <= remainingStart { continue }
+                if credited.start >= candidateEnd { break }
+                if credited.start > remainingStart {
+                    totalSeconds += credited.start.timeIntervalSince(remainingStart)
+                }
+                remainingStart = max(remainingStart, credited.end)
+                if remainingStart >= candidateEnd { break }
+            }
+            if remainingStart < candidateEnd {
+                totalSeconds += candidateEnd.timeIntervalSince(remainingStart)
+            }
+        }
+        return totalSeconds
+    }
+
+    static func loadCreditedWorkoutIntervals(
+        for uid: String?,
+        now: Date = Date(),
+        defaults: UserDefaults = .standard
+    ) -> [CreditedWorkoutInterval] {
+        let storageKey = creditedWorkoutIntervalsStorageKey(for: uid)
+        guard let data = defaults.data(forKey: storageKey),
+              let decoded = try? JSONDecoder().decode([CreditedWorkoutInterval].self, from: data) else {
+            return []
+        }
+        let cutoff = now.addingTimeInterval(-86_400)
+        return decoded.filter { $0.end > cutoff && $0.end > $0.start }
+    }
+
+    static func commitCreditedWorkoutIntervals(
+        _ newIntervals: [CreditedWorkoutInterval],
+        for uid: String?,
+        now: Date = Date(),
+        defaults: UserDefaults = .standard
+    ) {
+        guard !newIntervals.isEmpty else { return }
+        let storageKey = creditedWorkoutIntervalsStorageKey(for: uid)
+        let cutoff = now.addingTimeInterval(-86_400)
+        let existing = loadCreditedWorkoutIntervals(for: uid, now: now, defaults: defaults)
+        let combined = mergeIntervals(existing + newIntervals).filter { $0.end > cutoff }
+        if let encoded = try? JSONEncoder().encode(combined) {
+            defaults.set(encoded, forKey: storageKey)
+        }
     }
 
     static func rewardedDayTotalsStorageKey(for uid: String?) -> String {
@@ -311,17 +412,31 @@ class HealthKitService: ObservableObject {
 
     /// Marks workout UUIDs as processed ONLY after server `awardActivityRewards` confirms receipt,
     /// preventing permanent workout loss on transient network or App Check errors.
+    /// Also persists their `(startDate, endDate)` intervals (last 24h) so overlapping workouts
+    /// imported later (e.g., Strava after Apple Watch) subtract already-credited time.
     func commitProcessedWorkoutUUIDs(_ ids: [String]) {
         guard !ids.isEmpty else { return }
         let storageKey = currentProcessedWorkoutsKey()
         var seenIds = UserDefaults.standard.stringArray(forKey: storageKey) ?? []
         var seenSet = Set(seenIds)
-        for id in ids where !seenSet.contains(id) {
-            seenSet.insert(id)
-            seenIds.append(id)
+        var intervalsToCommit: [CreditedWorkoutInterval] = []
+        for id in ids {
+            if !seenSet.contains(id) {
+                seenSet.insert(id)
+                seenIds.append(id)
+            }
+            if let iv = pendingWorkoutIntervalsByUUID.removeValue(forKey: id) {
+                intervalsToCommit.append(iv)
+            }
         }
         let trimmed = Array(seenIds.suffix(200))
         UserDefaults.standard.set(trimmed, forKey: storageKey)
+        if !intervalsToCommit.isEmpty {
+            Self.commitCreditedWorkoutIntervals(
+                intervalsToCommit,
+                for: FirebaseService.shared.currentCharacter?.id
+            )
+        }
     }
 
     private func fetchSum(for identifier: HKQuantityTypeIdentifier, unit: HKUnit, start: Date, end: Date) async throws -> Double {
@@ -350,10 +465,11 @@ class HealthKitService: ObservableObject {
         )
         
         let workouts = try await descriptor.result(for: healthStore)
+        let uid = FirebaseService.shared.currentCharacter?.id
         let storageKey = currentProcessedWorkoutsKey()
         var seenIds = Set(UserDefaults.standard.stringArray(forKey: storageKey) ?? [])
         var newIds: [String] = []
-        var intervals: [(Date, Date)] = []
+        var newIntervals: [CreditedWorkoutInterval] = []
         for w in workouts {
             if (w.metadata?[HKMetadataKeyWasUserEntered] as? Bool) == true { continue }
             guard w.endDate > start, w.endDate <= end else { continue }
@@ -361,19 +477,17 @@ class HealthKitService: ObservableObject {
             guard !seenIds.contains(idStr) else { continue }
             seenIds.insert(idStr)
             newIds.append(idStr)
-            intervals.append((w.startDate, w.endDate))
+            let interval = CreditedWorkoutInterval(start: w.startDate, end: w.endDate)
+            newIntervals.append(interval)
+            pendingWorkoutIntervalsByUUID[idStr] = interval
         }
-        // Merge overlapping workout intervals (e.g., Apple Watch + Strava) so duration is never double-counted.
-        let sorted = intervals.sorted { $0.0 < $1.0 }
-        var merged: [(Date, Date)] = []
-        for iv in sorted {
-            if let last = merged.last, iv.0 <= last.1 {
-                merged[merged.count - 1] = (last.0, max(last.1, iv.1))
-            } else {
-                merged.append(iv)
-            }
-        }
-        let totalDuration = merged.reduce(0.0) { $0 + max(0, $1.1.timeIntervalSince($1.0)) }
-        return (Int(totalDuration / 60.0), newIds)
+        // Merge overlapping workout intervals AND subtract already-credited intervals from the last 24h
+        // so late-imported overlapping workouts (e.g., Strava after Apple Watch) never double-count.
+        let creditedIntervals = Self.loadCreditedWorkoutIntervals(for: uid, now: end)
+        let uncreditedSeconds = Self.uncreditedDurationSeconds(
+            newIntervals: newIntervals,
+            creditedIntervals: creditedIntervals
+        )
+        return (Int(uncreditedSeconds / 60.0), newIds)
     }
 }

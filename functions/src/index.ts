@@ -53,6 +53,7 @@ import {
     isClanWarBattleType,
     isEarlyWinTradeSurrender,
     isValidDocId,
+    mergeLeaderboardPlayers,
     normalizePvpBattleType,
     participantUidsFromTeams,
     pickUnownedLootDrop,
@@ -78,6 +79,7 @@ import {
 import {
     canMatchTickets,
     hasOverlappingTeamMembers,
+    isMatchmakingPushAllowed,
     mergeTeamGuests,
     requireMyTicketId,
     sanitizeMatchmakingTeamEntries,
@@ -3294,7 +3296,7 @@ export const resolvePvPBattle = fitRpgOnCall(async (data, context) => {
             throw new functions.https.HttpsError("failed-precondition", "Battle not completed yet.");
         }
 
-        // Anti-win-trade early surrender guard (< 15s AND < 3 total strikes -> 0 rewards/trophies)
+        // Anti-win-trade early surrender guard (< 15s OR < 3 total strikes -> 0 rewards/trophies)
         if (
             isEarlyWinTradeSurrender(
                 {
@@ -4132,7 +4134,37 @@ export const onMatchmakingTicketCreated = functions.firestore
     .document('matchmaking/{ticketId}')
     .onCreate(async (snap, _context) => {
         const ticket = snap.data() || {};
-        if (ticket.status === "waitingForFriend" && isValidDocId(ticket.targetUid) && isValidDocId(ticket.uid)) {
+        const isFriendDuel = ticket.status === "waitingForFriend"
+            && isValidDocId(ticket.targetUid)
+            && isValidDocId(ticket.uid);
+        const isClanTeamSearch = (ticket.teamType === "3v3 Team Battle" || ticket.teamType === "team3v3")
+            && ticket.status === "searchingTeammates"
+            && isValidDocId(ticket.uid)
+            && !ticket.battleId;
+        if (!isFriendDuel && !isClanTeamSearch) {
+            return null;
+        }
+
+        // Per-creator 60s server-only cooldown (blocks create/delete ticket spam & clan read amplification)
+        const cooldownRef = db.collection("fitrpg_rate_limits").doc(`mm_push_${ticket.uid}`);
+        const nowMs = Date.now();
+        const cooldownAllowed = await db.runTransaction(async (tx) => {
+            const cdDoc = await tx.get(cooldownRef);
+            const lastMs = cdDoc.exists ? cdDoc.data()?.lastMatchmakingPushAtMs : null;
+            if (!isMatchmakingPushAllowed(lastMs, nowMs)) {
+                return false;
+            }
+            tx.set(cooldownRef, {
+                lastMatchmakingPushAtMs: nowMs,
+                updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+            }, { merge: true });
+            return true;
+        });
+        if (!cooldownAllowed) {
+            return null;
+        }
+
+        if (isFriendDuel) {
             const targetRef = db.collection("users").doc(ticket.targetUid);
             const senderRef = db.collection("users").doc(ticket.uid);
             const [senderDoc, targetDoc, targetBlockedFitRpg, targetBlockedLegacy] = await Promise.all([
@@ -4174,12 +4206,7 @@ export const onMatchmakingTicketCreated = functions.firestore
                     { type: "duel", ticketId: snap.id, senderUid: String(ticket.uid) }
                 ),
             ]);
-        } else if (
-            (ticket.teamType === "3v3 Team Battle" || ticket.teamType === "team3v3")
-            && ticket.status === "searchingTeammates"
-            && isValidDocId(ticket.uid)
-            && !ticket.battleId
-        ) {
+        } else if (isClanTeamSearch) {
             const senderDoc = await db.collection("users").doc(ticket.uid).get();
             const userData = senderDoc.data();
             if (!userData || !isFitRPGClass(userData.selectedClass)) return null;
@@ -4272,7 +4299,8 @@ export const fillTeammatesWithBots = fitRpgOnCall(async (data, context) => {
                 health: botHp,
                 maxHealth: botHp,
                 avatarName: avatar,
-                reps: 0
+                reps: 0,
+                isBot: true
             });
             botIdx++;
         }
@@ -4480,43 +4508,65 @@ export const getLeaderboards = fitRpgOnCall(async (data, context) => {
         return isFitRPGClass(raw?.selectedClass) && raw?.fitrpgModerationStatus !== "hidden";
     };
 
-    // Single shared currentLevel scan reused across "global" and all 4 class leaderboards (cuts login reads from ~900 to ~250).
+    // Shared currentLevel + pvpTrophies scans reused across "global", "pvp_1v1", and all 4 class leaderboards.
+    // Merging both single-field auto-indexed scans ensures high-trophy low-level players are never truncated from class tabs.
     const needsClassScan = requestedTypes.some((t) => allowedClasses.includes(t));
     const needsGlobalOrClassScan = needsClassScan || requestedTypes.includes("global");
-    let sharedLevelPlayers: Array<Record<string, any>> | null = null;
+    const needsPvpScan = requestedTypes.includes("pvp_1v1");
+    let sharedLevelPlayers: Array<Record<string, any>> = [];
+    let sharedTrophyPlayers: Array<Record<string, any>> = [];
+    const scanPromises: Array<Promise<void>> = [];
+
     if (needsGlobalOrClassScan) {
-        try {
-            const scanLimit = needsClassScan ? 200 : 60;
-            const snap = await db.collection("users")
+        const levelLimit = needsClassScan ? 200 : 60;
+        scanPromises.push(
+            db.collection("users")
                 .orderBy("currentLevel", "desc")
-                .limit(scanLimit)
-                .get();
-            sharedLevelPlayers = snap.docs
-                .map((d) => ({ ...d.data(), id: d.id } as Record<string, any>))
-                .filter(isVisiblePlayer);
-        } catch (err) {
-            console.error("Failed to fetch shared currentLevel leaderboard scan:", err);
-            sharedLevelPlayers = [];
-        }
+                .limit(levelLimit)
+                .get()
+                .then((snap) => {
+                    sharedLevelPlayers = snap.docs
+                        .map((d) => ({ ...d.data(), id: d.id } as Record<string, any>))
+                        .filter(isVisiblePlayer);
+                })
+                .catch((err) => {
+                    console.error("Failed to fetch shared currentLevel leaderboard scan:", err);
+                    sharedLevelPlayers = [];
+                })
+        );
     }
+
+    if (needsGlobalOrClassScan || needsPvpScan) {
+        const trophyLimit = needsGlobalOrClassScan ? 200 : 75;
+        scanPromises.push(
+            db.collection("users")
+                .orderBy("pvpTrophies", "desc")
+                .limit(trophyLimit)
+                .get()
+                .then((snap) => {
+                    sharedTrophyPlayers = snap.docs
+                        .map((d) => ({ ...d.data(), id: d.id } as Record<string, any>))
+                        .filter(isVisiblePlayer);
+                })
+                .catch((err) => {
+                    console.error("Failed to fetch shared pvpTrophies leaderboard scan:", err);
+                    sharedTrophyPlayers = [];
+                })
+        );
+    }
+
+    await Promise.all(scanPromises);
+    const sharedMergedPlayers = mergeLeaderboardPlayers(sharedLevelPlayers, sharedTrophyPlayers);
 
     for (const type of requestedTypes) {
         try {
             if (type === "pvp_1v1") {
-                // Over-fetch before visibility filtering so hidden/sibling docs never starve top-50.
-                const snap = await db.collection("users")
-                    .orderBy("pvpTrophies", "desc")
-                    .limit(75)
-                    .get();
-                const visible = snap.docs
-                    .map((d) => ({ ...d.data(), id: d.id } as Record<string, any>))
-                    .filter(isVisiblePlayer);
-                result[type] = sortPvpLeaderboard(visible)
+                result[type] = sortPvpLeaderboard(sharedTrophyPlayers)
                     .slice(0, 50)
                     .map((p) => stripUserForPublic(p, p.id));
             } else if (type === "global") {
                 // Global leaderboard: deterministic sort by max level -> totalReps -> pvpTrophies.
-                result[type] = sortGlobalLeaderboard(sharedLevelPlayers || [])
+                result[type] = sortGlobalLeaderboard(sharedMergedPlayers)
                     .slice(0, 50)
                     .map((p) => stripUserForPublic(p, p.id));
             } else if (type === "clans") {
@@ -4555,7 +4605,7 @@ export const getLeaderboards = fitRpgOnCall(async (data, context) => {
                 result[type] = visibleClans.slice(0, 30);
             } else if (allowedClasses.includes(type)) {
                 // Per-class leaderboard: deterministic sort by classTrophies -> class level -> class reps.
-                const filtered = (sharedLevelPlayers || []).filter((p: any) => {
+                const filtered = sharedMergedPlayers.filter((p: any) => {
                     const progressions = p.progressions || {};
                     const classProg = progressions[type] || {};
                     const classLevel = classProg.level || 1;

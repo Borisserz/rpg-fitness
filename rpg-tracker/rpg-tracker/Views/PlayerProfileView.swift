@@ -760,7 +760,7 @@ struct PlayerProfileView: View {
                                     .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)
                                     .lineLimit(1)
 
-                                Text("LVL \(lvl) · \(reps) \(AppLanguageManager.shared.localized("reps"))")
+                                Text("\(AppLanguageManager.shared.localized("LVL")) \(lvl) · \(reps) \(AppLanguageManager.shared.localized("reps"))")
                                     .font(.system(size: 11, design: .monospaced))
                                     .foregroundStyle(isSelected ? Theme.kingdomGoldBright : Theme.textMuted)
                                     .monospacedDigit()

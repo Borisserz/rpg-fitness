@@ -722,6 +722,15 @@ service cloud.firestore {
         && data.uid == request.auth.uid
         && 'createdAt' in data
         && isServerTimestamp(data, 'createdAt')
+        // Clients can only seed team with themselves (never arbitrary foreign UIDs or extra teammates);
+        // joinTeam, leaveTeamMatchmaking, and fillTeammatesWithBots mutate team via Admin SDK.
+        && (!('team' in data)
+            || (data.team is list
+                && data.team.size() == 1
+                && data.team[0] is map
+                && 'id' in data.team[0]
+                && data.team[0].id is string
+                && data.team[0].id == request.auth.uid))
         // Clients cannot seed pendingInvites directly; inviteToTeam3v3 CF writes invites via Admin SDK after block checks.
         && (!('pendingInvites' in data)
             || (data.pendingInvites is list && data.pendingInvites.size() == 0));
@@ -729,8 +738,8 @@ service cloud.firestore {
 
     function isValidMatchmakingUpdate() {
       let affected = request.resource.data.diff(resource.data).affectedKeys();
-      // Owner only (accept/decline/join/match actions use Admin SDK CFs);
-      // uid, createdAt, battleId, pendingInvites, and targetUid are immutable;
+      // Owner only (accept/decline/join/leave/fill/match actions use Admin SDK CFs);
+      // uid, createdAt, battleId, pendingInvites, targetUid, and team are immutable;
       // status stays in client-allowed queue states.
       return resource.data.uid == request.auth.uid
         && isValidMatchmakingTicketBase(request.resource.data)
@@ -740,7 +749,8 @@ service cloud.firestore {
             || request.resource.data.createdAt == resource.data.createdAt)
         && !('battleId' in affected)
         && !('pendingInvites' in affected)
-        && !('targetUid' in affected);
+        && !('targetUid' in affected)
+        && !('team' in affected);
     }
 
     // Users Collection (and all its subcollections like notifications)
@@ -831,7 +841,8 @@ service cloud.firestore {
 
     // Matchmaking — queue tickets readable by signed-in users; waitingForFriend restricted
     // strictly to challenger (uid) or target (targetUid); owner create/update/delete
-    // (uid, createdAt, battleId, pendingInvites, and targetUid immutable; team size 1..3; invites via CFs)
+    // (uid, createdAt, battleId, pendingInvites, targetUid, and team immutable on update;
+    // team restricted to [self] on create; team mutations & invites via Admin SDK CFs)
     match /matchmaking/{ticketId} {
       allow get: if isSignedIn()
                  && (resource == null

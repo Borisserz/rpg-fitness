@@ -439,21 +439,33 @@ struct TabCompanionGuideOverlay: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .padding(-10)
             }
 
-            HStack(alignment: .top, spacing: 7) {
-                Image(systemName: "hand.tap.fill")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(accentColor)
-                    .padding(.top, 2)
+            Button {
+                lastCompanionTapDate = Date()
+                lastInteractionDate = Date()
+                HapticManager.light()
+                withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
+                    hintIndex = (hintIndex + 1) % max(1, activeHints.count)
+                }
+            } label: {
+                HStack(alignment: .top, spacing: 7) {
+                    Image(systemName: "hand.tap.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(accentColor)
+                        .padding(.top, 2)
 
-                Text(currentHintText)
-                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Color.white.opacity(0.94))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .lineSpacing(1.5)
+                    Text(currentHintText)
+                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Color.white.opacity(0.94))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .lineSpacing(1.5)
+                        .multilineTextAlignment(.leading)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
@@ -467,15 +479,6 @@ struct TabCompanionGuideOverlay: View {
                 .stroke(Color(hex: "EFE3D3").opacity(0.24), lineWidth: 1.0)
         )
         .shadow(color: Color.black.opacity(0.45), radius: 10, x: 0, y: 6)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            lastCompanionTapDate = Date()
-            lastInteractionDate = Date()
-            HapticManager.light()
-            withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
-                hintIndex = (hintIndex + 1) % max(1, activeHints.count)
-            }
-        }
     }
 
     private var companionAvatarButton: some View {
@@ -557,9 +560,10 @@ struct TabCompanionGuideOverlay: View {
                         )
                         .frame(width: 56, height: 56)
                 )
+                .contentShape(Circle())
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TactileButtonStyle())
         .accessibilityLabel(companionName)
         .accessibilityHint(currentHintText)
     }
@@ -811,19 +815,31 @@ struct SubscreenPixelCompanionView: View {
                                         .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
-                                .padding(-10)
                             }
 
-                            HStack(alignment: .top, spacing: 7) {
-                                Image(systemName: "hand.tap.fill")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(accentColor)
-                                    .padding(.top, 2)
-                                Text(currentHint)
-                                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                                    .foregroundStyle(Color.white.opacity(0.94))
-                                    .fixedSize(horizontal: false, vertical: true)
+                            Button {
+                                lastCompanionTapDate = Date()
+                                lastInteractionDate = Date()
+                                HapticManager.light()
+                                withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
+                                    hintIndex = (hintIndex + 1) % max(1, activeHints.count)
+                                }
+                            } label: {
+                                HStack(alignment: .top, spacing: 7) {
+                                    Image(systemName: "hand.tap.fill")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(accentColor)
+                                        .padding(.top, 2)
+                                    Text(currentHint)
+                                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                                        .foregroundStyle(Color.white.opacity(0.94))
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .multilineTextAlignment(.leading)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 10)
@@ -837,15 +853,6 @@ struct SubscreenPixelCompanionView: View {
                                 .stroke(Color(hex: "EFE3D3").opacity(0.24), lineWidth: 1.0)
                         )
                         .shadow(color: Color.black.opacity(0.45), radius: 10, x: 0, y: 6)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            lastCompanionTapDate = Date()
-                            lastInteractionDate = Date()
-                            HapticManager.light()
-                            withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
-                                hintIndex = (hintIndex + 1) % max(1, activeHints.count)
-                            }
-                        }
                         .transition(reduceMotion ? .opacity : .scale(scale: 0.88, anchor: .bottomTrailing).combined(with: .opacity))
                     }
 
@@ -900,9 +907,10 @@ struct SubscreenPixelCompanionView: View {
                                     )
                                     .frame(width: 54, height: 54)
                             )
+                            .contentShape(Circle())
                         }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TactileButtonStyle())
                     .accessibilityLabel(isRussian ? kind.nameRU : kind.nameEN)
                 }
                 .simultaneousGesture(

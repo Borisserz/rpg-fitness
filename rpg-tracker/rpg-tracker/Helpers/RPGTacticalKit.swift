@@ -963,13 +963,13 @@ struct ExerciseCameraSetupGuideCard: View {
     private var framingHint: LocalizedStringKey {
         switch characterClass {
         case .archer:
-            return "Place phone ~2m away at a 45°–90° side angle, full body visible, for deep Squats."
+            return "Place phone ~2m away, full body visible (front or 45°–90° angle) for deep Squats."
         case .mage:
-            return "Place phone low ~1.5–2m to your side so shoulders, elbows, and hips stay in frame for Push-ups."
+            return "Place phone low ~1.5–2m away (front or 45°–90° angle) so shoulders, elbows, and hips stay in frame for Push-ups."
         case .swordsman:
             return "Place phone ~2m away showing overhead bar, hands, shoulders, and hips for Pull-ups."
         case .healer:
-            return "Side or 45° angle at ~1.5–2m distance showing shoulders, elbows, and hips for Dips."
+            return "Front or 45°–90° angle at ~1.5–2m distance showing shoulders, elbows, and hips for Dips."
         }
     }
 

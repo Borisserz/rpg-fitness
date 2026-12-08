@@ -393,10 +393,20 @@ final class CameraManager: ObservableObject {
         }
     }
 
+    nonisolated static func captureConfiguration(for thermalState: ProcessInfo.ThermalState) -> (sensorFps: Double, visionStride: Int) {
+        switch thermalState {
+        case .serious, .critical:
+            // Cap sensor at 15 fps with stride 2 -> 7.5 fps Vision inference (never double-throttle to 5 fps).
+            return (sensorFps: 15.0, visionStride: 2)
+        default:
+            // 20 fps sensor with stride 2 -> 10 fps Vision inference.
+            return (sensorFps: 20.0, visionStride: 2)
+        }
+    }
+
     private nonisolated static func applyThermalFrameRateLocked(for device: AVCaptureDevice) {
         // Cap sensor frame rate to 20 fps (15 fps under thermal stress) to reduce thermal/battery load.
-        let thermal = ProcessInfo.processInfo.thermalState
-        let targetFps: Double = (thermal == .serious || thermal == .critical) ? 15.0 : 20.0
+        let targetFps = captureConfiguration(for: ProcessInfo.processInfo.thermalState).sensorFps
         if device.activeFormat.videoSupportedFrameRateRanges.contains(where: { $0.minFrameRate <= targetFps && targetFps <= $0.maxFrameRate }) {
             let duration = CMTime(value: 1, timescale: CMTimeScale(targetFps))
             device.activeVideoMinFrameDuration = duration
@@ -513,9 +523,8 @@ nonisolated final class CameraDelegate: NSObject, AVCaptureVideoDataOutputSample
         didOutput sampleBuffer: CMSampleBuffer,
         from connection: AVCaptureConnection
     ) {
-        // Adapt frame stride under thermal pressure (20fps / 2 = 10fps normal, / 3 under serious heat)
-        let thermal = ProcessInfo.processInfo.thermalState
-        let stride = (thermal == .serious || thermal == .critical) ? 3 : 2
+        // Keep effective Vision inference >= 7.5 fps under thermal pressure (never compound 15 fps + stride 3 = 5 fps).
+        let stride = CameraManager.captureConfiguration(for: ProcessInfo.processInfo.thermalState).visionStride
         guard bodyFrameCounter.incrementAndCheck(stride: stride) else { return }
 
         autoreleasepool {

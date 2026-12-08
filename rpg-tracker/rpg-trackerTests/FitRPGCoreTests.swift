@@ -2,6 +2,7 @@ import XCTest
 import SwiftUI
 import UIKit
 import FirebaseFunctions
+import FirebaseFirestore
 @testable import rpg_tracker
 
 @MainActor
@@ -241,11 +242,17 @@ final class FitRPGCoreTests: XCTestCase {
         XCTAssertFalse(keys.contains("usernameLower"), "usernameLower is server-authoritative via updateFitRPGUsername CF")
         XCTAssertFalse(keys.contains("clanId"), "clanId is server-authoritative via Clan Cloud Functions")
         XCTAssertFalse(keys.contains("selectedClass"), "selectedClass is server-authoritative via switchFitRPGClass CF")
+        XCTAssertFalse(keys.contains("stats"), "stats is server-authoritative via awardActivityRewards / battle CFs")
         XCTAssertFalse(keys.contains("gold"))
         XCTAssertFalse(keys.contains("currentLevel"))
         XCTAssertFalse(keys.contains("energy"))
         XCTAssertFalse(keys.contains("ownedEquipmentIds"))
         XCTAssertFalse(keys.contains("progressions"))
+
+        var hero = Character(id: "u_stats_guard", username: "StatsGuard", selectedClass: .archer)
+        hero.stats.totalSquats = 123
+        let payload = FirebaseService.buildSyncCharacterPayload(for: hero)
+        XCTAssertNil(payload?["stats"], "buildSyncCharacterPayload must NEVER include server-protected stats")
     }
 
     func testDigitizedBackgroundsContainAll10CleanScenes() throws {
@@ -1172,5 +1179,443 @@ final class FitRPGCoreTests: XCTestCase {
         XCTAssertEqual(decoded.stats.totalPullups, 42)
         XCTAssertEqual(decoded.stats.totalSquats, 0)
         XCTAssertEqual(decoded.storyStage, 1)
+    }
+
+    // MARK: - Wave 1B Multiplayer, Dungeon, Live Activity, Client Permission & Compliance Tests
+
+    func testPvPRewardsEarlySurrenderReturnsZeroXPAndZeroGold() {
+        let early = FitRPGEconomyCaps.pvpRewards(outcome: "early_surrender")
+        XCTAssertEqual(early.xp, 0, "early_surrender must award 0 XP (not fall through to Draw)")
+        XCTAssertEqual(early.gold, 0, "early_surrender must award 0 Gold (not fall through to Draw)")
+
+        let win = FitRPGEconomyCaps.pvpRewards(outcome: "win")
+        XCTAssertEqual(win.xp, FitRPGEconomyCaps.pvpWinXP)
+        XCTAssertEqual(win.gold, FitRPGEconomyCaps.pvpWinGold)
+
+        let loss = FitRPGEconomyCaps.pvpRewards(outcome: "loss")
+        XCTAssertEqual(loss.xp, FitRPGEconomyCaps.pvpLossXP)
+        XCTAssertEqual(loss.gold, FitRPGEconomyCaps.pvpLossGold)
+
+        let draw = FitRPGEconomyCaps.pvpRewards(outcome: "draw")
+        XCTAssertEqual(draw.xp, FitRPGEconomyCaps.pvpDrawXP)
+        XCTAssertEqual(draw.gold, FitRPGEconomyCaps.pvpDrawGold)
+    }
+
+    @MainActor
+    func testDungeonVMCombatPauseAndLocalStatsRepDeltaClamping() {
+        let vm = DungeonVM()
+        XCTAssertFalse(vm.isCombatPaused)
+        vm.idleWarning = true
+        vm.setCombatPaused(true)
+        XCTAssertTrue(vm.isCombatPaused)
+        XCTAssertFalse(vm.idleWarning)
+        vm.setCombatPaused(false)
+        XCTAssertFalse(vm.isCombatPaused)
+
+        XCTAssertEqual(DungeonVM.clampedLocalStatsRepDelta(350), 200, "Local non-victory stats sync must clamp delta to <= 200")
+        XCTAssertEqual(DungeonVM.clampedLocalStatsRepDelta(200), 200)
+        XCTAssertEqual(DungeonVM.clampedLocalStatsRepDelta(42), 42)
+        XCTAssertEqual(DungeonVM.clampedLocalStatsRepDelta(-10), 0)
+    }
+
+    @MainActor
+    func testMultiplayerForceEndBattleTimeoutReturnsFalseBefore59sAndTrueWhenCompleted() {
+        let svc = MultiplayerService.shared
+        let prevBattle = svc.activeBattle
+        defer { svc.activeBattle = prevBattle }
+
+        let me = BattlePlayer(id: "u_me", name: "Me", characterClass: .archer, health: 100, maxHealth: 100)
+        let opp = BattlePlayer(id: "bot_1", name: "Bot", characterClass: .mage, health: 100, maxHealth: 100)
+
+        // Fresh active battle (< 59s elapsed): must return false so caller keeps retrying.
+        svc.activeBattle = Battle(
+            id: "b_fresh_\(UUID().uuidString)",
+            type: .clanWar,
+            status: .active,
+            localTeam: [me],
+            opponentTeam: [opp],
+            createdByServer: true,
+            createdAt: Date(),
+            secondsRemaining: 0
+        )
+        XCTAssertFalse(svc.forceEndBattleTimeout(), "forceEndBattleTimeout must return false before 59s elapsed")
+        XCTAssertEqual(svc.activeBattle?.status, .active)
+
+        // Already completed battle: must return true.
+        svc.activeBattle?.status = .completed
+        XCTAssertTrue(svc.forceEndBattleTimeout(), "forceEndBattleTimeout must return true when battle is already completed")
+
+        // Active battle past 59s elapsed: must settle and return true.
+        svc.activeBattle = Battle(
+            id: "b_expired_\(UUID().uuidString)",
+            type: .clanWar,
+            status: .active,
+            localTeam: [me],
+            opponentTeam: [opp],
+            createdByServer: true,
+            createdAt: Date().addingTimeInterval(-65),
+            secondsRemaining: 0
+        )
+        XCTAssertTrue(svc.forceEndBattleTimeout(), "forceEndBattleTimeout must return true once >= 59s elapsed")
+        XCTAssertEqual(svc.activeBattle?.status, .completed)
+    }
+
+    @MainActor
+    func testAcceptDuelPreservesIncomingDuelBannerWhenInsufficientEnergy() {
+        let fb = FirebaseService.shared
+        let mp = MultiplayerService.shared
+        let prevChar = fb.currentCharacter
+        let prevDuel = mp.incomingDuel
+        let prevErr = mp.matchmakingError
+        defer {
+            fb.currentCharacter = prevChar
+            mp.incomingDuel = prevDuel
+            mp.matchmakingError = prevErr
+        }
+
+        let lowEnergyHero = Character(id: "u_low_en", username: "TiredHero", selectedClass: .archer, energy: 4, maxEnergy: 100)
+        fb.currentCharacter = lowEnergyHero
+
+        let invite = MatchmakingTicket(
+            id: "ticket_duel_low_en",
+            uid: "friend_1",
+            playerClass: .mage,
+            playerLevel: 5,
+            playerAvatar: "avatar_mage",
+            playerName: "Rival",
+            status: .waitingForFriend,
+            battleId: "fduel_1",
+            teamType: .duel1v1,
+            team: nil,
+            targetUid: lowEnergyHero.id
+        )
+        mp.incomingDuel = invite
+        mp.matchmakingError = nil
+
+        mp.acceptDuel(invite)
+
+        XCTAssertNotNil(mp.incomingDuel, "acceptDuel must NOT clear incomingDuel when player lacks energy")
+        XCTAssertNotNil(mp.matchmakingError, "acceptDuel must surface an insufficient energy error")
+    }
+
+    @MainActor
+    func testLiveActivityManagerSerializesEndAndAwaitsStaleEndBeforeRequest() async {
+        var events: [String] = []
+        var staleIds = ["stale_1"]
+        var requestedCount = 0
+
+        let manager = LiveActivityManager(
+            areActivitiesEnabled: { true },
+            existingActivityIds: { staleIds },
+            requestActivity: { _, _ in
+                requestedCount += 1
+                let id = "act_\(requestedCount)"
+                events.append("request:\(id)")
+                staleIds.append(id)
+                return id
+            },
+            updateActivity: { id, _ in
+                events.append("update:\(id)")
+            },
+            endActivity: { id in
+                try? await Task.sleep(nanoseconds: 20_000_000)
+                events.append("end:\(id)")
+                staleIds.removeAll { $0 == id }
+            }
+        )
+
+        let token = manager.startLiveActivity(
+            bossName: "Goblin Brute",
+            bossImage: "boss_goblin_brute",
+            exerciseName: "Squats",
+            initialReps: 0,
+            bossCurrentHP: 100,
+            bossMaxHP: 100,
+            endDate: Date().addingTimeInterval(60)
+        )
+        XCTAssertNotNil(token)
+
+        // Queue an update, then immediately end before the update can run.
+        manager.updateLiveActivity(repCount: 5, bossCurrentHP: 80, bossMaxHP: 100, endDate: Date().addingTimeInterval(60))
+        await manager.endLiveActivity(activityId: token)
+
+        // Stale activity must be ended before any request could ever happen, and ending immediately after start
+        // must cancel both the queued update AND the unstarted request (never resurrecting an ended Live Activity).
+        XCTAssertEqual(events.first, "end:stale_1", "startLiveActivity must await ending stale activities first")
+        XCTAssertFalse(events.contains(where: { $0.hasPrefix("update:") }), "endLiveActivity must invalidate in-flight updates")
+        XCTAssertFalse(events.contains(where: { $0.hasPrefix("request:") }), "Immediate end after start must prevent zombie Activity.request")
+
+        // Second scenario: let start complete, then queue update + end -> end runs after start, update is skipped.
+        events.removeAll()
+        staleIds = ["stale_2"]
+        let token2 = manager.startLiveActivity(
+            bossName: "Ancient Dragon",
+            bossImage: "boss_ancient_dragon",
+            exerciseName: "Push-ups",
+            initialReps: 0,
+            bossCurrentHP: 500,
+            bossMaxHP: 500,
+            endDate: Date().addingTimeInterval(60)
+        )
+        await manager.flushPendingOperationsForTesting()
+        XCTAssertEqual(events, ["end:stale_2", "request:act_1"], "Stale activity must finish ending BEFORE new Activity.request")
+
+        manager.updateLiveActivity(repCount: 1, bossCurrentHP: 480, bossMaxHP: 500, endDate: Date().addingTimeInterval(60))
+        await manager.endLiveActivity(activityId: token2)
+        XCTAssertEqual(events, ["end:stale_2", "request:act_1", "end:act_1"], "Serialized end must skip invalidated in-flight update and end active activity")
+    }
+
+    func testUpdateAvatarPayloadContainsOnlyAvatarNameAndNeverStats() {
+        let payload = FirebaseService.buildUpdateAvatarPayload("avatar_mage")
+        XCTAssertEqual(Set(payload.keys), Set(["avatarName"]))
+        XCTAssertEqual(payload["avatarName"] as? String, "avatar_mage")
+        XCTAssertNil(payload["stats"], "updateAvatar must NEVER include stats in the Firestore write")
+    }
+
+    func testPlaceholderBattleUsesServerTimestampAndDecodesMissingCreatedAt() throws {
+        let me = BattlePlayer(id: "u1", name: "Hero", characterClass: .swordsman, health: 110, maxHealth: 110)
+        var battle = Battle(id: "fduel_test", type: .duel1v1, status: .searching, localTeam: [me], opponentTeam: [])
+        battle.ensureParticipantUids()
+
+        let encoded = try MultiplayerService.encodePlaceholderBattle(battle)
+        XCTAssertTrue(encoded["createdAt"] is FieldValue, "Placeholder battle must stamp createdAt with FieldValue.serverTimestamp()")
+
+        // Latency-compensated local Firestore snapshot before server timestamp resolves has createdAt = null/missing
+        let rawJSON: [String: Any] = [
+            "id": "fduel_test",
+            "type": BattleType.duel1v1.rawValue,
+            "status": BattleStatus.searching.rawValue,
+            "localTeam": [[
+                "id": "u1",
+                "name": "Hero",
+                "characterClass": CharacterClass.swordsman.rawValue,
+                "health": 110,
+                "maxHealth": 110,
+                "reps": 0,
+                "shield": 0
+            ]],
+            "opponentTeam": [],
+            "participantUids": ["u1"],
+            "createdAt": NSNull()
+        ]
+        let data = try JSONSerialization.data(withJSONObject: rawJSON)
+        let decoded = try JSONDecoder().decode(Battle.self, from: data)
+        XCTAssertEqual(decoded.id, "fduel_test")
+        XCTAssertEqual(decoded.localTeam.count, 1)
+    }
+
+    func testAccountDeletionPipelineRunsDeleteAuthBeforeClearLocalSessionAndPreservesUIOnAuthFailure() async throws {
+        var steps: [String] = []
+        let warning = try await FirebaseService.runAccountDeletionPipeline(
+            appleAuthCode: "c123.code",
+            cleanup: { _ in
+                steps.append("cleanup")
+                return (authDeleteSafe: true, authDeletedOnServer: false)
+            },
+            revokeAppleToken: { _ in
+                steps.append("revokeApple")
+                return "warn"
+            },
+            clearLocalSession: { notice in
+                XCTAssertEqual(notice, "warn")
+                steps.append("clearLocal")
+            },
+            deleteOrSignOutAuth: { _ in
+                steps.append("deleteAuth")
+            },
+            signOutSharedAccount: {
+                steps.append("signOutShared")
+            }
+        )
+        XCTAssertEqual(warning, "warn")
+        XCTAssertEqual(
+            steps,
+            ["cleanup", "revokeApple", "deleteAuth", "clearLocal"],
+            "Must follow FoodTracker order: cleanup -> revokeApple -> deleteAuth -> clearLocal"
+        )
+
+        // If deleteOrSignOutAuth throws, clearLocalSession must NOT run so PlayerProfileView stays mounted to show the error.
+        struct AuthDeleteError: Error {}
+        var failSteps: [String] = []
+        do {
+            _ = try await FirebaseService.runAccountDeletionPipeline(
+                appleAuthCode: "c123.code",
+                cleanup: { _ in
+                    failSteps.append("cleanup")
+                    return (authDeleteSafe: true, authDeletedOnServer: false)
+                },
+                revokeAppleToken: { _ in
+                    failSteps.append("revokeApple")
+                    return nil
+                },
+                clearLocalSession: { _ in
+                    failSteps.append("clearLocal")
+                },
+                deleteOrSignOutAuth: { _ in
+                    failSteps.append("deleteAuth")
+                    throw AuthDeleteError()
+                },
+                signOutSharedAccount: {
+                    failSteps.append("signOutShared")
+                }
+            )
+            XCTFail("Expected AuthDeleteError to propagate")
+        } catch is AuthDeleteError {
+            XCTAssertEqual(
+                failSteps,
+                ["cleanup", "revokeApple", "deleteAuth"],
+                "Must NOT wipe local session if Auth deletion fails"
+            )
+        }
+    }
+
+    // MARK: - Wave 2C Tests
+
+    func testClampedRepLogCountBounds() {
+        XCTAssertEqual(FirebaseService.clampedRepLogCount(-10), 0)
+        XCTAssertEqual(FirebaseService.clampedRepLogCount(0), 0)
+        XCTAssertEqual(FirebaseService.clampedRepLogCount(1), 1)
+        XCTAssertEqual(FirebaseService.clampedRepLogCount(42), 42)
+        XCTAssertEqual(FirebaseService.clampedRepLogCount(200), 200)
+        XCTAssertEqual(FirebaseService.clampedRepLogCount(999), 200)
+    }
+
+    func testHealthKitUTCDayStartAndLookbackWindow() {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(secondsFromGMT: 0)!
+        let now = utc.date(from: DateComponents(year: 2026, month: 12, day: 8, hour: 10, minute: 30, second: 0))!
+        let expectedMidnightUTC = utc.date(from: DateComponents(year: 2026, month: 12, day: 8, hour: 0, minute: 0, second: 0))!
+
+        XCTAssertEqual(HealthKitService.computeUTCDayStart(for: now), expectedMidnightUTC)
+
+        // First sync of the day (lastSync == nil) must start at UTC midnight, matching dailyTotalSteps.
+        let firstSyncStart = HealthKitService.computeSyncWindowStart(lastSync: nil, now: now)
+        XCTAssertEqual(firstSyncStart, expectedMidnightUTC)
+
+        // Subsequent sync applies a 15-minute lookback buffer for late-synced Apple Watch workouts.
+        let tenMinAgo = now.addingTimeInterval(-600)
+        let bufferedStart = HealthKitService.computeSyncWindowStart(lastSync: tenMinAgo, now: now)
+        XCTAssertEqual(bufferedStart, tenMinAgo.addingTimeInterval(-HealthKitService.lookbackBufferSeconds))
+
+        // Lookback is still clamped to max 24 hours.
+        let threeDaysAgo = now.addingTimeInterval(-3 * 86_400)
+        let clampedStart = HealthKitService.computeSyncWindowStart(lastSync: threeDaysAgo, now: now)
+        XCTAssertEqual(clampedStart, now.addingTimeInterval(-86_400))
+    }
+
+    func testHealthKitCumulativeDayDeltaCapturesLateWatchSamplesWithoutDoubleRewarding() {
+        let day1 = "2026-12-08"
+        let day2 = "2026-12-09"
+
+        // First sync of day1: 4,000 steps and 180 kcal already recorded today.
+        let first = HealthKitService.computeCumulativeDayDelta(
+            freshDaySteps: 4_000,
+            freshDayCalories: 180,
+            previouslyRewardedDayKey: nil,
+            previouslyRewardedSteps: 0,
+            previouslyRewardedCalories: 0,
+            currentUTCDayKey: day1
+        )
+        XCTAssertEqual(first.deltaSteps, 4_000)
+        XCTAssertEqual(first.deltaCalories, 180)
+
+        // Repeated sync immediately after with no new data: MUST NOT double-reward.
+        let repeatSync = HealthKitService.computeCumulativeDayDelta(
+            freshDaySteps: 4_000,
+            freshDayCalories: 180,
+            previouslyRewardedDayKey: day1,
+            previouslyRewardedSteps: 4_000,
+            previouslyRewardedCalories: 180,
+            currentUTCDayKey: day1
+        )
+        XCTAssertEqual(repeatSync.deltaSteps, 0)
+        XCTAssertEqual(repeatSync.deltaCalories, 0)
+
+        // Apple Watch sample from 10m earlier arrives late: fresh utcDayStart...now sum grows to 4,650 steps / 225 kcal.
+        let lateWatchSync = HealthKitService.computeCumulativeDayDelta(
+            freshDaySteps: 4_650,
+            freshDayCalories: 225,
+            previouslyRewardedDayKey: day1,
+            previouslyRewardedSteps: 4_000,
+            previouslyRewardedCalories: 180,
+            currentUTCDayKey: day1
+        )
+        XCTAssertEqual(lateWatchSync.deltaSteps, 650, "Late-synced Apple Watch steps must be captured via cumulative UTC-day delta")
+        XCTAssertEqual(lateWatchSync.deltaCalories, 45, "Late-synced Apple Watch calories must be captured via cumulative UTC-day delta")
+
+        // New UTC day rollover resets baseline cleanly.
+        let nextDay = HealthKitService.computeCumulativeDayDelta(
+            freshDaySteps: 500,
+            freshDayCalories: 30,
+            previouslyRewardedDayKey: day1,
+            previouslyRewardedSteps: 4_650,
+            previouslyRewardedCalories: 225,
+            currentUTCDayKey: day2
+        )
+        XCTAssertEqual(nextDay.deltaSteps, 500)
+        XCTAssertEqual(nextDay.deltaCalories, 30)
+    }
+
+    func testHealthKitRewardedDayTotalsRoundTripInUserDefaults() {
+        let suiteName = "fitrpg.test.hk.rewarded.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        HealthKitService.commitRewardedDayTotals(
+            steps: 3_200,
+            calories: 140,
+            dayKey: "2026-12-08",
+            uid: "user_a",
+            defaults: defaults
+        )
+        let loaded = HealthKitService.loadRewardedDayTotals(for: "user_a", defaults: defaults)
+        XCTAssertEqual(loaded.dayKey, "2026-12-08")
+        XCTAssertEqual(loaded.steps, 3_200)
+        XCTAssertEqual(loaded.calories, 140)
+
+        // Lower total on same day must not regress stored high-water mark.
+        HealthKitService.commitRewardedDayTotals(
+            steps: 2_000,
+            calories: 100,
+            dayKey: "2026-12-08",
+            uid: "user_a",
+            defaults: defaults
+        )
+        let afterLower = HealthKitService.loadRewardedDayTotals(for: "user_a", defaults: defaults)
+        XCTAssertEqual(afterLower.steps, 3_200)
+        XCTAssertEqual(afterLower.calories, 140)
+
+        // New UTC day replaces previous day's totals.
+        HealthKitService.commitRewardedDayTotals(
+            steps: 400,
+            calories: 20,
+            dayKey: "2026-12-09",
+            uid: "user_a",
+            defaults: defaults
+        )
+        let afterRollover = HealthKitService.loadRewardedDayTotals(for: "user_a", defaults: defaults)
+        XCTAssertEqual(afterRollover.dayKey, "2026-12-09")
+        XCTAssertEqual(afterRollover.steps, 400)
+        XCTAssertEqual(afterRollover.calories, 20)
+
+        // Different UID is isolated.
+        let otherUser = HealthKitService.loadRewardedDayTotals(for: "user_b", defaults: defaults)
+        XCTAssertNil(otherUser.dayKey)
+        XCTAssertEqual(otherUser.steps, 0)
+        XCTAssertEqual(otherUser.calories, 0)
+    }
+
+    func testUTCDayKeyFormattingAndBoundaryStability() {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(secondsFromGMT: 0)!
+        let jan5 = utc.date(from: DateComponents(year: 2026, month: 1, day: 5, hour: 0, minute: 0, second: 1))!
+        let jan5Late = utc.date(from: DateComponents(year: 2026, month: 1, day: 5, hour: 23, minute: 59, second: 59))!
+        let jan6 = utc.date(from: DateComponents(year: 2026, month: 1, day: 6, hour: 0, minute: 0, second: 0))!
+        let dec31 = utc.date(from: DateComponents(year: 2026, month: 12, day: 31, hour: 12, minute: 0, second: 0))!
+
+        XCTAssertEqual(DailyQuestProgressStore.utcDayKey(for: jan5), "2026-01-05")
+        XCTAssertEqual(DailyQuestProgressStore.utcDayKey(for: jan5Late), "2026-01-05")
+        XCTAssertEqual(DailyQuestProgressStore.utcDayKey(for: jan6), "2026-01-06")
+        XCTAssertEqual(DailyQuestProgressStore.utcDayKey(for: dec31), "2026-12-31")
     }
 }

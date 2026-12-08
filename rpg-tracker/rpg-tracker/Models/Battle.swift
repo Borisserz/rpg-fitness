@@ -63,6 +63,56 @@ struct Battle: Codable, Identifiable, Equatable {
     var createdAt: Date = Date()
     var secondsRemaining: Int = 60
     var combatLog: [CombatEvent] = []
+
+    enum CodingKeys: String, CodingKey {
+        case id, type, status, localTeam, opponentTeam, winnerId, surrenderedBy
+        case createdByServer, participantUids, createdAt, secondsRemaining, combatLog
+    }
+
+    init(
+        id: String,
+        type: BattleType,
+        status: BattleStatus,
+        localTeam: [BattlePlayer],
+        opponentTeam: [BattlePlayer],
+        winnerId: String? = nil,
+        surrenderedBy: String? = nil,
+        createdByServer: Bool? = nil,
+        participantUids: [String] = [],
+        createdAt: Date = Date(),
+        secondsRemaining: Int = 60,
+        combatLog: [CombatEvent] = []
+    ) {
+        self.id = id
+        self.type = type
+        self.status = status
+        self.localTeam = localTeam
+        self.opponentTeam = opponentTeam
+        self.winnerId = winnerId
+        self.surrenderedBy = surrenderedBy
+        self.createdByServer = createdByServer
+        self.participantUids = participantUids
+        self.createdAt = createdAt
+        self.secondsRemaining = secondsRemaining
+        self.combatLog = combatLog
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        type = try c.decode(BattleType.self, forKey: .type)
+        status = try c.decode(BattleStatus.self, forKey: .status)
+        localTeam = try c.decode([BattlePlayer].self, forKey: .localTeam)
+        opponentTeam = try c.decode([BattlePlayer].self, forKey: .opponentTeam)
+        winnerId = try c.decodeIfPresent(String.self, forKey: .winnerId)
+        surrenderedBy = try c.decodeIfPresent(String.self, forKey: .surrenderedBy)
+        createdByServer = try c.decodeIfPresent(Bool.self, forKey: .createdByServer)
+        participantUids = (try? c.decodeIfPresent([String].self, forKey: .participantUids)) ?? []
+        // Pending Firestore serverTimestamp snapshots may carry null/missing `createdAt` before server commit.
+        createdAt = (try? c.decodeIfPresent(Date.self, forKey: .createdAt)) ?? Date()
+        secondsRemaining = (try? c.decodeIfPresent(Int.self, forKey: .secondsRemaining)) ?? 60
+        combatLog = (try? c.decodeIfPresent([CombatEvent].self, forKey: .combatLog)) ?? []
+    }
     
     static func == (lhs: Battle, rhs: Battle) -> Bool {
         lhs.id == rhs.id

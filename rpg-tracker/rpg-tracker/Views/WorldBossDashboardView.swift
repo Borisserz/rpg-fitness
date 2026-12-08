@@ -325,7 +325,7 @@ struct WorldBossDashboardView: View {
                     .font(.system(size: 52))
                     .foregroundStyle(Theme.kingdomGoldBright)
 
-                Text("\(template.name.uppercased()) SLAIN!")
+                Text("\(AppLanguageManager.shared.localized(template.name).uppercased()) SLAIN!")
                     .font(.system(.title2, design: .rounded).weight(.black))
                     .foregroundStyle(Theme.textPrimary)
 
@@ -419,7 +419,7 @@ struct WorldBossDashboardView: View {
         let resolved: Character? = isMe
             ? firebaseService.currentCharacter
             : (firebaseService.worldBossAttackers[uid] ?? globalChars.first(where: { $0.id == uid }))
-        let displayName = resolved?.username ?? "Hero #\(uid.prefix(4).uppercased())"
+        let displayName = resolved?.username ?? AppLanguageManager.shared.localizedFormat("Hero #%@", String(uid.prefix(4)).uppercased())
         let rankColor: Color = rank == 1 ? Theme.kingdomGoldBright : (rank == 2 ? Theme.cyan : (rank == 3 ? Color(hex: "FB923C") : Theme.textSecondary))
 
         HStack(spacing: 11) {

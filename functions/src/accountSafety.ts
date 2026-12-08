@@ -72,20 +72,26 @@ export function hasFitRPGHeroData(data: Record<string, unknown> | undefined | nu
 
 /**
  * Auth.user.delete() is safe ONLY when:
- * - this uid has a FitRPG hero,
  * - has no external sibling-app collection documents (Yoga, Autora, Wardrobe, Workout, Food AI usage),
  * - has no non-FitRPG subcollections under users/{uid},
- * - and EVERY field on users/{uid} is in the strict FITRPG_DOC_KEYS allowlist.
+ * - AND either:
+ *   - users/{uid} exists with a FitRPG hero and EVERY field is in the strict FITRPG_DOC_KEYS allowlist, OR
+ *   - users/{uid} does NOT exist (crash-retry after Firestore wipe with SIWA deferAuthDelete: true)
+ *     and there are zero sibling subcollections / external sibling docs.
  */
 export function fitrpgAuthDeleteSafe(
   keys: string[],
   subcollections: string[],
   selectedClass: unknown,
-  hasExternalSiblingData = false
+  hasExternalSiblingData = false,
+  userDocExists = true
 ): boolean {
   if (hasExternalSiblingData) return false;
-  if (!isFitRPGClass(selectedClass)) return false;
   if (subcollections.some((name) => !FITRPG_ONLY_SUBS.has(name))) return false;
+  if (!userDocExists) {
+    return keys.length === 0;
+  }
+  if (!isFitRPGClass(selectedClass)) return false;
   for (const key of keys) {
     if (!FITRPG_DOC_KEYS.has(key)) return false;
   }
@@ -313,4 +319,119 @@ export function canDeclineFriendDuelBattle(
   if (ticket.status !== "waitingForFriend") return false;
   if (battle.createdByServer === true) return false;
   return battle.status === "Searching...";
+}
+
+export const DELETED_HERO_NAME = "Deleted Hero";
+export const DELETED_USER_ID = "deleted_user";
+export const MAX_FRIENDS_COUNT = 200;
+
+/**
+ * Anonymizes a historical battle document for a deleted account so opponent history
+ * stays intact while removing PII (`name` and `uid`).
+ */
+export function anonymizeBattleForDeletedUser(
+  battle: Record<string, any> | undefined | null,
+  uid: string
+): {
+  localTeam: Record<string, any>[];
+  opponentTeam: Record<string, any>[];
+  participantUids: string[];
+  winnerId?: string;
+  surrenderedBy?: string;
+} {
+  const src = battle || {};
+  const scrubTeam = (team: unknown): Record<string, any>[] => {
+    if (!Array.isArray(team)) return [];
+    return team.map((entry: any) => {
+      if (entry && typeof entry === "object" && entry.id === uid) {
+        return {
+          ...entry,
+          id: DELETED_USER_ID,
+          name: DELETED_HERO_NAME,
+        };
+      }
+      return entry;
+    });
+  };
+
+  const localTeam = scrubTeam(src.localTeam);
+  const opponentTeam = scrubTeam(src.opponentTeam);
+  const rawParticipants = Array.isArray(src.participantUids) ? src.participantUids : [];
+  const participantUids = rawParticipants.filter(
+    (id: unknown): id is string => typeof id === "string" && id.length > 0 && id !== uid
+  );
+
+  const out: {
+    localTeam: Record<string, any>[];
+    opponentTeam: Record<string, any>[];
+    participantUids: string[];
+    winnerId?: string;
+    surrenderedBy?: string;
+  } = {
+    localTeam,
+    opponentTeam,
+    participantUids,
+  };
+  if (src.winnerId === uid) {
+    out.winnerId = DELETED_USER_ID;
+  }
+  if (src.surrenderedBy === uid) {
+    out.surrenderedBy = DELETED_USER_ID;
+  }
+  return out;
+}
+
+/**
+ * Enforces the 200-friend cap on both acceptor and sender in `acceptFriendRequest`.
+ */
+export function canAddFriend(
+  myFriends: readonly unknown[] | undefined | null,
+  senderFriends: readonly unknown[] | undefined | null,
+  myUid: string,
+  senderUid: string,
+  maxFriends: number = MAX_FRIENDS_COUNT
+): { ok: true } | { ok: false; reason: "my_list_full" | "sender_list_full" } {
+  const mine = Array.isArray(myFriends) ? myFriends : [];
+  const theirs = Array.isArray(senderFriends) ? senderFriends : [];
+  if (!mine.includes(senderUid) && mine.length >= maxFriends) {
+    return { ok: false, reason: "my_list_full" };
+  }
+  if (!theirs.includes(myUid) && theirs.length >= maxFriends) {
+    return { ok: false, reason: "sender_list_full" };
+  }
+  return { ok: true };
+}
+
+/**
+ * Builds structured 24h SLA moderation alert payload for `onFitRPGReportCreated`.
+ */
+export function buildModerationAlertPayload(
+  reportId: string,
+  data: Record<string, any> | undefined | null
+): {
+  reportId: string;
+  targetType: string;
+  targetId: string;
+  reason: string;
+  isAnonymous: boolean;
+  createdAt: string;
+} {
+  const src = data || {};
+  const targetType = src.targetType === "clan" ? "clan" : "player";
+  const targetId = targetType === "clan"
+    ? String(src.targetClanId || src.targetUid || "")
+    : String(src.targetUid || "");
+  const createdAt = typeof src.createdAt?.toDate === "function"
+    ? src.createdAt.toDate().toISOString()
+    : (typeof src.createdAt === "string" && src.createdAt.length > 0
+      ? src.createdAt
+      : new Date().toISOString());
+  return {
+    reportId: String(reportId || ""),
+    targetType,
+    targetId,
+    reason: String(src.reason || ""),
+    isAnonymous: src.reporterIsAnonymous === true,
+    createdAt,
+  };
 }

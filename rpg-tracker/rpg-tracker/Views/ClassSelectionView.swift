@@ -21,6 +21,7 @@ struct ClassSelectionView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var nameShakeTrigger: Int = 0
     @State private var isSigningOut = false
+    @State private var showReturningSignIn = false
     var onSelectionComplete: () -> Void
 
     private let suggestedNames = ["Kaelen", "Valen", "Aldric", "Lyra", "Soren", "Theron", "Aria", "Draven"]
@@ -71,6 +72,30 @@ struct ClassSelectionView: View {
                             }
                             .buttonStyle(TactileButtonStyle())
                             .disabled(isSigningOut)
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.top, 8)
+                    } else if authManager.isAnonymous {
+                        HStack {
+                            Spacer()
+                            Button {
+                                HapticManager.selection()
+                                showReturningSignIn = true
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "person.crop.circle.badge.checkmark")
+                                        .font(.system(size: 12, weight: .bold))
+                                    Text("Sign In")
+                                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                                }
+                                .foregroundStyle(Theme.kingdomGoldBright)
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 44)
+                                .background(Theme.cardBackground.opacity(0.82))
+                                .clipShape(Capsule())
+                                .overlay(Capsule().stroke(Theme.kingdomGold.opacity(0.45), lineWidth: 1))
+                            }
+                            .buttonStyle(TactileButtonStyle())
                         }
                         .padding(.horizontal, 20)
                         .padding(.top, 8)
@@ -334,6 +359,10 @@ struct ClassSelectionView: View {
 
                     Button(action: {
                         if !isReady {
+                            if !viewModel.isSubmitting {
+                                viewModel.errorMessage = AppLanguageManager.shared.localized("Please enter a hero name")
+                                viewModel.showError = true
+                            }
                             HapticManager.error()
                             nameShakeTrigger += 1
                             return
@@ -393,6 +422,12 @@ struct ClassSelectionView: View {
                     .ignoresSafeArea(edges: .bottom)
                 )
                 .readableContainer()
+            }
+        }
+        .sheet(isPresented: $showReturningSignIn) {
+            ReturningHeroSignInSheet {
+                showReturningSignIn = false
+                onSelectionComplete()
             }
         }
     }

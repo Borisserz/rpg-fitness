@@ -296,6 +296,8 @@ struct ConstellationSkillTreeView: View {
                     .font(.system(size: 11, weight: .black, design: .monospaced))
                     .foregroundColor(Theme.kingdomGoldBright)
                     .tracking(0.8)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
 
                 Spacer()
 
@@ -303,6 +305,8 @@ struct ConstellationSkillTreeView: View {
                     Text("MASTERED")
                         .font(.system(size: 9, weight: .black, design: .monospaced))
                         .foregroundColor(.black)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
                         .background(Theme.kingdomGoldBright)
@@ -349,9 +353,11 @@ struct ConstellationSkillTreeView: View {
             Image(systemName: icon)
                 .font(.system(size: 10, weight: .bold))
                 .foregroundColor(active ? accent : Theme.textMuted.opacity(0.55))
-            Text(label)
+            Text(LocalizedStringKey(label))
                 .font(.system(size: 9, weight: .bold, design: .monospaced))
                 .foregroundColor(active ? Theme.textSecondary : Theme.textMuted.opacity(0.55))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
             Spacer(minLength: 2)
             Text(value)
                 .font(.system(size: 10, weight: .black, design: .monospaced))
@@ -591,6 +597,8 @@ struct ConstellationSkillTreeView: View {
                         } else {
                             Image(systemName: prereqMet ? "sparkles" : "lock.fill")
                             Text(LocalizedStringKey(buttonTitle))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
                         }
                     }
                 }
@@ -619,7 +627,7 @@ struct ConstellationSkillTreeView: View {
             Image(systemName: systemIcon)
                 .font(.system(size: 13, weight: .bold))
                 .foregroundColor(color)
-            Text(title)
+            Text(LocalizedStringKey(title))
                 .font(.system(size: 11, weight: .bold, design: .monospaced))
                 .foregroundColor(Theme.textMuted)
             Text("\(value)")
@@ -663,7 +671,7 @@ struct ConstellationSkillTreeView: View {
                 Text("+1")
                     .font(.system(size: 13, weight: .black, design: .monospaced))
                     .foregroundColor(color)
-                Text(stat)
+                Text(LocalizedStringKey(stat))
                     .font(.system(size: 10, weight: .black, design: .monospaced))
                     .foregroundColor(Theme.textPrimary)
             }

@@ -726,4 +726,96 @@ final class FitRPGBiomechanicsAndProgressionTests: XCTestCase {
         }
         XCTAssertEqual(tracker.state.repsCount, 1, "Front-facing push-up with tucked elbows must count 1 rep")
     }
+
+    // MARK: - Wave 1B Vision & Camera Tracking TDD Tests
+
+    func testElevatedPhoneFrontFacingSquatDoesNotLockInUnknownAndCountsRep() {
+        // Elevated/tilted camera: standing thighRatio = 0.60 (0.15 / 0.25) with 2D knee angle ~175°,
+        // dropping to thighRatio = 0.28 (0.07 / 0.25) at bottom with clear hip descent.
+        // Previously locked permanently in `.unknown` because 65 + 0.60 * 125 = 140° < 150° relaxed threshold.
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .archer))
+        let aspect = 720.0 / 1280.0
+        func elevatedSquat(depth: Double) -> [AgnosticJointName: CGPoint] {
+            let hipY = 0.50 + 0.08 * depth
+            let shoulderY = 0.25 + 0.08 * depth
+            let kneeX = 0.45 - 0.01 * depth
+            return [
+                .shoulder: CGPoint(x: 0.45, y: shoulderY),
+                .hip: CGPoint(x: 0.45, y: hipY),
+                .knee: CGPoint(x: kneeX, y: 0.65),
+                .ankle: CGPoint(x: 0.45, y: 0.85),
+            ]
+        }
+        let depths: [Double] = [0.0, 0.0, 0.35, 0.75, 1.0, 1.0, 0.6, 0.2, 0.0, 0.0]
+        var t: TimeInterval = 50.0
+        for d in depths {
+            t += 0.15
+            _ = tracker.process(joints: elevatedSquat(depth: d), timestamp: t, aspectRatio: aspect)
+        }
+        XCTAssertNotEqual(tracker.state.phase, .unknown, "Elevated-phone front-facing squat must not stay locked in .unknown")
+        XCTAssertEqual(tracker.state.repsCount, 1, "Elevated-phone front-facing squat (0.60 -> 0.28 thighRatio) must count 1 rep")
+    }
+
+    func testDeepHipCroppedDipWithinToleranceCountsRep() {
+        // Hip cropped out of frame; at deep dip bottom shoulder dips slightly below wrist (by 0.02, within 0.04 tolerance)
+        // while elbow stays behind/near wrist (not an upward bicep curl).
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .healer))
+        func deepCroppedDip(depth: Double) -> [AgnosticJointName: CGPoint] {
+            // depth 0: straight arm (170°), sh.y = 0.24, elbow.y = 0.42, wrist.y = 0.60
+            // depth 1: deep bottom (~88°), sh.y = 0.58, elbow.y = 0.56, wrist.y = 0.56 (wrist.y == sh.y - 0.02)
+            let sh = CGPoint(x: 0.50, y: 0.24 + 0.34 * depth)
+            let elbow = CGPoint(x: 0.50 - 0.16 * depth, y: 0.42 + 0.14 * depth)
+            let wrist = CGPoint(x: 0.50, y: 0.60 - 0.04 * depth)
+            return [
+                .shoulder: sh,
+                .elbow: elbow,
+                .wrist: wrist,
+            ]
+        }
+        let depths: [Double] = [0.0, 0.0, 0.4, 0.8, 1.0, 1.0, 0.6, 0.2, 0.0, 0.0]
+        var t: TimeInterval = 60.0
+        for d in depths {
+            t += 0.15
+            _ = tracker.process(joints: deepCroppedDip(depth: d), timestamp: t)
+        }
+        XCTAssertEqual(tracker.state.repsCount, 1, "Deep hip-cropped dip with shoulder slightly below wrist (within 0.04) must count 1 rep")
+    }
+
+    func testFrontFacingPushupWithMinorWristJitterCountsRep() {
+        // Head-on tucked-elbow push-up (topSpan = 0.30) with minor floor wrist jitter of 0.085
+        // (previously rejected by 0.25 * 0.30 = 0.075 cap; must pass under 0.32 * 0.30 = 0.096 cap).
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .mage))
+        let aspect = 720.0 / 1280.0
+        func jitteredPushup(depth: Double) -> [AgnosticJointName: CGPoint] {
+            let shY = 0.36 + 0.18 * depth
+            let wristY = 0.66 - 0.085 * depth // 0.085 wrist jitter at bottom
+            let elbowY = (shY + wristY) * 0.5
+            return [
+                .shoulder: CGPoint(x: 0.40, y: shY),
+                .hip: CGPoint(x: 0.42, y: 0.32 + 0.06 * depth),
+                .elbow: CGPoint(x: 0.39, y: elbowY),
+                .wrist: CGPoint(x: 0.40, y: wristY),
+            ]
+        }
+        let depths: [Double] = [0.0, 0.0, 0.35, 0.75, 1.0, 1.0, 0.6, 0.2, 0.0, 0.0]
+        var t: TimeInterval = 70.0
+        for d in depths {
+            t += 0.15
+            _ = tracker.process(joints: jitteredPushup(depth: d), timestamp: t, aspectRatio: aspect)
+        }
+        XCTAssertEqual(tracker.state.repsCount, 1, "Front-facing push-up with minor 0.085 wrist jitter must still count 1 rep")
+    }
+
+    func testCameraThermalPolicyNeverDropsBelowSevenPointFiveFPS() {
+        let states: [ProcessInfo.ThermalState] = [.nominal, .fair, .serious, .critical]
+        for state in states {
+            let cfg = CameraManager.captureConfiguration(for: state)
+            let effectiveFps = cfg.sensorFps / Double(max(1, cfg.visionStride))
+            XCTAssertGreaterThanOrEqual(
+                effectiveFps,
+                7.5,
+                "Thermal state \(state.rawValue) must maintain >= 7.5 effective Vision FPS (got \(effectiveFps))"
+            )
+        }
+    }
 }

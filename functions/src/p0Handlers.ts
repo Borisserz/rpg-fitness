@@ -24,12 +24,14 @@ import {
   appendCombatLog,
   applyBotTick,
   applyPlayerStrike,
+  BOT_AUTO_TICK_INTERVAL_MS,
   botTickDamage,
   computeModifiedStrikeDamage,
   cooldownReady,
   MAX_STRIKES_PER_BATTLE,
   BOT_TICK_MIN_INTERVAL_MS,
   shouldAutoTickBots,
+  simulateMissedBotTicks,
   STRIKE_MIN_INTERVAL_MS,
 } from "./battleStrike";
 import { readRewardBudget } from "./rewardFacts";
@@ -378,6 +380,20 @@ function battleActive(status: unknown): boolean {
   return status === "Active Combat" || status === "active" || status === "Active";
 }
 
+function readTimestampMs(raw: unknown): number {
+  if (raw == null) return 0;
+  if (typeof (raw as any)?.toMillis === "function") return Number((raw as any).toMillis()) || 0;
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
+  if (typeof raw === "object") {
+    const secs = Number((raw as any)._seconds ?? (raw as any).seconds);
+    const nanos = Number((raw as any)._nanoseconds ?? (raw as any).nanoseconds ?? 0);
+    if (Number.isFinite(secs) && secs > 0) {
+      return secs * 1000 + Math.floor((Number.isFinite(nanos) ? nanos : 0) / 1e6);
+    }
+  }
+  return 0;
+}
+
 export async function handleRecordBattleRep(
   db: DB,
   uid: string,
@@ -493,12 +509,8 @@ export async function handleRecordBattleRep(
 
     // Server-side bot auto-tick: suppressing client tickBotCombat cannot freeze bots.
     if (!isBattleWiped(nextLocalTeam, nextOppTeam)) {
-      const lastBotTickAtMs = battle.lastBotTickAt?.toMillis
-        ? battle.lastBotTickAt.toMillis()
-        : Number(battle.lastBotTickAt || 0);
-      const createdAtMs = battle.createdAt?.toMillis
-        ? battle.createdAt.toMillis()
-        : Number(battle.createdAt || 0);
+      const lastBotTickAtMs = readTimestampMs(battle.lastBotTickAt);
+      const createdAtMs = readTimestampMs(battle.createdAt);
       if (
         shouldAutoTickBots(
           {
@@ -510,17 +522,21 @@ export async function handleRecordBattleRep(
           nowMs
         )
       ) {
-        const ticked = applyBotTick({
+        const sim = simulateMissedBotTicks({
           localTeam: nextLocalTeam,
           opponentTeam: nextOppTeam,
+          surrenderedBy: battle.surrenderedBy,
+          lastBotTickAtMs: lastBotTickAtMs || (createdAtMs ? 0 : nowMs - BOT_AUTO_TICK_INTERVAL_MS),
+          createdAtMs,
+          nowMs,
           damage: botTickDamage(heroLevel(userData)),
-          rng: Math.random,
+          seed: `${battleId}_${nowMs}`,
           eventId: () => randomUUID(),
         });
-        if (ticked.didHit) {
-          nextLocalTeam = ticked.localTeam;
-          nextOppTeam = ticked.opponentTeam;
-          for (const botEvent of ticked.events) {
+        if (sim.ticksApplied > 0) {
+          nextLocalTeam = sim.localTeam;
+          nextOppTeam = sim.opponentTeam;
+          for (const botEvent of sim.events) {
             nextCombatLog = appendCombatLog(nextCombatLog, { ...botEvent, timestamp: nowTs });
           }
           updatePayload.localTeam = nextLocalTeam;
@@ -1065,7 +1081,12 @@ export async function readAuthDeleteSafe(db: DB, uid: string): Promise<boolean> 
     hasExternalSiblingCollectionData(db, uid),
   ]);
   if (hasExternalSiblingData) return false;
+  // Always inspect subcollections even if users/{uid} is missing (phantom parent docs can still
+  // host sibling subcollections like WorkoutTracker's `workouts`).
+  const subs = (await userRef.listCollections()).map((col) => col.id);
+  if (!snap.exists) {
+    return fitrpgAuthDeleteSafe([], subs, undefined, false, false);
+  }
   const data = snap.data() || {};
-  const subs = snap.exists ? (await userRef.listCollections()).map((col) => col.id) : [];
-  return fitrpgAuthDeleteSafe(Object.keys(data), subs, data.selectedClass, false);
+  return fitrpgAuthDeleteSafe(Object.keys(data), subs, data.selectedClass, false, true);
 }

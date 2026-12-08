@@ -429,7 +429,7 @@ struct BossSelectionScreen: View {
                                     .tint(.black)
                             } else {
                                 Image(systemName: "bolt.fill")
-                                Text("\(AppLanguageManager.shared.localized("RAID")) \(selectedBoss.name.uppercased()) · 10 EN")
+                                Text("\(AppLanguageManager.shared.localized("RAID")) \(AppLanguageManager.shared.localized(selectedBoss.name).uppercased()) · 10 EN")
                                     .tracking(1.0)
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.8)
@@ -518,6 +518,7 @@ struct BossRaidCameraView: View {
     let onExit: (Int) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var vm: CameraTrackingVM
     @State private var playerHP: Int
     @State private var bossAttackTimer: Timer? = nil
@@ -589,6 +590,10 @@ struct BossRaidCameraView: View {
             isDungeonMode: true,
             onComplete: nil
         ))
+    }
+
+    private var isRaidCombatPaused: Bool {
+        showFleeConfirm || !vm.isPersonDetected || scenePhase != .active
     }
 
     var playerHPFraction: Double {
@@ -665,6 +670,7 @@ struct BossRaidCameraView: View {
                             .buttonStyle(KingdomGoldButtonStyle())
                             .disabled(isSettlingVictory)
                             Button("Exit") {
+                                vm.endWorkoutLiveActivity()
                                 onExit(vm.repCount)
                             }
                             .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger, biome: .tavernMoss))
@@ -706,11 +712,13 @@ struct BossRaidCameraView: View {
                 while !Task.isCancelled && !bossDefeated && !playerDefeated && worldBossSecondsRemaining > 0 {
                     try? await Task.sleep(for: .seconds(1))
                     guard !Task.isCancelled && !bossDefeated && !playerDefeated else { break }
+                    guard !isRaidCombatPaused else { continue }
                     worldBossSecondsRemaining = max(0, worldBossSecondsRemaining - 1)
                 }
                 if !Task.isCancelled && !bossDefeated && !playerDefeated && worldBossSecondsRemaining == 0 {
                     showFleeConfirm = false
                     vm.isRepRegistrationPaused = true
+                    vm.endWorkoutLiveActivity()
                     if vm.repCount == 0 {
                         onComplete(BossRaidResult(
                             victory: false,
@@ -730,13 +738,29 @@ struct BossRaidCameraView: View {
             let leadTime: TimeInterval = 0.92
             let waitBeforeTelegraph = max(0.6, boss.attackInterval - leadTime)
             while !Task.isCancelled && !bossDefeated && !playerDefeated {
-                try? await Task.sleep(for: .seconds(waitBeforeTelegraph))
+                var waited: TimeInterval = 0
+                while waited < waitBeforeTelegraph && !Task.isCancelled && !bossDefeated && !playerDefeated {
+                    try? await Task.sleep(for: .milliseconds(200))
+                    if !isRaidCombatPaused {
+                        waited += 0.2
+                    }
+                }
                 guard !Task.isCancelled && !bossDefeated && !playerDefeated else { break }
+                if isRaidCombatPaused { continue }
                 withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
                     bossAttackTelegraph = true
                 }
-                try? await Task.sleep(for: .seconds(leadTime))
+                var telegraphElapsed: TimeInterval = 0
+                while telegraphElapsed < leadTime && !Task.isCancelled && !bossDefeated && !playerDefeated {
+                    try? await Task.sleep(for: .milliseconds(100))
+                    if isRaidCombatPaused {
+                        bossAttackTelegraph = false
+                        break
+                    }
+                    telegraphElapsed += 0.1
+                }
                 guard !Task.isCancelled && !bossDefeated && !playerDefeated else { break }
+                if isRaidCombatPaused { continue }
                 bossAttackTelegraph = false
                 performBossStrike()
             }
@@ -746,6 +770,7 @@ struct BossRaidCameraView: View {
             bossAttackTimer?.invalidate()
             bossAttackTimer = nil
             vm.cameraManager.stopSession()
+            vm.endWorkoutLiveActivity()
             ORFXAssetStore.shared.clearTransientCaches()
         }
         .onChange(of: vm.isPersonDetected) { _, detected in
@@ -794,6 +819,7 @@ struct BossRaidCameraView: View {
                 vm.isRepRegistrationPaused = true
                 bossAttackTimer?.invalidate()
                 vm.cameraManager.stopSession()
+                vm.endWorkoutLiveActivity()
                 recordSessionRepsIfNeeded(syncStatsLocally: true)
                 onExit(vm.repCount)
             }
@@ -1202,10 +1228,12 @@ struct BossRaidCameraView: View {
     private func recordSessionRepsIfNeeded(syncStatsLocally: Bool) {
         guard !isWorldBoss, !hasRecordedSessionReps, vm.repCount > 0 else { return }
         hasRecordedSessionReps = true
-        let reps = vm.repCount
-        if syncStatsLocally, var live = FirebaseService.shared.currentCharacter {
-            live.recordReps(for: characterClass, count: reps)
-            FirebaseService.shared.syncCharacter(live)
+        let reps = min(vm.repCount, 200)
+        if syncStatsLocally {
+            let exerciseClass = characterClass
+            Task {
+                await FirebaseService.shared.logExerciseReps(exercise: exerciseClass, reps: reps)
+            }
         }
         DailyQuestProgressStore.recordExercise(for: characterClass, amount: reps)
         if FirebaseService.shared.currentCharacter?.clanId != nil {
@@ -1214,6 +1242,7 @@ struct BossRaidCameraView: View {
     }
 
     private func triggerVictory() {
+        vm.endWorkoutLiveActivity()
         let damageDealt = max(0, boss.maxHP - max(0, vm.bossCurrentHP))
         HapticManager.success()
 
@@ -1278,6 +1307,7 @@ struct BossRaidCameraView: View {
     }
 
     private func triggerDefeat() {
+        vm.endWorkoutLiveActivity()
         let damageDealt = max(0, boss.maxHP - max(0, vm.bossCurrentHP))
         HapticManager.warning()
 
@@ -1415,7 +1445,7 @@ struct BossRaidResultScreen: View {
                             }
                             .royalCard(cornerRadius: 16, padding: 14, accentColor: item.rarity.color)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(TactileButtonStyle())
                     }
 
                     VStack(spacing: 12) {
@@ -1489,7 +1519,10 @@ struct BossRaidResultScreen: View {
         }
         .task {
             withAnimation(reduceMotion ? nil : Theme.Motion.snappy) { appear = true }
-            if !didShowChestOnce && (result.victory || result.droppedItemId != nil) {
+            let shouldAutoShowChest = (!isWorldBoss && result.victory)
+                || result.droppedItemId != nil
+                || (isWorldBoss && (result.xpEarned > 0 || result.goldEarned > 0))
+            if !didShowChestOnce && shouldAutoShowChest {
                 didShowChestOnce = true
                 try? await Task.sleep(for: .milliseconds(420))
                 if !Task.isCancelled {

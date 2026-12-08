@@ -1,5 +1,5 @@
 import { computeConstellationBonuses } from "./constellationCatalog";
-import { computeEffectiveCombatPower } from "./economyHelpers";
+import { computeEffectiveCombatPower, isItemAllowedForClass, PVE_GOLD_CAP } from "./economyHelpers";
 
 /**
  * Pure helpers for PvP battle participation / outcome (unit-testable).
@@ -148,6 +148,7 @@ export const ACTIVITY_REASON_ALLOWLIST = new Set([
   "story",
   "practice",
   "activity",
+  "rep_log",
 ]);
 
 export function isAllowedActivityReason(reason: unknown): boolean {
@@ -211,9 +212,11 @@ export const EARLY_SURRENDER_MIN_STRIKES = 3;
 /**
  * Anti-win-trade guard: detects instant/early surrenders (< 15s AND < 3 total strikes)
  * so players cannot farm free XP/Gold/Trophies via 1-second surrenders.
+ * Once `battle.earlySurrender === true` is persisted, returns true symmetrically for all participants.
  */
 export function isEarlyWinTradeSurrender(
   battle: {
+    earlySurrender?: boolean | null;
     surrenderedBy?: string | null;
     createdAtMs?: number | null;
     strikeCounts?: Record<string, unknown> | null;
@@ -222,6 +225,9 @@ export function isEarlyWinTradeSurrender(
   },
   nowMs: number = Date.now()
 ): boolean {
+  if (battle.earlySurrender === true) {
+    return true;
+  }
   if (typeof battle.surrenderedBy !== "string" || battle.surrenderedBy.length === 0) {
     return false;
   }
@@ -374,22 +380,55 @@ export function sanitizeBattlePlayerFromUser(
   };
 }
 
+export const PVE_DUPLICATE_LOOT_GOLD_BONUS = 25;
+
 /**
- * Picks an unowned PvE loot item matching the rolled rarity filter, falling back to any
- * remaining unowned item in the pool, or returning null when the player already owns all items.
+ * Computes a small capped gold bonus when a PvE loot chest rolls an item but the player
+ * already owns every item in the loot pool, clamped to `PVE_GOLD_CAP`.
+ */
+export function computeDuplicateLootBonusGold(
+  baseGold: number,
+  goldCap: number = PVE_GOLD_CAP,
+  bonus: number = PVE_DUPLICATE_LOOT_GOLD_BONUS
+): number {
+  const safeBase = Math.max(0, Math.floor(Number(baseGold) || 0));
+  const safeCap = Math.max(0, Math.floor(Number(goldCap) || 0));
+  const safeBonus = Math.max(0, Math.floor(Number(bonus) || 0));
+  return Math.max(0, Math.min(safeBonus, safeCap - safeBase));
+}
+
+/**
+ * Picks an unowned PvE loot item matching the rolled rarity filter, preferring
+ * class-compatible unowned items (`isItemAllowedForClass`) when `selectedClass` is provided
+ * before falling back to other unowned items, or returning null when all pool items are owned.
  */
 export function pickUnownedLootDrop(
   possibleLoot: readonly string[],
   rarityFilter: string,
   ownedIds: readonly string[] | undefined | null,
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  selectedClass?: string | null
 ): string | null {
   const owned = new Set((ownedIds || []).filter((id): id is string => typeof id === "string" && id.length > 0));
-  const unownedInRarity = possibleLoot.filter((id) => id.includes(rarityFilter) && !owned.has(id));
-  const candidates = unownedInRarity.length > 0
-    ? unownedInRarity
-    : possibleLoot.filter((id) => !owned.has(id));
-  if (candidates.length === 0) return null;
+  const unownedAll = possibleLoot.filter((id) => !owned.has(id));
+  if (unownedAll.length === 0) return null;
+
+  const unownedInRarity = unownedAll.filter((id) => id.includes(rarityFilter));
+  let candidates: string[];
+  if (selectedClass && selectedClass.length > 0) {
+    const classInRarity = unownedInRarity.filter((id) => isItemAllowedForClass(id, selectedClass));
+    if (classInRarity.length > 0) {
+      candidates = classInRarity;
+    } else if (unownedInRarity.length > 0) {
+      candidates = unownedInRarity;
+    } else {
+      const classAny = unownedAll.filter((id) => isItemAllowedForClass(id, selectedClass));
+      candidates = classAny.length > 0 ? classAny : unownedAll;
+    }
+  } else {
+    candidates = unownedInRarity.length > 0 ? unownedInRarity : unownedAll;
+  }
+
   const raw = rng();
   const normalized = Number.isFinite(raw) ? Math.min(0.999999999, Math.max(0, raw)) : 0;
   return candidates[Math.floor(normalized * candidates.length)];

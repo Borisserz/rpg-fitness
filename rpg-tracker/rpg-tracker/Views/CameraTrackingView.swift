@@ -96,6 +96,7 @@ struct CameraTrackingView: View {
                 completionRewardsOverlay(rewards: rewards)
             } else if let saveErr = workoutSaveError {
                 workoutSaveFailedOverlay(message: saveErr)
+                    .zIndex(1000)
             }
         }
         .hideNavigationBar()
@@ -496,7 +497,7 @@ struct CameraTrackingView: View {
                 movementAmplitude: viewModel.repAmplitude,
                 comboMultiplier: viewModel.activeCombo,
                 showReticleStatusPill: false,
-                isSessionPausedForOverlay: workoutCompletionRewards != nil || workoutSaveError != nil || isSubmittingWorkout
+                isSessionPausedForOverlay: workoutCompletionRewards != nil || workoutSaveError != nil || isSubmittingWorkout || showExitConfirm
             )
 
             LinearGradient(
@@ -533,7 +534,7 @@ struct CameraTrackingView: View {
                 comboMultiplier: viewModel.activeCombo,
                 showSwitchCameraButton: false,
                 showReticleStatusPill: false,
-                isSessionPausedForOverlay: workoutCompletionRewards != nil || workoutSaveError != nil || isSubmittingWorkout
+                isSessionPausedForOverlay: workoutCompletionRewards != nil || workoutSaveError != nil || isSubmittingWorkout || showExitConfirm
             )
             .ignoresSafeArea()
 

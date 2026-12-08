@@ -155,8 +155,12 @@ struct DungeonRunView: View {
                     )
                 }
             case .victory:
+                cameraVM.endWorkoutLiveActivity()
                 ASCIIBackgroundEventBus.shared.activeMood = .victory
                 ASCIIBackgroundEventBus.shared.triggerStrike(intensity: 1.8)
+            case .defeat:
+                cameraVM.endWorkoutLiveActivity()
+                ASCIIBackgroundEventBus.shared.activeMood = .idle
             default:
                 ASCIIBackgroundEventBus.shared.activeMood = .idle
             }
@@ -198,6 +202,7 @@ struct DungeonRunView: View {
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
             debuffTask?.cancel()
+            cameraVM.endWorkoutLiveActivity()
             ASCIIBackgroundEventBus.shared.activeMood = .idle
             ORFXAssetStore.shared.clearTransientCaches()
             vm.exitDungeon()
@@ -371,8 +376,13 @@ private struct DungeonCombatView: View {
     let onExit: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showExitAlert = false
     @State private var bossHitTrigger = 0
+
+    private var isCombatPausedNow: Bool {
+        showExitAlert || scenePhase != .active || !cameraVM.isPersonDetected
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -417,13 +427,20 @@ private struct DungeonCombatView: View {
             }
             .onAppear {
                 cameraVM.cameraManager.checkPermission()
+                vm.setCombatPaused(isCombatPausedNow)
             }
             .onDisappear {
-                vm.setPaused(false)
+                vm.setCombatPaused(false)
                 cameraVM.cameraManager.stopSession()
             }
-            .onChange(of: showExitAlert) { _, paused in
-                vm.setPaused(paused)
+            .onChange(of: showExitAlert) { _, _ in
+                vm.setCombatPaused(isCombatPausedNow)
+            }
+            .onChange(of: scenePhase) { _, _ in
+                vm.setCombatPaused(isCombatPausedNow)
+            }
+            .onChange(of: cameraVM.isPersonDetected) { _, _ in
+                vm.setCombatPaused(isCombatPausedNow)
             }
             .onChange(of: vm.bossShake) { _, newValue in
                 if newValue {
@@ -615,7 +632,8 @@ private struct DungeonCombatView: View {
                 repCount: vm.repCount,
                 movementAmplitude: cameraVM.repAmplitude,
                 comboMultiplier: cameraVM.activeCombo,
-                isSessionPausedForOverlay: showExitAlert
+                showReticleStatusPill: false,
+                isSessionPausedForOverlay: showExitAlert || scenePhase != .active
             )
 
             // Render incoming player damage floaters visibly on camera half

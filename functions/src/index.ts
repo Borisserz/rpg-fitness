@@ -6,7 +6,7 @@ import { onDocumentCreated as onDocCreated } from "firebase-functions/v2/firesto
 import { defineSecret } from "firebase-functions/params";
 import { getAppCheck } from "firebase-admin/app-check";
 import { getAuth } from "firebase-admin/auth";
-import { SHOP_ITEM_COSTS, SHOP_ITEM_SLOTS } from "./shopCatalog";
+import { PVE_LOOT_POOL, SHOP_ITEM_COSTS, SHOP_ITEM_SLOTS } from "./shopCatalog";
 import {
     WORLD_BOSS_ATTACK_ENERGY,
     WORLD_BOSS_ATTACKS_PER_HOUR,
@@ -44,6 +44,7 @@ import {
     canReuseMatchmakingBattle,
     canSettlePvPBattle,
     CLAN_WAR_BATTLE_TYPE,
+    computeDuplicateLootBonusGold,
     computeServerBotHealth,
     derivePvpWinnerId,
     effectiveClassTrophies,
@@ -66,17 +67,26 @@ import {
     teamPlayerIds,
 } from "./battleHelpers";
 import {
+    appendCombatLog,
+    botTickDamage,
+    simulateMissedBotTicks,
+} from "./battleStrike";
+import {
     computeConstellationBonuses,
     validateConstellationUnlock,
 } from "./constellationCatalog";
 import {
     canMatchTickets,
+    hasOverlappingTeamMembers,
     mergeTeamGuests,
     requireMyTicketId,
     sanitizeMatchmakingTeamEntries,
 } from "./matchmakingHelpers";
 import { isFitRPGClass, validateHeroName, validateClanName, validateClanDescription } from "./ugcText";
 import {
+    anonymizeBattleForDeletedUser,
+    buildModerationAlertPayload,
+    canAddFriend,
     canDeclineFriendDuelBattle,
     fitrpgCleanupFieldNames,
     hasFitRPGHeroData,
@@ -110,6 +120,7 @@ import {
     checkAndIncrementDailyClanWarAttacks,
     claimClanBossChest,
     computeWorldBossMaxHP,
+    hasDailyClanWarAttacksRemaining,
     isWithinWorldBossGraceWindow,
     pveBossReward,
     readClanBossClaimedCycles,
@@ -895,6 +906,12 @@ export const startClanWarBattle = fitRpgOnCall(async (_data, context) => {
         if (usedInWar >= 3) {
             throw new functions.https.HttpsError("resource-exhausted", "Attack limit reached for this war.");
         }
+        if (!hasDailyClanWarAttacksRemaining(userData.fitrpgRewardBudget, utcDayKey(nowMs))) {
+            throw new functions.https.HttpsError(
+                "failed-precondition",
+                "Daily clan war attack limit reached (3/day across all clans)."
+            );
+        }
 
         const activeBattleByUid = (activeWar.activeBattleByUid && typeof activeWar.activeBattleByUid === "object")
             ? { ...(activeWar.activeBattleByUid as Record<string, string>) }
@@ -1022,10 +1039,12 @@ export const recordClanWarAttack = fitRpgOnCall(async (data, context) => {
 
         // If a server-stamped battleId is provided, it MUST be a completed server-stamped Clan War battle
         // belonging to this clan & caller (blocks 1v1 PvP double-claim & unfinished battle RNG fallback).
+        const nowMs = Date.now();
         let battleRef: admin.firestore.DocumentReference | null = null;
         let battleClaimedBy: Record<string, boolean> | null = null;
         let battleDerivedWon: boolean | null = null;
         let battleDerivedWinnerId: string | null = null;
+        let battleSimulatedPatch: Record<string, any> | null = null;
         if (battleId) {
             battleRef = db.collection("battles").doc(battleId);
             const battleDoc = await transaction.get(battleRef);
@@ -1055,24 +1074,55 @@ export const recordClanWarAttack = fitRpgOnCall(async (data, context) => {
                         surrenderedBy: battle.surrenderedBy,
                         createdAtMs,
                     },
-                    Date.now()
+                    nowMs
                 )
             ) {
                 throw new functions.https.HttpsError("failed-precondition", "Clan war battle is not settled yet.");
             }
-            const winnerId = derivePvpWinnerId(battle);
+            const lastBotTickAtMs = battle.lastBotTickAt?.toMillis
+                ? battle.lastBotTickAt.toMillis()
+                : Number(battle.lastBotTickAt || 0);
+            const sim = simulateMissedBotTicks({
+                localTeam: Array.isArray(battle.localTeam) ? battle.localTeam : [],
+                opponentTeam: Array.isArray(battle.opponentTeam) ? battle.opponentTeam : [],
+                surrenderedBy: battle.surrenderedBy,
+                lastBotTickAtMs,
+                createdAtMs,
+                nowMs,
+                damage: botTickDamage(resolveActiveClassLevel(userData)),
+                seed: battleId,
+            });
+            const finalLocalTeam = sim.ticksApplied > 0 ? sim.localTeam : battle.localTeam;
+            const finalOpponentTeam = sim.ticksApplied > 0 ? sim.opponentTeam : battle.opponentTeam;
+            if (sim.ticksApplied > 0) {
+                const tickTs = admin.firestore.Timestamp.fromMillis(sim.lastTickAtMs || nowMs);
+                let nextLog = Array.isArray(battle.combatLog) ? battle.combatLog : [];
+                for (const ev of sim.events) {
+                    nextLog = appendCombatLog(nextLog, { ...ev, timestamp: tickTs });
+                }
+                battleSimulatedPatch = {
+                    localTeam: finalLocalTeam,
+                    opponentTeam: finalOpponentTeam,
+                    combatLog: nextLog,
+                    lastBotTickAt: tickTs,
+                };
+            }
+            const winnerId = derivePvpWinnerId({
+                localTeam: finalLocalTeam,
+                opponentTeam: finalOpponentTeam,
+                surrenderedBy: battle.surrenderedBy,
+            });
             const outcome = pvpOutcomeForPlayer(
                 winnerId,
                 uid,
-                teamPlayerIds(battle.localTeam),
-                teamPlayerIds(battle.opponentTeam)
+                teamPlayerIds(finalLocalTeam),
+                teamPlayerIds(finalOpponentTeam)
             );
             battleDerivedWon = outcome === "win";
             battleDerivedWinnerId = winnerId;
             battleClaimedBy = { ...claimed, [uid]: true };
         }
 
-        const nowMs = Date.now();
         const dailyCap = checkAndIncrementDailyClanWarAttacks(userData.fitrpgRewardBudget, utcDayKey(nowMs));
         if (!dailyCap.ok) {
             throw new functions.https.HttpsError(
@@ -1110,6 +1160,7 @@ export const recordClanWarAttack = fitRpgOnCall(async (data, context) => {
 
         if (battleRef && battleClaimedBy) {
             const battleFinishUpdate: Record<string, any> = {
+                ...(battleSimulatedPatch || {}),
                 clanWarAttackClaimedBy: battleClaimedBy,
                 status: "Finished",
             };
@@ -1916,6 +1967,15 @@ export const acceptFriendRequest = fitRpgOnCall(async (data, context) => {
                 "No pending friend request from this user."
             );
         }
+        const capCheck = canAddFriend(myFriends, senderFriends, myUid, senderUid);
+        if (!capCheck.ok) {
+            throw new functions.https.HttpsError(
+                "resource-exhausted",
+                capCheck.reason === "my_list_full"
+                    ? "Your friend list is full (max 200 friends)."
+                    : "This player's friend list is full (max 200 friends)."
+            );
+        }
         myRequests.splice(requestIndex, 1);
         
         if (!myFriends.includes(senderUid)) {
@@ -2486,22 +2546,26 @@ export const matchWithOpponent = fitRpgOnCall(async (data, context) => {
             resolvedTeamType,
             teammateUserDocs
         );
+        if (hasOverlappingTeamMembers(localTeam, opponentTeam)) {
+            return;
+        }
 
-        // Deduct 10 EN for all human teammates in 3v3 (skipping bots & already-checked captains)
-        const teammateEnergyUpdates: Array<{ ref: admin.firestore.DocumentReference; updates: Record<string, any> }> = [];
+        // Deduct 10 EN for all human teammates in 3v3 (skipping bots & already-checked captains), deduplicated by UID
+        const teammateEnergyUpdates = new Map<string, { ref: admin.firestore.DocumentReference; updates: Record<string, any> }>();
+        const captainUids = new Set<string>([uid, String(currentOpp.uid || "")]);
         if (isTeam3v3) {
             for (const member of localTeam) {
-                if (!member?.id || member.isBot || member.id.startsWith("bot_") || member.id === uid) continue;
+                if (!member?.id || member.isBot || member.id.startsWith("bot_") || captainUids.has(member.id) || teammateEnergyUpdates.has(member.id)) continue;
                 const mData = teammateUserDocs.get(member.id);
                 if (!mData) continue;
                 const check = consumeOrDeductMatchEnergy(mData, 10, nowMs);
                 if (!check.ok) {
                     throw new functions.https.HttpsError("failed-precondition", "A teammate does not have enough energy (need 10).");
                 }
-                teammateEnergyUpdates.push({ ref: db.collection("users").doc(member.id), updates: check.updates });
+                teammateEnergyUpdates.set(member.id, { ref: db.collection("users").doc(member.id), updates: check.updates });
             }
             for (const member of opponentTeam) {
-                if (!member?.id || member.isBot || member.id.startsWith("bot_") || member.id === currentOpp.uid) continue;
+                if (!member?.id || member.isBot || member.id.startsWith("bot_") || captainUids.has(member.id) || teammateEnergyUpdates.has(member.id)) continue;
                 const mData = teammateUserDocs.get(member.id);
                 if (!mData) continue;
                 const check = consumeOrDeductMatchEnergy(mData, 10, nowMs);
@@ -2510,7 +2574,7 @@ export const matchWithOpponent = fitRpgOnCall(async (data, context) => {
                     energyAbortReason = "An opponent teammate does not have enough energy (need 10).";
                     return;
                 }
-                teammateEnergyUpdates.push({ ref: db.collection("users").doc(member.id), updates: check.updates });
+                teammateEnergyUpdates.set(member.id, { ref: db.collection("users").doc(member.id), updates: check.updates });
             }
         }
         
@@ -2520,7 +2584,7 @@ export const matchWithOpponent = fitRpgOnCall(async (data, context) => {
         if (oppUserDoc.exists) {
             transaction.update(oppUserRef, oppEnergyCheck.updates);
         }
-        for (const item of teammateEnergyUpdates) {
+        for (const item of teammateEnergyUpdates.values()) {
             transaction.update(item.ref, item.updates);
         }
         transaction.update(opponentRef, {
@@ -2955,8 +3019,11 @@ export const resolvePvEBattle = fitRpgOnCall(async (data, context) => {
     let droppedItemId: string | null = null;
     let finalXp = 0;
     let finalGold = 0;
+    let duplicateBonusGold = 0;
     
     await db.runTransaction(async (transaction) => {
+        droppedItemId = null;
+        duplicateBonusGold = 0;
         const [userDoc, sessionDoc] = await Promise.all([
             transaction.get(userRef),
             transaction.get(sessionRef),
@@ -3054,7 +3121,6 @@ export const resolvePvEBattle = fitRpgOnCall(async (data, context) => {
         if (won) {
             finalXp = Math.round(bossXp * clanBuffs.xpMultiplier * (1 + bonuses.xpBonus));
             finalGold = Math.round(bossGold * clanBuffs.goldMultiplier * (1 + bonuses.goldBonus));
-            updates.gold = admin.firestore.FieldValue.increment(finalGold);
             
             const { updates: progUpdates } = applyXpToProgression(
                 progressions,
@@ -3066,30 +3132,24 @@ export const resolvePvEBattle = fitRpgOnCall(async (data, context) => {
             progressions = progUpdates.progressions || progressions;
             
             if (Math.random() <= bossLootChance) {
-                const possibleLoot = [
-                    "arm_com_1", "arm_com_2", "arm_com_3", "arm_com_4", "arm_com_5", "arm_com_6", "arm_com_7", "arm_com_8",
-                    "arm_rar_1", "arm_rar_2", "arm_rar_3", "arm_rar_4", "arm_rar_5", "arm_rar_6", "arm_rar_7", "arm_rar_8",
-                    "arm_epi_1", "arm_epi_2", "arm_epi_3", "arm_epi_4", "arm_epi_5", "arm_epi_6", "arm_epi_7", "arm_epi_8",
-                    "arm_leg_1", "arm_leg_2", "arm_leg_3", "arm_leg_4", "arm_leg_5", "arm_leg_6",
-                    "arm_myt_1", "arm_myt_2", "arm_myt_3", "arm_myt_4", "arm_myt_5",
-                    "rng_com_1", "rng_rar_1", "rng_epi_1", "rng_leg_1", "rng_myt_1",
-                    "amu_com_1", "amu_rar_1", "amu_epi_1", "amu_leg_1", "amu_myt_1"
-                ];
-                
                 const roll = Math.random();
-                let rarityFilter = "com";
-                if (roll > 0.6 && roll <= 0.85) rarityFilter = "rar";
-                else if (roll > 0.85 && roll <= 0.95) rarityFilter = "epi";
-                else if (roll > 0.95 && roll <= 0.99) rarityFilter = "leg";
-                else if (roll > 0.99) rarityFilter = "myt";
+                let rarityFilter = "_com_";
+                if (roll > 0.6 && roll <= 0.85) rarityFilter = "_rar_";
+                else if (roll > 0.85 && roll <= 0.95) rarityFilter = "_epi_";
+                else if (roll > 0.95 && roll <= 0.99) rarityFilter = "_leg_";
+                else if (roll > 0.99) rarityFilter = "_myt_";
                 
                 const ownedIds = [...(userData.ownedEquipmentIds || [])];
-                droppedItemId = pickUnownedLootDrop(possibleLoot, rarityFilter, ownedIds);
+                droppedItemId = pickUnownedLootDrop(PVE_LOOT_POOL, rarityFilter, ownedIds, Math.random, selectedClass);
                 if (droppedItemId) {
                     ownedIds.push(droppedItemId);
                     updates.ownedEquipmentIds = ownedIds;
+                } else {
+                    duplicateBonusGold = computeDuplicateLootBonusGold(finalGold);
+                    finalGold += duplicateBonusGold;
                 }
             }
+            updates.gold = admin.firestore.FieldValue.increment(finalGold);
         }
 
         if (safeReps > 0) {
@@ -3114,6 +3174,7 @@ export const resolvePvEBattle = fitRpgOnCall(async (data, context) => {
     return {
         success: true,
         droppedItemId: droppedItemId,
+        duplicateBonusGold: won ? duplicateBonusGold : 0,
         won,
         xp: won ? finalXp : 0,
         gold: won ? finalGold : 0,
@@ -3167,7 +3228,44 @@ export const resolvePvPBattle = fitRpgOnCall(async (data, context) => {
 
         const settled = battle.rewardsSettled || {};
         if (settled[uid]) {
+            if (settled[uid] === "early_surrender") {
+                return {
+                    alreadySettled: true,
+                    earlySurrender: true,
+                    outcome: "early_surrender",
+                    xp: 0,
+                    gold: 0,
+                    trophiesDelta: 0,
+                    rewards: { xp: 0, gold: 0, trophies: 0 },
+                    winnerId: battle.winnerId || "draw",
+                };
+            }
             return { alreadySettled: true, outcome: settled[uid] };
+        }
+
+        // Symmetrical early surrender: once flagged by the first settler, ALL participants settle
+        // with 0 rewards/trophies regardless of how many seconds later they settle.
+        if (battle.earlySurrender === true) {
+            const lockedWinnerId = resolveLockedPvpWinnerId(battle, settled);
+            settled[uid] = "early_surrender";
+            transaction.update(battleRef, {
+                status: "Finished",
+                winnerId: lockedWinnerId,
+                earlySurrender: true,
+                rewardsSettled: settled,
+                participantUids: battle.participantUids
+                    || participantUidsFromTeams(battle.localTeam, battle.opponentTeam),
+            });
+            return {
+                alreadySettled: false,
+                earlySurrender: true,
+                outcome: "draw",
+                xp: 0,
+                gold: 0,
+                trophiesDelta: 0,
+                rewards: { xp: 0, gold: 0, trophies: 0 },
+                winnerId: lockedWinnerId,
+            };
         }
 
         const nowMs = Date.now();
@@ -3196,13 +3294,11 @@ export const resolvePvPBattle = fitRpgOnCall(async (data, context) => {
             throw new functions.https.HttpsError("failed-precondition", "Battle not completed yet.");
         }
 
-        // Lock winnerId on first settlement so post-finish surrender writes cannot flip the winner
-        const winnerId = resolveLockedPvpWinnerId(battle, settled);
-
         // Anti-win-trade early surrender guard (< 15s AND < 3 total strikes -> 0 rewards/trophies)
         if (
             isEarlyWinTradeSurrender(
                 {
+                    earlySurrender: battle.earlySurrender,
                     surrenderedBy: battle.surrenderedBy,
                     createdAtMs,
                     strikeCounts: battle.strikeCounts,
@@ -3212,10 +3308,12 @@ export const resolvePvPBattle = fitRpgOnCall(async (data, context) => {
                 nowMs
             )
         ) {
+            const earlyWinnerId = resolveLockedPvpWinnerId(battle, settled);
             settled[uid] = "early_surrender";
             transaction.update(battleRef, {
                 status: "Finished",
-                winnerId,
+                winnerId: earlyWinnerId,
+                earlySurrender: true,
                 rewardsSettled: settled,
                 participantUids: battle.participantUids
                     || participantUidsFromTeams(battle.localTeam, battle.opponentTeam),
@@ -3228,15 +3326,58 @@ export const resolvePvPBattle = fitRpgOnCall(async (data, context) => {
                 gold: 0,
                 trophiesDelta: 0,
                 rewards: { xp: 0, gold: 0, trophies: 0 },
-                winnerId,
+                winnerId: earlyWinnerId,
             };
         }
+
+        // Deterministic catch-up for missed bot ticks on first settlement (blocks bot-suppression 100%-win exploit)
+        let finalLocalTeam = Array.isArray(battle.localTeam) ? battle.localTeam : [];
+        let finalOpponentTeam = Array.isArray(battle.opponentTeam) ? battle.opponentTeam : [];
+        const battleSettlePatch: Record<string, any> = {};
+        if (Object.keys(settled).length === 0) {
+            const lastBotTickAtMs = battle.lastBotTickAt?.toMillis
+                ? battle.lastBotTickAt.toMillis()
+                : Number(battle.lastBotTickAt || 0);
+            const sim = simulateMissedBotTicks({
+                localTeam: finalLocalTeam,
+                opponentTeam: finalOpponentTeam,
+                surrenderedBy: battle.surrenderedBy,
+                lastBotTickAtMs,
+                createdAtMs,
+                nowMs,
+                damage: botTickDamage(resolveActiveClassLevel(userData)),
+                seed: battleId,
+            });
+            if (sim.ticksApplied > 0) {
+                finalLocalTeam = sim.localTeam;
+                finalOpponentTeam = sim.opponentTeam;
+                const tickTs = admin.firestore.Timestamp.fromMillis(sim.lastTickAtMs || nowMs);
+                let nextLog = Array.isArray(battle.combatLog) ? battle.combatLog : [];
+                for (const ev of sim.events) {
+                    nextLog = appendCombatLog(nextLog, { ...ev, timestamp: tickTs });
+                }
+                battleSettlePatch.localTeam = finalLocalTeam;
+                battleSettlePatch.opponentTeam = finalOpponentTeam;
+                battleSettlePatch.combatLog = nextLog;
+                battleSettlePatch.lastBotTickAt = tickTs;
+            }
+        }
+
+        // Lock winnerId on first settlement so post-finish surrender writes cannot flip the winner
+        const winnerId = resolveLockedPvpWinnerId(
+            {
+                ...battle,
+                localTeam: finalLocalTeam,
+                opponentTeam: finalOpponentTeam,
+            },
+            settled
+        );
 
         const outcome = pvpOutcomeForPlayer(
             winnerId,
             uid,
-            teamPlayerIds(battle.localTeam),
-            teamPlayerIds(battle.opponentTeam)
+            teamPlayerIds(finalLocalTeam),
+            teamPlayerIds(finalOpponentTeam)
         );
         const isFriendDuel = battle.isFriendDuel === true || battleId.startsWith("fduel_");
         const baseRewards = rewardsForPvpOutcome(outcome, { isFriendDuel });
@@ -3274,11 +3415,12 @@ export const resolvePvPBattle = fitRpgOnCall(async (data, context) => {
 
         settled[uid] = outcome;
         transaction.update(battleRef, {
+            ...battleSettlePatch,
             status: "Finished",
             winnerId,
             rewardsSettled: settled,
             participantUids: battle.participantUids
-                || participantUidsFromTeams(battle.localTeam, battle.opponentTeam),
+                || participantUidsFromTeams(finalLocalTeam, finalOpponentTeam),
         });
         transaction.update(userRef, userUpdates);
 
@@ -3533,6 +3675,8 @@ export const awardActivityRewards = fitRpgOnCall(async (data, context) => {
         const grant = activityRewardFromFacts({
             reason,
             reps: payload.reps,
+            exercise: payload.exercise ?? payload.exerciseClass,
+            nowMs,
             questId: payload.questId,
             stage: payload.completedStoryStage ?? payload.stage,
             currentStoryStage: userData.progressions?.[selectedClass]?.storyStage ?? 1,
@@ -3550,9 +3694,11 @@ export const awardActivityRewards = fitRpgOnCall(async (data, context) => {
             return;
         }
         if (!grant.ok) {
-            const code = grant.reason === "daily_cap" || grant.reason === "wrong_stage"
-                ? "failed-precondition"
-                : "invalid-argument";
+            const code = grant.reason === "rep_log_rate_limit"
+                ? "resource-exhausted"
+                : (grant.reason === "daily_cap" || grant.reason === "wrong_stage"
+                    ? "failed-precondition"
+                    : "invalid-argument");
             throw new functions.https.HttpsError(code, grant.reason);
         }
         if (grant.capped === true && (reason === "health" || reason === "health_sync")) {
@@ -3565,8 +3711,11 @@ export const awardActivityRewards = fitRpgOnCall(async (data, context) => {
             return;
         }
 
+        const effectiveTargetClass = grant.targetClass || targetClass;
+        targetClassOut = effectiveTargetClass;
+
         let clanBuffs = { xpMultiplier: 1.0, goldMultiplier: 1.0, warPowerBonus: 0.0 };
-        if (typeof userData.clanId === "string" && isValidDocId(userData.clanId)) {
+        if (reason !== "rep_log" && typeof userData.clanId === "string" && isValidDocId(userData.clanId)) {
             const clanDoc = await transaction.get(db.collection("clans").doc(userData.clanId));
             if (clanDoc.exists) {
                 const cData = clanDoc.data() || {};
@@ -3639,7 +3788,7 @@ export const awardActivityRewards = fitRpgOnCall(async (data, context) => {
         if (finalXp > 0) {
             const { updates: progUpdates } = applyXpToProgression(
                 progressions,
-                targetClass,
+                effectiveTargetClass,
                 finalXp,
                 userData
             );
@@ -3656,11 +3805,11 @@ export const awardActivityRewards = fitRpgOnCall(async (data, context) => {
         const creditedReps = Math.max(0, Math.floor(Number(grant.creditedReps) || 0));
         creditedRepsOut = creditedReps;
         if (creditedReps > 0) {
-            const classProg = { ...(progressions[targetClass] || { level: 1, xp: 0, totalReps: 0, storyStage: 1 }) };
+            const classProg = { ...(progressions[effectiveTargetClass] || { level: 1, xp: 0, totalReps: 0, storyStage: 1 }) };
             classProg.totalReps = Math.max(0, Math.floor(Number(classProg.totalReps) || 0)) + creditedReps;
-            progressions[targetClass] = classProg;
+            progressions[effectiveTargetClass] = classProg;
             updates.progressions = progressions;
-            const statKey = statFieldKeyForClass(targetClass);
+            const statKey = statFieldKeyForClass(effectiveTargetClass);
             if (statKey) {
                 updates[statKey] = admin.firestore.FieldValue.increment(creditedReps);
             }
@@ -3671,6 +3820,17 @@ export const awardActivityRewards = fitRpgOnCall(async (data, context) => {
 
     if (softZero) return { success: true, xp: 0, gold: 0, creditedReps: 0 };
     if (softCapped) return { success: true, xp: 0, gold: 0, capped: true, creditedReps: 0 };
+    if (reason === "rep_log") {
+        return {
+            ok: true,
+            success: true,
+            xp: 0,
+            gold: 0,
+            repsLogged: creditedRepsOut,
+            creditedReps: creditedRepsOut,
+            targetClass: targetClassOut,
+        };
+    }
     return {
         success: true,
         xp: finalXp,
@@ -3771,17 +3931,24 @@ export const cleanupFitRPGAccount = fitRpgOnCall(async (data, context) => {
         }
     };
 
-    // Capture friend UIDs before removing user doc so we can scrub stale references from friends' lists.
+    // Capture friend UIDs before removing user doc so we can scrub stale references from ALL friends' lists.
     const friendUidsToScrub: string[] = Array.isArray(userData.friends)
-        ? userData.friends.filter((f: unknown): f is string => typeof f === "string" && isValidDocId(f) && f !== uid).slice(0, 200)
+        ? Array.from(
+            new Set(
+                userData.friends.filter(
+                    (f: unknown): f is string => typeof f === "string" && isValidDocId(f) && f !== uid
+                )
+            )
+        )
         : [];
 
-    if (userDoc.exists) {
-        // Always remove FitRPG-exclusive subcollections (`notifications`, `fitrpg_blocked`).
-        // NEVER delete shared `users/{uid}/blocked` (used by WorkoutTracker).
-        await deleteSubcollectionPaginated("notifications");
-        await deleteSubcollectionPaginated("fitrpg_blocked");
+    // Always remove FitRPG-exclusive subcollections (`notifications`, `fitrpg_blocked`),
+    // even on crash-retry when users/{uid} was already deleted.
+    // NEVER delete shared `users/{uid}/blocked` (used by WorkoutTracker).
+    await deleteSubcollectionPaginated("notifications");
+    await deleteSubcollectionPaginated("fitrpg_blocked");
 
+    if (userDoc.exists) {
         if (authDeleteSafe) {
             await userRef.delete();
         } else {
@@ -3795,7 +3962,7 @@ export const cleanupFitRPGAccount = fitRpgOnCall(async (data, context) => {
         }
     }
 
-    // Scrub deleted uid from existing FitRPG friends' `friends` and `friendRequests` arrays (never recreate deleted docs).
+    // Scrub deleted uid from existing FitRPG friends' `friends` and `friendRequests` arrays (chunked safely).
     if (friendUidsToScrub.length > 0) {
         for (let i = 0; i < friendUidsToScrub.length; i += 200) {
             const chunk = friendUidsToScrub.slice(i, i + 200);
@@ -3821,6 +3988,48 @@ export const cleanupFitRPGAccount = fitRpgOnCall(async (data, context) => {
         }
     }
 
+    // Scrub outgoing pending friendRequests referencing this uid across FitRPG users (paginated)
+    for (let page = 0; page < 20; page++) {
+        try {
+            const reqSnap = await db.collection("users").where("friendRequests", "array-contains", uid).limit(100).get();
+            if (reqSnap.empty) break;
+            const batch = db.batch();
+            let updates = 0;
+            for (const doc of reqSnap.docs) {
+                if (!isFitRPGClass(doc.data()?.selectedClass)) continue;
+                batch.update(doc.ref, {
+                    friendRequests: admin.firestore.FieldValue.arrayRemove(uid),
+                });
+                updates++;
+            }
+            if (updates > 0) {
+                await batch.commit();
+            }
+            if (reqSnap.size < 100 || updates === 0) break;
+        } catch (err) {
+            console.warn("cleanupFitRPGAccount outgoing friendRequests scrub failed:", err);
+            break;
+        }
+    }
+
+    // Anonymize historical battles where participantUids contains uid so opponent history stays valid without PII
+    for (let page = 0; page < 25; page++) {
+        try {
+            const battlesSnap = await db.collection("battles").where("participantUids", "array-contains", uid).limit(100).get();
+            if (battlesSnap.empty) break;
+            const batch = db.batch();
+            for (const doc of battlesSnap.docs) {
+                const anonymized = anonymizeBattleForDeletedUser(doc.data(), uid);
+                batch.update(doc.ref, anonymized);
+            }
+            await batch.commit();
+            if (battlesSnap.size < 100) break;
+        } catch (err) {
+            console.warn("cleanupFitRPGAccount battle anonymization batch failed:", err);
+            break;
+        }
+    }
+
     // Cancel all open matchmaking tickets owned by user (paginated)
     for (let page = 0; page < 20; page++) {
         const tickets = await db.collection("matchmaking").where("uid", "==", uid).limit(100).get();
@@ -3829,6 +4038,38 @@ export const cleanupFitRPGAccount = fitRpgOnCall(async (data, context) => {
         tickets.docs.forEach((d) => batch.delete(d.ref));
         await batch.commit();
         if (tickets.size < 100) break;
+    }
+
+    // Scrub matchmaking tickets where pendingInvites contains uid (paginated)
+    for (let page = 0; page < 20; page++) {
+        try {
+            const inviteTickets = await db.collection("matchmaking").where("pendingInvites", "array-contains", uid).limit(100).get();
+            if (inviteTickets.empty) break;
+            const batch = db.batch();
+            inviteTickets.docs.forEach((d) =>
+                batch.update(d.ref, { pendingInvites: admin.firestore.FieldValue.arrayRemove(uid) })
+            );
+            await batch.commit();
+            if (inviteTickets.size < 100) break;
+        } catch (err) {
+            console.warn("cleanupFitRPGAccount matchmaking pendingInvites scrub failed:", err);
+            break;
+        }
+    }
+
+    // Remove targeted friend-duel matchmaking tickets where targetUid == uid (paginated)
+    for (let page = 0; page < 20; page++) {
+        try {
+            const targetedTickets = await db.collection("matchmaking").where("targetUid", "==", uid).limit(100).get();
+            if (targetedTickets.empty) break;
+            const batch = db.batch();
+            targetedTickets.docs.forEach((d) => batch.delete(d.ref));
+            await batch.commit();
+            if (targetedTickets.size < 100) break;
+        } catch (err) {
+            console.warn("cleanupFitRPGAccount matchmaking targetUid scrub failed:", err);
+            break;
+        }
     }
 
     // Clean up FitRPG PvE sessions owned by user (paginated)
@@ -3841,11 +4082,27 @@ export const cleanupFitRPGAccount = fitRpgOnCall(async (data, context) => {
         if (sessions.size < 100) break;
     }
 
-    // Remove user's world boss attacker record (best effort)
+    // Remove user's world boss attacker record and topAttackers.<uid> entry (best effort)
     try {
         await db.collection("world_bosses").doc("current").collection("attackers").doc(uid).delete();
     } catch (err) {
         console.warn("cleanupFitRPGAccount world boss attacker cleanup failed:", err);
+    }
+    if (isValidDocId(uid)) {
+        try {
+            const wbRef = db.collection("world_bosses").doc("current");
+            const wbSnap = await wbRef.get();
+            if (wbSnap.exists) {
+                const top = wbSnap.data()?.topAttackers;
+                if (top && typeof top === "object" && Object.prototype.hasOwnProperty.call(top, uid)) {
+                    await wbRef.update({
+                        [`topAttackers.${uid}`]: admin.firestore.FieldValue.delete(),
+                    });
+                }
+            }
+        } catch (err) {
+            console.warn("cleanupFitRPGAccount world boss topAttackers cleanup failed:", err);
+        }
     }
 
     // Delete Firebase Auth atomically on server when this is a solo FitRPG account,
@@ -3946,6 +4203,18 @@ export const onMatchmakingTicketCreated = functions.firestore
                 }
             }
         }
+        return null;
+    });
+
+// -------------------------------------------------------------------
+// 12b. Firestore Trigger: On FitRPG UGC Report Created (24h SLA Alert)
+// -------------------------------------------------------------------
+export const onFitRPGReportCreated = functions.firestore
+    .document("fitrpg_reports/{reportId}")
+    .onCreate(async (snap, context) => {
+        const reportId = String(context.params.reportId || snap.id || "");
+        const alertPayload = buildModerationAlertPayload(reportId, snap.data() || {});
+        functions.logger.error("[FITRPG_MODERATION_ALERT_24H_SLA]", alertPayload);
         return null;
     });
 

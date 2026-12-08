@@ -117,7 +117,7 @@ struct RewardBadge: View {
                 .font(.system(size: 12, weight: .black, design: .monospaced))
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.7)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)

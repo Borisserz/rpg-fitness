@@ -6,6 +6,8 @@
 export const STRIKE_MIN_INTERVAL_MS = 450;
 export const BOT_TICK_MIN_INTERVAL_MS = 2000;
 export const BOT_AUTO_TICK_INTERVAL_MS = 3500;
+export const MAX_SIMULATED_BOT_TICKS = 20;
+export const BATTLE_MAX_DURATION_MS = 60_000;
 export const MAX_STRIKE_DAMAGE = 250;
 export const MAX_STRIKES_PER_BATTLE = 80;
 export const MAX_COMBAT_LOG = 40;
@@ -124,13 +126,21 @@ function pushLog(
   return next.slice(-MAX_COMBAT_LOG);
 }
 
+function computeHealerRawHeal(damage: number, teamSize: number): number {
+  if (damage <= 0 || teamSize <= 0) return 0;
+  if (teamSize === 1) {
+    return Math.max(1, Math.floor(damage * 0.35));
+  }
+  return Math.max(4, Math.floor(damage * 0.45));
+}
+
 function tryHealLowestAlly(
   team: StrikePlayer[],
   actorName: string,
   rawHeal: number,
   eventId: string
 ): Record<string, unknown> | undefined {
-  if (team.length <= 1 || rawHeal <= 0) return undefined;
+  if (team.length === 0 || rawHeal <= 0) return undefined;
   let bestIdx = -1;
   let bestRatio = 1.0;
   for (let i = 0; i < team.length; i++) {
@@ -149,7 +159,8 @@ function tryHealLowestAlly(
   const target = team[bestIdx];
   const before = Math.floor(Number(target.health) || 0);
   const maxHp = Math.floor(Number(target.maxHealth) || before);
-  const actualHeal = Math.min(maxHp - before, Math.max(4, Math.floor(rawHeal)));
+  const minHeal = team.length === 1 ? 1 : 4;
+  const actualHeal = Math.min(maxHp - before, Math.max(minHeal, Math.floor(rawHeal)));
   if (actualHeal <= 0) return undefined;
   target.health = before + actualHeal;
   const targetName = String(target.name || "Hero");
@@ -208,7 +219,7 @@ export function applyPlayerStrike(opts: {
     ? tryHealLowestAlly(
         mine,
         actorName,
-        Math.max(4, Math.floor(opts.damage * 0.45)),
+        computeHealerRawHeal(opts.damage, mine.length),
         opts.healEventId || `${opts.eventId}_heal`
       )
     : undefined;
@@ -283,7 +294,7 @@ export function applyBotTick(opts: {
       isCritical: false,
     });
     if (String(opp[bot].characterClass || "") === "Healer") {
-      const botHeal = tryHealLowestAlly(opp, botName, Math.max(4, Math.floor(dmg * 0.45)), opts.eventId());
+      const botHeal = tryHealLowestAlly(opp, botName, computeHealerRawHeal(dmg, opp.length), opts.eventId());
       if (botHeal) events.push(botHeal);
     }
   }
@@ -313,10 +324,120 @@ export function applyBotTick(opts: {
       isCritical: false,
     });
     if (String(local[ally].characterClass || "") === "Healer") {
-      const allyHeal = tryHealLowestAlly(local, allyName, Math.max(4, Math.floor(dmg * 0.45)), opts.eventId());
+      const allyHeal = tryHealLowestAlly(local, allyName, computeHealerRawHeal(dmg, local.length), opts.eventId());
       if (allyHeal) events.push(allyHeal);
     }
   }
 
   return { localTeam: local, opponentTeam: opp, events, didHit: events.length > 0 };
+}
+
+function createSeededRng(seed: string | number): () => number {
+  let state = 2166136261;
+  const str = String(seed);
+  for (let i = 0; i < str.length; i++) {
+    state ^= str.charCodeAt(i);
+    state = Math.imul(state, 16777619);
+  }
+  state = (state >>> 0) || 1;
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 0x100000000;
+  };
+}
+
+/**
+ * Deterministically catches up missed bot ticks up to `Math.min(nowMs, createdAtMs + 60_000)`
+ * so suppressing client `tickBotCombat` cannot freeze bots for a 100%-win exploit.
+ */
+export function simulateMissedBotTicks(opts: {
+  localTeam: StrikePlayer[];
+  opponentTeam: StrikePlayer[];
+  surrenderedBy?: string | null;
+  lastBotTickAtMs?: number | null;
+  createdAtMs?: number | null;
+  nowMs: number;
+  damage: number;
+  seed?: string | number;
+  rng?: () => number;
+  eventId?: (tickIndex: number, seq: number) => string;
+  tickIntervalMs?: number;
+  maxTicks?: number;
+}): {
+  localTeam: StrikePlayer[];
+  opponentTeam: StrikePlayer[];
+  events: Record<string, unknown>[];
+  ticksApplied: number;
+  lastTickAtMs: number | null;
+} {
+  let local = cloneTeam(Array.isArray(opts.localTeam) ? opts.localTeam : []);
+  let opp = cloneTeam(Array.isArray(opts.opponentTeam) ? opts.opponentTeam : []);
+
+  if (typeof opts.surrenderedBy === "string" && opts.surrenderedBy.length > 0) {
+    return { localTeam: local, opponentTeam: opp, events: [], ticksApplied: 0, lastTickAtMs: null };
+  }
+
+  const hasAliveOn = (team: StrikePlayer[]) => team.some((p) => (Number(p?.health) || 0) > 0);
+  const hasAliveBot = (a: StrikePlayer[], b: StrikePlayer[]) =>
+    a.some((p) => isBotId(p?.id) && (Number(p?.health) || 0) > 0)
+    || b.some((p) => isBotId(p?.id) && (Number(p?.health) || 0) > 0);
+
+  if (!hasAliveOn(local) || !hasAliveOn(opp) || !hasAliveBot(local, opp)) {
+    return { localTeam: local, opponentTeam: opp, events: [], ticksApplied: 0, lastTickAtMs: null };
+  }
+
+  const hasLastTick =
+    opts.lastBotTickAtMs != null && Number.isFinite(opts.lastBotTickAtMs) && opts.lastBotTickAtMs > 0;
+  const hasCreatedAt =
+    opts.createdAtMs != null && Number.isFinite(opts.createdAtMs) && opts.createdAtMs > 0;
+  if (!hasLastTick && !hasCreatedAt) {
+    return { localTeam: local, opponentTeam: opp, events: [], ticksApplied: 0, lastTickAtMs: null };
+  }
+
+  const startMs = hasLastTick ? Number(opts.lastBotTickAtMs) : Number(opts.createdAtMs);
+  const endMs = hasCreatedAt
+    ? Math.min(opts.nowMs, Number(opts.createdAtMs) + BATTLE_MAX_DURATION_MS)
+    : opts.nowMs;
+  const interval = opts.tickIntervalMs && opts.tickIntervalMs > 0
+    ? opts.tickIntervalMs
+    : BOT_AUTO_TICK_INTERVAL_MS;
+  const maxTicks = Math.max(0, Math.min(MAX_SIMULATED_BOT_TICKS, opts.maxTicks ?? MAX_SIMULATED_BOT_TICKS));
+
+  if (endMs <= startMs || maxTicks <= 0) {
+    return { localTeam: local, opponentTeam: opp, events: [], ticksApplied: 0, lastTickAtMs: null };
+  }
+
+  const missedCount = Math.min(maxTicks, Math.floor((endMs - startMs) / interval));
+  if (missedCount <= 0) {
+    return { localTeam: local, opponentTeam: opp, events: [], ticksApplied: 0, lastTickAtMs: null };
+  }
+
+  const rng = opts.rng || createSeededRng(opts.seed ?? `${startMs}_${local.length}_${opp.length}`);
+  const allEvents: Record<string, unknown>[] = [];
+  let ticksApplied = 0;
+
+  for (let i = 0; i < missedCount; i++) {
+    if (!hasAliveOn(local) || !hasAliveOn(opp) || !hasAliveBot(local, opp)) break;
+    let seq = 0;
+    const ticked = applyBotTick({
+      localTeam: local,
+      opponentTeam: opp,
+      damage: opts.damage,
+      rng,
+      eventId: () => (opts.eventId ? opts.eventId(i, seq++) : `sim_bot_${i}_${seq++}`),
+    });
+    if (!ticked.didHit) break;
+    local = ticked.localTeam;
+    opp = ticked.opponentTeam;
+    allEvents.push(...ticked.events);
+    ticksApplied++;
+  }
+
+  return {
+    localTeam: local,
+    opponentTeam: opp,
+    events: allEvents,
+    ticksApplied,
+    lastTickAtMs: ticksApplied > 0 ? startMs + ticksApplied * interval : null,
+  };
 }

@@ -132,7 +132,13 @@ assert(!applyPlayerStrike({
     eventId: "e_heal_1v1",
     actorClass: "Healer",
   });
-  assert(soloHealerStrike.ok && !soloHealerStrike.healEvent, "1v1 healer does not self-heal on strike");
+  assert(
+    soloHealerStrike.ok
+      && (soloHealerStrike.localTeam[0].health || 0) === 87
+      && soloHealerStrike.healEvent?.actionType === "Heal"
+      && soloHealerStrike.healEvent?.value === 7,
+    "1v1 healer self-heals for 35% of strike damage when injured"
+  );
 }
 
 const ticked = applyBotTick({

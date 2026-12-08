@@ -32,6 +32,8 @@ struct MainHubView: View {
     @State private var showDungeonRun: Bool = false
     @State private var isArenaSubscreenOpen: Bool = false
     @State private var levelUpBannerDismissTask: Task<Void, Never>? = nil
+    @State private var isHandlingDuelInvite: Bool = false
+    @State private var isHandlingTeamInvite: Bool = false
 
     private var hideBottomNavBar: Bool {
         currentTab == 2 && (
@@ -187,6 +189,7 @@ struct MainHubView: View {
                             .padding(.top, 42)
                         Spacer()
                     }
+                    .allowsHitTesting(false)
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .zIndex(100)
                 }
@@ -259,13 +262,26 @@ struct MainHubView: View {
 
                         HStack(spacing: 14) {
                             Button("Decline") {
+                                guard !isHandlingDuelInvite else { return }
+                                isHandlingDuelInvite = true
                                 MultiplayerService.shared.declineDuel(duelTicket)
+                                Task { @MainActor in
+                                    try? await Task.sleep(for: .milliseconds(800))
+                                    isHandlingDuelInvite = false
+                                }
                             }
                             .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger, biome: .tavernMoss))
+                            .disabled(isHandlingDuelInvite)
 
                             Button {
+                                guard !isHandlingDuelInvite else { return }
+                                isHandlingDuelInvite = true
                                 MultiplayerService.shared.acceptDuel(duelTicket)
                                 currentTab = 2
+                                Task { @MainActor in
+                                    try? await Task.sleep(for: .milliseconds(800))
+                                    isHandlingDuelInvite = false
+                                }
                             } label: {
                                 HStack(spacing: 6) {
                                     Text("Accept Duel!")
@@ -275,6 +291,7 @@ struct MainHubView: View {
                                 }
                             }
                             .buttonStyle(TavernMossButtonStyle(colors: [Theme.mossBright, Theme.mossDark], accent: Theme.kingdomGold))
+                            .disabled(isHandlingDuelInvite)
                         }
                     }
                     .tavernCard(cornerRadius: 24, padding: 26, accentColor: duelTicket.playerClass.themeColor, showMoss: true)
@@ -325,26 +342,40 @@ struct MainHubView: View {
 
                         HStack(spacing: 14) {
                             Button("Decline") {
+                                guard !isHandlingTeamInvite else { return }
+                                isHandlingTeamInvite = true
                                 withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
                                     multiplayerService.declineTeamInvite(teamTicket)
                                 }
+                                Task { @MainActor in
+                                    try? await Task.sleep(for: .milliseconds(800))
+                                    isHandlingTeamInvite = false
+                                }
                             }
                             .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger, biome: .tavernMoss))
+                            .disabled(isHandlingTeamInvite)
 
                             Button {
+                                guard !isHandlingTeamInvite else { return }
+                                isHandlingTeamInvite = true
                                 multiplayerService.acceptTeamInvite(teamTicket)
                                 if (firebaseService.currentCharacter?.energy ?? 0) >= 10 {
                                     currentTab = 2
+                                }
+                                Task { @MainActor in
+                                    try? await Task.sleep(for: .milliseconds(800))
+                                    isHandlingTeamInvite = false
                                 }
                             } label: {
                                 HStack(spacing: 6) {
                                     Text("Join Team!")
                                     Text("· 10 ⚡")
                                         .font(.system(size: 11, weight: .black, design: .monospaced))
-                                        .foregroundStyle(Theme.kingdomGoldBright)
+                                        .foregroundStyle(Color(hex: "140F06"))
                                 }
                             }
                             .buttonStyle(KingdomGoldButtonStyle())
+                            .disabled(isHandlingTeamInvite)
                         }
                     }
                     .royalCard(cornerRadius: 24, padding: 26, accentColor: Theme.kingdomGold)
@@ -861,9 +892,9 @@ struct DashboardNavBar: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             Button(action: { showProfile = true }) {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     ZStack {
                         if let avatar = char.avatarName, let uiImage = loadLocalAvatar(named: avatar) {
                             Image(platformImage: uiImage)
@@ -884,23 +915,23 @@ struct DashboardNavBar: View {
 
                     VStack(alignment: .leading, spacing: 3) {
                         Text("LV \(char.level) · \(AppLanguageManager.shared.localized(char.selectedClass.rawValue.uppercased()))")
-                            .font(.system(size: 11, weight: .black, design: .monospaced))
+                            .font(.system(size: 10, weight: .black, design: .monospaced))
                             .foregroundStyle(char.selectedClass.themeColor)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.8)
+                            .minimumScaleFactor(0.72)
 
                         Text(char.username)
-                            .font(.system(size: 15, weight: .black, design: .rounded))
+                            .font(.system(size: 14, weight: .black, design: .rounded))
                             .foregroundStyle(Theme.textPrimary)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.75)
+                            .minimumScaleFactor(0.72)
 
                         RPGAnimatedProgressBar(
                             progress: Double(char.xp) / Double(max(1, char.xpForNextLevel)),
                             colors: char.selectedClass.gradientColors,
                             height: 4
                         )
-                        .frame(width: 92)
+                        .frame(width: 72)
                     }
                 }
             }
@@ -908,22 +939,22 @@ struct DashboardNavBar: View {
             .accessibilityLabel("Open hero profile")
             .layoutPriority(1)
 
-            Spacer(minLength: 4)
+            Spacer(minLength: 2)
 
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 Image(systemName: Theme.goldCoinIcon)
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(Theme.kingdomGoldBright)
                 Text("\(char.gold)")
-                    .font(.system(size: 12, weight: .black, design: .monospaced))
+                    .font(.system(size: 11, weight: .black, design: .monospaced))
                     .foregroundStyle(Theme.textPrimary)
                     .monospacedDigit()
                     .contentTransition(.numericText())
                     .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+                    .minimumScaleFactor(0.75)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
             .background(
                 Capsule()
                     .fill(Theme.royalObsidian.opacity(0.92))
@@ -957,7 +988,7 @@ struct DashboardNavBar: View {
                 onShop()
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 14)
         .padding(.top, 14)
     }
 
@@ -1269,6 +1300,7 @@ struct GearSlotStrip: View {
                     .font(.system(size: 10, weight: .black, design: .monospaced))
                     .foregroundStyle(item != nil ? Theme.textSecondary : Theme.textMuted)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
 
                 if let item = item {
                     Text(LocalizedStringKey(item.name))
@@ -1322,37 +1354,58 @@ private struct HomeHealthSyncStrip: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 5) {
-                        UbernaturalPulseBeacon(color: Theme.mossBright, size: 5.5)
+                        if healthService.isAvailable {
+                            UbernaturalPulseBeacon(color: Theme.mossBright, size: 5.5)
+                        } else {
+                            Circle()
+                                .fill(Theme.textMuted)
+                                .frame(width: 6, height: 6)
+                        }
                         Text("APPLE HEALTH")
                             .font(.system(size: 11, weight: .black, design: .monospaced))
-                            .foregroundStyle(Theme.textPrimary)
+                            .foregroundStyle(healthService.isAvailable ? Theme.textPrimary : Theme.textSecondary)
                             .tracking(0.8)
+                            .lineLimit(1)
                     }
-                    Text(syncStatusText)
+                    Text(healthService.isAvailable ? syncStatusText : AppLanguageManager.shared.localized("Apple Health is unavailable on this device."))
                         .font(.system(size: 11, design: .rounded))
-                        .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(1)
+                        .foregroundStyle(healthService.isAvailable ? Theme.textSecondary : Theme.textMuted)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                .layoutPriority(1)
 
                 Spacer(minLength: 6)
 
-                Button(action: triggerQuickSync) {
-                    HStack(spacing: 5) {
-                        if healthService.isSyncing || isRequestingSync {
-                            ProgressView()
-                                .scaleEffect(0.8)
-                                .tint(.white)
-                        } else {
-                            Image(systemName: "arrow.triangle.2.circlepath")
-                                .font(.system(size: 12, weight: .bold))
-                            Text("Sync")
-                                .font(.system(size: 12, weight: .black, design: .monospaced))
+                if healthService.isAvailable {
+                    Button(action: triggerQuickSync) {
+                        HStack(spacing: 5) {
+                            if healthService.isSyncing || isRequestingSync {
+                                ProgressView()
+                                    .scaleEffect(0.8)
+                                    .tint(.white)
+                            } else {
+                                Image(systemName: "arrow.triangle.2.circlepath")
+                                    .font(.system(size: 12, weight: .bold))
+                                Text("Sync")
+                                    .font(.system(size: 12, weight: .black, design: .monospaced))
+                            }
                         }
                     }
+                    .buttonStyle(TavernMossButtonStyle(colors: [Theme.mossBright, Theme.mossDark], accent: Theme.kingdomGold, verticalPadding: 10))
+                    .fixedSize(horizontal: true, vertical: false)
+                    .disabled(healthService.isSyncing || isRequestingSync)
+                } else {
+                    Text("UNAVAILABLE")
+                        .font(.system(size: 10, weight: .black, design: .monospaced))
+                        .foregroundStyle(Theme.textMuted)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Theme.royalObsidian.opacity(0.75))
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(Theme.border, lineWidth: 1))
+                        .fixedSize(horizontal: true, vertical: false)
                 }
-                .buttonStyle(TavernMossButtonStyle(colors: [Theme.mossBright, Theme.mossDark], accent: Theme.kingdomGold, verticalPadding: 10))
-                .frame(minWidth: 82)
-                .disabled(healthService.isSyncing || isRequestingSync || !healthService.isAvailable)
             }
 
             if let err = healthService.lastErrorMessage, !err.isEmpty {

@@ -34,6 +34,7 @@ struct FriendsView: View {
     @State private var activeSheet: FriendsSheet? = nil
     @State private var pendingTeamInviteUids: [String] = []
     @State private var isStartingTeamLobby: Bool = false
+    @State private var isStartingDuel: Bool = false
     @State private var activeAlert: FriendsAlert? = nil
     @State private var ugcToast: String? = nil
     @State private var ugcToastTask: Task<Void, Never>? = nil
@@ -60,7 +61,7 @@ struct FriendsView: View {
                                 .font(.system(.headline, design: .monospaced).weight(.black))
                                 .foregroundStyle(Theme.kingdomGoldBright)
                             if !vm.friendRequests.isEmpty {
-                                Text("\(vm.friendRequests.count) request\(vm.friendRequests.count > 1 ? "s" : "")")
+                                Text("\(vm.friendRequests.count) requests")
                                     .font(.system(size: 11, weight: .bold, design: .monospaced))
                                     .foregroundStyle(Theme.warning)
                             }
@@ -76,7 +77,7 @@ struct FriendsView: View {
                 } else {
                     HStack {
                         if !vm.friendRequests.isEmpty {
-                            Text("\(vm.friendRequests.count) FRIEND REQUEST\(vm.friendRequests.count > 1 ? "S" : "")")
+                            Text("\(vm.friendRequests.count) FRIEND REQUESTS")
                                 .font(.system(size: 11, weight: .black, design: .monospaced))
                                 .foregroundStyle(Theme.warning)
                         } else {
@@ -226,6 +227,7 @@ struct FriendsView: View {
             if let msg = ugcToast {
                 FloatingToastView(message: msg)
                     .padding(.top, 16)
+                    .allowsHitTesting(false)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
@@ -627,39 +629,50 @@ struct FriendsView: View {
             }
 
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(char.username)
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(1)
-                    Text(LocalizedStringKey(char.isOnline ? "ONLINE" : "OFFLINE"))
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundStyle(char.isOnline ? Theme.success : Theme.textMuted)
-                }
+                Text(char.username)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 HStack(spacing: 4) {
+                    Text(LocalizedStringKey(char.isOnline ? "ONLINE" : "OFFLINE"))
+                        .font(.system(size: 9, weight: .black, design: .monospaced))
+                        .foregroundStyle(char.isOnline ? Theme.success : Theme.textMuted)
+                    Text("•").foregroundStyle(Theme.textMuted)
                     Text("Lv. \(char.level)")
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
                         .foregroundStyle(Theme.textSecondary)
                     Text("•").foregroundStyle(Theme.textMuted)
                     Text(LocalizedStringKey(char.selectedClass.rawValue))
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
                         .foregroundStyle(char.selectedClass.themeColor)
                 }
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
             }
+            .layoutPriority(1)
 
             Spacer(minLength: 4)
 
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Button {
+                    guard !isStartingDuel else { return }
                     firebaseService.applyEnergyRegenIfNeeded()
                     guard (firebaseService.currentCharacter?.energy ?? 0) >= 10 else {
                         HapticManager.warning()
                         showUgcToast(AppLanguageManager.shared.localized("Not enough energy for a duel (need 10)."))
                         return
                     }
+                    isStartingDuel = true
                     HapticManager.medium()
                     MultiplayerService.shared.challengeFriend(friendUid: char.id, friendName: char.username)
-                    dismiss()
+                    if !isEmbedded {
+                        dismiss()
+                    }
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(1200))
+                        isStartingDuel = false
+                    }
                 } label: {
                     VStack(spacing: 2) {
                         Image(systemName: "bolt.fill")
@@ -672,6 +685,8 @@ struct FriendsView: View {
                     .background(Theme.kingdomGoldBright)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
+                .disabled(isStartingDuel)
+                .opacity(isStartingDuel ? 0.65 : 1.0)
                 .buttonStyle(TactileButtonStyle())
                 .accessibilityLabel("Challenge \(char.username) to 1v1")
 

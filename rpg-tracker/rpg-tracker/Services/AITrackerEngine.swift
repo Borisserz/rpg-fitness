@@ -259,6 +259,7 @@ struct TrackingState: Sendable {
     fileprivate var maxShoulderRiseRatio: Double = 0.0
     fileprivate var maxWristShiftRatio: Double = 0.0
     fileprivate var standingHipY: Double? = nil
+    fileprivate var standingThighRatio: Double? = nil
     fileprivate var hasValidSquatHipDescent: Bool = false
     fileprivate var pressStartShoulderY: Double? = nil
     fileprivate var pressStartWristY: Double? = nil
@@ -436,9 +437,10 @@ struct RepetitionTracker {
                 if let wrist = joints[.wrist], wrist.y < sh.y - (0.08 * torso) { return false }
                 return true
             }
-            // Hip cropped out of frame: require hands pressing downward below shoulders and not curling upward above elbows.
+            // Hip cropped out of frame: require hands pressing downward below shoulders (matching push-up 0.04 tolerance)
+            // and not curling upward above elbows.
             if let wrist = joints[.wrist] {
-                if wrist.y <= sh.y { return false }
+                if wrist.y < sh.y - 0.04 { return false }
                 if let elbow = joints[.elbow] {
                     let upperArm = BiomechanicsMath.distance(p1: sh, p2: elbow, aspectRatio: safeAspect)
                     if wrist.y < elbow.y - (0.15 * max(0.05, upperArm)) { return false }
@@ -477,14 +479,31 @@ struct RepetitionTracker {
     ) -> Double {
         switch profile.postureRule {
         case .squatHipDescent:
-            guard let hip = joints[.hip],
+            // Only apply projection blend after `.relaxed` has been reached so elevated/tilted phones
+            // with smaller standing thigh ratios never lock permanently in `.unknown`.
+            guard state.phase != .unknown,
+                  let hip = joints[.hip],
                   let knee = joints[.knee],
                   let torso = BiomechanicsMath.torsoHeight(joints: joints, aspectRatio: aspectRatio),
                   torso > 0 else { return rawAngle }
-            // Vertical hip-to-knee projection normalized by torso height:
-            // Standing ≈ 0.75–1.05 (~165–180°), parallel/deep squat (front or side) ≤ 0.30 (≤ 102.5°).
             let thighRatio = (knee.y - hip.y) / torso
-            let projectedAngle = max(60.0, min(180.0, 65.0 + thighRatio * 125.0))
+            if state.phase == .relaxed {
+                if let base = state.standingThighRatio {
+                    if thighRatio > base {
+                        state.standingThighRatio = thighRatio
+                        return rawAngle
+                    }
+                } else if thighRatio > 0.2 {
+                    state.standingThighRatio = thighRatio
+                    return rawAngle
+                }
+            }
+            guard let standingRatio = state.standingThighRatio, standingRatio > 0.2 else {
+                return rawAngle
+            }
+            let effectiveStanding = min(standingRatio, 0.82)
+            let normalizedRatio = thighRatio / effectiveStanding
+            let projectedAngle = max(75.0, min(180.0, 32.0 + normalizedRatio * 144.0))
             return min(rawAngle, projectedAngle)
 
         case .pushupHorizontalTorso, .dipUprightTorso:
@@ -505,7 +524,7 @@ struct RepetitionTracker {
             // Only blend when hands remain anchored (blocks standing curls where wrists rise & shoulders stay fixed).
             let wristShift = abs(wrist.y - startWristY)
             let shoulderDescent = sh.y - startShY
-            guard wristShift <= max(0.06, 0.25 * topSpan), shoulderDescent >= 0.04 else {
+            guard wristShift <= max(0.09, 0.32 * topSpan), shoulderDescent >= 0.04 else {
                 return rawAngle
             }
             let spanRatio = currentSpan / topSpan
@@ -519,14 +538,23 @@ struct RepetitionTracker {
 
     private mutating func resetSquatHipBaseline() {
         state.standingHipY = nil
+        state.standingThighRatio = nil
         state.hasValidSquatHipDescent = false
     }
 
-    private mutating func seedSquatHipBaseline(joints: [AgnosticJointName: CGPoint]) {
+    private mutating func seedSquatHipBaseline(joints: [AgnosticJointName: CGPoint], aspectRatio: Double) {
         guard profile.postureRule == .squatHipDescent,
               let hip = joints[.hip] else { return }
         state.standingHipY = hip.y
         state.hasValidSquatHipDescent = false
+        if let knee = joints[.knee],
+           let torso = BiomechanicsMath.torsoHeight(joints: joints, aspectRatio: aspectRatio),
+           torso > 0 {
+            let ratio = (knee.y - hip.y) / torso
+            state.standingThighRatio = ratio > 0.2 ? ratio : nil
+        } else {
+            state.standingThighRatio = nil
+        }
     }
 
     private mutating func updateSquatHipDescentBeforePhase(joints: [AgnosticJointName: CGPoint], aspectRatio: Double) {
@@ -638,7 +666,7 @@ struct RepetitionTracker {
             if reachedRelaxed {
                 state.phase = .relaxed
                 seedPullupAnchorBaseline(joints: joints)
-                seedSquatHipBaseline(joints: joints)
+                seedSquatHipBaseline(joints: joints, aspectRatio: aspectRatio)
                 seedPressAnchorBaseline(joints: joints)
             }
         case .relaxed:
@@ -653,7 +681,7 @@ struct RepetitionTracker {
             } else if reachedRelaxed {
                 state.phase = .relaxed
                 seedPullupAnchorBaseline(joints: joints)
-                seedSquatHipBaseline(joints: joints)
+                seedSquatHipBaseline(joints: joints, aspectRatio: aspectRatio)
                 seedPressAnchorBaseline(joints: joints)
             }
         case .contracted:
@@ -671,7 +699,7 @@ struct RepetitionTracker {
                     allowedByPosture = true
                 }
                 seedPullupAnchorBaseline(joints: joints)
-                seedSquatHipBaseline(joints: joints)
+                seedSquatHipBaseline(joints: joints, aspectRatio: aspectRatio)
                 seedPressAnchorBaseline(joints: joints)
 
                 let allowedByDebounce: Bool

@@ -153,7 +153,9 @@ struct HealthSyncTabView: View {
                         }
                         .font(.system(size: 12, weight: .bold, design: .monospaced))
                         .foregroundStyle(Theme.kingdomGoldBright)
+                        .padding(.horizontal, 10)
                         .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                         #endif
                     }
                     .padding(.horizontal, 16)

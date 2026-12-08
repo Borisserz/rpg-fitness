@@ -74,6 +74,7 @@ struct ArmoryShopView: View {
                     .royalCard(cornerRadius: 20, padding: 0, accentColor: toastIsSuccess ? Theme.success : Theme.danger)
                     .padding(.bottom, 32)
                 }
+                .allowsHitTesting(false)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .zIndex(200)
             }
@@ -582,7 +583,7 @@ private struct ShopItemRow: View {
                 .padding(14)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TactileButtonStyle(scale: 0.99))
 
             if isExpanded {
                 Divider().background(Theme.kingdomGold.opacity(0.22)).padding(.horizontal, 14)

@@ -60,12 +60,12 @@ struct PlayerProfileView: View {
     }
 
     private enum ProfileCover: Identifiable {
-        case inventory
+        case inventory(EquipmentSlot)
         case constellations
 
         var id: String {
             switch self {
-            case .inventory: return "inventory"
+            case .inventory(let slot): return "inventory_\(slot.rawValue)"
             case .constellations: return "constellations"
             }
         }
@@ -92,6 +92,7 @@ struct PlayerProfileView: View {
     @AppStorage("rpg_ascii_bg_look_v4") private var asciiLookRaw: String = ASCIIBackgroundLook.ascii.rawValue
     @AppStorage("orfxAudioEnabled") private var orfxAudioEnabled: Bool = true
     @AppStorage(HapticManager.enabledKey) private var hapticsEnabled: Bool = true
+    @AppStorage("fitrpg_hide_companion_guide") private var isCompanionHidden: Bool = false
 
     init(character: Character) {
         // Direct observation of FirebaseService handles reactivity; signature kept for compatibility.
@@ -253,6 +254,7 @@ struct PlayerProfileView: View {
                         .padding(.top, 50)
                     Spacer()
                 }
+                .allowsHitTesting(false)
                 .transition(.move(edge: .top).combined(with: .opacity))
                 .zIndex(100)
             }
@@ -278,9 +280,9 @@ struct PlayerProfileView: View {
                     accentColor: Theme.kingdomGoldBright
                 ) { newAvatar in
                     guard newAvatar != character.avatarName else { return }
-                    var updated = character
-                    updated.avatarName = newAvatar
-                    firebaseService.syncCharacter(updated)
+                    Task {
+                        await FirebaseService.shared.updateAvatar(newAvatar)
+                    }
                     showProfileToast(AppLanguageManager.shared.localized("Avatar updated!"))
                 }
             case .share(let payload):
@@ -302,8 +304,8 @@ struct PlayerProfileView: View {
         }
         .fullScreenCover(item: $activeCover) { cover in
             switch cover {
-            case .inventory:
-                InventoryView()
+            case .inventory(let slot):
+                InventoryView(initialSlot: slot)
             case .constellations:
                 ConstellationSkillTreeView()
             }
@@ -606,8 +608,7 @@ struct PlayerProfileView: View {
 
             VStack(spacing: 12) {
                 Button {
-                    HapticManager.selection()
-                    if equippedArmor != nil { activeCover = .inventory } else { activeSheet = .armoryShop(.armor) }
+                    if equippedArmor != nil { activeCover = .inventory(.armor) } else { activeSheet = .armoryShop(.armor) }
                 } label: {
                     ProfileGearRow(
                         fallbackIcon: "shield.fill",
@@ -618,13 +619,12 @@ struct PlayerProfileView: View {
                         accentColor: equippedArmor?.rarity.color ?? Theme.textMuted
                     )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TactileButtonStyle(scale: 0.985))
 
                 Divider().background(Theme.kingdomGold.opacity(0.2))
 
                 Button {
-                    HapticManager.selection()
-                    if equippedWeapon != nil { activeCover = .inventory } else { activeSheet = .armoryShop(.weapon) }
+                    if equippedWeapon != nil { activeCover = .inventory(.weapon) } else { activeSheet = .armoryShop(.weapon) }
                 } label: {
                     ProfileGearRow(
                         fallbackIcon: character.selectedClass.iconName,
@@ -635,13 +635,12 @@ struct PlayerProfileView: View {
                         accentColor: equippedWeapon?.rarity.color ?? Theme.textMuted
                     )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TactileButtonStyle(scale: 0.985))
 
                 Divider().background(Theme.kingdomGold.opacity(0.2))
 
                 Button {
-                    HapticManager.selection()
-                    if equippedRing != nil { activeCover = .inventory } else { activeSheet = .armoryShop(.ring) }
+                    if equippedRing != nil { activeCover = .inventory(.ring) } else { activeSheet = .armoryShop(.ring) }
                 } label: {
                     ProfileGearRow(
                         fallbackIcon: "circle.dotted",
@@ -652,13 +651,12 @@ struct PlayerProfileView: View {
                         accentColor: equippedRing?.rarity.color ?? Theme.textMuted
                     )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TactileButtonStyle(scale: 0.985))
 
                 Divider().background(Theme.kingdomGold.opacity(0.2))
 
                 Button {
-                    HapticManager.selection()
-                    if equippedAmulet != nil { activeCover = .inventory } else { activeSheet = .armoryShop(.amulet) }
+                    if equippedAmulet != nil { activeCover = .inventory(.amulet) } else { activeSheet = .armoryShop(.amulet) }
                 } label: {
                     ProfileGearRow(
                         fallbackIcon: "sparkles",
@@ -669,7 +667,7 @@ struct PlayerProfileView: View {
                         accentColor: equippedAmulet?.rarity.color ?? Theme.textMuted
                     )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TactileButtonStyle(scale: 0.985))
             }
             .royalCard(cornerRadius: 18, padding: 14, accentColor: Theme.kingdomGold)
 
@@ -687,7 +685,7 @@ struct PlayerProfileView: View {
             HStack(spacing: 10) {
                 Button(action: {
                     HapticManager.medium()
-                    activeCover = .inventory
+                    activeCover = .inventory(.weapon)
                 }) {
                     HStack(spacing: 6) {
                         Image(systemName: "backpack.fill")
@@ -961,6 +959,45 @@ struct PlayerProfileView: View {
                             }
                         }
                 }
+
+                Divider().background(Theme.border)
+
+                HStack(spacing: 12) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Theme.cyan.opacity(0.16))
+                            .frame(width: 38, height: 38)
+                        Image(systemName: isCompanionHidden ? "eye.slash.fill" : "sparkles")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(isCompanionHidden ? Theme.textMuted : Theme.cyan)
+                    }
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("GUIDE COMPANION")
+                            .font(.system(.caption, design: .monospaced).weight(.black))
+                            .foregroundStyle(Theme.textPrimary)
+                            .tracking(0.8)
+                        Text("Show or hide the floating pixel companion")
+                            .font(.system(.caption2, design: .rounded))
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+
+                    Spacer()
+
+                    Toggle(
+                        "",
+                        isOn: Binding(
+                            get: { !isCompanionHidden },
+                            set: { showCompanion in
+                                isCompanionHidden = !showCompanion
+                                HapticManager.selection()
+                            }
+                        )
+                    )
+                    .labelsHidden()
+                    .tint(Theme.cyan)
+                }
+                .frame(minHeight: 44)
             }
             .royalCard(cornerRadius: 16, padding: 12, accentColor: Theme.kingdomGold)
         }
@@ -991,7 +1028,6 @@ struct PlayerProfileView: View {
 
             VStack(spacing: 0) {
                 Button {
-                    HapticManager.selection()
                     Task { @MainActor in
                         let settings = await UNUserNotificationCenter.current().notificationSettings()
                         if settings.authorizationStatus == .notDetermined {
@@ -1028,7 +1064,7 @@ struct PlayerProfileView: View {
                     .frame(minHeight: 48)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TactileButtonStyle(scale: 0.985))
 
                 Divider().background(Theme.border)
 
@@ -1051,7 +1087,7 @@ struct PlayerProfileView: View {
                     .frame(minHeight: 48)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TactileButtonStyle(scale: 0.985))
 
                 Divider().background(Theme.border)
 
@@ -1074,7 +1110,7 @@ struct PlayerProfileView: View {
                     .frame(minHeight: 48)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TactileButtonStyle(scale: 0.985))
 
                 Divider().background(Theme.border)
 
@@ -1097,7 +1133,31 @@ struct PlayerProfileView: View {
                     .frame(minHeight: 48)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TactileButtonStyle(scale: 0.985))
+
+                Divider().background(Theme.border)
+
+                Button {
+                    HapticManager.selection()
+                    AppReviewManager.openAppStoreReview()
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "star.fill")
+                            .foregroundStyle(Theme.kingdomGoldBright)
+                            .frame(width: 24)
+                        Text("Rate FitRPG")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.textPrimary)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.bold())
+                            .foregroundStyle(Theme.textMuted)
+                    }
+                    .padding(14)
+                    .frame(minHeight: 48)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(TactileButtonStyle(scale: 0.985))
 
                 let _ = firebaseService.blockedUsersRevision
                 if !BlockedUsersStore.blockedUIDs.isEmpty {
@@ -1121,7 +1181,7 @@ struct PlayerProfileView: View {
                         .frame(minHeight: 48)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TactileButtonStyle(scale: 0.985))
                 }
             }
             .tavernCard(cornerRadius: 16, padding: 0, accentColor: Theme.kingdomGold.opacity(0.6), showMoss: false)
@@ -1671,11 +1731,13 @@ struct AchievementBadge: View {
                 .font(.system(size: 11, weight: .bold, design: .monospaced))
                 .foregroundStyle(unlocked ? Theme.textPrimary : Theme.textMuted)
                 .lineLimit(1)
+                .minimumScaleFactor(0.75)
 
             Text(LocalizedStringKey(desc))
                 .font(.system(size: 11, design: .rounded))
                 .foregroundStyle(Theme.textMuted)
                 .lineLimit(1)
+                .minimumScaleFactor(0.75)
         }
         .frame(width: 112)
         .royalCard(cornerRadius: 14, padding: 12, accentColor: unlocked ? Theme.kingdomGold : nil)

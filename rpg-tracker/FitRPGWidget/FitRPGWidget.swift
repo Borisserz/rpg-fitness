@@ -427,7 +427,7 @@ struct LiveActivityLockScreenView: View {
                     .background(Color.red.opacity(0.15))
             }
 
-            if context.state.endDate > Date() {
+            if (context.attributes.bossName != nil || context.state.bossMaxHP > 0) && context.state.endDate > Date() {
                 HStack(spacing: 6) {
                     Image(systemName: "timer")
                         .font(.system(size: 10, weight: .bold))

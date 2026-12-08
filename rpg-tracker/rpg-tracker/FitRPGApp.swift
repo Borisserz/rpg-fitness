@@ -130,6 +130,9 @@ struct FitRPGApp: App {
                 if previewRoute != nil { return }
                 #endif
                 FirebaseService.shared.completePendingAccountDeletionWipeIfNeeded()
+                if MultiplayerService.shared.activeBattle == nil && BattleEngine.shared.activeBattle == nil {
+                    await LiveActivityManager.shared.endLiveActivity()
+                }
                 TrackingManager.shared.track(.appOpened(source: "launch"))
                 await RemoteConfigManager.shared.fetchCloudValues()
                 await versionManager.checkVersion()
@@ -366,7 +369,7 @@ private struct DebugRoutePreviewHost: View {
             case "constellations":
                 ConstellationSkillTreeView()
             case "story_map":
-                StoryMapView(isCoop: false, coopFriend: nil, onBack: {}, onSelectStage: { _ in })
+                StoryMapView(onBack: {}, onSelectStage: { _ in })
             case "boss_chest":
                 BossLootChestOverlay(
                     bossName: "Obsidian Golem",
@@ -567,7 +570,7 @@ private struct FitRPGOfflineBannerHost: View {
                 .padding(.vertical, 8)
                 .background(Theme.danger.opacity(0.92))
                 .clipShape(Capsule())
-                .padding(.top, 52)
+                .safeAreaPadding(.top, 8)
                 Spacer()
             }
             .allowsHitTesting(false)

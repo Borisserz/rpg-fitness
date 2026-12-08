@@ -66,123 +66,138 @@ struct TrainingSelectionView: View {
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 14) {
                         // Tactile Detent Dial for Target Reps + Quick Launch
-                        HStack(spacing: 10) {
-                            RPGDetentKnob(
-                                value: $targetRepsGoal,
-                                range: 10...50,
-                                step: 5,
-                                accentColor: activeHeroClass.themeColor,
-                                size: 48,
-                                accessibilityLabel: "Session Rep Target"
-                            )
+                        VStack(spacing: 10) {
+                            HStack(spacing: 10) {
+                                RPGDetentKnob(
+                                    value: $targetRepsGoal,
+                                    range: 10...50,
+                                    step: 5,
+                                    accentColor: activeHeroClass.themeColor,
+                                    size: 46,
+                                    accessibilityLabel: "Session Rep Target"
+                                )
 
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("SESSION TARGET")
-                                    .font(.system(size: 10, weight: .black, design: .monospaced))
-                                    .foregroundStyle(Theme.textMuted)
-                                    .tracking(1.0)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.8)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("SESSION TARGET")
+                                        .font(.system(size: 10, weight: .black, design: .monospaced))
+                                        .foregroundStyle(Theme.textMuted)
+                                        .tracking(1.0)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.8)
 
-                                HStack(alignment: .center, spacing: 4) {
-                                    Button {
-                                        let next = max(10, safeGoal - 5)
-                                        if next != targetRepsGoal {
-                                            targetRepsGoal = next
-                                            HapticManager.selection()
-                                        }
-                                    } label: {
-                                        Image(systemName: "minus")
-                                            .font(.system(size: 12, weight: .black))
-                                            .foregroundStyle(safeGoal <= 10 ? Theme.textMuted : Theme.textPrimary)
-                                            .frame(width: 32, height: 32)
-                                            .background(Theme.royalObsidian.opacity(0.85))
-                                            .clipShape(Circle())
-                                            .overlay(Circle().stroke(Theme.border, lineWidth: 1))
-                                            .frame(minWidth: 44, minHeight: 44)
-                                            .contentShape(Circle())
-                                    }
-                                    .buttonStyle(TactileButtonStyle(withHaptic: false))
-                                    .disabled(safeGoal <= 10)
-                                    .accessibilityLabel("Decrease rep target")
-
-                                    HStack(alignment: .firstTextBaseline, spacing: 3) {
-                                        Text("\(safeGoal)")
-                                            .font(.system(size: 24, weight: .heavy, design: .rounded))
-                                            .foregroundStyle(Theme.textPrimary)
+                                    let budget = FirebaseService.shared.remainingDailyWorkoutBudget()
+                                    let localRemaining = max(0, CameraTrackingVM.freeTrainingDailyCapPublic - CameraTrackingVM.freeTrainingRepsUsedToday())
+                                    let remainingRewardReps = min(localRemaining, budget.reps)
+                                    let rewardableReps = min(safeGoal, remainingRewardReps)
+                                    if rewardableReps > 0 && (budget.xp > 0 || budget.gold > 0) {
+                                        let previewXP = min(budget.xp, 10 + rewardableReps * 6)
+                                        let previewGold = min(budget.gold, 3 + Int(Double(rewardableReps) * 1.5))
+                                        Text(String(format: AppLanguageManager.shared.localized("+%d XP · +%d G"), previewXP, previewGold))
+                                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                            .foregroundStyle(Theme.kingdomGoldBright)
                                             .monospacedDigit()
                                             .contentTransition(.numericText())
-                                        Text("REPS")
-                                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                            .foregroundStyle(activeHeroClass.themeColor)
                                             .lineLimit(1)
-                                            .minimumScaleFactor(0.75)
+                                            .minimumScaleFactor(0.8)
+                                    } else {
+                                        Text("Daily XP/Gold cap reached (50/50) — Practice Mode")
+                                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                            .foregroundStyle(Theme.warning)
+                                            .lineLimit(2)
                                     }
-
-                                    Button {
-                                        let next = min(50, safeGoal + 5)
-                                        if next != targetRepsGoal {
-                                            targetRepsGoal = next
-                                            HapticManager.selection()
-                                        }
-                                    } label: {
-                                        Image(systemName: "plus")
-                                            .font(.system(size: 12, weight: .black))
-                                            .foregroundStyle(safeGoal >= 50 ? Theme.textMuted : Theme.textPrimary)
-                                            .frame(width: 32, height: 32)
-                                            .background(Theme.royalObsidian.opacity(0.85))
-                                            .clipShape(Circle())
-                                            .overlay(Circle().stroke(Theme.border, lineWidth: 1))
-                                            .frame(minWidth: 44, minHeight: 44)
-                                            .contentShape(Circle())
-                                    }
-                                    .buttonStyle(TactileButtonStyle(withHaptic: false))
-                                    .disabled(safeGoal >= 50)
-                                    .accessibilityLabel("Increase rep target")
                                 }
+                                .layoutPriority(1)
 
-                                let budget = FirebaseService.shared.remainingDailyWorkoutBudget()
-                                let localRemaining = max(0, CameraTrackingVM.freeTrainingDailyCapPublic - CameraTrackingVM.freeTrainingRepsUsedToday())
-                                let remainingRewardReps = min(localRemaining, budget.reps)
-                                let rewardableReps = min(safeGoal, remainingRewardReps)
-                                if rewardableReps > 0 && (budget.xp > 0 || budget.gold > 0) {
-                                    let previewXP = min(budget.xp, 10 + rewardableReps * 6)
-                                    let previewGold = min(budget.gold, 3 + Int(Double(rewardableReps) * 1.5))
-                                    Text(String(format: AppLanguageManager.shared.localized("+%d XP · +%d G"), previewXP, previewGold))
-                                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                        .foregroundStyle(Theme.kingdomGoldBright)
+                                Spacer(minLength: 4)
+
+                                Button {
+                                    HapticManager.medium()
+                                    selectedClassForTraining = activeHeroClass
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: activeHeroClass.iconName)
+                                        Text("GO")
+                                            .lineLimit(1)
+                                    }
+                                }
+                                .buttonStyle(
+                                    TactileCapButtonStyle(
+                                        fill: activeHeroClass.themeColor,
+                                        lipColor: activeHeroClass.themeColor.opacity(0.45),
+                                        textColor: activeHeroClass.contrastingForeground,
+                                        cornerRadius: 12,
+                                        biome: .tavernMoss,
+                                        verticalPadding: 13
+                                    )
+                                )
+                                .fixedSize(horizontal: true, vertical: false)
+                                .frame(minHeight: 44)
+                            }
+
+                            HStack(spacing: 8) {
+                                Button {
+                                    let next = max(10, safeGoal - 5)
+                                    if next != targetRepsGoal {
+                                        targetRepsGoal = next
+                                        HapticManager.selection()
+                                    }
+                                } label: {
+                                    Image(systemName: "minus")
+                                        .font(.system(size: 13, weight: .black))
+                                        .foregroundStyle(safeGoal <= 10 ? Theme.textMuted : Theme.textPrimary)
+                                        .frame(width: 34, height: 34)
+                                        .background(Theme.royalObsidian.opacity(0.85))
+                                        .clipShape(Circle())
+                                        .overlay(Circle().stroke(Theme.border, lineWidth: 1))
+                                        .frame(minWidth: 44, minHeight: 44)
+                                        .contentShape(Circle())
+                                }
+                                .buttonStyle(TactileButtonStyle(withHaptic: false))
+                                .disabled(safeGoal <= 10)
+                                .accessibilityLabel("Decrease rep target")
+
+                                Spacer(minLength: 4)
+
+                                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                                    Text("\(safeGoal)")
+                                        .font(.system(size: 24, weight: .heavy, design: .rounded))
+                                        .foregroundStyle(Theme.textPrimary)
                                         .monospacedDigit()
                                         .contentTransition(.numericText())
-                                } else {
-                                    Text("Daily XP/Gold cap reached (50/50) — Practice Mode")
-                                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                        .foregroundStyle(Theme.warning)
-                                        .lineLimit(2)
+                                    Text("REPS")
+                                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                        .foregroundStyle(activeHeroClass.themeColor)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.8)
                                 }
-                            }
 
-                            Spacer()
+                                Spacer(minLength: 4)
 
-                            Button {
-                                HapticManager.medium()
-                                selectedClassForTraining = activeHeroClass
-                            } label: {
-                                HStack(spacing: 6) {
-                                    Image(systemName: activeHeroClass.iconName)
-                                    Text("GO")
+                                Button {
+                                    let next = min(50, safeGoal + 5)
+                                    if next != targetRepsGoal {
+                                        targetRepsGoal = next
+                                        HapticManager.selection()
+                                    }
+                                } label: {
+                                    Image(systemName: "plus")
+                                        .font(.system(size: 13, weight: .black))
+                                        .foregroundStyle(safeGoal >= 50 ? Theme.textMuted : Theme.textPrimary)
+                                        .frame(width: 34, height: 34)
+                                        .background(Theme.royalObsidian.opacity(0.85))
+                                        .clipShape(Circle())
+                                        .overlay(Circle().stroke(Theme.border, lineWidth: 1))
+                                        .frame(minWidth: 44, minHeight: 44)
+                                        .contentShape(Circle())
                                 }
+                                .buttonStyle(TactileButtonStyle(withHaptic: false))
+                                .disabled(safeGoal >= 50)
+                                .accessibilityLabel("Increase rep target")
                             }
-                            .buttonStyle(
-                                TactileCapButtonStyle(
-                                    fill: activeHeroClass.themeColor,
-                                    lipColor: activeHeroClass.themeColor.opacity(0.45),
-                                    textColor: activeHeroClass.contrastingForeground,
-                                    cornerRadius: 12,
-                                    biome: .tavernMoss,
-                                    verticalPadding: 14
-                                )
-                            )
-                            .frame(minHeight: 44)
+                            .padding(.horizontal, 6)
+                            .background(Color.black.opacity(0.24))
+                            .clipShape(Capsule())
+                            .overlay(Capsule().stroke(Theme.border.opacity(0.55), lineWidth: 1))
                         }
                         .padding(12)
                         .tavernCard(cornerRadius: 18, padding: 0, accentColor: activeHeroClass.themeColor, showMoss: false)

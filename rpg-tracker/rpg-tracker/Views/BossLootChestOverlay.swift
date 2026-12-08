@@ -1741,14 +1741,32 @@ struct BossLootChestOverlay: View {
                 )
 
                 if let item = droppedItem {
-                    HStack(alignment: .center, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(alignment: .center, spacing: 10) {
                             Text(AppLanguageManager.shared.localized(item.name))
-                                .font(.system(size: 18, weight: .heavy, design: .rounded))
+                                .font(.system(size: 17, weight: .heavy, design: .rounded))
                                 .foregroundStyle(.white)
                                 .lineLimit(2)
+                                .layoutPriority(1)
 
-                            HStack(spacing: 7) {
+                            Spacer(minLength: 4)
+
+                            Text(localizedSlotTitle(for: item.slot))
+                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                .foregroundStyle(Theme.kingdomGoldBright.opacity(0.78))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(Theme.kingdomGold.opacity(0.12))
+                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .stroke(Theme.kingdomGold.opacity(0.32), lineWidth: 0.8)
+                                )
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+
+                        HStack(alignment: .center, spacing: 8) {
+                            HStack(spacing: 6) {
                                 if item.combatPowerBonus > 0 {
                                     statBadgeChip(
                                         icon: "bolt.fill",
@@ -1763,54 +1781,46 @@ struct BossLootChestOverlay: View {
                                         color: Color(hex: "60A5FA")
                                     )
                                 }
-                                Text(localizedSlotTitle(for: item.slot))
-                                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(Theme.kingdomGoldBright.opacity(0.78))
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 3)
-                                    .background(Theme.kingdomGold.opacity(0.12))
-                                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                            .stroke(Theme.kingdomGold.opacity(0.32), lineWidth: 0.8)
-                                    )
                             }
-                        }
+                            .layoutPriority(1)
 
-                        Spacer(minLength: 4)
+                            Spacer(minLength: 4)
 
-                        if onEquip != nil && canEquipItem(item) {
-                            Button {
-                                guard !didEquip else { return }
-                                didEquip = true
-                                HapticManager.success()
-                                onEquip?(item)
-                            } label: {
-                                HStack(spacing: 5) {
-                                    Image(systemName: didEquip ? "checkmark.seal.fill" : "shield.lefthalf.filled")
-                                        .font(.system(size: 11, weight: .bold))
-                                    Text(didEquip ? (isRussian ? "НАДЕТО" : "EQUIPPED") : (isRussian ? "НАДЕТЬ" : "EQUIP"))
-                                        .font(.system(size: 12, weight: .black, design: .rounded))
-                                }
-                                .foregroundStyle(didEquip ? Color(hex: "10B981") : Color(hex: "140F06"))
-                                .padding(.horizontal, 14)
-                                .frame(minHeight: 44)
-                                .background(
-                                    ZStack {
-                                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                            .fill(
-                                                didEquip
-                                                ? LinearGradient(colors: [Color(hex: "10B981").opacity(0.22), Color(hex: "064E3B").opacity(0.32)], startPoint: .top, endPoint: .bottom)
-                                                : LinearGradient(colors: [Color(hex: "EFE3D3"), Color(hex: "D7C4AA")], startPoint: .top, endPoint: .bottom)
-                                            )
-                                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                            .stroke(didEquip ? Color(hex: "10B981").opacity(0.65) : Theme.kingdomGoldBright.opacity(0.75), lineWidth: 1.1)
+                            if onEquip != nil && canEquipItem(item) {
+                                Button {
+                                    guard !didEquip else { return }
+                                    didEquip = true
+                                    HapticManager.success()
+                                    onEquip?(item)
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: didEquip ? "checkmark.seal.fill" : "shield.lefthalf.filled")
+                                            .font(.system(size: 11, weight: .bold))
+                                        Text(didEquip ? (isRussian ? "НАДЕТО" : "EQUIPPED") : (isRussian ? "НАДЕТЬ" : "EQUIP"))
+                                            .font(.system(size: 12, weight: .black, design: .rounded))
+                                            .lineLimit(1)
                                     }
-                                )
-                                .shadow(color: Color.black.opacity(0.35), radius: 4, y: 2)
-                                .contentShape(Rectangle())
+                                    .foregroundStyle(didEquip ? Color(hex: "10B981") : Color(hex: "140F06"))
+                                    .padding(.horizontal, 12)
+                                    .frame(minHeight: 44)
+                                    .background(
+                                        ZStack {
+                                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                                .fill(
+                                                    didEquip
+                                                    ? LinearGradient(colors: [Color(hex: "10B981").opacity(0.22), Color(hex: "064E3B").opacity(0.32)], startPoint: .top, endPoint: .bottom)
+                                                    : LinearGradient(colors: [Color(hex: "EFE3D3"), Color(hex: "D7C4AA")], startPoint: .top, endPoint: .bottom)
+                                                )
+                                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                                .stroke(didEquip ? Color(hex: "10B981").opacity(0.65) : Theme.kingdomGoldBright.opacity(0.75), lineWidth: 1.1)
+                                        }
+                                    )
+                                    .shadow(color: Color.black.opacity(0.35), radius: 4, y: 2)
+                                    .contentShape(Rectangle())
+                                }
+                                .fixedSize(horizontal: true, vertical: false)
+                                .buttonStyle(TactileButtonStyle(scale: 0.95, withHaptic: false))
                             }
-                            .buttonStyle(TactileButtonStyle(scale: 0.95, withHaptic: false))
                         }
                     }
                 }

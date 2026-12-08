@@ -17,7 +17,7 @@ Release metadata:
 - [x] `LegalURLs.swift` points to `https://borisserz.github.io/fitrpg-legal/{privacy,terms,support}.html` (plus offline bundled HTML fallbacks)
 - [x] `PrivacyInfo.xcprivacy` expanded (`NSPrivacyTracking = false`) and included in Xcode target
 - [x] UGC safety (Guideline 1.2): profanity/link filter, in-app Report & Block across Arena, Leaderboards, Friends, Clans, Team Lobby, World Boss, auto-hide at 3 reports, 24h SLA in legal docs
-- [x] Account Deletion (`Profile → Account & Cloud Save → Delete Account`) with Sign in with Apple token revocation & server-side auth cleanup
+- [x] Account Deletion (`Profile → Settings → Account & Cloud Save → Delete Account`) with Sign in with Apple token revocation & server-side auth cleanup
 - [x] HealthKit read-only & never auto-prompted on launch; raw samples never stored on servers
 - [x] Flattened opaque RGB (`hasAlpha: no`) ASC screenshots generated under `marketing/ASC-UPLOAD/` (`iphone-6.9/en`, `iphone-6.9/ru`, `ipad-13/en`)
 - [x] Asset verifier hardened & passing: `python3 scripts/verify_appstore_assets.py` (enforces non-zero screenshot count + both iPhone & iPad sets for Universal `1,2`)
@@ -75,8 +75,8 @@ Follow [`docs/DEPLOY_ECOSYSTEM.md`](DEPLOY_ECOSYSTEM.md) strictly — **NEVER** 
 Before clicking **Submit for Review**, smoke-test the TestFlight build on a physical iPhone (and iPad layout spot-check):
 - [ ] Instant guest onboarding → class selection → Home hub
 - [ ] On-device Vision camera rep counting (and denied-permission Settings prompt)
-- [ ] HealthKit read-only opt-in from **Profile → Apple Health Sync** (verify NOT prompted on launch)
-- [ ] 1v1 / 3v3 Arena matchmaking (including ~15s bot backfill)
+- [ ] HealthKit read-only opt-in from **Profile → Settings → Apple Health Sync** (verify NOT prompted on launch)
+- [ ] 1v1 / 3v3 Arena matchmaking (including ~10 seconds bot backfill)
 - [ ] Clan War start / attack / cancel, World Boss attack, Dungeon run, Armory equip, Daily Quest claim
 - [ ] UGC Report & Block flow across Arena / Leaderboards / Clans / Friends
 - [ ] Push notifications & Home Screen widget (`group.com.borisdev.rpg-tracker`)

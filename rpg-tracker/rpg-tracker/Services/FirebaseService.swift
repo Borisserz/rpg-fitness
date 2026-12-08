@@ -379,10 +379,63 @@ class FirebaseService: ObservableObject {
     }
     
     // MARK: - Character & Clan Sync
-    /// Client-safe profile sync. Protected economy/level/progression/selectedClass/clanId/username fields are server-only on deployed rules.
+    /// Client-safe profile sync. Protected economy/level/progression/selectedClass/clanId/username/stats fields are server-only on deployed rules.
     static let clientWritableUserKeys: Set<String> = [
-        "id", "avatarName", "lastActive", "lastHealthSyncDate", "fcmToken", "stats"
+        "id", "avatarName", "lastActive", "lastHealthSyncDate", "fcmToken"
     ]
+
+    static func clampedRepLogCount(_ reps: Int) -> Int {
+        guard reps > 0 else { return 0 }
+        return min(200, reps)
+    }
+
+    /// Logs exercise reps via server-authoritative `awardActivityRewards` (`reason: "rep_log"`),
+    /// updating local `currentCharacter?.stats` optimistically without writing `stats` directly to Firestore.
+    func logExerciseReps(exercise: CharacterClass, reps: Int) async {
+        let clampedReps = Self.clampedRepLogCount(reps)
+        guard clampedReps > 0 else { return }
+        let originalUid: String? = await MainActor.run {
+            guard let live = self.currentCharacter, !live.id.isEmpty else { return nil }
+            return live.id
+        }
+        guard let uid = originalUid, Auth.auth().currentUser != nil else { return }
+
+        await MainActor.run {
+            if var live = self.currentCharacter, live.id == uid {
+                switch exercise {
+                case .archer:    live.stats.totalSquats += clampedReps
+                case .mage:      live.stats.totalPushups += clampedReps
+                case .swordsman: live.stats.totalPullups += clampedReps
+                case .healer:    live.stats.totalDips += clampedReps
+                }
+                self.currentCharacter = live
+            }
+        }
+
+        do {
+            _ = try await Functions.functions().httpsCallable("awardActivityRewards").call([
+                "reason": "rep_log",
+                "exercise": exercise.rawValue,
+                "exerciseClass": exercise.rawValue,
+                "reps": clampedReps
+            ])
+        } catch {
+            await MainActor.run {
+                if var live = self.currentCharacter, live.id == uid {
+                    switch exercise {
+                    case .archer:    live.stats.totalSquats = max(0, live.stats.totalSquats - clampedReps)
+                    case .mage:      live.stats.totalPushups = max(0, live.stats.totalPushups - clampedReps)
+                    case .swordsman: live.stats.totalPullups = max(0, live.stats.totalPullups - clampedReps)
+                    case .healer:    live.stats.totalDips = max(0, live.stats.totalDips - clampedReps)
+                    }
+                    self.currentCharacter = live
+                }
+            }
+            #if DEBUG
+            print("logExerciseReps failed: \(error)")
+            #endif
+        }
+    }
 
     /// Builds the client-writable Firestore merge payload.
     /// Never includes server-managed `clanId`, `username`, `usernameLower`, `gold`, or `energy`.
@@ -390,6 +443,35 @@ class FirebaseService: ObservableObject {
         guard var data = try? Firestore.Encoder().encode(character) else { return nil }
         data = data.filter { Self.clientWritableUserKeys.contains($0.key) }
         return data
+    }
+
+    /// Builds the minimal avatar-only merge payload so changing avatar never resends `stats`
+    /// and never risks triggering Firestore `stats` delta `PERMISSION_DENIED`.
+    static func buildUpdateAvatarPayload(_ avatarName: String) -> [String: Any] {
+        ["avatarName": avatarName]
+    }
+
+    func updateAvatar(_ avatarName: String) async {
+        let trimmed = avatarName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        let targetUid: String? = await MainActor.run {
+            guard var char = self.currentCharacter else { return nil }
+            char.avatarName = trimmed
+            self.currentCharacter = char
+            self.writeWidgetSnapshot(from: char)
+            return char.id
+        }
+        guard let uid = targetUid, !uid.isEmpty else { return }
+
+        let payload = Self.buildUpdateAvatarPayload(trimmed)
+        do {
+            try await Firestore.firestore().collection("users").document(uid).setData(payload, merge: true)
+        } catch {
+            #if DEBUG
+            print("⚠️ updateAvatar failed: \(error.localizedDescription)")
+            #endif
+        }
     }
 
     func syncCharacter(_ character: Character) {
@@ -689,15 +771,11 @@ class FirebaseService: ObservableObject {
                 await MainActor.run {
                     if safeReps > 0 {
                         // Server atomically credits `stats.total*` and `progressions[cls]` when `creditedReps > 0`
-                        // (including first-time story completion with `reps > 0`). Only client-sync if server credited 0 reps.
-                        if serverCreditedReps == 0, var live = self.currentCharacter, live.id == currentChar.id {
-                            switch performedClass {
-                            case .archer: live.stats.totalSquats += safeReps
-                            case .mage: live.stats.totalPushups += safeReps
-                            case .swordsman: live.stats.totalPullups += safeReps
-                            case .healer: live.stats.totalDips += safeReps
+                        // (including first-time story completion with `reps > 0`). Only log via `rep_log` if server credited 0 reps.
+                        if serverCreditedReps == 0, self.currentCharacter?.id == currentChar.id {
+                            Task {
+                                await self.logExerciseReps(exercise: performedClass, reps: safeReps)
                             }
-                            self.syncCharacter(live)
                         }
                         DailyQuestProgressStore.recordExercise(for: performedClass, amount: safeReps)
                         if self.userClan != nil {
@@ -757,16 +835,12 @@ class FirebaseService: ObservableObject {
         let remaining = min(localRemaining, serverRemaining)
         let cappedReps = min(reps, remaining, 50)
         if cappedReps <= 0 {
-            // Practice mode: daily XP/Gold cap already reached — still record lifetime exercise stats, daily quests, and guild reps.
+            // Practice mode: daily XP/Gold cap already reached — still record lifetime exercise stats via server `rep_log`, daily quests, and guild reps.
             let statReps = min(reps, 200)
-            if var live = self.currentCharacter, live.id == originalUid {
-                switch performedClass {
-                case .archer: live.stats.totalSquats += statReps
-                case .mage: live.stats.totalPushups += statReps
-                case .swordsman: live.stats.totalPullups += statReps
-                case .healer: live.stats.totalDips += statReps
+            if self.currentCharacter?.id == originalUid {
+                Task {
+                    await self.logExerciseReps(exercise: performedClass, reps: statReps)
                 }
-                self.syncCharacter(live)
             }
             DailyQuestProgressStore.recordExercise(for: performedClass, amount: statReps)
             if self.currentCharacter?.clanId != nil {
@@ -824,21 +898,11 @@ class FirebaseService: ObservableObject {
                     )
                 )
                 // Server atomically increments `stats.total*` for `serverCreditedReps`.
-                // Credit any extra reps above the daily reward cap (or all reps if server hit daily cap) locally.
+                // Log any extra reps above the daily reward cap (or all reps if server hit daily cap) via `rep_log`.
                 let totalRecordedReps = min(reps, 200)
                 let extraLocalStatReps = max(0, totalRecordedReps - serverCreditedReps)
                 if extraLocalStatReps > 0 {
-                    await MainActor.run {
-                        if var live = self.currentCharacter, live.id == originalUid {
-                            switch performedClass {
-                            case .archer: live.stats.totalSquats += extraLocalStatReps
-                            case .mage: live.stats.totalPushups += extraLocalStatReps
-                            case .swordsman: live.stats.totalPullups += extraLocalStatReps
-                            case .healer: live.stats.totalDips += extraLocalStatReps
-                            }
-                            self.syncCharacter(live)
-                        }
-                    }
+                    await self.logExerciseReps(exercise: performedClass, reps: extraLocalStatReps)
                 }
                 do {
                     let result = try await Functions.functions().httpsCallable("adjustEnergy").call([
@@ -1584,10 +1648,15 @@ class FirebaseService: ObservableObject {
                 confirmedXP = Self.intValue(data["xp"])
                 confirmedGold = Self.intValue(data["gold"])
             }
-            if !result.processedWorkoutUUIDs.isEmpty {
-                await MainActor.run {
+            await MainActor.run {
+                if !result.processedWorkoutUUIDs.isEmpty {
                     HealthKitService.shared.commitProcessedWorkoutUUIDs(result.processedWorkoutUUIDs)
                 }
+                HealthKitService.shared.commitRewardedDayTotals(
+                    steps: result.dailyTotalSteps,
+                    calories: result.dailyTotalCalories,
+                    dayKey: result.utcDayKey
+                )
             }
             if confirmedGold > 0 {
                 DailyQuestProgressStore.record(.goldEarned, amount: confirmedGold)
@@ -2650,9 +2719,9 @@ class FirebaseService: ObservableObject {
         return !code.isEmpty
     }
 
-    /// Orchestrates FitRPG account deletion in strict safety order:
+    /// Orchestrates FitRPG account deletion in strict safety order (FoodTracker pattern):
     /// 1. Run server cleanup first (with `deferAuthDelete` when Apple revocation is needed).
-    /// 2. Only when `authDeleteSafe == true`, revoke Apple token (best effort), clear local session, and delete/sign out Auth.
+    /// 2. Only when `authDeleteSafe == true`, revoke Apple token (best effort), delete/sign out Auth, and THEN clear local session (so if Auth.delete throws, the error surfaces cleanly before onboarding dismisses the profile screen).
     /// 3. When `authDeleteSafe == false` (shared ecosystem account: FoodTracker / WorkoutTracker / Yoga), NEVER revoke Apple token or delete Firebase Auth — only sign out locally.
     static func runAccountDeletionPipeline(
         appleAuthCode: String?,
@@ -2666,8 +2735,8 @@ class FirebaseService: ObservableObject {
         let cleanupResult = try await cleanup(deferAuthDelete)
         if cleanupResult.authDeleteSafe {
             let revocationWarning = await revokeAppleToken(appleAuthCode)
-            await clearLocalSession(revocationWarning)
             try await deleteOrSignOutAuth(cleanupResult.authDeletedOnServer)
+            await clearLocalSession(revocationWarning)
             return revocationWarning
         } else {
             try await signOutSharedAccount()

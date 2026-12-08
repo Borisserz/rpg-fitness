@@ -379,8 +379,8 @@ final class PrivacyManifestTests: XCTestCase {
         XCTAssertEqual(receivedAuthDeletedOnServer, false)
         XCTAssertEqual(
             steps,
-            ["cleanup", "revokeApple", "clearLocal", "deleteAuth"],
-            "Must execute cleanup -> revokeApple -> clearLocal -> deleteAuth in strict order"
+            ["cleanup", "revokeApple", "deleteAuth", "clearLocal"],
+            "Must execute cleanup -> revokeApple -> deleteAuth -> clearLocal in strict order"
         )
     }
 }

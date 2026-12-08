@@ -6,9 +6,10 @@ struct HealthSyncResult {
     let steps: Int
     let activeCalories: Int
     let workoutMinutes: Int
-    /// Cumulative daily totals from local startOfDay..now so daily step/calorie quests accumulate accurately across multiple syncs.
+    /// Cumulative daily totals from UTC startOfDay..now so daily step/calorie quests accumulate accurately across multiple syncs.
     let dailyTotalSteps: Int
     let dailyTotalCalories: Int
+    let utcDayKey: String
     
     let xpGained: Int
     let energyGained: Int
@@ -22,6 +23,7 @@ struct HealthSyncResult {
         workoutMinutes: Int,
         dailyTotalSteps: Int? = nil,
         dailyTotalCalories: Int? = nil,
+        utcDayKey: String = DailyQuestProgressStore.utcDayKey(),
         xpGained: Int,
         energyGained: Int,
         goldGained: Int,
@@ -33,6 +35,7 @@ struct HealthSyncResult {
         self.workoutMinutes = workoutMinutes
         self.dailyTotalSteps = dailyTotalSteps ?? steps
         self.dailyTotalCalories = dailyTotalCalories ?? activeCalories
+        self.utcDayKey = utcDayKey
         self.xpGained = xpGained
         self.energyGained = energyGained
         self.goldGained = goldGained
@@ -127,6 +130,48 @@ class HealthKitService: ObservableObject {
         return false
     }
 
+    /// 15-minute lookback buffer so late-synced Apple Watch workouts are never permanently dropped.
+    static let lookbackBufferSeconds: TimeInterval = 15 * 60
+
+    static func computeUTCDayStart(for date: Date) -> Date {
+        var utcCalendar = Calendar(identifier: .gregorian)
+        utcCalendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt
+        return utcCalendar.startOfDay(for: date)
+    }
+
+    /// Computes the workout sync window start aligned to UTC midnight on first sync of the day,
+    /// and applying a 15-minute lookback buffer on subsequent syncs (clamped to max 24 hours).
+    static func computeSyncWindowStart(lastSync: Date?, now: Date) -> Date {
+        let maxLookback = now.addingTimeInterval(-86_400)
+        let utcDayStart = computeUTCDayStart(for: now)
+        guard let lastSync else {
+            return max(utcDayStart, maxLookback)
+        }
+        let buffered = lastSync.addingTimeInterval(-lookbackBufferSeconds)
+        return max(min(buffered, now), maxLookback)
+    }
+
+    /// Pure cumulative UTC-day delta calculation: subtracts already-rewarded UTC-day totals
+    /// from fresh `utcDayStart...now` HealthKit sums so late-synced Apple Watch samples are captured
+    /// without ever double-rewarding across repeated syncs.
+    static func computeCumulativeDayDelta(
+        freshDaySteps: Int,
+        freshDayCalories: Int,
+        previouslyRewardedDayKey: String?,
+        previouslyRewardedSteps: Int,
+        previouslyRewardedCalories: Int,
+        currentUTCDayKey: String
+    ) -> (deltaSteps: Int, deltaCalories: Int) {
+        let clampedFreshSteps = max(0, freshDaySteps)
+        let clampedFreshCalories = max(0, freshDayCalories)
+        guard previouslyRewardedDayKey == currentUTCDayKey else {
+            return (clampedFreshSteps, clampedFreshCalories)
+        }
+        let deltaSteps = max(0, clampedFreshSteps - max(0, previouslyRewardedSteps))
+        let deltaCalories = max(0, clampedFreshCalories - max(0, previouslyRewardedCalories))
+        return (deltaSteps, deltaCalories)
+    }
+
     func syncHealthData(since lastSync: Date?) async throws -> HealthSyncResult {
         guard isAuthorized else {
             lastErrorMessage = "Grant Health permissions in Settings to sync workouts."
@@ -140,33 +185,36 @@ class HealthKitService: ObservableObject {
         self.isSyncing = true
         defer { self.isSyncing = false }
         
-        // Clamp lookback to max 24 hours to prevent unbounded multi-week accumulation.
-        // Align daily quest totals (`daySteps` / `dayCalories`) to UTC midnight to match `DailyQuestProgressStore`.
+        // Align both daily quest totals and first-sync window to UTC midnight to match `DailyQuestProgressStore`.
         let endDate = Date()
-        let maxLookback = endDate.addingTimeInterval(-86_400)
-        var utcCalendar = Calendar(identifier: .gregorian)
-        utcCalendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt
-        let utcDayStart = utcCalendar.startOfDay(for: endDate)
-        let defaultStart = Calendar.current.startOfDay(for: endDate)
-        let startDate = max(lastSync ?? defaultStart, maxLookback)
+        let utcDayStart = Self.computeUTCDayStart(for: endDate)
+        let utcDayKey = DailyQuestProgressStore.utcDayKey(for: endDate)
+        let workoutStartDate = Self.computeSyncWindowStart(lastSync: lastSync, now: endDate)
         
-        guard startDate < endDate else {
-            return HealthSyncResult(steps: 0, activeCalories: 0, workoutMinutes: 0, xpGained: 0, energyGained: 0, goldGained: 0)
+        guard utcDayStart < endDate, workoutStartDate < endDate else {
+            return HealthSyncResult(steps: 0, activeCalories: 0, workoutMinutes: 0, utcDayKey: utcDayKey, xpGained: 0, energyGained: 0, goldGained: 0)
         }
         
-        async let steps = fetchSum(for: .stepCount, unit: .count(), start: startDate, end: endDate)
-        async let calories = fetchSum(for: .activeEnergyBurned, unit: .kilocalorie(), start: startDate, end: endDate)
         async let daySteps = fetchSum(for: .stepCount, unit: .count(), start: utcDayStart, end: endDate)
         async let dayCalories = fetchSum(for: .activeEnergyBurned, unit: .kilocalorie(), start: utcDayStart, end: endDate)
-        async let workoutSummary = fetchWorkoutMinutes(start: startDate, end: endDate)
+        async let workoutSummary = fetchWorkoutMinutes(start: workoutStartDate, end: endDate)
         
-        let totalSteps = try await steps
-        let totalCalories = try await calories
-        let cumulativeDaySteps = (try? await daySteps) ?? 0
-        let cumulativeDayCalories = (try? await dayCalories) ?? 0
+        let cumulativeDaySteps = Int(try await daySteps)
+        let cumulativeDayCalories = Int(try await dayCalories)
         let (totalMins, newWorkoutUUIDs) = try await workoutSummary
 
-        let receivedAnyData = totalSteps > 0 || totalCalories > 0 || cumulativeDaySteps > 0 || cumulativeDayCalories > 0 || totalMins > 0
+        let uid = FirebaseService.shared.currentCharacter?.id
+        let rewarded = Self.loadRewardedDayTotals(for: uid)
+        let (deltaSteps, deltaCalories) = Self.computeCumulativeDayDelta(
+            freshDaySteps: cumulativeDaySteps,
+            freshDayCalories: cumulativeDayCalories,
+            previouslyRewardedDayKey: rewarded.dayKey,
+            previouslyRewardedSteps: rewarded.steps,
+            previouslyRewardedCalories: rewarded.calories,
+            currentUTCDayKey: utcDayKey
+        )
+
+        let receivedAnyData = deltaSteps > 0 || deltaCalories > 0 || cumulativeDaySteps > 0 || cumulativeDayCalories > 0 || totalMins > 0
         if receivedAnyData {
             hasConfirmedHealthData = true
             lastSyncReturnedZero = false
@@ -175,15 +223,16 @@ class HealthKitService: ObservableObject {
         }
         
         // Preview capped to match server awardActivityRewards daily cap (server response is authoritative).
-        let rawXP = Int(totalSteps / 10.0) + Int(totalCalories * 5.0) + (totalMins * 10)
+        let rawXP = Int(Double(deltaSteps) / 10.0) + Int(Double(deltaCalories) * 5.0) + (totalMins * 10)
         let capped = FitRPGEconomyCaps.clampActivity(xp: rawXP, gold: totalMins)
         
         return HealthSyncResult(
-            steps: Int(totalSteps),
-            activeCalories: Int(totalCalories),
+            steps: deltaSteps,
+            activeCalories: deltaCalories,
             workoutMinutes: totalMins,
-            dailyTotalSteps: Int(cumulativeDaySteps),
-            dailyTotalCalories: Int(cumulativeDayCalories),
+            dailyTotalSteps: cumulativeDaySteps,
+            dailyTotalCalories: cumulativeDayCalories,
+            utcDayKey: utcDayKey,
             xpGained: capped.xp,
             energyGained: 0,
             goldGained: capped.gold,
@@ -192,12 +241,68 @@ class HealthKitService: ObservableObject {
     }
     
     private static let processedWorkoutUUIDsKeyPrefix = "fitrpg_processed_hk_workouts_v1"
+    private static let rewardedDayTotalsKeyPrefix = "fitrpg_hk_rewarded_day_v1"
 
     static func processedWorkoutsStorageKey(for uid: String?) -> String {
         if let uid = uid?.trimmingCharacters(in: .whitespacesAndNewlines), !uid.isEmpty {
             return "\(processedWorkoutUUIDsKeyPrefix)_\(uid)"
         }
         return processedWorkoutUUIDsKeyPrefix
+    }
+
+    static func rewardedDayTotalsStorageKey(for uid: String?) -> String {
+        if let uid = uid?.trimmingCharacters(in: .whitespacesAndNewlines), !uid.isEmpty {
+            return "\(rewardedDayTotalsKeyPrefix)_\(uid)"
+        }
+        return rewardedDayTotalsKeyPrefix
+    }
+
+    static func loadRewardedDayTotals(
+        for uid: String?,
+        defaults: UserDefaults = .standard
+    ) -> (dayKey: String?, steps: Int, calories: Int) {
+        let storageKey = rewardedDayTotalsStorageKey(for: uid)
+        guard let dict = defaults.dictionary(forKey: storageKey),
+              let dayKey = dict["dayKey"] as? String else {
+            return (nil, 0, 0)
+        }
+        let steps = max(0, dict["steps"] as? Int ?? 0)
+        let calories = max(0, dict["calories"] as? Int ?? 0)
+        return (dayKey, steps, calories)
+    }
+
+    static func commitRewardedDayTotals(
+        steps: Int,
+        calories: Int,
+        dayKey: String,
+        uid: String?,
+        defaults: UserDefaults = .standard
+    ) {
+        let storageKey = rewardedDayTotalsStorageKey(for: uid)
+        let existing = loadRewardedDayTotals(for: uid, defaults: defaults)
+        let nextSteps: Int
+        let nextCalories: Int
+        if existing.dayKey == dayKey {
+            nextSteps = max(existing.steps, max(0, steps))
+            nextCalories = max(existing.calories, max(0, calories))
+        } else {
+            nextSteps = max(0, steps)
+            nextCalories = max(0, calories)
+        }
+        defaults.set([
+            "dayKey": dayKey,
+            "steps": nextSteps,
+            "calories": nextCalories
+        ], forKey: storageKey)
+    }
+
+    func commitRewardedDayTotals(steps: Int, calories: Int, dayKey: String) {
+        Self.commitRewardedDayTotals(
+            steps: steps,
+            calories: calories,
+            dayKey: dayKey,
+            uid: FirebaseService.shared.currentCharacter?.id
+        )
     }
 
     private func currentProcessedWorkoutsKey() -> String {

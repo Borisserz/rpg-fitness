@@ -1,3 +1,5 @@
+import { isBotId } from "./battleStrike";
+
 /**
  * Pure helpers for FitRPG matchmaking / team invite acceptance (unit-testable).
  */
@@ -65,14 +67,51 @@ export function requireMyTicketId(myTicketId: unknown, opponentTicketId: unknown
 }
 
 /**
+ * Returns true if two matchmaking/battle teams share ANY human UID (ignoring bot entries).
+ */
+export function hasOverlappingTeamMembers(
+  teamA: ReadonlyArray<{ id?: unknown; isBot?: unknown }> | null | undefined,
+  teamB: ReadonlyArray<{ id?: unknown; isBot?: unknown }> | null | undefined,
+  extraIdsA: ReadonlyArray<unknown> = [],
+  extraIdsB: ReadonlyArray<unknown> = []
+): boolean {
+  const collectHumans = (
+    team: ReadonlyArray<{ id?: unknown; isBot?: unknown }> | null | undefined,
+    extras: ReadonlyArray<unknown>
+  ): Set<string> => {
+    const ids = new Set<string>();
+    for (const member of team || []) {
+      if (!member || member.isBot === true) continue;
+      if (typeof member.id === "string" && member.id.length > 0 && !isBotId(member.id)) {
+        ids.add(member.id);
+      }
+    }
+    for (const id of extras) {
+      if (typeof id === "string" && id.length > 0 && !isBotId(id)) {
+        ids.add(id);
+      }
+    }
+    return ids;
+  };
+
+  const setA = collectHumans(teamA, extraIdsA);
+  const setB = collectHumans(teamB, extraIdsB);
+  for (const id of setA) {
+    if (setB.has(id)) return true;
+  }
+  return false;
+}
+
+/**
  * Validates that two matchmaking tickets can legally pair in `matchWithOpponent`:
  * - both must be `searchingOpponent`
  * - caller must own `myTicket` and cannot match against themselves
  * - `teamType` must match when both tickets declare one (prevents 1v1 vs 3v3 mismatch)
+ * - teams must not share any human UID (prevents 3v3 cross-team duplicate UID exploit)
  */
 export function canMatchTickets(
-  myTicket: { status?: unknown; uid?: unknown; teamType?: unknown } | null | undefined,
-  oppTicket: { status?: unknown; uid?: unknown; teamType?: unknown } | null | undefined,
+  myTicket: { status?: unknown; uid?: unknown; teamType?: unknown; team?: ReadonlyArray<{ id?: unknown; isBot?: unknown }> } | null | undefined,
+  oppTicket: { status?: unknown; uid?: unknown; teamType?: unknown; team?: ReadonlyArray<{ id?: unknown; isBot?: unknown }> } | null | undefined,
   callerUid: string
 ): { ok: boolean; reason?: string } {
   if (!myTicket || !oppTicket) return { ok: false, reason: "missing_ticket" };
@@ -85,6 +124,16 @@ export function canMatchTickets(
   }
   if (myTicket.teamType && oppTicket.teamType && myTicket.teamType !== oppTicket.teamType) {
     return { ok: false, reason: "team_type_mismatch" };
+  }
+  if (
+    hasOverlappingTeamMembers(
+      Array.isArray(myTicket.team) ? myTicket.team : [],
+      Array.isArray(oppTicket.team) ? oppTicket.team : [],
+      [myTicket.uid],
+      [oppTicket.uid]
+    )
+  ) {
+    return { ok: false, reason: "overlapping_team_members" };
   }
   return { ok: true };
 }

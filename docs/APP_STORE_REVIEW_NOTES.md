@@ -13,7 +13,7 @@ Paste into App Store Connect → App Review Information → Notes.
 ## Sign-in
 
 - **Instant Guest Mode:** Automatic Firebase Anonymous Auth on first launch (no paywall or mandatory registration).
-- **Optional Cloud Linking:** Users may optionally link **Sign in with Apple** or **Continue with Google** during onboarding or anytime later in **Profile → Account & Cloud Save** to preserve progress across iPhone and iPad.
+- **Optional Cloud Linking:** Users may optionally link **Sign in with Apple** or **Continue with Google** during onboarding or anytime later in **Profile → Settings → Account & Cloud Save** to preserve progress across iPhone and iPad.
 
 ## On-Device Camera Rep Tracking (Vision)
 
@@ -24,13 +24,13 @@ Paste into App Store Connect → App Review Information → Notes.
 ## Optional Apple Health (HealthKit) Sync
 
 - Strictly **optional** and **read-only** (Steps, Active Energy Burned, and Workouts).
-- **Never prompted on launch:** HealthKit authorization is only requested when the user explicitly opens **Profile → Apple Health Sync** (or the Health sync screen) and taps to enable it.
+- **Never prompted on launch:** HealthKit authorization is only requested when the user explicitly opens **Profile → Settings → Apple Health Sync** (or the Health sync screen) and taps to enable it.
 - FitRPG **never writes** to Apple Health. Raw HealthKit samples are **never stored on external servers** — daily totals are processed transiently solely to award in-game hero XP and gold.
 - Apple Health data is **never** used for advertising, marketing, or third-party analytics.
 
 ## Multiplayer, Matchmaking & Game Modes
 
-- **1v1 Duels & 3v3 Co-op Arena:** Matchmaking searches for real online players first. If no live human opponent is available within ~15 seconds, the backend automatically backfills empty slots with balanced bot opponents so reviewers can always test full battles end-to-end without waiting for another human player.
+- **1v1 Duels & 3v3 Co-op Arena:** Matchmaking searches for real online players first. If no live human opponent is available within ~10 seconds, the backend automatically backfills empty slots with balanced bot opponents so reviewers can always test full battles end-to-end without waiting for another human player.
 - **Clans & Clan Wars:** Players can create or join clans and start Clan Wars (~45-second search with automatic shadow-clan pairing if no opponent clan is queued).
 - **World Boss Raids, Dungeons & 40 Fitness Islands:** Cooperative server-wide World Boss events, solo Dungeon runs, and a 40-island campaign map with Royal Armory equipment and Constellation skill trees.
 
@@ -43,7 +43,7 @@ Paste into App Store Connect → App Review Information → Notes.
 
 ## Account Deletion (Guideline 5.1.1(v))
 
-- **Path:** **Profile → Account & Cloud Save → Delete Account** (two-step confirmation).
+- **Path:** **Profile → Settings → Account & Cloud Save → Delete Account** (two-step confirmation).
 - Deletes FitRPG character data, handles **Sign in with Apple token revocation**, and performs server-side Firebase Auth cleanup for FitRPG-only accounts.
 
 ## Analytics, Diagnostics, Push & Privacy Nutrition Labels
@@ -62,4 +62,4 @@ Paste into App Store Connect → App Review Information → Notes.
 - Terms of Use: https://borisserz.github.io/fitrpg-legal/terms.html
 - Support: https://borisserz.github.io/fitrpg-legal/support.html
 
-All legal pages are also bundled inside the app and accessible from **Onboarding** and **Profile → Legal, Safety & Support**.
+All legal pages are also bundled inside the app and accessible from **Onboarding** and **Profile → Settings → Legal, Safety & Support**.

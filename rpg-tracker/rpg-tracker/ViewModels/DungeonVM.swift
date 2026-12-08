@@ -97,6 +97,7 @@ class DungeonVM: ObservableObject {
     @Published var repCount: Int = 0
     @Published var totalSessionReps: Int = 0
     @Published var hasDetectedPlayerInWave: Bool = false
+    @Published var isCombatPaused: Bool = false
 
     // Visual feedback
     @Published var bossShake: Bool = false
@@ -256,6 +257,7 @@ class DungeonVM: ObservableObject {
         guard let char = FirebaseService.shared.currentCharacter else { return }
         repCount = 0
         hasDetectedPlayerInWave = false
+        isCombatPaused = false
         let b = DungeonBoss.wave(wave, charLevel: char.level, combatPower: char.combatPower)
         boss = b
         bossHPPercent = 1.0
@@ -267,16 +269,18 @@ class DungeonVM: ObservableObject {
         startBossAttackTimer(boss: b)
     }
 
-    private var isCombatPaused: Bool = false
-
-    func setPaused(_ paused: Bool) {
+    func setCombatPaused(_ paused: Bool) {
         isCombatPaused = paused
         if paused {
             idleWarning = false
         } else {
-            // Reset idle clock so boss never strikes immediately upon dismissing Flee dialog.
+            // Reset idle clock so boss never strikes immediately upon resuming combat or dismissing Flee dialog.
             lastRepTime = Date()
         }
+    }
+
+    func setPaused(_ paused: Bool) {
+        setCombatPaused(paused)
     }
 
     private func startBossAttackTimer(boss: DungeonBoss) {
@@ -399,19 +403,25 @@ class DungeonVM: ObservableObject {
         }
     }
 
+    static let maxLocalStatsRepDelta = 200
+
+    static func clampedLocalStatsRepDelta(_ reps: Int) -> Int {
+        min(max(0, reps), maxLocalStatsRepDelta)
+    }
+
     private func recordSessionRepsIfNeeded(syncStatsLocally: Bool) {
         guard !hasRecordedSessionReps, totalSessionReps > 0 else { return }
         hasRecordedSessionReps = true
-        guard var char = FirebaseService.shared.currentCharacter else { return }
+        guard let char = FirebaseService.shared.currentCharacter else { return }
         let reps = totalSessionReps
         if syncStatsLocally {
-            switch char.selectedClass {
-            case .archer:    char.stats.totalSquats += reps
-            case .mage:      char.stats.totalPushups += reps
-            case .swordsman: char.stats.totalPullups += reps
-            case .healer:    char.stats.totalDips += reps
+            let repsToSync = Self.clampedLocalStatsRepDelta(reps)
+            let exercise = char.selectedClass
+            if repsToSync > 0 {
+                Task {
+                    await FirebaseService.shared.logExerciseReps(exercise: exercise, reps: repsToSync)
+                }
             }
-            FirebaseService.shared.syncCharacter(char)
         }
         DailyQuestProgressStore.recordExercise(for: char.selectedClass, amount: reps)
         FirebaseService.shared.addClanReps(reps)

@@ -1373,23 +1373,25 @@ private final class BackgroundAssetCache: ObservableObject {
         colorCache.reserveCapacity(512)
 
         for frameIndex in 0..<frameCount {
-            let phase = (Double(frameIndex) / Double(frameCount)) * 2.0 * .pi
-            let frameImage = renderASCIIFrameImage(
-                renderer: renderer,
-                canvasSize: canvasSize,
-                scene: scene,
-                type: type,
-                look: look,
-                font: font,
-                rampStrings: rampStrings,
-                rowCount: rowCount,
-                maxRank: maxRank,
-                cellW: cellW,
-                cellH: cellH,
-                phase: phase,
-                colorCache: &colorCache
-            )
-            frames.append(frameImage)
+            autoreleasepool {
+                let phase = (Double(frameIndex) / Double(frameCount)) * 2.0 * .pi
+                let frameImage = renderASCIIFrameImage(
+                    renderer: renderer,
+                    canvasSize: canvasSize,
+                    scene: scene,
+                    type: type,
+                    look: look,
+                    font: font,
+                    rampStrings: rampStrings,
+                    rowCount: rowCount,
+                    maxRank: maxRank,
+                    cellW: cellW,
+                    cellH: cellH,
+                    phase: phase,
+                    colorCache: &colorCache
+                )
+                frames.append(frameImage)
+            }
         }
         let bytesPerFrame = Int(canvasSize.width * spec.renderScale) * Int(canvasSize.height * spec.renderScale) * 4
         return (frames, max(1, bytesPerFrame * frames.count))

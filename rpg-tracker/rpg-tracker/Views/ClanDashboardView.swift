@@ -249,12 +249,21 @@ struct CreateClanSheetView: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 24) {
-                Text("FOUND A NEW CLAN")
-                    .font(.system(.headline, design: .monospaced))
-                    .fontWeight(.black)
-                    .foregroundColor(Theme.textPrimary)
-                    .tracking(1.5)
-                    .padding(.top, 24)
+                HStack {
+                    Color.clear.frame(width: 44, height: 44)
+                    Spacer()
+                    Text("FOUND A NEW CLAN")
+                        .font(.system(.headline, design: .monospaced))
+                        .fontWeight(.black)
+                        .foregroundColor(Theme.textPrimary)
+                        .tracking(1.5)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Spacer()
+                    RPGCloseButton(action: { dismiss() }, biome: .tavernMoss)
+                }
+                .padding(.horizontal)
+                .padding(.top, 16)
                 
                 // Name Input
                 VStack(alignment: .leading, spacing: 8) {
@@ -405,6 +414,7 @@ struct CreateClanSheetView: View {
                 .padding(.horizontal)
                 .padding(.bottom, 24)
             }
+            .readableContainer()
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Theme.background.ignoresSafeArea())
@@ -512,7 +522,7 @@ struct ActiveClanView: View {
                         )
 
                         if let descriptionError {
-                            Text(descriptionError)
+                            Text(LocalizedStringKey(descriptionError))
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(Theme.danger)
                         }
@@ -521,7 +531,7 @@ struct ActiveClanView: View {
                             Button("SAVE") {
                                 let clean = editedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
                                 guard let safe = UGCText.clanDescription(clean) else {
-                                    descriptionError = "Description must be under 200 characters with no links or offensive words."
+                                    descriptionError = "Description must be under 150 characters with no links or offensive words."
                                     return
                                 }
                                 descriptionError = nil
@@ -1301,82 +1311,85 @@ struct WarResultOverlay: View {
         ZStack {
             Color.black.opacity(0.86).ignoresSafeArea()
 
-            VStack(spacing: 22) {
-                Text("WAR RESULTS")
-                    .font(.system(size: 30, weight: .black, design: .monospaced))
-                    .foregroundStyle(result.won ? Theme.kingdomGoldBright : Theme.danger)
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 22) {
+                    Text("WAR RESULTS")
+                        .font(.system(size: 30, weight: .black, design: .monospaced))
+                        .foregroundStyle(result.won ? Theme.kingdomGoldBright : Theme.danger)
 
-                Text(LocalizedStringKey(result.won ? "VICTORY!" : "DEFEAT"))
-                    .font(.title2.weight(.bold))
-                    .foregroundStyle(.white)
+                    Text(LocalizedStringKey(result.won ? "VICTORY!" : "DEFEAT"))
+                        .font(.title2.weight(.bold))
+                        .foregroundStyle(.white)
 
-                HStack(spacing: 36) {
-                    VStack {
-                        Text("Us").font(.caption).foregroundStyle(Theme.textSecondary)
-                        Text("\(result.myScore)")
-                            .font(.title.weight(.black))
-                            .foregroundStyle(result.won ? Theme.kingdomGoldBright : .white)
-                            .monospacedDigit()
-                    }
-
-                    Text("VS").font(.headline).foregroundStyle(Theme.textSecondary)
-
-                    VStack {
-                        Text("Them").font(.caption).foregroundStyle(Theme.textSecondary)
-                        Text("\(result.oppScore)")
-                            .font(.title.weight(.black))
-                            .foregroundStyle(!result.won ? Theme.kingdomGoldBright : .white)
-                            .monospacedDigit()
-                    }
-                }
-                .tavernCard(cornerRadius: 14, padding: 14, showMoss: false)
-
-                VStack(spacing: 10) {
-                    Text("REWARDS")
-                        .font(.headline)
-                        .foregroundStyle(Theme.textSecondary)
-
-                    HStack(spacing: 18) {
-                        if result.xpEarned > 0 {
-                            Label("+\(result.xpEarned) XP", systemImage: "star.fill")
-                                .foregroundStyle(Theme.success)
+                    HStack(spacing: 36) {
+                        VStack {
+                            Text("Us").font(.caption).foregroundStyle(Theme.textSecondary)
+                            Text("\(result.myScore)")
+                                .font(.title.weight(.black))
+                                .foregroundStyle(result.won ? Theme.kingdomGoldBright : .white)
+                                .monospacedDigit()
                         }
 
-                        Label("\(result.trophiesChange > 0 ? "+" : "")\(result.trophiesChange)", systemImage: "trophy.fill")
-                            .foregroundStyle(Theme.kingdomGoldBright)
-                    }
-                    .font(.system(.body, design: .monospaced).weight(.bold))
+                        Text("VS").font(.headline).foregroundStyle(Theme.textSecondary)
 
-                    if result.clanLeveledUp {
-                        Text("CLAN LEVELED UP!")
-                            .font(.subheadline.weight(.black))
-                            .foregroundStyle(Theme.kingdomGoldBright)
-                            .padding(.top, 4)
+                        VStack {
+                            Text("Them").font(.caption).foregroundStyle(Theme.textSecondary)
+                            Text("\(result.oppScore)")
+                                .font(.title.weight(.black))
+                                .foregroundStyle(!result.won ? Theme.kingdomGoldBright : .white)
+                                .monospacedDigit()
+                        }
                     }
-                }
-                .frame(maxWidth: .infinity)
-                .royalCard(cornerRadius: 14, padding: 14, accentColor: Theme.kingdomGold)
+                    .tavernCard(cornerRadius: 14, padding: 14, showMoss: false)
 
-                if let loot = result.lootRewarded {
-                    VStack(spacing: 4) {
-                        Text("WAR CHEST LOOT")
-                            .font(.caption)
+                    VStack(spacing: 10) {
+                        Text("REWARDS")
+                            .font(.headline)
                             .foregroundStyle(Theme.textSecondary)
 
-                        Text(LocalizedStringKey(loot.name))
-                            .font(.headline.weight(.bold))
-                            .foregroundStyle(loot.rarity.color)
+                        HStack(spacing: 18) {
+                            if result.xpEarned > 0 {
+                                Label("+\(result.xpEarned) XP", systemImage: "star.fill")
+                                    .foregroundStyle(Theme.success)
+                            }
+
+                            Label("\(result.trophiesChange > 0 ? "+" : "")\(result.trophiesChange)", systemImage: "trophy.fill")
+                                .foregroundStyle(Theme.kingdomGoldBright)
+                        }
+                        .font(.system(.body, design: .monospaced).weight(.bold))
+
+                        if result.clanLeveledUp {
+                            Text("CLAN LEVELED UP!")
+                                .font(.subheadline.weight(.black))
+                                .foregroundStyle(Theme.kingdomGoldBright)
+                                .padding(.top, 4)
+                        }
                     }
                     .frame(maxWidth: .infinity)
-                    .royalCard(cornerRadius: 14, padding: 14, accentColor: loot.rarity.color)
-                }
+                    .royalCard(cornerRadius: 14, padding: 14, accentColor: Theme.kingdomGold)
 
-                Button("CLAIM", action: onClose)
-                    .buttonStyle(KingdomGoldButtonStyle())
+                    if let loot = result.lootRewarded {
+                        VStack(spacing: 4) {
+                            Text("WAR CHEST LOOT")
+                                .font(.caption)
+                                .foregroundStyle(Theme.textSecondary)
+
+                            Text(LocalizedStringKey(loot.name))
+                                .font(.headline.weight(.bold))
+                                .foregroundStyle(loot.rarity.color)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .royalCard(cornerRadius: 14, padding: 14, accentColor: loot.rarity.color)
+                    }
+
+                    Button("CLAIM", action: onClose)
+                        .buttonStyle(KingdomGoldButtonStyle())
+                }
+                .royalCard(cornerRadius: 24, padding: 24, accentColor: result.won ? Theme.kingdomGoldBright : Theme.danger)
+                .padding(24)
+                .readableContainer(maxWidth: 480)
             }
-            .royalCard(cornerRadius: 24, padding: 24, accentColor: result.won ? Theme.kingdomGoldBright : Theme.danger)
-            .padding(28)
-            .readableContainer(maxWidth: 480)
+            .scrollBounceBehavior(.basedOnSize)
         }
     }
 }
@@ -1496,7 +1509,6 @@ struct ClanTreasuryCard: View {
         }
         .obsidianCard(cornerRadius: 18, padding: 16, accentColor: Theme.gold)
         .dndBorder(color: Theme.gold.opacity(0.5), length: 12, lineWidth: 1.4)
-        .padding(.horizontal)
     }
 }
 
@@ -1591,14 +1603,14 @@ struct ClanBuffsCard: View {
 
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
-                                Text(buff.title)
+                                Text(LocalizedStringKey(buff.title))
                                     .font(.system(size: 10, weight: .black, design: .monospaced))
                                     .foregroundStyle(.white)
-                                Text(buff.bonusLabel)
+                                Text(LocalizedStringKey(buff.bonusLabel))
                                     .font(.system(size: 9, weight: .bold, design: .monospaced))
                                     .foregroundStyle(Theme.kingdomGoldBright)
                             }
-                            Text(buff.description)
+                            Text(LocalizedStringKey(buff.description))
                                 .font(.system(size: 10))
                                 .foregroundStyle(Theme.textSecondary)
                                 .lineLimit(2)
@@ -1622,9 +1634,12 @@ struct ClanBuffsCard: View {
                                 viewModel.activateBuff(buff) { ok, err in
                                     activatingBuff = nil
                                     if ok {
-                                        buffFeedback = "\(buff.title) activated for 24h!"
+                                        buffFeedback = AppLanguageManager.shared.localizedFormat(
+                                            "%@ activated for 24h!",
+                                            AppLanguageManager.shared.localized(buff.title)
+                                        )
                                     } else {
-                                        buffFeedback = err ?? "Could not activate blessing."
+                                        buffFeedback = err ?? AppLanguageManager.shared.localized("Could not activate blessing.")
                                     }
                                 }
                             }) {
@@ -1651,7 +1666,6 @@ struct ClanBuffsCard: View {
             }
         }
         .tavernCard(cornerRadius: 16, padding: 14, accentColor: Theme.kingdomGold, showMoss: true)
-        .padding(.horizontal)
     }
 
     @ViewBuilder
@@ -1770,7 +1784,7 @@ struct ClanRaidBossCard: View {
                             isClaimingChest = false
                             guard claimed else { return }
                             HapticManager.success()
-                            claimFeedback = "+500 XP · +150 Gold Claimed!"
+                            claimFeedback = AppLanguageManager.shared.localized("+500 XP · +150 Gold Claimed!")
                         }
                     }) {
                         HStack(spacing: 8) {
@@ -1799,7 +1813,6 @@ struct ClanRaidBossCard: View {
             }
         }
         .tavernCard(cornerRadius: 18, padding: 16, accentColor: Theme.danger, showMoss: false)
-        .padding(.horizontal)
     }
 }
 
@@ -1902,119 +1915,129 @@ struct ClanTavernSceneCard: View {
             .padding(.horizontal, 14)
             .padding(.top, 14)
             
-            ZStack {
-                // Alternating wooden floor panels
-                VStack(spacing: 0) {
-                    ForEach(0..<8) { row in
-                        HStack(spacing: 0) {
-                            ForEach(0..<4) { col in
-                                Rectangle()
-                                    .fill(Color(hex: (row + col) % 2 == 0 ? "17100B" : "1E1510"))
-                                    .overlay(
-                                        Rectangle()
-                                            .stroke(Color.black.opacity(0.2), lineWidth: 0.5)
-                                    )
-                            }
-                        }
-                    }
-                }
-                .frame(height: 200)
-                .cornerRadius(16)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16)
-                        .stroke(Theme.border, lineWidth: 1.5)
-                )
-                
-                // Hearth brick fireplace at Top Center
-                VStack {
-                    ZStack {
-                        // Hearth stone back
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(Color(hex: "374151")) // stone dark gray
-                            .frame(width: 60, height: 38)
-                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.black, lineWidth: 1))
-                        
-                        TavernFireplace()
-                    }
-                    .offset(y: 8)
-                    Spacer()
-                }
-                
-                let activeMembers = clan.members.filter { $0.repsContributed > 0 }
-                let inactiveMembers = clan.members.filter { $0.repsContributed == 0 }
-                
-                // Active tavern circular table
+            GeometryReader { geo in
+                let halfSpan = max(68, (geo.size.width * 0.5) - 34)
+                let stepX = min(28, halfSpan * 0.28)
                 ZStack {
-                    Circle()
-                        .fill(Color(hex: "3E2723")) // mahogany brown
-                        .frame(width: 66, height: 66)
-                        .shadow(color: .black.opacity(0.5), radius: 6, y: 3)
-                        .overlay(Circle().stroke(Color(hex: "271712"), lineWidth: 4))
-                    Text("🍻")
-                        .font(.body)
-                }
-                .offset(y: 15)
-                
-                // Place active members around the table
-                ForEach(0..<activeMembers.count, id: \.self) { idx in
-                    let member = activeMembers[idx]
-                    let angle = Double(idx) * (2.0 * .pi / Double(max(1, activeMembers.count))) + (.pi / 4.0)
-                    let radius: Double = 56.0
-                    let x = cos(angle) * radius
-                    let y = sin(angle) * radius + 15.0
-                    
-                    Button(action: { selectedMember = member }) {
-                        VStack(spacing: 2) {
-                            ZStack(alignment: .bottomTrailing) {
-                                memberAvatarView(member: member, isActive: true)
-                                
-                                // Active indicator spark
-                                Image(systemName: "sparkles")
-                                    .font(.system(size: 7))
-                                    .foregroundColor(Theme.warning)
-                                    .padding(2.5)
-                                    .background(Circle().fill(Color.black))
+                    // Alternating wooden floor panels
+                    VStack(spacing: 0) {
+                        ForEach(0..<8) { row in
+                            HStack(spacing: 0) {
+                                ForEach(0..<4) { col in
+                                    Rectangle()
+                                        .fill(Color(hex: (row + col) % 2 == 0 ? "17100B" : "1E1510"))
+                                        .overlay(
+                                            Rectangle()
+                                                .stroke(Color.black.opacity(0.2), lineWidth: 0.5)
+                                        )
+                                }
                             }
-                            
-                            Text(BlockedUsersStore.isBlocked(member.id) ? AppLanguageManager.shared.localized("Blocked Player") : member.username)
-                                .font(.system(size: 7, weight: .bold))
-                                .foregroundColor(Theme.textPrimary)
-                                .lineLimit(1)
-                                .frame(width: 44)
                         }
                     }
-                    .buttonStyle(PlainButtonStyle())
-                    .offset(x: CGFloat(x), y: CGFloat(y))
-                }
-                
-                // Place inactive members sleeping in the corners
-                ForEach(0..<inactiveMembers.count, id: \.self) { idx in
-                    let member = inactiveMembers[idx]
-                    let x: CGFloat = idx % 2 == 0 ? -120 + CGFloat(idx / 2 * 32) : 120 - CGFloat(idx / 2 * 32)
-                    let y: CGFloat = -45 + CGFloat(idx / 2 * 20)
-                    
-                    Button(action: { selectedMember = member }) {
-                        VStack(spacing: 2) {
-                            ZStack(alignment: .topTrailing) {
-                                memberAvatarView(member: member, isActive: false)
-                                    .opacity(0.65)
-                                
-                                // sleeping Zzz bubble
-                                Text("💤")
-                                    .font(.system(size: 7))
-                                    .offset(x: 4, y: -4)
-                            }
-                            
-                            Text(BlockedUsersStore.isBlocked(member.id) ? AppLanguageManager.shared.localized("Blocked Player") : member.username)
-                                .font(.system(size: 7))
-                                .foregroundColor(Theme.textSecondary)
-                                .lineLimit(1)
-                                .frame(width: 44)
+                    .frame(height: 200)
+                    .cornerRadius(16)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16)
+                            .stroke(Theme.border, lineWidth: 1.5)
+                    )
+
+                    // Hearth brick fireplace at Top Center
+                    VStack {
+                        ZStack {
+                            // Hearth stone back
+                            RoundedRectangle(cornerRadius: 8)
+                                .fill(Color(hex: "374151")) // stone dark gray
+                                .frame(width: 60, height: 38)
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.black, lineWidth: 1))
+
+                            TavernFireplace()
                         }
+                        .offset(y: 8)
+                        Spacer()
                     }
-                    .buttonStyle(PlainButtonStyle())
-                    .offset(x: x, y: y)
+
+                    let activeMembers = clan.members.filter { $0.repsContributed > 0 }
+                    let inactiveMembers = clan.members.filter { $0.repsContributed == 0 }
+
+                    // Active tavern circular table
+                    ZStack {
+                        Circle()
+                            .fill(Color(hex: "3E2723")) // mahogany brown
+                            .frame(width: 66, height: 66)
+                            .shadow(color: .black.opacity(0.5), radius: 6, y: 3)
+                            .overlay(Circle().stroke(Color(hex: "271712"), lineWidth: 4))
+                        Text("🍻")
+                            .font(.body)
+                    }
+                    .offset(y: 15)
+
+                    // Place active members around the table
+                    ForEach(0..<activeMembers.count, id: \.self) { idx in
+                        let member = activeMembers[idx]
+                        let angle = Double(idx) * (2.0 * .pi / Double(max(1, activeMembers.count))) + (.pi / 4.0)
+                        let radius: Double = min(56.0, Double(halfSpan) * 0.65)
+                        let x = cos(angle) * radius
+                        let y = sin(angle) * radius + 15.0
+
+                        Button(action: { selectedMember = member }) {
+                            VStack(spacing: 2) {
+                                ZStack(alignment: .bottomTrailing) {
+                                    memberAvatarView(member: member, isActive: true)
+
+                                    // Active indicator spark
+                                    Image(systemName: "sparkles")
+                                        .font(.system(size: 7))
+                                        .foregroundColor(Theme.warning)
+                                        .padding(2.5)
+                                        .background(Circle().fill(Color.black))
+                                }
+
+                                Text(BlockedUsersStore.isBlocked(member.id) ? AppLanguageManager.shared.localized("Blocked Player") : member.username)
+                                    .font(.system(size: 7, weight: .bold))
+                                    .foregroundColor(Theme.textPrimary)
+                                    .lineLimit(1)
+                                    .frame(width: 44)
+                            }
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Circle())
+                        }
+                        .buttonStyle(TactileButtonStyle())
+                        .offset(x: CGFloat(x), y: CGFloat(y))
+                    }
+
+                    // Place inactive members sleeping in the corners
+                    ForEach(0..<inactiveMembers.count, id: \.self) { idx in
+                        let member = inactiveMembers[idx]
+                        let colStep = CGFloat(min(idx / 2, 2)) * stepX
+                        let x: CGFloat = idx % 2 == 0 ? (-halfSpan + colStep) : (halfSpan - colStep)
+                        let y: CGFloat = -45 + CGFloat(min(idx / 2, 3) * 24)
+
+                        Button(action: { selectedMember = member }) {
+                            VStack(spacing: 2) {
+                                ZStack(alignment: .topTrailing) {
+                                    memberAvatarView(member: member, isActive: false)
+                                        .opacity(0.65)
+
+                                    // sleeping Zzz bubble
+                                    Text("💤")
+                                        .font(.system(size: 7))
+                                        .offset(x: 4, y: -4)
+                                }
+
+                                Text(BlockedUsersStore.isBlocked(member.id) ? AppLanguageManager.shared.localized("Blocked Player") : member.username)
+                                    .font(.system(size: 7))
+                                    .foregroundColor(Theme.textSecondary)
+                                    .lineLimit(1)
+                                    .frame(width: 44)
+                            }
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Circle())
+                        }
+                        .buttonStyle(TactileButtonStyle())
+                        .offset(x: x, y: y)
+                    }
                 }
+                .frame(width: geo.size.width, height: 200)
             }
             .frame(height: 200)
             .padding(.horizontal, 14)
@@ -2025,7 +2048,6 @@ struct ClanTavernSceneCard: View {
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.border, lineWidth: 1))
         .dndBorder(color: Theme.accent.opacity(0.3), length: 12, lineWidth: 1)
         .shadow(color: Color.black.opacity(0.2), radius: 8, y: 4)
-        .padding(.horizontal)
     }
     
     @ViewBuilder
@@ -2067,117 +2089,122 @@ struct ClanTavernMemberDetailModal: View {
     let member: ClanMember
     let onClose: () -> Void
     private var isBlocked: Bool { BlockedUsersStore.isBlocked(member.id) }
-    private var displayUsername: String { isBlocked ? "Blocked Player" : member.username }
+    private var displayUsername: String { isBlocked ? AppLanguageManager.shared.localized("Blocked Player") : member.username }
     
     var body: some View {
         ZStack {
             Color.black.opacity(0.68)
                 .ignoresSafeArea()
                 .onTapGesture { onClose() }
-            
-            VStack(spacing: 16) {
-                HStack {
-                    Spacer()
-                    RPGCloseButton(action: onClose)
-                }
-                
-                // Avatar
-                ZStack {
-                    let avatar = member.characterClass.defaultAvatarName
-                    if let uiImage = loadLocalAvatar(named: avatar) {
-                        Image(platformImage: uiImage)
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
-                            .frame(width: 76, height: 76)
-                            .clipShape(Circle())
-                    }
-                    Circle()
-                        .stroke(member.characterClass.themeColor, lineWidth: 2)
-                        .frame(width: 80, height: 80)
-                        .glow(color: member.characterClass.themeColor.opacity(0.45), radius: 7)
-                }
-                
-                VStack(spacing: 4) {
-                    Text(displayUsername.uppercased())
-                        .font(.system(.title3, design: .rounded).weight(.black))
-                        .foregroundColor(isBlocked ? Theme.textMuted : Theme.textPrimary)
-                    
-                    Text("RANK: \(member.role.rawValue.uppercased())")
-                        .font(.system(size: 9, weight: .bold, design: .monospaced))
-                        .foregroundColor(member.characterClass.themeColor)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 3)
-                        .background(member.characterClass.themeColor.opacity(0.14))
-                        .clipShape(Capsule())
-                }
-                
-                Divider()
-                    .background(Theme.border)
-                
-                // Contribution stats
-                VStack(alignment: .leading, spacing: 12) {
-                    detailRow(title: "CHARACTER CLASS", value: member.characterClass.rawValue, color: member.characterClass.themeColor)
-                    detailRow(title: "CHARACTER LEVEL", value: "Lvl \(member.level)", color: Theme.textPrimary)
-                    detailRow(title: "TOTAL REPS CONTRIBUTED", value: "\(member.repsContributed)", color: Theme.success)
-                    detailRow(title: "WAR SCORE CONTRIBUTION", value: "\(member.warScoreContributed)", color: Theme.warning)
-                }
-                .padding(.horizontal, 4)
 
-                if member.id != FirebaseService.shared.currentCharacter?.id {
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 16) {
+                    HStack {
+                        Spacer()
+                        RPGCloseButton(action: onClose)
+                    }
+
+                    // Avatar
+                    ZStack {
+                        let avatar = member.characterClass.defaultAvatarName
+                        if let uiImage = loadLocalAvatar(named: avatar) {
+                            Image(platformImage: uiImage)
+                                .resizable()
+                                .aspectRatio(contentMode: .fill)
+                                .frame(width: 76, height: 76)
+                                .clipShape(Circle())
+                        }
+                        Circle()
+                            .stroke(member.characterClass.themeColor, lineWidth: 2)
+                            .frame(width: 80, height: 80)
+                            .glow(color: member.characterClass.themeColor.opacity(0.45), radius: 7)
+                    }
+
+                    VStack(spacing: 4) {
+                        Text(displayUsername.uppercased())
+                            .font(.system(.title3, design: .rounded).weight(.black))
+                            .foregroundColor(isBlocked ? Theme.textMuted : Theme.textPrimary)
+
+                        Text(AppLanguageManager.shared.localizedFormat("RANK: %@", AppLanguageManager.shared.localized(member.role.rawValue).uppercased()))
+                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            .foregroundColor(member.characterClass.themeColor)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 3)
+                            .background(member.characterClass.themeColor.opacity(0.14))
+                            .clipShape(Capsule())
+                    }
+
                     Divider()
                         .background(Theme.border)
-                    HStack(spacing: 10) {
-                        Button {
-                            HapticManager.medium()
-                            FirebaseService.shared.submitUserReport(
-                                targetUid: member.id,
-                                reason: "Inappropriate clan member content (\(member.username))"
-                            ) { ok, err in
-                                DispatchQueue.main.async {
-                                    FirebaseService.shared.lastActionError = ok
-                                        ? AppLanguageManager.shared.localized("Report submitted. Thank you.")
-                                        : (err ?? AppLanguageManager.shared.localized("Could not submit report."))
-                                }
-                            }
-                            onClose()
-                        } label: {
-                            Label("Report", systemImage: "flag.fill")
-                                .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                .foregroundStyle(Theme.warning)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 9)
-                                .background(Theme.warning.opacity(0.12))
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
 
-                        Button {
-                            HapticManager.warning()
-                            FirebaseService.shared.blockUser(uid: member.id)
-                            FirebaseService.shared.lastActionError = AppLanguageManager.shared.localizedFormat("Blocked %@.", member.username)
-                            onClose()
-                        } label: {
-                            Label("Block", systemImage: "nosign")
-                                .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                .foregroundStyle(Theme.danger)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 9)
-                                .background(Theme.danger.opacity(0.12))
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    // Contribution stats
+                    VStack(alignment: .leading, spacing: 12) {
+                        detailRow(title: "CHARACTER CLASS", value: member.characterClass.localizedName, color: member.characterClass.themeColor)
+                        detailRow(title: "CHARACTER LEVEL", value: AppLanguageManager.shared.localizedFormat("Level %lld", member.level), color: Theme.textPrimary)
+                        detailRow(title: "TOTAL REPS CONTRIBUTED", value: "\(member.repsContributed)", color: Theme.success)
+                        detailRow(title: "WAR SCORE CONTRIBUTION", value: "\(member.warScoreContributed)", color: Theme.warning)
+                    }
+                    .padding(.horizontal, 4)
+
+                    if member.id != FirebaseService.shared.currentCharacter?.id {
+                        Divider()
+                            .background(Theme.border)
+                        HStack(spacing: 10) {
+                            Button {
+                                HapticManager.medium()
+                                FirebaseService.shared.submitUserReport(
+                                    targetUid: member.id,
+                                    reason: "Inappropriate clan member content (\(member.username))"
+                                ) { ok, err in
+                                    DispatchQueue.main.async {
+                                        FirebaseService.shared.lastActionError = ok
+                                            ? AppLanguageManager.shared.localized("Report submitted. Thank you.")
+                                            : (err ?? AppLanguageManager.shared.localized("Could not submit report."))
+                                    }
+                                }
+                                onClose()
+                            } label: {
+                                Label("Report", systemImage: "flag.fill")
+                                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(Theme.warning)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .background(Theme.warning.opacity(0.12))
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(TactileButtonStyle())
+
+                            Button {
+                                HapticManager.warning()
+                                FirebaseService.shared.blockUser(uid: member.id)
+                                FirebaseService.shared.lastActionError = AppLanguageManager.shared.localizedFormat("Blocked %@.", member.username)
+                                onClose()
+                            } label: {
+                                Label("Block", systemImage: "nosign")
+                                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(Theme.danger)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .background(Theme.danger.opacity(0.12))
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(TactileButtonStyle())
                         }
-                        .buttonStyle(.plain)
                     }
                 }
+                .obsidianCard(cornerRadius: 24, padding: 22, accentColor: member.characterClass.themeColor)
+                .dndBorder(color: member.characterClass.themeColor.opacity(0.45), length: 14, lineWidth: 1.5)
+                .frame(maxWidth: 340)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 32)
             }
-            .obsidianCard(cornerRadius: 24, padding: 22, accentColor: member.characterClass.themeColor)
-            .dndBorder(color: member.characterClass.themeColor.opacity(0.45), length: 14, lineWidth: 1.5)
-            .frame(width: 310)
+            .scrollBounceBehavior(.basedOnSize)
         }
     }
     
     private func detailRow(title: String, value: String, color: Color) -> some View {
         HStack {
-            Text(title)
+            Text(LocalizedStringKey(title))
                 .font(.system(size: 9, weight: .bold, design: .monospaced))
                 .foregroundColor(Theme.textSecondary)
             Spacer()

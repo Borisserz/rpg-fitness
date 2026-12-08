@@ -160,8 +160,19 @@ struct TeamLobbyView: View {
 
 struct TeamSlotCard: View {
     let slot: TeamSlot
+    @ObservedObject private var firebaseService = FirebaseService.shared
+
+    private var isBlockedPlayer: Bool {
+        guard let uid = humanSlotTarget?.uid else { return false }
+        return BlockedUsersStore.isBlocked(uid)
+    }
+
+    private var maskedDisplayName: String {
+        isBlockedPlayer ? AppLanguageManager.shared.localized("Blocked Player") : slot.displayName
+    }
 
     var body: some View {
+        let _ = firebaseService.blockedUsersRevision
         HStack(spacing: 14) {
             ZStack {
                 Circle()
@@ -173,9 +184,9 @@ struct TeamSlotCard: View {
             }
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(slot.displayName)
+                Text(maskedDisplayName)
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(Theme.textPrimary)
+                    .foregroundStyle(isBlockedPlayer ? Theme.textMuted : Theme.textPrimary)
                     .lineLimit(1)
                 Text(statusLabel)
                     .font(.system(size: 11, weight: .medium, design: .monospaced))

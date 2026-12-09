@@ -92,12 +92,12 @@ struct TabCompanionProfile: Identifiable, Sendable {
                 nameEN: "FOREST SAGE",
                 nameRU: "ЛЕСНОЙ ДРУИД",
                 hintsEN: [
-                    "Tap the red GO button above or pick any exercise card!",
+                    "Pick any exercise and tap the color-matched GO button above!",
                     "Turn the Session Target dial to choose your rep goal.",
                     "Each exercise levels up a different RPG hero class!"
                 ],
                 hintsRU: [
-                    "Жми красную кнопку GO сверху или выбери упражнение ниже!",
+                    "Выбери упражнение и жми кнопку GO сверху — её цвет меняется под выбор!",
                     "Покрути диск Session Target, чтобы задать цель повторений.",
                     "Каждое упражнение качает отдельный класс героя!"
                 ]
@@ -467,7 +467,7 @@ struct TabCompanionGuideOverlay: View {
             lastInteractionDate = Date()
             HapticManager.light()
             tapBounceCount += 1
-            withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
+            withAnimation(reduceMotion ? nil : Theme.Motion.celebration) {
                 if isHintVisible {
                     hintIndex = (hintIndex + 1) % max(1, activeHints.count)
                 } else {
@@ -475,70 +475,103 @@ struct TabCompanionGuideOverlay: View {
                 }
             }
         } label: {
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion || !isActive)) { timeline in
+            TimelineView(.animation(minimumInterval: 1.0 / 45.0, paused: reduceMotion || !isActive)) { timeline in
                 let t = timeline.date.timeIntervalSinceReferenceDate
-                let motion = computeMotion(time: t)
+                let tapAge = timeline.date.timeIntervalSince(lastCompanionTapDate)
+                let tapImpulse: Double = (tapAge >= 0 && tapAge < 0.52) ? sin((tapAge / 0.52) * .pi) : 0.0
+                let motion = computeMotion(time: t, tapImpulse: tapImpulse)
 
                 ZStack {
-                    // Subtle warm-oat / biome aura ring when hinting
+                    // Rotating arcane aura ring around the mascot housing
                     Circle()
-                        .fill(accentColor.opacity(isHintVisible ? 0.18 + 0.08 * sin(t * 4.2) : 0.09))
-                        .frame(width: 54, height: 54)
-                        .blur(radius: 6)
+                        .stroke(
+                            AngularGradient(
+                                colors: [accentColor.opacity(0.85), Theme.kingdomGoldBright.opacity(0.6), accentColor.opacity(0.15), accentColor.opacity(0.85)],
+                                center: .center
+                            ),
+                            lineWidth: isHintVisible ? 2.0 : 1.3
+                        )
+                        .frame(width: 60, height: 60)
+                        .rotationEffect(.degrees(reduceMotion ? 0 : t * 28.0))
+                        .opacity(isHintVisible ? 0.92 : 0.52)
 
-                    // Ground shadow compressing in sync with vertical bounce
+                    // Breathing luminous core aura
+                    Circle()
+                        .fill(accentColor.opacity(isHintVisible ? 0.24 + 0.10 * sin(t * 4.5) : 0.12 + 0.04 * sin(t * 2.5)))
+                        .frame(width: 58, height: 58)
+                        .blur(radius: 7)
+
+                    // Ground shadow compressing dynamically with vertical bounce & tap jump
                     Ellipse()
-                        .fill(Color.black.opacity(0.48))
-                        .frame(width: 30 * motion.shadowScale, height: 8 * motion.shadowScale)
+                        .fill(Color.black.opacity(0.52))
+                        .frame(width: 32 * motion.shadowScale, height: 8 * motion.shadowScale)
                         .offset(y: 23)
                         .blur(radius: 1.5)
 
-                    // Tiny ambient companion particles (ember / leaf / rune / droplet)
+                    // Rich 5-particle orbiting & rising sparkle aura + tap starburst burst!
                     if !reduceMotion {
                         Canvas { ctx, canvasSize in
                             let cx = canvasSize.width * 0.5
                             let cy = canvasSize.height * 0.5
-                            for i in 0..<2 {
-                                let p = (t * 0.42 + Double(i) * 0.5).truncatingRemainder(dividingBy: 1.0)
-                                let px = cx + CGFloat(sin(t * 2.1 + Double(i) * 3.0) * 16.0)
-                                let py = cy + 12 - CGFloat(p * 34.0)
-                                let a = sin(p * .pi) * (isHintVisible ? 0.78 : 0.45)
-                                let sz: CGFloat = i == 0 ? 3.0 : 2.2
+                            for i in 0..<5 {
+                                let p = (t * (0.45 + Double(i % 3) * 0.12) + Double(i) * 0.2).truncatingRemainder(dividingBy: 1.0)
+                                let orbitAngle = t * 1.9 + Double(i) * (2.0 * .pi / 5.0)
+                                let px = cx + CGFloat(cos(orbitAngle) * (18.0 + Double(i % 2) * 5.0))
+                                let py = cy + 14 - CGFloat(p * 40.0)
+                                let a = sin(p * .pi) * (isHintVisible ? 0.88 : 0.55)
+                                let sz: CGFloat = (i % 2 == 0) ? 3.2 : 2.2
                                 ctx.fill(
                                     Path(ellipseIn: CGRect(x: px - sz * 0.5, y: py - sz * 0.5, width: sz, height: sz)),
-                                    with: .color(accentColor.opacity(a))
+                                    with: .color((i % 2 == 0 ? accentColor : Theme.kingdomGoldBright).opacity(a))
                                 )
                             }
+                            // Joyful starburst burst on mascot tap!
+                            if tapImpulse > 0.02 {
+                                let burstR = CGFloat((1.0 - tapImpulse * 0.35) * 28.0)
+                                for k in 0..<6 {
+                                    let a = Double(k) * (.pi / 3.0) + t * 2.0
+                                    let sx = cx + CGFloat(cos(a)) * burstR
+                                    let sy = cy + CGFloat(sin(a)) * burstR
+                                    var star = Path()
+                                    let r: CGFloat = 3.6 * CGFloat(tapImpulse)
+                                    star.move(to: CGPoint(x: sx, y: sy - r))
+                                    star.addLine(to: CGPoint(x: sx + r, y: sy))
+                                    star.addLine(to: CGPoint(x: sx, y: sy + r))
+                                    star.addLine(to: CGPoint(x: sx - r, y: sy))
+                                    star.closeSubpath()
+                                    ctx.fill(star, with: .color(Theme.kingdomGoldBright.opacity(tapImpulse)))
+                                }
+                            }
                         }
-                        .frame(width: 62, height: 62)
+                        .frame(width: 68, height: 68)
                         .allowsHitTesting(false)
                     }
 
-                    // Crisp 16x16 nearest-neighbor pixel sprite (multi-frame eye-roll & staff-point)
-                    let currentFrame = reduceMotion ? profile.assetName : profile.activeFrameAsset(at: t, isHinting: isHintVisible)
+                    // Crisp 16x16 nearest-neighbor pixel sprite with lively squash-stretch, hop & wiggle
+                    let currentFrame = reduceMotion ? profile.assetName : profile.activeFrameAsset(at: t, isHinting: isHintVisible || tapImpulse > 0.05)
                     let isPointingForward = currentFrame.hasSuffix("_f2") && profile.motionStyle == .sageBreath
                     Image(currentFrame)
                         .interpolation(.none)
                         .resizable()
                         .scaledToFit()
-                        .frame(width: 48, height: 48)
+                        .frame(width: 50, height: 50)
                         .scaleEffect(x: motion.scaleX, y: motion.scaleY, anchor: .bottom)
-                        .rotationEffect(.degrees(isPointingForward ? -5.0 : motion.tiltDeg))
-                        .offset(x: isPointingForward ? -3.0 : 0.0, y: motion.offsetY)
-                        .shadow(color: Color.black.opacity(0.55), radius: 3, x: 0, y: 2)
+                        .rotationEffect(.degrees(isPointingForward ? -6.0 : motion.tiltDeg))
+                        .offset(x: isPointingForward ? -3.0 : motion.offsetX, y: motion.offsetY)
+                        .shadow(color: accentColor.opacity(0.45), radius: 5, x: 0, y: 2)
                 }
-                .frame(width: 60, height: 60)
+                .frame(width: 64, height: 64)
                 .background(
                     Circle()
-                        .fill(Color(hex: "17181D").opacity(0.76))
-                        .overlay(
-                            Circle()
-                                .stroke(
-                                    isHintVisible ? accentColor.opacity(0.72) : Color(hex: "EFE3D3").opacity(0.24),
-                                    lineWidth: isHintVisible ? 1.5 : 1.0
-                                )
+                        .fill(
+                            RadialGradient(
+                                colors: [accentColor.opacity(0.22), Color(hex: "14161D").opacity(0.92)],
+                                center: .center,
+                                startRadius: 2,
+                                endRadius: 30
+                            )
                         )
-                        .frame(width: 56, height: 56)
+                        .frame(width: 58, height: 58)
                 )
             }
         }
@@ -548,6 +581,7 @@ struct TabCompanionGuideOverlay: View {
     }
 
     private struct CompanionMotion {
+        let offsetX: CGFloat
         let offsetY: CGFloat
         let scaleX: CGFloat
         let scaleY: CGFloat
@@ -555,58 +589,68 @@ struct TabCompanionGuideOverlay: View {
         let shadowScale: CGFloat
     }
 
-    private func computeMotion(time t: TimeInterval) -> CompanionMotion {
+    private func computeMotion(time t: TimeInterval, tapImpulse: Double) -> CompanionMotion {
         if reduceMotion {
-            return CompanionMotion(offsetY: 0, scaleX: 1, scaleY: 1, tiltDeg: 0, shadowScale: 1)
+            return CompanionMotion(offsetX: 0, offsetY: 0, scaleX: 1, scaleY: 1, tiltDeg: 0, shadowScale: 1)
         }
-        let excitement: Double = isHintVisible ? 1.45 : 1.0
+        let excitement: Double = isHintVisible ? 1.55 : 1.1
+        let tapLift = -CGFloat(tapImpulse * 11.5)
+        let tapStretchY = CGFloat(tapImpulse * 0.14)
+        let tapSquashX = -CGFloat(tapImpulse * 0.08)
+        let tapWiggle = sin(t * 28.0) * 9.0 * tapImpulse
+
         switch profile.motionStyle {
         case .wizardFloat:
-            let bob = sin(t * 2.3 * excitement) * 3.6
-            let tilt = sin(t * 1.45) * 2.6 * excitement
-            let shadow = 1.0 - max(0, -bob) * 0.03
+            let bob = sin(t * 2.6 * excitement) * 4.4
+            let swayX = cos(t * 1.4) * 1.8
+            let tilt = sin(t * 1.7) * 4.0 * excitement + tapWiggle
+            let shadow = max(0.62, 1.0 - max(0, -bob - Double(tapLift)) * 0.025)
             return CompanionMotion(
-                offsetY: CGFloat(bob) - 1.5,
-                scaleX: CGFloat(1.0 + sin(t * 2.3) * 0.02),
-                scaleY: CGFloat(1.0 - sin(t * 2.3) * 0.02),
+                offsetX: CGFloat(swayX),
+                offsetY: CGFloat(bob) - 2.0 + tapLift,
+                scaleX: CGFloat(1.0 + sin(t * 2.6) * 0.035) + tapSquashX,
+                scaleY: CGFloat(1.0 - sin(t * 2.6) * 0.035) + tapStretchY,
                 tiltDeg: tilt,
                 shadowScale: CGFloat(shadow)
             )
         case .sageBreath:
-            let breath = sin(t * 2.5 * excitement)
-            let hop = isHintVisible ? -abs(sin(t * 3.4)) * 3.5 : 0.0
+            let breath = sin(t * 2.8 * excitement)
+            let hop = -abs(sin(t * 2.4 * excitement)) * (isHintVisible ? 5.0 : 2.2)
             return CompanionMotion(
-                offsetY: CGFloat(hop),
-                scaleX: CGFloat(1.0 - breath * 0.03),
-                scaleY: CGFloat(1.0 + breath * 0.035),
-                tiltDeg: sin(t * 1.6) * 2.2 * excitement,
-                shadowScale: CGFloat(1.0 + breath * 0.04)
+                offsetX: CGFloat(sin(t * 1.3) * 1.4),
+                offsetY: CGFloat(hop) + tapLift,
+                scaleX: CGFloat(1.0 - breath * 0.045) + tapSquashX,
+                scaleY: CGFloat(1.0 + breath * 0.05) + tapStretchY,
+                tiltDeg: sin(t * 2.0) * 3.8 * excitement + tapWiggle,
+                shadowScale: CGFloat(max(0.65, 1.0 + breath * 0.05 - tapImpulse * 0.22))
             )
         case .flameFlicker:
-            let wave1 = sin(t * 4.2 * excitement)
-            let wave2 = cos(t * 6.1)
-            let bob = (wave1 * 0.7 + wave2 * 0.3) * 3.8 - 1.5
+            let wave1 = sin(t * 4.5 * excitement)
+            let wave2 = cos(t * 6.5)
+            let bob = (wave1 * 0.7 + wave2 * 0.3) * 4.6 - 2.0
             return CompanionMotion(
-                offsetY: CGFloat(bob),
-                scaleX: CGFloat(1.0 + wave1 * 0.05),
-                scaleY: CGFloat(1.0 - wave1 * 0.055 + wave2 * 0.025),
-                tiltDeg: wave2 * 3.0 * excitement,
-                shadowScale: CGFloat(0.95 - wave1 * 0.06)
+                offsetX: CGFloat(wave2 * 1.6),
+                offsetY: CGFloat(bob) + tapLift,
+                scaleX: CGFloat(1.0 + wave1 * 0.065) + tapSquashX,
+                scaleY: CGFloat(1.0 - wave1 * 0.065 + wave2 * 0.035) + tapStretchY,
+                tiltDeg: wave2 * 4.8 * excitement + tapWiggle,
+                shadowScale: CGFloat(max(0.62, 0.94 - wave1 * 0.07 - tapImpulse * 0.2))
             )
         case .slimeBounce:
-            // Elastic arcade jelly hop with landing squash & mid-air stretch
-            let phase = (t * 0.62 * excitement).truncatingRemainder(dividingBy: 1.0)
+            // Joyful elastic arcade jelly hop with landing squash & mid-air stretch
+            let phase = (t * 0.72 * excitement).truncatingRemainder(dividingBy: 1.0)
             let hopArc = sin(phase * .pi)
-            let lift = pow(hopArc, 0.75) * (isHintVisible ? 7.5 : 5.2)
-            let squash = phase < 0.14 || phase > 0.86 ? 1.0 : 0.0
-            let sx = 1.0 + squash * 0.09 - hopArc * 0.06
-            let sy = 1.0 - squash * 0.11 + hopArc * 0.07
+            let lift = pow(hopArc, 0.72) * (isHintVisible ? 9.0 : 6.2)
+            let squash = phase < 0.16 || phase > 0.84 ? 1.0 : 0.0
+            let sx = 1.0 + squash * 0.12 - hopArc * 0.07
+            let sy = 1.0 - squash * 0.13 + hopArc * 0.09
             return CompanionMotion(
-                offsetY: CGFloat(-lift),
-                scaleX: CGFloat(sx),
-                scaleY: CGFloat(sy),
-                tiltDeg: sin(t * 1.8) * 2.0,
-                shadowScale: CGFloat(max(0.68, 1.0 - lift * 0.04))
+                offsetX: CGFloat(sin(t * 1.9) * 1.5),
+                offsetY: CGFloat(-lift) + tapLift,
+                scaleX: CGFloat(sx) + tapSquashX,
+                scaleY: CGFloat(sy) + tapStretchY,
+                tiltDeg: sin(t * 2.2) * 3.5 + tapWiggle,
+                shadowScale: CGFloat(max(0.60, 1.0 - (lift + Double(-tapLift)) * 0.032))
             )
         }
     }
@@ -822,44 +866,83 @@ struct SubscreenPixelCompanionView: View {
                     }
                 }
             } label: {
-                TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: reduceMotion)) { timeline in
+                TimelineView(.animation(minimumInterval: 1.0 / 36.0, paused: reduceMotion)) { timeline in
                     let t = timeline.date.timeIntervalSinceReferenceDate
                     let frames = kind.frameAssets
                     let idx = reduceMotion ? 0 : (Int(t * kind.fps) % max(1, frames.count))
-                    let bob = reduceMotion ? 0.0 : sin(t * 2.6) * 2.8
+                    let hopPhase = (t * 0.85).truncatingRemainder(dividingBy: 1.0)
+                    let hopArc = sin(hopPhase * .pi)
+                    let bob = reduceMotion ? 0.0 : -pow(hopArc, 0.75) * 5.2
+                    let sx: CGFloat = reduceMotion ? 1.0 : CGFloat(1.0 + (hopPhase < 0.15 ? 0.08 : -hopArc * 0.05))
+                    let sy: CGFloat = reduceMotion ? 1.0 : CGFloat(1.0 - (hopPhase < 0.15 ? 0.08 : -hopArc * 0.06))
+                    let tilt = reduceMotion ? 0.0 : sin(t * 2.1) * 3.5
 
                     ZStack {
+                        // Orbiting halo ring
                         Circle()
-                            .fill(accentColor.opacity(isHintVisible ? 0.22 : 0.11))
-                            .frame(width: 52, height: 52)
+                            .stroke(
+                                AngularGradient(
+                                    colors: [accentColor.opacity(0.8), Theme.kingdomGoldBright.opacity(0.55), accentColor.opacity(0.15), accentColor.opacity(0.8)],
+                                    center: .center
+                                ),
+                                lineWidth: 1.5
+                            )
+                            .frame(width: 58, height: 58)
+                            .rotationEffect(.degrees(reduceMotion ? 0 : t * 24.0))
+                            .opacity(isHintVisible ? 0.9 : 0.5)
+
+                        Circle()
+                            .fill(accentColor.opacity(isHintVisible ? 0.26 : 0.14))
+                            .frame(width: 54, height: 54)
                             .blur(radius: 6)
 
                         Ellipse()
-                            .fill(Color.black.opacity(0.45))
-                            .frame(width: 28, height: 7)
+                            .fill(Color.black.opacity(0.48))
+                            .frame(width: 30 * (1.0 - CGFloat(-bob) * 0.03), height: 7)
                             .offset(y: 22)
                             .blur(radius: 1.5)
+
+                        if !reduceMotion {
+                            Canvas { ctx, sz in
+                                let cx = sz.width * 0.5
+                                let cy = sz.height * 0.5
+                                for i in 0..<3 {
+                                    let p = (t * 0.52 + Double(i) * 0.33).truncatingRemainder(dividingBy: 1.0)
+                                    let px = cx + CGFloat(sin(t * 2.3 + Double(i) * 2.2) * 18.0)
+                                    let py = cy + 12 - CGFloat(p * 36.0)
+                                    let a = sin(p * .pi) * 0.75
+                                    ctx.fill(
+                                        Path(ellipseIn: CGRect(x: px - 1.5, y: py - 1.5, width: 3, height: 3)),
+                                        with: .color((i == 0 ? Theme.kingdomGoldBright : accentColor).opacity(a))
+                                    )
+                                }
+                            }
+                            .frame(width: 62, height: 62)
+                            .allowsHitTesting(false)
+                        }
 
                         Image(frames[idx])
                             .interpolation(.none)
                             .resizable()
                             .scaledToFit()
-                            .frame(width: 46, height: 46)
+                            .frame(width: 48, height: 48)
+                            .scaleEffect(x: sx, y: sy, anchor: .bottom)
+                            .rotationEffect(.degrees(tilt))
                             .offset(y: CGFloat(bob))
-                            .shadow(color: Color.black.opacity(0.55), radius: 3, x: 0, y: 2)
+                            .shadow(color: accentColor.opacity(0.45), radius: 4, x: 0, y: 2)
                     }
-                    .frame(width: 58, height: 58)
+                    .frame(width: 60, height: 60)
                     .background(
                         Circle()
-                            .fill(Color(hex: "17181D").opacity(0.80))
-                            .overlay(
-                                Circle()
-                                    .stroke(
-                                        isHintVisible ? accentColor.opacity(0.75) : Color(hex: "EFE3D3").opacity(0.26),
-                                        lineWidth: isHintVisible ? 1.5 : 1.0
-                                    )
+                            .fill(
+                                RadialGradient(
+                                    colors: [accentColor.opacity(0.20), Color(hex: "14161D").opacity(0.90)],
+                                    center: .center,
+                                    startRadius: 2,
+                                    endRadius: 28
+                                )
                             )
-                            .frame(width: 54, height: 54)
+                            .frame(width: 56, height: 56)
                     )
                 }
             }

@@ -486,9 +486,7 @@ struct PlayerProfileView: View {
                                                 .fill(charClass.themeColor.opacity(isSelected ? 0.25 : 0.1))
                                                 .frame(width: 44, height: 44)
 
-                                            Image(systemName: charClass.iconName)
-                                                .font(.title3)
-                                                .foregroundStyle(charClass.themeColor)
+                                            CharacterClassGlyph(charClass: charClass, size: 20)
                                         }
 
                                         VStack(spacing: 2) {

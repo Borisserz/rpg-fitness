@@ -945,6 +945,8 @@ struct BossLootChestOverlay: View {
     var previewFrozenSparkProgress: Double? = nil
     /// Optional preview override (`0...1`) to freeze the Clash-style spinning Mystery (?) Relic Card mid-burst for Simulator QA.
     var previewFrozenSpinProgress: Double? = nil
+    /// Optional DEBUG storyboard step (`1...10`) freezing exact choreography keyframes for frame-by-frame mockup sheets.
+    var previewStoryboardStep: Int? = nil
     let onEquip: ((EquipmentItem) -> Void)?
     let onDismiss: () -> Void
 
@@ -1081,7 +1083,7 @@ struct BossLootChestOverlay: View {
     // MARK: - Clash-Style Interactive Chest Stage (60fps Procedural Physics)
 
     private var clashChestInteractiveStage: some View {
-        let shouldTick = !reduceMotion && previewFrozenSpinProgress == nil && previewFrozenSparkProgress == nil
+        let shouldTick = !reduceMotion && previewFrozenSpinProgress == nil && previewFrozenSparkProgress == nil && previewStoryboardStep == nil
 
         return TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !shouldTick)) { timeline in
             let now = timeline.date.timeIntervalSinceReferenceDate
@@ -1188,6 +1190,21 @@ struct BossLootChestOverlay: View {
     private func evaluateChestPose(at now: TimeInterval) -> ClashChestPose {
         guard !reduceMotion else { return .rest }
 
+        if let step = previewStoryboardStep {
+            switch step {
+            case 1: return ClashChestMotionCurve.dropTransform(progress: 0.26)
+            case 2: return ClashChestMotionCurve.dropTransform(progress: 0.60)
+            case 3: return ClashChestMotionCurve.idleAnticipationTransform(time: 0.24, cracked: false)
+            case 4: return ClashChestMotionCurve.crackBounceTransform(progress: 0.14)
+            case 5: return ClashChestMotionCurve.crackBounceTransform(progress: 0.36)
+            case 6: return ClashChestMotionCurve.chargeRumbleTransform(progress: 0.88)
+            case 7: return ClashChestMotionCurve.openPopTransform(progress: 0.20)
+            case 8: return ClashChestMotionCurve.openPopTransform(progress: 0.72)
+            case 9: return .rest
+            default: return .rest
+            }
+        }
+
         if previewFrozenSpinProgress != nil {
             return ClashChestMotionCurve.openPopTransform(progress: 0.28)
         }
@@ -1231,6 +1248,18 @@ struct BossLootChestOverlay: View {
     }
 
     private func evaluateSeamGlow(at now: TimeInterval) -> Double {
+        if let step = previewStoryboardStep {
+            switch step {
+            case 1, 2, 3: return 0.0
+            case 4:       return 0.42
+            case 5:       return 0.72
+            case 6:       return 0.96
+            case 7:       return 1.05
+            case 8:       return 0.72
+            case 9:       return 0.55
+            default:      return 0.28
+            }
+        }
         if let frozenSpin = previewFrozenSpinProgress {
             return max(0.35, 1.0 - frozenSpin * 0.45)
         }
@@ -1278,6 +1307,31 @@ struct BossLootChestOverlay: View {
         }
 
         let now = Date().timeIntervalSinceReferenceDate
+
+        if let step = previewStoryboardStep {
+            switch step {
+            case 1, 2:
+                tapsCount = 0; stage = .closed; phase = .dropping
+            case 3:
+                tapsCount = 0; stage = .closed; phase = .readyClosed
+            case 4, 5:
+                tapsCount = 1; stage = .cracked; phase = .readyCracked
+                sparkBurstToken = 1; sparkBurstTier = .tapCrack
+            case 6:
+                tapsCount = 2; stage = .cracked; phase = .chargingOpen
+                sparkBurstToken = 1; sparkBurstTier = .tapCrack
+            case 7, 8, 9:
+                tapsCount = 2; stage = .open; phase = .revealingCard
+                sparkBurstToken = 2; sparkBurstTier = .finalOpen
+                if step == 9 { revealFlashOpacity = 0.65 }
+            default:
+                tapsCount = 2; stage = .open; phase = .revealed
+                itemPopped = true; catVisible = true
+                sparkBurstToken = 2; sparkBurstTier = .finalOpen
+            }
+            phaseStartTime = now
+            return
+        }
 
         if let frozenSpin = previewFrozenSpinProgress {
             tapsCount = 2

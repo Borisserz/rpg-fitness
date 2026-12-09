@@ -181,7 +181,7 @@ extension CharacterClass {
     var iconName: String {
         switch self {
         case .archer: return "scope"
-        case .mage: return "wand.and.stars"
+        case .mage: return "pencil.and.outline"
         case .swordsman: return "shield.lefthalf.filled"
         case .healer: return "cross.fill"
         }

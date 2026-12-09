@@ -339,100 +339,85 @@ struct CameraTrackingView: View {
                 Spacer(minLength: isLandscape ? 56 : 48)
 
                 if let battle = battle, let opponent = battle.opponentTeam.first {
-                    VStack(spacing: 4) {
-                        Text(opponent.name.uppercased())
-                            .font(.system(size: 15, weight: .black, design: .monospaced))
-                            .foregroundStyle(.white)
-                        Text(LocalizedStringKey(opponent.characterClass.rawValue.uppercased()))
-                            .font(.system(size: 11, weight: .bold, design: .monospaced))
-                            .foregroundStyle(opponent.characterClass.themeColor)
-                    }
-
-                    CombatHealthBarView(
-                        currentHP: opponent.health,
+                    let stageH = max(145, min(200, min(geo.size.height, geo.size.width) * (isLandscape ? 0.38 : 0.44)))
+                    BossBattleStageView(
+                        bossImageName: opponent.avatarName ?? opponent.characterClass.defaultAvatarName,
+                        bossName: opponent.name,
+                        bossSubtitle: opponent.characterClass.rawValue.uppercased(),
+                        elementColor: opponent.characterClass.themeColor,
+                        currentHP: max(0, opponent.health),
                         maxHP: max(1, opponent.maxHealth),
-                        colors: [opponent.characterClass.themeColor, opponent.characterClass.themeColor.opacity(0.65)],
-                        height: 12
+                        attackClass: viewModel.selectedClass,
+                        hitTrigger: hitShakeTrigger,
+                        lastDamageDealt: max(12, Int(Double(firebaseService.currentCharacter?.combatPower ?? 100) * 0.16 * viewModel.activeCombo)),
+                        lastHitWasCrit: viewModel.activeCombo >= 1.5,
+                        lastCombo: viewModel.activeCombo,
+                        isWeaknessHit: false,
+                        bossAttackTelegraph: false,
+                        bossAttackTrigger: 0,
+                        passiveBadgeText: "\(opponent.characterClass.rawValue.uppercased()) RIVAL",
+                        bossHeight: stageH
                     )
-                    .frame(maxWidth: 230)
 
-                    Text("HP: \(max(0, opponent.health)) / \(max(1, opponent.maxHealth))")
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.88))
-                        .monospacedDigit()
-
-                    ZStack {
-                        Circle()
-                            .fill(opponent.characterClass.themeColor.opacity(0.14))
-                            .frame(width: 96, height: 96)
-                            .overlay(Circle().stroke(Theme.kingdomGoldBright, lineWidth: 2))
-
-                        if let avatar = opponent.avatarName, let uiImage = loadLocalAvatar(named: avatar) {
-                            Image(platformImage: uiImage)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: 90, height: 90)
-                                .clipShape(Circle())
-                        } else {
-                            Image(systemName: opponent.characterClass.iconName)
-                                .font(.system(size: 40, weight: .bold))
-                                .foregroundStyle(opponent.characterClass.themeColor)
+                    VStack(spacing: 5) {
+                        HStack {
+                            Text(opponent.name.uppercased())
+                                .font(.system(size: 13, weight: .black, design: .monospaced))
+                                .foregroundStyle(.white)
+                            Spacer()
+                            Text("\(max(0, opponent.health)) / \(max(1, opponent.maxHealth))")
+                                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                .foregroundStyle(.white.opacity(0.88))
+                                .monospacedDigit()
                         }
-
-                        if showHitOverlay {
-                            Circle()
-                                .fill(Color.red.opacity(0.4))
-                                .frame(width: 96, height: 96)
-                        }
+                        KineticBossHPBar(
+                            currentHP: max(0, opponent.health),
+                            maxHP: max(1, opponent.maxHealth),
+                            accentColor: opponent.characterClass.themeColor,
+                            height: 12
+                        )
                     }
-                    .scaleEffect(showHitOverlay && !reduceMotion ? 1.12 : 1.0)
+                    .padding(.horizontal, 20)
                 } else if viewModel.bossMaxHP > 0 {
-                    Text(bossName?.uppercased() ?? "WORLD BOSS")
-                        .font(.system(size: 15, weight: .black, design: .monospaced))
-                        .foregroundStyle(Theme.danger)
-
-                    CombatHealthBarView(
+                    let stageH = max(150, min(215, min(geo.size.height, geo.size.width) * (isLandscape ? 0.42 : 0.46)))
+                    BossBattleStageView(
+                        bossImageName: bossImage ?? "boss_gorgon_behemoth",
+                        bossName: bossName ?? "WORLD BOSS",
+                        bossSubtitle: "BOSS ENCOUNTER",
+                        elementColor: Theme.danger,
                         currentHP: viewModel.bossCurrentHP,
                         maxHP: max(1, viewModel.bossMaxHP),
-                        colors: viewModel.hpBarBurn ? [.red, .orange, .yellow] : [Theme.danger, Color.orange],
-                        height: 12,
-                        showCriticalPulse: viewModel.hpBarBurn
+                        attackClass: viewModel.selectedClass,
+                        hitTrigger: hitShakeTrigger,
+                        lastDamageDealt: max(12, Int(Double(firebaseService.currentCharacter?.combatPower ?? 100) * 0.18 * viewModel.activeCombo)),
+                        lastHitWasCrit: viewModel.hpBarBurn || viewModel.activeCombo >= 1.5,
+                        lastCombo: viewModel.activeCombo,
+                        isWeaknessHit: false,
+                        bossAttackTelegraph: false,
+                        bossAttackTrigger: 0,
+                        passiveBadgeText: nil,
+                        bossHeight: stageH
                     )
-                    .frame(maxWidth: 240)
 
-                    Text("HP: \(viewModel.bossCurrentHP) / \(viewModel.bossMaxHP)")
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.88))
-                        .monospacedDigit()
-
-                    ZStack {
-                        Circle()
-                            .fill(Theme.danger.opacity(0.14))
-                            .frame(width: 100, height: 100)
-                            .overlay(Circle().stroke(Theme.danger, lineWidth: 2))
-
-                        if let bImg = bossImage {
-                            Image(bImg)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(width: 92, height: 92)
-                                .clipShape(Circle())
-                        } else {
-                            Image(systemName: "flame.fill")
-                                .font(.system(size: 46))
+                    VStack(spacing: 5) {
+                        HStack {
+                            Text(bossName?.uppercased() ?? "WORLD BOSS")
+                                .font(.system(size: 13, weight: .black, design: .monospaced))
                                 .foregroundStyle(Theme.danger)
+                            Spacer()
+                            Text("\(viewModel.bossCurrentHP) / \(viewModel.bossMaxHP)")
+                                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                .foregroundStyle(.white.opacity(0.88))
+                                .monospacedDigit()
                         }
-
-                        BossDebuffOverlay(debuff: activeDebuff)
-                            .frame(width: 100, height: 100)
-
-                        if showHitOverlay {
-                            Circle()
-                                .fill(Color.red.opacity(0.45))
-                                .frame(width: 100, height: 100)
-                        }
+                        KineticBossHPBar(
+                            currentHP: viewModel.bossCurrentHP,
+                            maxHP: max(1, viewModel.bossMaxHP),
+                            accentColor: viewModel.hpBarBurn ? Theme.kingdomGoldBright : Theme.danger,
+                            height: 12
+                        )
                     }
-                    .scaleEffect(showHitOverlay && !reduceMotion ? 1.12 : 1.0)
+                    .padding(.horizontal, 20)
                 }
 
                 Spacer()

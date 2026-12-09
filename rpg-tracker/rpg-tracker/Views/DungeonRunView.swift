@@ -522,36 +522,25 @@ private struct DungeonCombatView: View {
                 Spacer(minLength: 4)
 
                 if let boss = vm.boss {
-                    ZStack {
-                        ZStack {
-                            if vm.idleWarning {
-                                Circle()
-                                    .fill(Theme.danger.opacity(0.28))
-                                    .frame(width: bossArtHeight * 1.15, height: bossArtHeight * 1.15)
-                                    .overlay(
-                                        Circle().stroke(Theme.danger.opacity(0.72), lineWidth: 2)
-                                    )
-                                    .transition(.opacity)
-                            }
-
-                            Image(boss.imageName)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(height: bossArtHeight)
-                                .shadow(color: (vm.idleWarning ? Theme.danger : boss.color).opacity(vm.bossHPPercent < 0.25 || vm.idleWarning ? 0.85 : 0.45), radius: 14)
-                                .rpgImpactShake(trigger: bossHitTrigger)
-
-                            BossDebuffOverlay(debuff: activeDebuff)
-                                .frame(width: bossArtHeight, height: bossArtHeight)
-                        }
-                        .animation(reduceMotion ? nil : Theme.Motion.snappy, value: vm.idleWarning)
-
-                        ForEach(Array(vm.damageNumbers.filter(\.isBossDamage).enumerated()), id: \.element.id) { idx, dmg in
-                            let offsetX = CGFloat(((idx * 37) % 70) - 35)
-                            DamageFloater(value: dmg.value, color: Theme.mossBright)
-                                .offset(x: offsetX)
-                        }
-                    }
+                    let stageHeight = min(geo.size.height, geo.size.width) * (isLandscape ? 0.44 : 0.48)
+                    BossBattleStageView(
+                        bossImageName: boss.imageName,
+                        bossName: boss.name,
+                        bossSubtitle: boss.subtitle,
+                        elementColor: boss.color,
+                        currentHP: boss.currentHP,
+                        maxHP: max(1, boss.maxHP),
+                        attackClass: selectedClass,
+                        hitTrigger: vm.bossHitTrigger,
+                        lastDamageDealt: vm.lastDamageDealt,
+                        lastHitWasCrit: vm.lastHitWasCrit,
+                        lastCombo: vm.lastCombo,
+                        isWeaknessHit: vm.lastHitWasWeakness,
+                        bossAttackTelegraph: vm.idleWarning,
+                        bossAttackTrigger: vm.bossAttackTrigger,
+                        passiveBadgeText: "\(boss.effectName) · WEAK: \(boss.weaknessClass.primaryExercise)",
+                        bossHeight: max(155, min(228, stageHeight))
+                    )
                 }
 
                 if let boss = vm.boss {
@@ -567,18 +556,15 @@ private struct DungeonCombatView: View {
                                 .monospacedDigit()
                         }
 
-                        CombatHealthBarView(
+                        KineticBossHPBar(
                             currentHP: boss.currentHP,
                             maxHP: max(1, boss.maxHP),
-                            colors: vm.bossHPPercent < 0.25
-                                ? [Theme.danger, Theme.kingdomGoldBright]
-                                : [boss.color, boss.color.opacity(0.65)],
-                            height: 11,
-                            showCriticalPulse: vm.bossHPPercent < 0.25
+                            accentColor: vm.bossHPPercent < 0.25 ? Theme.danger : boss.color,
+                            height: 12
                         )
                     }
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
+                    .padding(.vertical, 9)
                     .tavernCard(cornerRadius: 12, padding: 0, accentColor: boss.color, showMoss: false)
                     .padding(.horizontal, 16)
                     .padding(.bottom, isLandscape ? max(geo.safeAreaInsets.bottom + 12, 18) : 10)

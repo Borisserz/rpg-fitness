@@ -786,9 +786,7 @@ struct DashboardNavBar: View {
                                 .frame(width: 44, height: 44)
                                 .clipShape(Circle())
                         } else {
-                            Image(systemName: char.selectedClass.iconName)
-                                .font(.system(size: 18, weight: .bold))
-                                .foregroundStyle(char.selectedClass.themeColor)
+                            CharacterClassGlyph(charClass: char.selectedClass, size: 19)
                                 .frame(width: 44, height: 44)
                                 .background(Theme.tavernWoodDark)
                                 .clipShape(Circle())
@@ -824,27 +822,8 @@ struct DashboardNavBar: View {
 
             Spacer(minLength: 4)
 
-            HStack(spacing: 5) {
-                Image(systemName: Theme.goldCoinIcon)
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Theme.kingdomGoldBright)
-                Text("\(char.gold)")
-                    .font(.system(size: 12, weight: .black, design: .monospaced))
-                    .foregroundStyle(Theme.textPrimary)
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(
-                Capsule()
-                    .fill(Theme.royalObsidian.opacity(0.92))
-                    .overlay(Capsule().stroke(Theme.kingdomGold.opacity(0.45), lineWidth: 1))
-            )
-            .fixedSize(horizontal: true, vertical: false)
-            .accessibilityLabel("Gold: \(char.gold)")
+            // Matching 44x44 Gold Treasure Chest with Glittering Golden Coin Count Above!
+            GoldChestHeaderButton(gold: char.gold, action: onShop)
 
             navIconButton(
                 systemName: "bell.fill",
@@ -969,16 +948,12 @@ struct HeroCard: View {
                             Circle()
                                 .fill(char.selectedClass.themeColor.opacity(0.18))
                                 .frame(width: 74, height: 74)
-                            Image(systemName: char.selectedClass.iconName)
-                                .font(.system(size: 30, weight: .bold))
-                                .foregroundStyle(char.selectedClass.themeColor)
+                            CharacterClassGlyph(charClass: char.selectedClass, size: 30)
                         }
                     }
                     .overlay(alignment: .bottomTrailing) {
-                        Image(systemName: char.selectedClass.iconName)
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 24, height: 24)
+                        CharacterClassGlyph(charClass: char.selectedClass, size: 12, tint: .white)
+                            .frame(width: 25, height: 25)
                             .background(Circle().fill(char.selectedClass.themeColor))
                             .overlay(Circle().stroke(Theme.tavernWoodDark, lineWidth: 2))
                     }
@@ -991,6 +966,7 @@ struct HeroCard: View {
                                 .font(.system(size: 11, weight: .bold, design: .monospaced))
                                 .foregroundStyle(Theme.textMuted)
                                 .tracking(0.8)
+                                .lineLimit(1)
                             Text("\(char.combatPower)")
                                 .font(.system(size: 30, weight: .black, design: .rounded))
                                 .foregroundStyle(Theme.textPrimary)
@@ -1000,54 +976,62 @@ struct HeroCard: View {
 
                         Spacer(minLength: 4)
 
-                        VStack(alignment: .trailing, spacing: 6) {
-                            HStack(spacing: 6) {
-                                // Streak Flame Pill
-                                HStack(spacing: 4) {
-                                    Image(systemName: "flame.fill")
-                                        .font(.system(size: 11, weight: .bold))
-                                    Text(char.unwrappedStreak > 0 ? "\(char.unwrappedStreak)d" : "0d")
-                                        .font(.system(size: 11, weight: .black, design: .monospaced))
-                                        .monospacedDigit()
-                                }
-                                .foregroundStyle(char.unwrappedStreak > 0 ? Theme.warning : Theme.textMuted)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 5)
-                                .background((char.unwrappedStreak > 0 ? Theme.warning : Color.white).opacity(0.12))
-                                .clipShape(Capsule())
-                                .accessibilityLabel("Workout streak: \(char.unwrappedStreak) days")
-
-                                Button(action: onShareTap) {
-                                    Image(systemName: "square.and.arrow.up")
-                                        .font(.system(size: 12, weight: .bold))
-                                        .foregroundStyle(Theme.kingdomGoldBright)
-                                        .frame(width: 32, height: 32)
-                                        .background(Theme.royalObsidian.opacity(0.85))
-                                        .clipShape(Circle())
-                                        .overlay(Circle().stroke(Theme.kingdomGold.opacity(0.45), lineWidth: 1))
-                                }
-                                .buttonStyle(TactileButtonStyle())
-                                .accessibilityLabel("Share Hero Card")
-                            }
-
-                            if char.statPoints > 0 {
-                                Button(action: onSkillPointsTap) {
-                                    HStack(spacing: 4) {
-                                        Image(systemName: "sparkles")
-                                            .font(.system(size: 10, weight: .bold))
-                                        Text("+\(char.statPoints) SP")
-                                            .font(.system(size: 11, weight: .black, design: .monospaced))
-                                    }
-                                    .foregroundStyle(Color(hex: "1B1206"))
-                                    .padding(.horizontal, 9)
-                                    .padding(.vertical, 5)
-                                    .background(Theme.kingdomGoldBright)
-                                    .clipShape(Capsule())
-                                }
-                                .buttonStyle(TactileButtonStyle())
-                                .accessibilityLabel("Spend \(char.statPoints) skill points")
-                            }
+                        Button(action: onShareTap) {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(Theme.kingdomGoldBright)
+                                .frame(width: 34, height: 34)
+                                .background(Theme.royalObsidian.opacity(0.85))
+                                .clipShape(Circle())
+                                .overlay(Circle().stroke(Theme.kingdomGold.opacity(0.45), lineWidth: 1))
                         }
+                        .buttonStyle(TactileButtonStyle())
+                        .accessibilityLabel("Share Hero Card")
+                    }
+
+                    // Single-line horizontal Streak & Skill Points row placed cleanly below Combat Power (NEVER wraps vertically!)
+                    HStack(spacing: 8) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "flame.fill")
+                                .font(.system(size: 11, weight: .bold))
+                            Text(char.unwrappedStreak > 0 ? "\(char.unwrappedStreak)d STREAK" : "0d STREAK")
+                                .font(.system(size: 11, weight: .black, design: .monospaced))
+                                .monospacedDigit()
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        .foregroundStyle(char.unwrappedStreak > 0 ? Theme.warning : Theme.textSecondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background((char.unwrappedStreak > 0 ? Theme.warning : Color.white).opacity(0.11))
+                        .clipShape(Capsule())
+                        .overlay(
+                            Capsule().stroke((char.unwrappedStreak > 0 ? Theme.warning : Color.white).opacity(0.24), lineWidth: 1)
+                        )
+                        .fixedSize(horizontal: true, vertical: false)
+                        .accessibilityLabel("Workout streak: \(char.unwrappedStreak) days")
+
+                        if char.statPoints > 0 {
+                            Button(action: onSkillPointsTap) {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "sparkles")
+                                        .font(.system(size: 10, weight: .bold))
+                                    Text("+\(char.statPoints) SP")
+                                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                }
+                                .foregroundStyle(Color(hex: "1B1206"))
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
+                                .background(Theme.kingdomGoldBright)
+                                .clipShape(Capsule())
+                            }
+                            .buttonStyle(TactileButtonStyle())
+                            .accessibilityLabel("Spend \(char.statPoints) skill points")
+                        }
+
+                        Spacer(minLength: 0)
                     }
 
                     VStack(alignment: .leading, spacing: 5) {
@@ -1660,13 +1644,12 @@ struct NavBarItem: View {
             }
         }) {
             VStack(spacing: 3) {
-                Image(systemName: icon)
-                    .font(.system(size: 17, weight: .bold))
-                    .scaleEffect(isSelected ? 1.1 : 1.0)
-                    .symbolEffect(.bounce.up, value: isSelected)
+                RPGTabGlyphView(tabIndex: tab, isSelected: isSelected, size: 22)
+                    .scaleEffect(isSelected ? 1.12 : 0.96)
+                    .shadow(color: isSelected ? Theme.kingdomGoldBright.opacity(0.45) : .clear, radius: 5)
 
                 Text(LocalizedStringKey(label))
-                    .font(.system(size: 10, weight: .black, design: .monospaced))
+                    .font(.system(size: 9.5, weight: .black, design: .monospaced))
                     .lineLimit(1)
             }
             .foregroundStyle(isSelected ? Theme.kingdomGoldBright : Theme.textSecondary)
@@ -1738,9 +1721,7 @@ struct ClassSwitcherPanel: View {
                                     .fill(charClass.themeColor.opacity(isSelected ? 0.25 : 0.12))
                                     .frame(width: 40, height: 40)
 
-                                Image(systemName: charClass.iconName)
-                                    .font(.system(size: 16, weight: .bold))
-                                    .foregroundStyle(charClass.themeColor)
+                                CharacterClassGlyph(charClass: charClass, size: 17)
                             }
 
                             VStack(spacing: 2) {

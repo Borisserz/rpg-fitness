@@ -446,9 +446,7 @@ struct ClassCard: View {
                             .frame(width: 50, height: 50)
                             .clipShape(Circle())
                     } else {
-                        Image(systemName: charClass.iconName)
-                            .font(.title3)
-                            .foregroundColor(charClass.themeColor)
+                        CharacterClassGlyph(charClass: charClass, size: 20)
                     }
                 }
                 .overlay(
@@ -459,10 +457,8 @@ struct ClassCard: View {
                         )
                 )
                 .overlay(alignment: .bottomTrailing) {
-                    Image(systemName: charClass.iconName)
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundColor(.white)
-                        .frame(width: 18, height: 18)
+                    CharacterClassGlyph(charClass: charClass, size: 10, tint: .white)
+                        .frame(width: 19, height: 19)
                         .background(Circle().fill(charClass.themeColor))
                         .overlay(Circle().stroke(Theme.cardBackground, lineWidth: 1.5))
                 }

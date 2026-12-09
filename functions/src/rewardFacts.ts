@@ -12,7 +12,26 @@ import {
 export const FREE_TRAIN_REPS_PER_DAY = 50;
 export const WORLD_BOSS_REPS_PER_CALL = 80;
 export const WORLD_BOSS_GRACE_WINDOW_MS = 65_000;
-export const WORLD_BOSS_ROTATION = ["boss_goblin", "boss_orc", "boss_dragon", "boss_abyssal"] as const;
+export const WORLD_BOSS_ROTATION = [
+  "boss_dragon",
+  "wb_malakor_crimson",
+  "wb_tempestus_kraken",
+  "wb_krag_forgemaster",
+  "boss_abyssal",
+  "wb_glacier_emperor",
+  "wb_void_emperor",
+  "wb_volcanic_behemoth",
+  "wb_soul_harvester",
+  "wb_petrifier_gorgon",
+  "wb_goblin_emperor",
+  "wb_blood_moon_archon",
+  "wb_thunder_emperor",
+  "wb_obsidian_titan",
+  "wb_frost_wyrm_king",
+  "wb_cinder_overlord",
+  "wb_eclipse_reaper",
+  "wb_omega_world_eater",
+] as const;
 export const MAX_DAILY_STORY_STAGES = 5;
 export const MAX_DAILY_CLAN_WAR_ATTACKS = 3;
 export const CLAN_BOSS_CYCLE_REPS = 500;
@@ -142,7 +161,7 @@ const PVE_BOSSES: Record<string, { xp: number; gold: number; loot: number }> = {
   boss_dragon: { xp: 2500, gold: 1000, loot: 1 },
   boss_abyssal: { xp: 10000, gold: 5000, loot: 1 },
   dungeon: { xp: 1000, gold: 500, loot: 1 },
-  // Solo Boss Raid roster (BossRaidView.swift RaidBoss.all)
+  // Solo Boss Raid roster (BossRaidView.swift RaidBoss.all — 23 total bosses!)
   goblin_brute: { xp: 300, gold: 100, loot: 0.25 },
   gorgon_behemoth: { xp: 350, gold: 140, loot: 0.3 },
   ice_colossus: { xp: 400, gold: 160, loot: 0.3 },
@@ -150,6 +169,23 @@ const PVE_BOSSES: Record<string, { xp: number; gold: number; loot: number }> = {
   shadow_reaper: { xp: 450, gold: 185, loot: 0.35 },
   ancient_dragon: { xp: 500, gold: 220, loot: 0.35 },
   dark_lord: { xp: 500, gold: 250, loot: 0.35 },
+  // 16 New Handcrafted Dungeon Raid Bosses
+  crimson_vampire: { xp: 540, gold: 260, loot: 0.4 },
+  storm_leviathan: { xp: 580, gold: 280, loot: 0.4 },
+  iron_juggernaut: { xp: 600, gold: 295, loot: 0.42 },
+  cinder_hound: { xp: 340, gold: 125, loot: 0.28 },
+  frost_valkyrie: { xp: 490, gold: 215, loot: 0.36 },
+  venom_hydra: { xp: 520, gold: 240, loot: 0.38 },
+  bone_sovereign: { xp: 560, gold: 270, loot: 0.4 },
+  ember_warden: { xp: 460, gold: 195, loot: 0.34 },
+  void_architect: { xp: 640, gold: 320, loot: 0.45 },
+  obsidian_sentinel: { xp: 480, gold: 210, loot: 0.35 },
+  blight_colossus: { xp: 440, gold: 180, loot: 0.32 },
+  thunder_drake: { xp: 590, gold: 285, loot: 0.42 },
+  blood_baron: { xp: 550, gold: 265, loot: 0.4 },
+  glacier_wyrm: { xp: 620, gold: 310, loot: 0.45 },
+  forge_colossus: { xp: 660, gold: 340, loot: 0.48 },
+  abyssal_emperor: { xp: 750, gold: 400, loot: 0.55 },
 };
 
 export type RewardBudget = {

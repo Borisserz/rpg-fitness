@@ -121,7 +121,7 @@ struct EquipmentItem: Codable, Identifiable, Hashable {
     private func weaponIconName() -> String {
         switch classRestriction {
         case .archer:    return "arrow.up.forward"
-        case .mage:      return "wand.and.stars"
+        case .mage:      return "pencil.and.outline"
         case .healer:    return "cross.case.fill"
         case .swordsman: return "hammer.fill"
         case .none:
@@ -347,7 +347,7 @@ struct EquipmentItem: Codable, Identifiable, Hashable {
                       description: "A lightweight bow ideal for hunting small game and scout missions."),
         EquipmentItem(id: "wpn_com_3", name: "Wooden Staff", slot: .weapon, rarity: .common, combatPowerBonus: 11, defense: 0, cost: 50, classRestriction: .mage,
                       description: "A simple staff carved from oak, channeling basic spell energy."),
-        EquipmentItem(id: "wpn_com_4", name: "Healing Wand", slot: .weapon, rarity: .common, combatPowerBonus: 9, defense: 2, cost: 55, classRestriction: .healer,
+        EquipmentItem(id: "wpn_com_4", name: "Ancient Healing Quill", slot: .weapon, rarity: .common, combatPowerBonus: 9, defense: 2, cost: 55, classRestriction: .healer,
                       description: "Infused with minor restorative runes to aid battlefield triage."),
         EquipmentItem(id: "wpn_com_5", name: "Dagger", slot: .weapon, rarity: .common, combatPowerBonus: 14, defense: 0, cost: 70, classRestriction: nil,
                       description: "Fast and precise, favored by rogues and backup fighters."),

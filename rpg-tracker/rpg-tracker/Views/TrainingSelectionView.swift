@@ -5,13 +5,14 @@ struct TrainingSelectionView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("training_rep_goal") private var targetRepsGoal: Int = 20
     @State private var selectedClassForTraining: CharacterClass? = nil
+    @State private var chosenExerciseClass: CharacterClass? = nil
 
     private var safeGoal: Int {
         min(50, max(10, targetRepsGoal))
     }
 
     private var activeHeroClass: CharacterClass {
-        firebaseService.currentCharacter?.selectedClass ?? .archer
+        chosenExerciseClass ?? firebaseService.currentCharacter?.selectedClass ?? .archer
     }
 
     var body: some View {
@@ -63,87 +64,148 @@ struct TrainingSelectionView: View {
 
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 14) {
-                        // Tactile Detent Dial for Target Reps + Quick Launch
-                        HStack(spacing: 14) {
-                            RPGDetentKnob(
-                                value: $targetRepsGoal,
-                                range: 10...50,
-                                step: 5,
-                                accentColor: activeHeroClass.themeColor,
-                                size: 54,
-                                accessibilityLabel: "Session Rep Target"
-                            )
-
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("SESSION TARGET")
-                                    .font(.system(size: 10, weight: .black, design: .monospaced))
-                                    .foregroundStyle(Theme.textMuted)
-                                    .tracking(1.2)
-
-                                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                                    Text("\(safeGoal)")
-                                        .font(.system(size: 26, weight: .heavy, design: .rounded))
-                                        .foregroundStyle(Theme.textPrimary)
-                                        .monospacedDigit()
-                                        .contentTransition(.numericText())
-                                    Text("REPS")
-                                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                        .foregroundStyle(activeHeroClass.themeColor)
-                                }
-
-                                let budget = FirebaseService.shared.remainingDailyWorkoutBudget()
-                                let localRemaining = max(0, CameraTrackingVM.freeTrainingDailyCapPublic - CameraTrackingVM.freeTrainingRepsUsedToday())
-                                let remainingRewardReps = min(localRemaining, budget.reps)
-                                let rewardableReps = min(safeGoal, remainingRewardReps)
-                                if rewardableReps > 0 && (budget.xp > 0 || budget.gold > 0) {
-                                    let previewXP = min(budget.xp, 10 + rewardableReps * 6)
-                                    let previewGold = min(budget.gold, 3 + Int(Double(rewardableReps) * 1.5))
-                                    Text(String(format: AppLanguageManager.shared.localized("+%d XP · +%d G"), previewXP, previewGold))
-                                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                        .foregroundStyle(Theme.kingdomGoldBright)
-                                        .monospacedDigit()
-                                        .contentTransition(.numericText())
-                                } else {
-                                    Text("Daily XP/Gold cap reached (50/50) — Practice Mode")
-                                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                        .foregroundStyle(Theme.warning)
-                                        .lineLimit(2)
-                                }
-                            }
-
-                            Spacer()
-
-                            Button {
-                                HapticManager.medium()
-                                selectedClassForTraining = activeHeroClass
-                            } label: {
-                                HStack(spacing: 6) {
-                                    Image(systemName: activeHeroClass.iconName)
-                                    Text("GO")
-                                }
-                            }
-                            .buttonStyle(
-                                TactileCapButtonStyle(
-                                    fill: activeHeroClass.themeColor,
-                                    lipColor: activeHeroClass.themeColor.opacity(0.45),
-                                    textColor: activeHeroClass.contrastingForeground,
-                                    cornerRadius: 12,
-                                    biome: .tavernMoss,
-                                    verticalPadding: 11
+                        // Tactile Detent Dial for Target Reps + Color-Matched Exercise GO Launcher
+                        VStack(spacing: 12) {
+                            HStack(spacing: 14) {
+                                RPGDetentKnob(
+                                    value: $targetRepsGoal,
+                                    range: 10...50,
+                                    step: 5,
+                                    accentColor: activeHeroClass.themeColor,
+                                    size: 54,
+                                    accessibilityLabel: "Session Rep Target"
                                 )
-                            )
+
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("SESSION TARGET")
+                                        .font(.system(size: 10, weight: .black, design: .monospaced))
+                                        .foregroundStyle(Theme.textMuted)
+                                        .tracking(1.2)
+
+                                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                        Text("\(safeGoal)")
+                                            .font(.system(size: 26, weight: .heavy, design: .rounded))
+                                            .foregroundStyle(Theme.textPrimary)
+                                            .monospacedDigit()
+                                            .contentTransition(.numericText())
+                                        Text("REPS")
+                                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                            .foregroundStyle(activeHeroClass.themeColor)
+                                    }
+
+                                    let budget = FirebaseService.shared.remainingDailyWorkoutBudget()
+                                    let localRemaining = max(0, CameraTrackingVM.freeTrainingDailyCapPublic - CameraTrackingVM.freeTrainingRepsUsedToday())
+                                    let remainingRewardReps = min(localRemaining, budget.reps)
+                                    let rewardableReps = min(safeGoal, remainingRewardReps)
+                                    if rewardableReps > 0 && (budget.xp > 0 || budget.gold > 0) {
+                                        let previewXP = min(budget.xp, 10 + rewardableReps * 6)
+                                        let previewGold = min(budget.gold, 3 + Int(Double(rewardableReps) * 1.5))
+                                        Text(String(format: AppLanguageManager.shared.localized("+%d XP · +%d G"), previewXP, previewGold))
+                                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                            .foregroundStyle(Theme.kingdomGoldBright)
+                                            .monospacedDigit()
+                                            .contentTransition(.numericText())
+                                    } else {
+                                        Text("Daily XP/Gold cap reached (50/50) — Practice Mode")
+                                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                            .foregroundStyle(Theme.warning)
+                                            .lineLimit(2)
+                                    }
+                                }
+
+                                Spacer(minLength: 4)
+
+                                // Redesigned Exercise-Color-Matched Sculpted GO Launch Button (NO magic wand!)
+                                Button {
+                                    HapticManager.medium()
+                                    selectedClassForTraining = activeHeroClass
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Text("GO")
+                                            .font(.system(size: 15, weight: .black, design: .rounded))
+                                            .tracking(1.0)
+                                        Image(systemName: "play.fill")
+                                            .font(.system(size: 11, weight: .black))
+                                    }
+                                    .foregroundStyle(activeHeroClass.contrastingForeground)
+                                    .padding(.horizontal, 18)
+                                    .padding(.vertical, 13)
+                                    .background(
+                                        LinearGradient(
+                                            colors: activeHeroClass.gradientColors,
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        )
+                                    )
+                                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                            .stroke(
+                                                LinearGradient(
+                                                    colors: [Color.white.opacity(0.65), activeHeroClass.themeColor.opacity(0.2)],
+                                                    startPoint: .top,
+                                                    endPoint: .bottom
+                                                ),
+                                                lineWidth: 1.4
+                                            )
+                                    )
+                                    .shadow(color: activeHeroClass.themeColor.opacity(0.52), radius: 10, y: 4)
+                                }
+                                .buttonStyle(TactileButtonStyle())
+                                .animation(reduceMotion ? nil : Theme.Motion.snappy, value: activeHeroClass)
+                            }
+
+                            // Quick Exercise Color Picker Strip (syncs GO button color & exercise live!)
+                            HStack(spacing: 6) {
+                                ForEach(CharacterClass.allCases) { cls in
+                                    let isPicked = activeHeroClass == cls
+                                    Button {
+                                        HapticManager.selection()
+                                        withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
+                                            chosenExerciseClass = cls
+                                        }
+                                    } label: {
+                                        HStack(spacing: 4) {
+                                            Circle()
+                                                .fill(isPicked ? cls.contrastingForeground : cls.themeColor)
+                                                .frame(width: 6, height: 6)
+                                            Text(LocalizedStringKey(cls.primaryExercise.uppercased()))
+                                                .font(.system(size: 9.5, weight: .black, design: .monospaced))
+                                                .lineLimit(1)
+                                                .minimumScaleFactor(0.75)
+                                        }
+                                        .foregroundStyle(isPicked ? cls.contrastingForeground : Theme.textSecondary)
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 6)
+                                        .background(
+                                            Capsule().fill(
+                                                isPicked ? cls.themeColor : Color.white.opacity(0.06)
+                                            )
+                                        )
+                                        .overlay(
+                                            Capsule().stroke(
+                                                isPicked ? Color.white.opacity(0.45) : cls.themeColor.opacity(0.28),
+                                                lineWidth: 1
+                                            )
+                                        )
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
                         }
                         .padding(12)
                         .tavernCard(cornerRadius: 18, padding: 0, accentColor: activeHeroClass.themeColor, showMoss: false)
+                        .animation(reduceMotion ? nil : Theme.Motion.snappy, value: activeHeroClass)
                         .uberEntrance(index: 1)
 
                         ForEach(Array(CharacterClass.allCases.enumerated()), id: \.element.id) { idx, charClass in
-                            let isPrimary = firebaseService.currentCharacter?.selectedClass == charClass
+                            let isPrimary = activeHeroClass == charClass
                             ExerciseCard(
                                 charClass: charClass,
                                 isPrimary: isPrimary
                             ) {
                                 HapticManager.medium()
+                                chosenExerciseClass = charClass
                                 selectedClassForTraining = charClass
                             }
                             .uberEntrance(index: idx + 2)
@@ -187,9 +249,7 @@ struct ExerciseCard: View {
                             .frame(width: 64, height: 64)
                             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     } else {
-                        Image(systemName: charClass.iconName)
-                            .font(.system(size: 26, weight: .bold))
-                            .foregroundStyle(charClass.themeColor)
+                        CharacterClassGlyph(charClass: charClass, size: 26)
                     }
                 }
                 .overlay(
@@ -200,10 +260,8 @@ struct ExerciseCard: View {
                         )
                 )
                 .overlay(alignment: .bottomTrailing) {
-                    Image(systemName: charClass.iconName)
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 24, height: 24)
+                    CharacterClassGlyph(charClass: charClass, size: 12, tint: .white)
+                        .frame(width: 25, height: 25)
                         .background(Circle().fill(charClass.themeColor))
                         .overlay(Circle().stroke(Theme.tavernWoodDark, lineWidth: 2))
                         .offset(x: 4, y: 4)

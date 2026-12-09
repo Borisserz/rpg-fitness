@@ -93,11 +93,21 @@ struct ClanEmblemView: View {
                 .shadow(color: shadowColor, radius: isSelected ? 8 : 4)
                 .glow(color: isSelected ? (emblemColors.first ?? Theme.primary).opacity(0.6) : Color.clear, radius: 8)
             
-            // Icon
-            Image(systemName: iconName)
-                .font(.system(size: size * 0.42, weight: .bold))
-                .foregroundColor(.white)
+            // Icon (Ancient Calligraphy Quill replaces any wand emblem!)
+            if emblem == "wand.and.stars" || emblem == "wand.fill" || emblem == "quill" {
+                AncientQuillIcon(
+                    size: size * 0.56,
+                    primaryColor: .white,
+                    nibColor: Theme.kingdomGoldBright,
+                    glow: false
+                )
                 .shadow(color: Color.black.opacity(0.4), radius: 2, x: 0, y: 1)
+            } else {
+                Image(systemName: iconName)
+                    .font(.system(size: size * 0.42, weight: .bold))
+                    .foregroundColor(.white)
+                    .shadow(color: Color.black.opacity(0.4), radius: 2, x: 0, y: 1)
+            }
         }
         .frame(width: size, height: size)
     }
@@ -151,7 +161,7 @@ struct ClanEmblemView: View {
         case "leaf.fill": return "leaf.fill"
         case "drop.fill": return "drop.fill"
         case "heart.fill": return "heart.fill"
-        case "wand.and.stars", "wand.fill": return "wand.and.stars"
+        case "wand.and.stars", "wand.fill", "quill": return "pencil.and.outline"
         default: return "shield.fill"
         }
     }

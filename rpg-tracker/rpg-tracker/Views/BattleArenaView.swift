@@ -438,7 +438,7 @@ struct PvPModeSelectorView: View {
                         title: "STORY\nCAMPAIGN",
                         subtitle: "40 Islands · Epic Bosses",
                         detail: "SOLO CAMPAIGN",
-                        icon: "map.fill",
+                        emblemMode: .storyCampaign,
                         accentColor: Theme.mossBright,
                         badge: "SOLO",
                         badgeColor: Theme.mossBright,
@@ -449,7 +449,7 @@ struct PvPModeSelectorView: View {
                         title: "1V1\nSPEED DUEL",
                         subtitle: "60s Exercise Race",
                         detail: "PVP · RANKED",
-                        icon: "bolt.shield.fill",
+                        emblemMode: .speedDuel1v1,
                         accentColor: Theme.danger,
                         badge: "PVP",
                         badgeColor: Theme.danger,
@@ -460,7 +460,7 @@ struct PvPModeSelectorView: View {
                         title: "3V3\nCO-OP",
                         subtitle: "Team Attacks & Heals",
                         detail: "INVITE FRIENDS",
-                        icon: "person.3.fill",
+                        emblemMode: .coop3v3,
                         accentColor: Theme.info,
                         badge: "TEAM",
                         badgeColor: Theme.info,
@@ -469,9 +469,9 @@ struct PvPModeSelectorView: View {
                     )
                     ArenaHeroCard(
                         title: "BOSS\nRAID",
-                        subtitle: "Reps = Direct Damage",
+                        subtitle: "23 Bosses · Direct Damage",
                         detail: "SOLO BOSS RAID",
-                        icon: "flame.fill",
+                        emblemMode: .bossRaid,
                         accentColor: Theme.kingdomGoldBright,
                         badge: "RAID",
                         badgeColor: Theme.kingdomGoldBright,
@@ -497,7 +497,7 @@ private struct ArenaHeroCard: View {
     let title: String
     let subtitle: String
     let detail: String
-    let icon: String
+    let emblemMode: ArenaEmblemMode
     let accentColor: Color
     let badge: String
     let badgeColor: Color
@@ -526,10 +526,8 @@ private struct ArenaHeroCard: View {
 
                 Spacer()
 
-                Image(systemName: icon)
-                    .font(.system(size: 40, weight: .bold))
-                    .foregroundStyle(accentColor)
-                    .padding(.bottom, 12)
+                ArenaModeEmblemView(mode: emblemMode, accentColor: accentColor, size: 56)
+                    .padding(.bottom, 10)
 
                 Text(LocalizedStringKey(title))
                     .font(.system(size: 15, weight: .black, design: .monospaced))
@@ -541,17 +539,14 @@ private struct ArenaHeroCard: View {
                     .font(.system(size: 11, weight: .medium, design: .monospaced))
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.78)
                     .padding(.top, 3)
 
-                HStack(spacing: 4) {
-                    Circle()
-                        .fill(accentColor)
-                        .frame(width: 5, height: 5)
-                    Text(LocalizedStringKey(detail))
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundStyle(accentColor)
-                }
-                .padding(.top, 5)
+                Text(LocalizedStringKey(detail))
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundStyle(accentColor)
+                    .lineLimit(1)
+                    .padding(.top, 5)
             }
             .frame(height: 196)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1366,21 +1361,31 @@ struct CombatArenaView: View {
 
                 if battle.type == .bossRaid {
                     if let boss = BattleEngine.shared.activeBoss {
-                        VStack(spacing: 8) {
-                            Text(boss.name)
-                                .font(.system(size: 15, weight: .black, design: .monospaced))
-                                .foregroundStyle(Theme.danger)
-
-                            Image(boss.avatarName)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(height: min(geo.size.height, geo.size.width) * (isLandscape ? 0.30 : 0.20))
-                                .shadow(color: Theme.danger.opacity(0.4), radius: 14)
+                        let stageH = max(150, min(215, min(geo.size.height, geo.size.width) * (isLandscape ? 0.40 : 0.45)))
+                        VStack(spacing: 6) {
+                            BossBattleStageView(
+                                bossImageName: boss.avatarName,
+                                bossName: boss.name,
+                                bossSubtitle: "BOSS RAID",
+                                elementColor: Theme.danger,
+                                currentHP: boss.currentHealth,
+                                maxHP: max(1, boss.maxHealth),
+                                attackClass: cameraVM.selectedClass,
+                                hitTrigger: cameraVM.repCount,
+                                lastDamageDealt: max(12, Int(Double(FirebaseService.shared.currentCharacter?.combatPower ?? 100) * 0.18 * cameraVM.activeCombo)),
+                                lastHitWasCrit: cameraVM.activeCombo >= 1.5,
+                                lastCombo: cameraVM.activeCombo,
+                                isWeaknessHit: false,
+                                bossAttackTelegraph: false,
+                                bossAttackTrigger: 0,
+                                passiveBadgeText: nil,
+                                bossHeight: stageH
+                            )
 
                             VStack(spacing: 4) {
                                 HStack {
-                                    Text("BOSS HP")
-                                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                    Text(boss.name.uppercased())
+                                        .font(.system(size: 11, weight: .black, design: .monospaced))
                                         .foregroundStyle(Theme.danger)
                                     Spacer()
                                     Text("\(boss.currentHealth) / \(boss.maxHealth)")
@@ -1388,12 +1393,11 @@ struct CombatArenaView: View {
                                         .foregroundStyle(.white)
                                         .monospacedDigit()
                                 }
-                                CombatHealthBarView(
+                                KineticBossHPBar(
                                     currentHP: boss.currentHealth,
                                     maxHP: max(1, boss.maxHealth),
-                                    colors: [Theme.danger, Color.orange],
-                                    height: 10,
-                                    showCriticalPulse: Double(boss.currentHealth) / Double(max(1, boss.maxHealth)) < 0.3
+                                    accentColor: Theme.danger,
+                                    height: 11
                                 )
                             }
                             .padding(.horizontal, 14)
@@ -1404,7 +1408,8 @@ struct CombatArenaView: View {
                     }
                 } else if battle.type == .duel1v1 || battle.type == .clanWar {
                     if let opponent = battle.opponentTeam.first {
-                        VStack(spacing: 10) {
+                        let stageH = max(140, min(192, min(geo.size.height, geo.size.width) * (isLandscape ? 0.36 : 0.42)))
+                        VStack(spacing: 6) {
                             HStack(spacing: 6) {
                                 Text(opponent.name.uppercased())
                                     .font(.system(size: 15, weight: .black, design: .monospaced))
@@ -1418,48 +1423,44 @@ struct CombatArenaView: View {
                                 }
                             }
 
-                            Text(LocalizedStringKey(opponent.characterClass.rawValue.uppercased()))
-                                .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                .foregroundStyle(opponent.characterClass.themeColor)
-
-                            CombatHealthBarView(
+                            BossBattleStageView(
+                                bossImageName: opponent.avatarName ?? opponent.characterClass.defaultAvatarName,
+                                bossName: opponent.name,
+                                bossSubtitle: opponent.characterClass.rawValue.uppercased(),
+                                elementColor: opponent.characterClass.themeColor,
                                 currentHP: max(0, opponent.health),
                                 maxHP: max(1, opponent.maxHealth),
-                                colors: [opponent.characterClass.themeColor, opponent.characterClass.themeColor.opacity(0.65)],
-                                height: 11
+                                attackClass: cameraVM.selectedClass,
+                                hitTrigger: cameraVM.repCount,
+                                lastDamageDealt: max(12, Int(Double(FirebaseService.shared.currentCharacter?.combatPower ?? 100) * 0.16 * cameraVM.activeCombo)),
+                                lastHitWasCrit: cameraVM.activeCombo >= 1.5,
+                                lastCombo: cameraVM.activeCombo,
+                                isWeaknessHit: false,
+                                bossAttackTelegraph: false,
+                                bossAttackTrigger: 0,
+                                passiveBadgeText: "\(opponent.characterClass.rawValue.uppercased()) DUEL",
+                                bossHeight: stageH
                             )
-                            .frame(maxWidth: 220)
 
-                            Text("HP: \(max(0, opponent.health)) / \(opponent.maxHealth)")
-                                .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                .foregroundStyle(.white.opacity(0.88))
-                                .monospacedDigit()
-
-                            ZStack {
-                                Circle()
-                                    .fill(opponent.characterClass.themeColor.opacity(0.14))
-                                    .frame(width: 96, height: 96)
-                                    .overlay(Circle().stroke(Theme.kingdomGoldBright, lineWidth: 2))
-
-                                if let avatar = opponent.avatarName, let uiImage = loadLocalAvatar(named: avatar) {
-                                    Image(platformImage: uiImage)
-                                        .resizable()
-                                        .scaledToFill()
-                                        .frame(width: 90, height: 90)
-                                        .clipShape(Circle())
-                                } else {
-                                    Image(systemName: opponent.characterClass.iconName)
-                                        .font(.system(size: 40, weight: .bold))
+                            VStack(spacing: 4) {
+                                HStack {
+                                    Text(LocalizedStringKey(opponent.characterClass.rawValue.uppercased()))
+                                        .font(.system(size: 10, weight: .black, design: .monospaced))
                                         .foregroundStyle(opponent.characterClass.themeColor)
+                                    Spacer()
+                                    Text("\(max(0, opponent.health)) / \(opponent.maxHealth)")
+                                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                        .foregroundStyle(.white.opacity(0.9))
+                                        .monospacedDigit()
                                 }
-
-                                if showHitOverlay {
-                                    Circle()
-                                        .fill(Color.red.opacity(0.45))
-                                        .frame(width: 96, height: 96)
-                                }
+                                KineticBossHPBar(
+                                    currentHP: max(0, opponent.health),
+                                    maxHP: max(1, opponent.maxHealth),
+                                    accentColor: opponent.characterClass.themeColor,
+                                    height: 11
+                                )
                             }
-                            .scaleEffect(showHitOverlay && !reduceMotion ? 1.12 : 1.0)
+                            .padding(.horizontal, 22)
                         }
                     }
                 } else {

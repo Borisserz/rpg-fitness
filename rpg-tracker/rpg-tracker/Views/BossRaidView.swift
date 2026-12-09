@@ -121,6 +121,15 @@ struct RaidBoss: Identifiable {
     let xpReward: Int
     let goldReward: Int
     let description: String
+    var effectName: String = "Enraged Cleave"
+    var effectDetail: String = "Strikes harder when below 40% HP."
+    var weaknessClass: CharacterClass = .swordsman
+    var customAccentHex: String? = nil
+
+    var displayColor: Color {
+        if let hex = customAccentHex { return Color(hex: hex) }
+        return element.color
+    }
 
     enum BossElement: String {
         case fire = "Fire"
@@ -157,84 +166,7 @@ struct RaidBoss: Identifiable {
     }
 
     static let all: [RaidBoss] = [
-        RaidBoss(
-            id: "ancient_dragon",
-            name: "Ancient Dragon",
-            title: "THE ETERNAL FLAME",
-            imageName: "boss_ancient_dragon",
-            maxHP: 600,
-            attackPower: 20,
-            attackInterval: 5,
-            element: .fire,
-            xpReward: 500,
-            goldReward: 220,
-            description: "A legend brought to life. Its fire consumes all who dare challenge it."
-        ),
-        RaidBoss(
-            id: "ice_colossus",
-            name: "Ice Colossus",
-            title: "THE FROZEN TITAN",
-            imageName: "boss_ice_colossus",
-            maxHP: 500,
-            attackPower: 18,
-            attackInterval: 5.5,
-            element: .ice,
-            xpReward: 400,
-            goldReward: 160,
-            description: "A colossal behemoth born from glacial depths. Its touch freezes all."
-        ),
-        RaidBoss(
-            id: "shadow_reaper",
-            name: "Shadow Reaper",
-            title: "THE SOUL HARVESTER",
-            imageName: "boss_shadow_reaper",
-            maxHP: 550,
-            attackPower: 22,
-            attackInterval: 4,
-            element: .shadow,
-            xpReward: 450,
-            goldReward: 185,
-            description: "A phantom that feeds on mortal fear. Darkness is its domain."
-        ),
-        RaidBoss(
-            id: "gorgon_behemoth",
-            name: "Gorgon Behemoth",
-            title: "THE STONE BREAKER",
-            imageName: "boss_gorgon_behemoth",
-            maxHP: 480,
-            attackPower: 16,
-            attackInterval: 6,
-            element: .earth,
-            xpReward: 350,
-            goldReward: 140,
-            description: "A primordial colossus of stone and fury. Its gaze turns heroes to statues."
-        ),
-        RaidBoss(
-            id: "dark_lord",
-            name: "Dark Lord",
-            title: "THE VOID EMPEROR",
-            imageName: "boss_dark_lord",
-            maxHP: 650,
-            attackPower: 25,
-            attackInterval: 4.5,
-            element: .dark,
-            xpReward: 500,
-            goldReward: 250,
-            description: "Emperor of the abyss. His power warps reality itself."
-        ),
-        RaidBoss(
-            id: "volcanic_peak",
-            name: "Volcanic Titan",
-            title: "THE MAGMA LORD",
-            imageName: "boss_volcanic_peak",
-            maxHP: 520,
-            attackPower: 19,
-            attackInterval: 5,
-            element: .volcanic,
-            xpReward: 420,
-            goldReward: 170,
-            description: "Born in the heart of the volcano. Lava is its lifeblood."
-        ),
+        // ── Original 7 Raid Bosses (Enhanced with Passive Effects & Catalog Weaknesses) ──
         RaidBoss(
             id: "goblin_brute",
             name: "Goblin Warchief",
@@ -246,7 +178,385 @@ struct RaidBoss: Identifiable {
             element: .nature,
             xpReward: 300,
             goldReward: 100,
-            description: "The largest goblin ever seen. A mindless engine of destruction."
+            description: "The largest goblin ever seen. A mindless engine of destruction.",
+            effectName: "Reckless Smash",
+            effectDetail: "Heavy club swings with slow recovery; Squats stagger his stance.",
+            weaknessClass: .archer,
+            customAccentHex: "34D399"
+        ),
+        RaidBoss(
+            id: "cinder_hound",
+            name: "Cinder Hound",
+            title: "ASH-PIT STALKER",
+            imageName: "boss_volcanic_peak",
+            maxHP: 420,
+            attackPower: 14,
+            attackInterval: 5.2,
+            element: .fire,
+            xpReward: 340,
+            goldReward: 125,
+            description: "A molten-fang beast that leaps through smoking ruins.",
+            effectName: "Searing Bite",
+            effectDetail: "Applies burning ember pressure on missed rhythm; Push-ups extinguish his charge.",
+            weaknessClass: .mage,
+            customAccentHex: "FB923C"
+        ),
+        RaidBoss(
+            id: "gorgon_behemoth",
+            name: "Gorgon Behemoth",
+            title: "THE STONE BREAKER",
+            imageName: "boss_gorgon_behemoth",
+            maxHP: 480,
+            attackPower: 16,
+            attackInterval: 6.0,
+            element: .earth,
+            xpReward: 350,
+            goldReward: 140,
+            description: "A primordial colossus of stone and fury. Its gaze turns heroes to statues.",
+            effectName: "Granite Carapace",
+            effectDetail: "Thick stone armor cracks wide open under explosive Pull-ups.",
+            weaknessClass: .swordsman,
+            customAccentHex: "D97706"
+        ),
+        RaidBoss(
+            id: "blight_colossus",
+            name: "Thornheart Titan",
+            title: "BLIGHTED ROOT MONARCH",
+            imageName: "boss_goblin_brute",
+            maxHP: 510,
+            attackPower: 17,
+            attackInterval: 5.6,
+            element: .nature,
+            xpReward: 440,
+            goldReward: 180,
+            description: "An ancient moss-choked guardian corrupted by dungeon spores.",
+            effectName: "Spore Cloud",
+            effectDetail: "Releases toxic mist every cycle; radiant Dips purify his aura.",
+            weaknessClass: .healer,
+            customAccentHex: "10B981"
+        ),
+        RaidBoss(
+            id: "ice_colossus",
+            name: "Ice Colossus",
+            title: "THE FROZEN TITAN",
+            imageName: "boss_ice_colossus",
+            maxHP: 540,
+            attackPower: 18,
+            attackInterval: 5.5,
+            element: .ice,
+            xpReward: 400,
+            goldReward: 160,
+            description: "A colossal behemoth born from glacial depths. Its touch freezes all.",
+            effectName: "Glacial Chill",
+            effectDetail: "Slows hesitant heroes; rhythmic Push-ups shatter his frost shell.",
+            weaknessClass: .mage,
+            customAccentHex: "38BDF8"
+        ),
+        RaidBoss(
+            id: "volcanic_peak",
+            name: "Volcanic Titan",
+            title: "THE MAGMA LORD",
+            imageName: "boss_volcanic_peak",
+            maxHP: 580,
+            attackPower: 19,
+            attackInterval: 5.0,
+            element: .volcanic,
+            xpReward: 420,
+            goldReward: 170,
+            description: "Born in the heart of the volcano. Lava is its lifeblood.",
+            effectName: "Magma Eruption",
+            effectDetail: "Erupts in glowing cinder waves below 50% HP; deep Squats break balance.",
+            weaknessClass: .archer,
+            customAccentHex: "FF5A1F"
+        ),
+        RaidBoss(
+            id: "ember_warden",
+            name: "Pyre Sentinel",
+            title: "KEEPER OF THE CINDER GATE",
+            imageName: "boss_ancient_dragon",
+            maxHP: 610,
+            attackPower: 20,
+            attackInterval: 4.8,
+            element: .fire,
+            xpReward: 460,
+            goldReward: 195,
+            description: "Sworn protector of the obsidian vault wielding twin flame blades.",
+            effectName: "Cinder Shield",
+            effectDetail: "Ignites his armor on impact; relentless Pull-ups pierce straight through.",
+            weaknessClass: .swordsman,
+            customAccentHex: "F97316"
+        ),
+        RaidBoss(
+            id: "shadow_reaper",
+            name: "Shadow Reaper",
+            title: "THE SOUL HARVESTER",
+            imageName: "boss_shadow_reaper",
+            maxHP: 640,
+            attackPower: 22,
+            attackInterval: 4.2,
+            element: .shadow,
+            xpReward: 450,
+            goldReward: 185,
+            description: "A phantom that feeds on mortal fear. Darkness is its domain.",
+            effectName: "Phantom Scythe",
+            effectDetail: "Rapid spectral slashes punish long rests; clean Dips dispel the dark.",
+            weaknessClass: .healer,
+            customAccentHex: "A855F7"
+        ),
+        RaidBoss(
+            id: "obsidian_sentinel",
+            name: "Obsidian Knight",
+            title: "CURSED CITADEL CHAMPION",
+            imageName: "boss_iron_juggernaut",
+            maxHP: 690,
+            attackPower: 23,
+            attackInterval: 4.7,
+            element: .earth,
+            xpReward: 480,
+            goldReward: 210,
+            description: "An undefeated black-steel knight fused into cursed plate armor.",
+            effectName: "Iron Bulwark",
+            effectDetail: "High physical guard; arcane Push-ups overload his forged seams.",
+            weaknessClass: .mage,
+            customAccentHex: "F59E0B"
+        ),
+        RaidBoss(
+            id: "frost_valkyrie",
+            name: "Freya, Glacier Empress",
+            title: "CROWN OF PERMAFROST",
+            imageName: "boss_ice_colossus",
+            maxHP: 740,
+            attackPower: 24,
+            attackInterval: 4.4,
+            element: .ice,
+            xpReward: 490,
+            goldReward: 215,
+            description: "Empress of the northern spire who rains razor icicles across the floor.",
+            effectName: "Hailstorm Volley",
+            effectDetail: "Fast frost bursts; explosive Squats keep your momentum unbroken.",
+            weaknessClass: .archer,
+            customAccentHex: "67E8F9"
+        ),
+        RaidBoss(
+            id: "ancient_dragon",
+            name: "Ancient Dragon",
+            title: "THE ETERNAL FLAME",
+            imageName: "boss_ancient_dragon",
+            maxHP: 790,
+            attackPower: 25,
+            attackInterval: 4.6,
+            element: .fire,
+            xpReward: 500,
+            goldReward: 220,
+            description: "A legend brought to life. Its fire consumes all who dare challenge it.",
+            effectName: "Dragonfire Roar",
+            effectDetail: "Enrages at 35% HP with scorching breath; Pull-ups stagger its wings.",
+            weaknessClass: .swordsman,
+            customAccentHex: "EF4444"
+        ),
+        RaidBoss(
+            id: "venom_hydra",
+            name: "Vexara, Venom Hydra",
+            title: "THREE-HEADED PLAGUE",
+            imageName: "boss_gorgon_behemoth",
+            maxHP: 840,
+            attackPower: 26,
+            attackInterval: 4.5,
+            element: .nature,
+            xpReward: 520,
+            goldReward: 240,
+            description: "A multi-headed swamp monstrosity dripping luminous acid.",
+            effectName: "Toxic Regeneration",
+            effectDetail: "Corrosive bites wear down shields; radiant Dips neutralize the venom.",
+            weaknessClass: .healer,
+            customAccentHex: "22C55E"
+        ),
+        RaidBoss(
+            id: "crimson_vampire",
+            name: "Lord Malakor",
+            title: "CRIMSON BLOOD SOVEREIGN",
+            imageName: "boss_crimson_vampire",
+            maxHP: 910,
+            attackPower: 28,
+            attackInterval: 4.1,
+            element: .dark,
+            xpReward: 540,
+            goldReward: 260,
+            description: "Aristocratic horned vampire sovereign wrapped in swirling blood-crimson energy.",
+            effectName: "Crimson Siphon",
+            effectDetail: "Fast nocturnal lunges punish pauses; solar Dips shatter his crimson wards.",
+            weaknessClass: .healer,
+            customAccentHex: "E11D48"
+        ),
+        RaidBoss(
+            id: "blood_baron",
+            name: "Baron Sanguis",
+            title: "SCARLET EXECUTIONER",
+            imageName: "boss_crimson_vampire",
+            maxHP: 960,
+            attackPower: 30,
+            attackInterval: 4.0,
+            element: .dark,
+            xpReward: 550,
+            goldReward: 265,
+            description: "Master of the Crimson Crypt whose twin blades hunger for high-combo fighters.",
+            effectName: "Blood Frenzy",
+            effectDetail: "Attack speed accelerates every 10 seconds; Push-ups break his focus.",
+            weaknessClass: .mage,
+            customAccentHex: "BE123C"
+        ),
+        RaidBoss(
+            id: "bone_sovereign",
+            name: "Ossuary Lich King",
+            title: "MONARCH OF THE CRYPT",
+            imageName: "boss_shadow_reaper",
+            maxHP: 1020,
+            attackPower: 31,
+            attackInterval: 4.3,
+            element: .shadow,
+            xpReward: 560,
+            goldReward: 270,
+            description: "A crowned skeletal overlord commanding swirling teal soul-fire.",
+            effectName: "Soul Chains",
+            effectDetail: "Hexes weak tempo with necrotic bursts; explosive Squats snap his chains.",
+            weaknessClass: .archer,
+            customAccentHex: "818CF8"
+        ),
+        RaidBoss(
+            id: "storm_leviathan",
+            name: "Tempestus Leviathan",
+            title: "ABYSSAL THUNDER SERPENT",
+            imageName: "boss_storm_leviathan",
+            maxHP: 1120,
+            attackPower: 33,
+            attackInterval: 3.9,
+            element: .ice,
+            xpReward: 580,
+            goldReward: 280,
+            description: "Colossal ocean-storm dragon crackling with cyan lightning horns.",
+            effectName: "Chain Lightning",
+            effectDetail: "Electrifies the arena with sudden arcs; Pull-ups ground his surge.",
+            weaknessClass: .swordsman,
+            customAccentHex: "06B6D4"
+        ),
+        RaidBoss(
+            id: "thunder_drake",
+            name: "Valkor Storm-Drake",
+            title: "SKY-SHATTER WYRM",
+            imageName: "boss_storm_leviathan",
+            maxHP: 1200,
+            attackPower: 35,
+            attackInterval: 3.8,
+            element: .ice,
+            xpReward: 590,
+            goldReward: 285,
+            description: "A winged thunder titan diving out of storm-black clouds.",
+            effectName: "Static Overload",
+            effectDetail: "Builds charge into mega-bolts; high-cadence Squats disrupt his storm.",
+            weaknessClass: .archer,
+            customAccentHex: "0EA5E9"
+        ),
+        RaidBoss(
+            id: "iron_juggernaut",
+            name: "Forgemaster Krag",
+            title: "MOLTEN IRON JUGGERNAUT",
+            imageName: "boss_iron_juggernaut",
+            maxHP: 1280,
+            attackPower: 36,
+            attackInterval: 4.4,
+            element: .volcanic,
+            xpReward: 600,
+            goldReward: 295,
+            description: "Massive obsidian-and-iron furnace golem burning with molten magma cracks.",
+            effectName: "Furnace Overheat",
+            effectDetail: "Heavy molten slams shake the floor; rapid Push-ups crack his core.",
+            weaknessClass: .mage,
+            customAccentHex: "EA580C"
+        ),
+        RaidBoss(
+            id: "dark_lord",
+            name: "Dark Lord",
+            title: "THE VOID EMPEROR",
+            imageName: "boss_dark_lord",
+            maxHP: 1350,
+            attackPower: 38,
+            attackInterval: 4.0,
+            element: .dark,
+            xpReward: 600,
+            goldReward: 300,
+            description: "Emperor of the abyss. His power warps reality itself.",
+            effectName: "Eclipse Pressure",
+            effectDetail: "Crushing void slams test endurance; crisp Dips pierce his shadow cloak.",
+            weaknessClass: .healer,
+            customAccentHex: "C026D3"
+        ),
+        RaidBoss(
+            id: "glacier_wyrm",
+            name: "Niflheimr Wyrm",
+            title: "ABSOLUTE ZERO SOVEREIGN",
+            imageName: "boss_ice_colossus",
+            maxHP: 1460,
+            attackPower: 40,
+            attackInterval: 3.9,
+            element: .ice,
+            xpReward: 620,
+            goldReward: 310,
+            description: "An apex frost wyrm whose roar freezes molten steel mid-air.",
+            effectName: "Deep Freeze",
+            effectDetail: "Punishes broken combos with shatter blasts; Pull-ups melt his guard.",
+            weaknessClass: .swordsman,
+            customAccentHex: "22D3EE"
+        ),
+        RaidBoss(
+            id: "void_architect",
+            name: "Xylaroth, Void Weaver",
+            title: "ASTRAL RIFT ARCHITECT",
+            imageName: "boss_abyssal_world_eater",
+            maxHP: 1580,
+            attackPower: 44,
+            attackInterval: 3.7,
+            element: .shadow,
+            xpReward: 640,
+            goldReward: 320,
+            description: "Eldritch cosmic weaver surrounded by orbiting violet-indigo galaxy rings.",
+            effectName: "Gravity Collapse",
+            effectDetail: "Twists time between attacks; explosive Push-ups shatter his astral rings.",
+            weaknessClass: .mage,
+            customAccentHex: "8B5CF6"
+        ),
+        RaidBoss(
+            id: "forge_colossus",
+            name: "Vulcanos Dreadnought",
+            title: "SIEGE ENGINE OF ASH",
+            imageName: "boss_iron_juggernaut",
+            maxHP: 1700,
+            attackPower: 48,
+            attackInterval: 3.8,
+            element: .volcanic,
+            xpReward: 660,
+            goldReward: 340,
+            description: "Towering siege titan forged from volcanic iron and shattered crowns.",
+            effectName: "Seismic Anvil",
+            effectDetail: "Earth-shaking heavy blows; deep Squats break his armored kneecaps.",
+            weaknessClass: .archer,
+            customAccentHex: "F59E0B"
+        ),
+        RaidBoss(
+            id: "abyssal_emperor",
+            name: "Apophis Abyssal",
+            title: "SUPREME DUNGEON OVERLORD",
+            imageName: "boss_abyssal_world_eater",
+            maxHP: 1850,
+            attackPower: 54,
+            attackInterval: 3.4,
+            element: .dark,
+            xpReward: 750,
+            goldReward: 400,
+            description: "The ultimate dungeon calamity uniting flame, void, and lightning fury.",
+            effectName: "Ragnarok Surge",
+            effectDetail: "Escalating omni-strikes below 40% HP; master-level Pull-ups claim victory.",
+            weaknessClass: .swordsman,
+            customAccentHex: "EF4444"
         )
     ]
 }
@@ -316,14 +626,87 @@ struct BossSelectionScreen: View {
                         }
                     }
 
-                    // Carousel dots
-                    HStack(spacing: 6) {
-                        ForEach(0..<RaidBoss.all.count, id: \.self) { i in
-                            Circle()
-                                .fill(scrollPage == i ? Theme.kingdomGoldBright : Color.white.opacity(0.28))
-                                .frame(width: scrollPage == i ? 9 : 6, height: scrollPage == i ? 9 : 6)
+                    // Compact Boss Counter & Pager Pill (Clean for 23 Bosses!)
+                    HStack(spacing: 10) {
+                        Button {
+                            guard scrollPage > 0 else { return }
+                            HapticManager.selection()
+                            withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
+                                scrollPage -= 1
+                            }
+                        } label: {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 12, weight: .black))
+                                .foregroundStyle(scrollPage > 0 ? Theme.kingdomGoldBright : Theme.textMuted.opacity(0.4))
+                                .frame(width: 28, height: 28)
+                                .background(Circle().fill(Color.white.opacity(0.08)))
                         }
+                        .disabled(scrollPage == 0)
+
+                        Text("BOSS \(scrollPage + 1) / \(RaidBoss.all.count)")
+                            .font(.system(size: 11, weight: .black, design: .monospaced))
+                            .foregroundStyle(Theme.kingdomGoldBright)
+                            .monospacedDigit()
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 5)
+                            .background(Capsule().fill(Color.black.opacity(0.45)))
+                            .overlay(Capsule().stroke(selectedBoss.displayColor.opacity(0.55), lineWidth: 1))
+
+                        Button {
+                            guard scrollPage < RaidBoss.all.count - 1 else { return }
+                            HapticManager.selection()
+                            withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
+                                scrollPage += 1
+                            }
+                        } label: {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .black))
+                                .foregroundStyle(scrollPage < RaidBoss.all.count - 1 ? Theme.kingdomGoldBright : Theme.textMuted.opacity(0.4))
+                                .frame(width: 28, height: 28)
+                                .background(Circle().fill(Color.white.opacity(0.08)))
+                        }
+                        .disabled(scrollPage >= RaidBoss.all.count - 1)
                     }
+
+                    // Boss Passive Effect & Counter Exercise Banner
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 5) {
+                                Image(systemName: "sparkles")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(selectedBoss.displayColor)
+                                Text(selectedBoss.effectName.uppercased())
+                                    .font(.system(size: 10, weight: .black, design: .monospaced))
+                                    .foregroundStyle(selectedBoss.displayColor)
+                            }
+                            Text(selectedBoss.effectDetail)
+                                .font(.system(size: 11, weight: .medium, design: .rounded))
+                                .foregroundStyle(Theme.textSecondary)
+                                .lineLimit(2)
+                        }
+                        Spacer(minLength: 6)
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text("WEAKNESS +25%")
+                                .font(.system(size: 8, weight: .black, design: .monospaced))
+                                .foregroundStyle(Theme.mossBright)
+                            HStack(spacing: 4) {
+                                CharacterClassGlyph(charClass: selectedBoss.weaknessClass, size: 12)
+                                Text(LocalizedStringKey(selectedBoss.weaknessClass.primaryExercise.uppercased()))
+                                    .font(.system(size: 11, weight: .black, design: .rounded))
+                                    .foregroundStyle(selectedBoss.weaknessClass.themeColor)
+                            }
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .background(selectedBoss.weaknessClass.themeColor.opacity(0.14))
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .stroke(selectedBoss.weaknessClass.themeColor.opacity(0.45), lineWidth: 1)
+                        )
+                    }
+                    .tavernCard(cornerRadius: 14, padding: 12, accentColor: selectedBoss.displayColor, showMoss: false)
+                    .padding(.horizontal)
 
                     // Boss stats plaque
                     HStack(spacing: 16) {
@@ -387,10 +770,12 @@ struct BossSelectionScreen: View {
                                     withAnimation(reduceMotion ? nil : Theme.Motion.snappy) { selectedClass = cls }
                                 }) {
                                     VStack(spacing: 6) {
-                                        Image(systemName: cls.iconName)
-                                            .font(.system(size: 20, weight: .bold))
-                                            .foregroundStyle(isChosen ? cls.themeColor : Theme.textMuted)
-                                        Text(LocalizedStringKey(cls.rawValue.uppercased()))
+                                        CharacterClassGlyph(
+                                            charClass: cls,
+                                            size: 20,
+                                            tint: isChosen ? cls.themeColor : Theme.textMuted
+                                        )
+                                        Text(LocalizedStringKey(cls.primaryExercise.uppercased()))
                                             .font(.system(size: 10, weight: .black, design: .monospaced))
                                             .foregroundStyle(isChosen ? Theme.textPrimary : Theme.textMuted)
                                             .lineLimit(1)
@@ -459,19 +844,34 @@ struct BossCard: View {
     var body: some View {
         ZStack {
             RadialGradient(
-                colors: [boss.element.color.opacity(isSelected ? 0.28 : 0.14), Color.clear],
-                center: .center,
-                startRadius: 0,
-                endRadius: 145
+                colors: [boss.displayColor.opacity(isSelected ? 0.34 : 0.16), Color.clear],
+                center: UnitPoint(x: 0.5, y: 0.38),
+                startRadius: 4,
+                endRadius: 155
             )
-            .frame(width: 250, height: 250)
+            .frame(width: 280, height: 260)
 
             Image(boss.imageName)
                 .resizable()
-                .scaledToFit()
-                .frame(height: 190)
-                .shadow(color: boss.element.color.opacity(0.45), radius: 14)
-                .scaleEffect(isSelected ? 1.0 : 0.92)
+                .scaledToFill()
+                .frame(width: 235, height: 210)
+                .clipped()
+                .mask(
+                    RadialGradient(
+                        stops: [
+                            .init(color: .white, location: 0.0),
+                            .init(color: .white, location: 0.54),
+                            .init(color: .white.opacity(0.55), location: 0.78),
+                            .init(color: .clear, location: 1.0)
+                        ],
+                        center: UnitPoint(x: 0.5, y: 0.42),
+                        startRadius: 8,
+                        endRadius: 122
+                    )
+                )
+                .shadow(color: boss.displayColor.opacity(0.5), radius: 18)
+                .scaleEffect(isSelected ? 1.04 : 0.92)
+                .offset(y: -26)
                 .animation(reduceMotion ? nil : Theme.Motion.snappy, value: isSelected)
         }
         .frame(maxWidth: .infinity)
@@ -480,10 +880,10 @@ struct BossCard: View {
                 HStack(spacing: 6) {
                     Image(systemName: boss.element.icon)
                         .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(boss.element.color)
+                        .foregroundStyle(boss.displayColor)
                     Text(LocalizedStringKey(boss.element.rawValue.uppercased()))
                         .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundStyle(boss.element.color)
+                        .foregroundStyle(boss.displayColor)
                 }
                 Text(LocalizedStringKey(boss.name.uppercased()))
                     .font(.system(size: 18, weight: .black, design: .monospaced))
@@ -527,6 +927,9 @@ struct BossRaidCameraView: View {
     @State private var bossAttackFlash: Bool = false
     @State private var floatingHits: [BossHitNumber] = []
     @State private var bossHitTrigger: Int = 0
+    @State private var bossAttackTrigger: Int = 0
+    @State private var lastHitDamage: Int = 0
+    @State private var lastHitWasCrit: Bool = false
     @State private var lastRepCount: Int = 0
     @State private var hasLockedPlayerOnce: Bool = false
     @State private var showFleeConfirm: Bool = false
@@ -575,7 +978,8 @@ struct BossRaidCameraView: View {
             dmgPerRep = max(1, Int(Double(max(1, Int(Double(power) * 0.15))) * starMult))
         } else {
             let clanDmgMult = FirebaseService.shared.userClan?.damageMultiplier ?? 1.0
-            dmgPerRep = max(10, Int(Double(power) * 0.18 * clanDmgMult * starMult))
+            let weaknessMult = (characterClass == boss.weaknessClass) ? 1.25 : 1.0
+            dmgPerRep = max(10, Int(Double(power) * 0.18 * clanDmgMult * starMult * weaknessMult))
         }
 
         self._vm = StateObject(wrappedValue: CameraTrackingVM(
@@ -901,54 +1305,27 @@ struct BossRaidCameraView: View {
 
                 Spacer(minLength: 6)
 
-                ZStack {
-                    if bossAttackTelegraph {
-                        Circle()
-                            .stroke(Theme.danger.opacity(0.85), lineWidth: 2.5)
-                            .frame(width: telegraphSize, height: telegraphSize)
-                            .background(
-                                Circle().fill(Theme.danger.opacity(0.22))
-                            )
-                            .transition(.opacity)
-                    }
+                let stageHeight = min(geo.size.height, geo.size.width) * (isLandscape ? 0.44 : 0.48)
+                BossBattleStageView(
+                    bossImageName: boss.imageName,
+                    bossName: boss.name,
+                    bossSubtitle: boss.title,
+                    elementColor: boss.displayColor,
+                    currentHP: vm.bossCurrentHP,
+                    maxHP: max(1, vm.bossMaxHP),
+                    attackClass: characterClass,
+                    hitTrigger: bossHitTrigger,
+                    lastDamageDealt: lastHitDamage,
+                    lastHitWasCrit: lastHitWasCrit,
+                    lastCombo: vm.activeCombo,
+                    isWeaknessHit: !isWorldBoss && characterClass == boss.weaknessClass,
+                    bossAttackTelegraph: bossAttackTelegraph,
+                    bossAttackTrigger: bossAttackTrigger,
+                    passiveBadgeText: isWorldBoss ? "GLOBAL TITAN · \(boss.effectName)" : "\(boss.effectName) · WEAK: \(boss.weaknessClass.primaryExercise)",
+                    bossHeight: max(155, min(228, stageHeight))
+                )
 
-                    Image(boss.imageName)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(height: bossArtHeight)
-                        .scaleEffect(bossAttackTelegraph && !reduceMotion ? 1.07 : 1.0)
-                        .shadow(color: (bossAttackTelegraph ? Theme.danger : boss.element.color).opacity(vm.hpBarBurn || bossAttackTelegraph ? 0.90 : 0.45), radius: vm.hpBarBurn || bossAttackTelegraph ? 22 : 12)
-                        .rpgImpactShake(trigger: bossHitTrigger)
-
-                    ForEach(floatingHits) { hit in
-                        Text("-\(hit.value)")
-                            .font(.system(size: hit.isCrit ? 24 : 18, weight: .black, design: .monospaced))
-                            .foregroundStyle(hit.isCrit ? Theme.kingdomGoldBright : characterClass.themeColor)
-                            .shadow(color: .black, radius: 2)
-                            .scaleEffect(hit.scale)
-                            .offset(x: hit.xOffset, y: hit.yOffset)
-                            .opacity(hit.opacity)
-                    }
-                }
-                .animation(reduceMotion ? nil : Theme.Motion.snappy, value: bossAttackTelegraph)
-
-                if bossAttackTelegraph {
-                    HStack(spacing: 5) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 10, weight: .bold))
-                        Text("INCOMING STRIKE")
-                            .font(.system(size: 10, weight: .black, design: .monospaced))
-                            .tracking(1.3)
-                    }
-                    .foregroundStyle(Theme.warning)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 3)
-                    .background(Theme.danger.opacity(0.24))
-                    .clipShape(Capsule())
-                    .transition(.opacity)
-                }
-
-                VStack(spacing: 8) {
+                VStack(spacing: 7) {
                     HStack(spacing: 8) {
                         Text(LocalizedStringKey(boss.name.uppercased()))
                             .font(.system(size: 16, weight: .black, design: .monospaced))
@@ -964,7 +1341,7 @@ struct BossRaidCameraView: View {
                         HStack {
                             Text("BOSS HP")
                                 .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                .foregroundStyle(vm.hpBarBurn ? Theme.kingdomGoldBright : boss.element.color)
+                                .foregroundStyle(vm.hpBarBurn ? Theme.kingdomGoldBright : boss.displayColor)
                             Spacer()
                             Text("\(vm.bossCurrentHP) / \(vm.bossMaxHP)")
                                 .font(.system(size: 11, weight: .black, design: .monospaced))
@@ -972,19 +1349,16 @@ struct BossRaidCameraView: View {
                                 .monospacedDigit()
                         }
 
-                        CombatHealthBarView(
+                        KineticBossHPBar(
                             currentHP: vm.bossCurrentHP,
                             maxHP: max(1, vm.bossMaxHP),
-                            colors: vm.hpBarBurn
-                                ? [Theme.danger, Theme.kingdomGoldBright]
-                                : [boss.element.color, boss.element.color.opacity(0.65)],
-                            height: 12,
-                            showCriticalPulse: vm.hpBarBurn
+                            accentColor: vm.hpBarBurn ? Theme.danger : boss.displayColor,
+                            height: 13
                         )
                     }
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .tavernCard(cornerRadius: 14, padding: 0, accentColor: boss.element.color, showMoss: false)
+                    .padding(.vertical, 9)
+                    .tavernCard(cornerRadius: 14, padding: 0, accentColor: boss.displayColor, showMoss: false)
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, isLandscape ? max(geo.safeAreaInsets.bottom + 12, 18) : 12)
@@ -1098,6 +1472,8 @@ struct BossRaidCameraView: View {
             actualDmg = max(1, Int(Double(baseDmg) * vm.activeCombo))
         }
         let isCrit = !isWorldBoss && ((vm.repCount % 5) == 0 || vm.activeCombo >= 1.5)
+        lastHitDamage = actualDmg
+        lastHitWasCrit = isCrit
         let xOff = CGFloat(((vm.repCount * 37) % 90) - 45)
         let hit = BossHitNumber(
             value: actualDmg,
@@ -1134,6 +1510,7 @@ struct BossRaidCameraView: View {
         let afterDefense = Double(max(3, raw - defenseReduction))
         let dmg = max(2, Int((afterDefense * (1.0 - starDR)).rounded()))
         playerHP = max(0, playerHP - dmg)
+        bossAttackTrigger += 1
         HapticManager.heavy()
         vfxFeed.fireBossAttack(element: boss.element)
 

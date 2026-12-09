@@ -420,20 +420,31 @@ struct ActiveClanView: View {
                             .font(.system(size: 11, design: .monospaced))
                             .foregroundStyle(Theme.textMuted)
 
-                        HStack(spacing: 6) {
+                        HStack(spacing: 8) {
                             Text("LVL \(clan.level)")
-                                .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                .padding(.horizontal, 7)
+                                .font(.system(size: 11, weight: .black, design: .monospaced))
+                                .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
                                 .background(Theme.kingdomGoldBright)
                                 .foregroundStyle(Color(hex: "1B1206"))
                                 .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                .fixedSize(horizontal: true, vertical: false)
 
                             Text("\(clan.xp) / \(clan.level * 2500) XP")
-                                .font(.system(size: 11, design: .monospaced))
+                                .font(.system(size: 11, weight: .bold, design: .monospaced))
                                 .foregroundStyle(Theme.textSecondary)
                                 .monospacedDigit()
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                                .fixedSize(horizontal: true, vertical: false)
                         }
+
+                        RPGAnimatedProgressBar(
+                            progress: min(1.0, Double(clan.xp % max(1, clan.level * 2500)) / Double(max(1, clan.level * 2500))),
+                            colors: [Theme.kingdomGold, Theme.kingdomGoldBright],
+                            height: 4
+                        )
+                        .frame(maxWidth: 165)
                     }
 
                     Spacer()
@@ -599,9 +610,7 @@ struct ActiveClanView: View {
                                 .fill(member.characterClass.themeColor.opacity(0.18))
                                 .frame(width: 36, height: 36)
                                 .overlay(
-                                    Image(systemName: member.characterClass.iconName)
-                                        .font(.caption.bold())
-                                        .foregroundStyle(member.characterClass.themeColor)
+                                    CharacterClassGlyph(charClass: member.characterClass, size: 14)
                                 )
 
                             VStack(alignment: .leading, spacing: 2) {
@@ -1682,260 +1691,373 @@ struct ClanRaidBossCard: View {
 
 // MARK: - Clan Tavern Scene Components
 
-struct TavernFireplace: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var flameScale: CGFloat = 1.0
-    @State private var sparks: [SparkParticle] = []
-
-    struct SparkParticle: Identifiable {
-        let id = UUID()
-        var x: CGFloat
-        var y: CGFloat
-        var scale: CGFloat
-        var opacity: Double
-    }
-
-    var body: some View {
-        ZStack {
-            HStack(spacing: -3) {
-                RoundedRectangle(cornerRadius: 1.5)
-                    .fill(Color(hex: "4E342E"))
-                    .frame(width: 20, height: 5)
-                    .rotationEffect(.degrees(-15))
-                RoundedRectangle(cornerRadius: 1.5)
-                    .fill(Color(hex: "3E2723"))
-                    .frame(width: 20, height: 5)
-                    .rotationEffect(.degrees(15))
-            }
-            .offset(y: 10)
-
-            Circle()
-                .fill(Color.orange.opacity(0.32))
-                .frame(width: 44, height: 44)
-                .scaleEffect(flameScale)
-
-            Text("🔥")
-                .font(.title2)
-                .scaleEffect(flameScale)
-                .offset(y: 2)
-
-            ForEach(sparks) { spark in
-                Circle()
-                    .fill(Color(hex: "FFB300").opacity(spark.opacity))
-                    .frame(width: spark.scale, height: spark.scale)
-                    .offset(x: spark.x, y: spark.y)
-            }
-        }
-        .task {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 0.85).repeatForever(autoreverses: true)) {
-                flameScale = 1.12
-            }
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(180))
-                guard !Task.isCancelled else { break }
-                let newSpark = SparkParticle(
-                    x: CGFloat.random(in: -8...8),
-                    y: 8,
-                    scale: CGFloat.random(in: 1.5...3.0),
-                    opacity: 1.0
-                )
-                sparks.append(newSpark)
-                if sparks.count > 10 {
-                    sparks.removeFirst()
-                }
-                if let idx = sparks.firstIndex(where: { $0.id == newSpark.id }) {
-                    withAnimation(.easeOut(duration: 0.75)) {
-                        sparks[idx].y = -CGFloat.random(in: 22...42)
-                        sparks[idx].x += CGFloat.random(in: -10...10)
-                        sparks[idx].opacity = 0.0
-                    }
-                }
-            }
-        }
-    }
-}
+// MARK: - Grand Living Clan Tavern (Illustrated Interior + Flickering Hearth + Class-Styled Animated Crowd)
 
 struct ClanTavernSceneCard: View {
     let clan: Clan
     @Binding var selectedMember: ClanMember?
     @ObservedObject private var firebaseService = FirebaseService.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var isRussian: Bool { AppLanguageManager.shared.selectedOption.languageCode == "ru" }
+
+    private var atmosphereTitle: String {
+        let count = clan.members.count
+        if count >= 7 { return isRussian ? "ШУМНЫЙ ПИР" : "ROARING FEAST" }
+        if count >= 3 { return isRussian ? "ОЖИВЛЁННЫЙ ЗАЛ" : "LIVELY HALL" }
+        return isRussian ? "УЮТНЫЙ ОЧАГ" : "WARM HEARTH"
+    }
+
+    // Curated spatial tavern seats (hearth side, oak banquet table, bar counter, rafters gallery)
+    // Normalized (x: 0...1, y: 0...1, scale) so tavern dynamically fills as clan grows!
+    private static let seatMap: [(x: CGFloat, y: CGFloat, scale: CGFloat)] = [
+        (0.50, 0.62, 1.08), // Lead seat at main banquet table
+        (0.28, 0.66, 1.04), // Left main feast seat
+        (0.72, 0.66, 1.04), // Right hearth-side seat
+        (0.16, 0.50, 0.94), // Bard / Bar counter left
+        (0.40, 0.48, 0.94), // Center-left back bench
+        (0.62, 0.48, 0.94), // Center-right back bench
+        (0.84, 0.52, 0.96), // Warm fireplace bench
+        (0.26, 0.34, 0.86), // Upper-left hall table
+        (0.50, 0.34, 0.86), // Upper-center hall
+        (0.74, 0.35, 0.86), // Near shields & fireplace mantle
+        (0.14, 0.78, 1.00), // Foreground left stool
+        (0.86, 0.78, 1.00)  // Foreground right barrel seat
+    ]
 
     var body: some View {
         let _ = firebaseService.blockedUsersRevision
+        let visibleMembers = Array(clan.members.sorted { $0.repsContributed > $1.repsContributed }.prefix(12))
+        let classCounts = Dictionary(grouping: clan.members, by: \.characterClass).mapValues(\.count)
+
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Image(systemName: "house.fill")
-                    .foregroundColor(Theme.primary)
-                Text("COZY CLAN TAVERN")
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .foregroundColor(Theme.textSecondary)
-                    .tracking(1.5)
+            // Tavern Header + Dynamic Population / Atmosphere Badge
+            HStack(alignment: .center) {
+                HStack(spacing: 7) {
+                    Image(systemName: "flame.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Color(hex: "FB923C"))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("GUILD TAVERN HALL")
+                            .font(.system(size: 11, weight: .black, design: .monospaced))
+                            .foregroundStyle(Theme.kingdomGoldBright)
+                            .tracking(1.3)
+                        Text("\(atmosphereTitle) · \(clan.members.count) \(isRussian ? "ГЕРОЕВ" : "HEROES")")
+                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                }
+
                 Spacer()
-                Text("Tap avatar for details")
-                    .font(.system(size: 8, design: .monospaced))
-                    .foregroundColor(Theme.textMuted)
+
+                Text(isRussian ? "Нажми на героя" : "Tap hero")
+                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .foregroundStyle(Theme.textMuted)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(Color.white.opacity(0.06)))
             }
             .padding(.horizontal, 14)
             .padding(.top, 14)
-            
-            ZStack {
-                // Alternating wooden floor panels
-                VStack(spacing: 0) {
-                    ForEach(0..<8) { row in
-                        HStack(spacing: 0) {
-                            ForEach(0..<4) { col in
-                                Rectangle()
-                                    .fill(Color(hex: (row + col) % 2 == 0 ? "17100B" : "1E1510"))
-                                    .overlay(
-                                        Rectangle()
-                                            .stroke(Color.black.opacity(0.2), lineWidth: 0.5)
-                                    )
-                            }
-                        }
-                    }
-                }
-                .frame(height: 200)
-                .cornerRadius(16)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16)
-                        .stroke(Theme.border, lineWidth: 1.5)
-                )
-                
-                // Hearth brick fireplace at Top Center
-                VStack {
+
+            // Living Animated Tavern Interior Stage
+            GeometryReader { geo in
+                let w = geo.size.width
+                let h = geo.size.height
+
+                TimelineView(.animation(minimumInterval: reduceMotion ? 1.0 : 1.0 / 30.0, paused: reduceMotion)) { timeline in
+                    let t = timeline.date.timeIntervalSinceReferenceDate
+                    let flicker = 0.5 + 0.5 * sin(t * 6.4) * cos(t * 3.7)
+
                     ZStack {
-                        // Hearth stone back
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(Color(hex: "374151")) // stone dark gray
-                            .frame(width: 60, height: 38)
-                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.black, lineWidth: 1))
-                        
-                        TavernFireplace()
-                    }
-                    .offset(y: 8)
-                    Spacer()
-                }
-                
-                let activeMembers = clan.members.filter { $0.repsContributed > 0 }
-                let inactiveMembers = clan.members.filter { $0.repsContributed == 0 }
-                
-                // Active tavern circular table
-                ZStack {
-                    Circle()
-                        .fill(Color(hex: "3E2723")) // mahogany brown
-                        .frame(width: 66, height: 66)
-                        .shadow(color: .black.opacity(0.5), radius: 6, y: 3)
-                        .overlay(Circle().stroke(Color(hex: "271712"), lineWidth: 4))
-                    Text("🍻")
-                        .font(.body)
-                }
-                .offset(y: 15)
-                
-                // Place active members around the table
-                ForEach(0..<activeMembers.count, id: \.self) { idx in
-                    let member = activeMembers[idx]
-                    let angle = Double(idx) * (2.0 * .pi / Double(max(1, activeMembers.count))) + (.pi / 4.0)
-                    let radius: Double = 56.0
-                    let x = cos(angle) * radius
-                    let y = sin(angle) * radius + 15.0
-                    
-                    Button(action: { selectedMember = member }) {
-                        VStack(spacing: 2) {
-                            ZStack(alignment: .bottomTrailing) {
-                                memberAvatarView(member: member, isActive: true)
-                                
-                                // Active indicator spark
-                                Image(systemName: "sparkles")
-                                    .font(.system(size: 7))
-                                    .foregroundColor(Theme.warning)
-                                    .padding(2.5)
-                                    .background(Circle().fill(Color.black))
+                        // 1. Painted Fantasy Tavern Backdrop (bg_tavern)
+                        Image("bg_tavern")
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: w, height: h)
+                            .clipped()
+                            .brightness(-0.08)
+                            .contrast(1.08)
+
+                        // 2. Warm Hearth Firelight Pulse & Lantern Glows (Live Canvas Overlay)
+                        Canvas { ctx, sz in
+                            // Right-side stone fireplace flickering firelight bloom
+                            let fireCenter = CGPoint(x: sz.width * 0.90, y: sz.height * 0.64)
+                            ctx.fill(
+                                Path(ellipseIn: CGRect(x: fireCenter.x - sz.width * 0.34, y: fireCenter.y - sz.height * 0.42, width: sz.width * 0.68, height: sz.height * 0.84)),
+                                with: .radialGradient(
+                                    Gradient(colors: [
+                                        Color(hex: "FF7A18").opacity(0.32 + flicker * 0.16),
+                                        Color(hex: "F59E0B").opacity(0.14 + flicker * 0.06),
+                                        .clear
+                                    ]),
+                                    center: fireCenter,
+                                    startRadius: 4,
+                                    endRadius: sz.width * 0.36
+                                )
+                            )
+
+                            // Overhead lantern candle shimmer (top-left & center-top)
+                            let lanterns: [CGPoint] = [
+                                CGPoint(x: sz.width * 0.25, y: sz.height * 0.10),
+                                CGPoint(x: sz.width * 0.52, y: sz.height * 0.46)
+                            ]
+                            for (idx, lp) in lanterns.enumerated() {
+                                let glowPulse = 0.22 + 0.08 * sin(t * 4.2 + Double(idx) * 1.9)
+                                ctx.fill(
+                                    Path(ellipseIn: CGRect(x: lp.x - 42, y: lp.y - 42, width: 84, height: 84)),
+                                    with: .radialGradient(
+                                        Gradient(colors: [Theme.kingdomGoldBright.opacity(glowPulse), .clear]),
+                                        center: lp,
+                                        startRadius: 2,
+                                        endRadius: 42
+                                    )
+                                )
                             }
-                            
-                            Text(BlockedUsersStore.isBlocked(member.id) ? AppLanguageManager.shared.localized("Blocked Player") : member.username)
-                                .font(.system(size: 7, weight: .bold))
-                                .foregroundColor(Theme.textPrimary)
-                                .lineLimit(1)
-                                .frame(width: 44)
+
+                            // Rising warm hearth embers + floating tavern dust motes (scales with member energy!)
+                            let emberCount = min(18, 8 + clan.members.count * 2)
+                            for i in 0..<emberCount {
+                                let seed = Double(i) * 1.618
+                                let p = (t * (0.24 + Double(i % 3) * 0.08) + seed).truncatingRemainder(dividingBy: 1.0)
+                                let isHearthEmber = i % 2 == 0
+                                let ex = isHearthEmber
+                                    ? sz.width * (0.76 + CGFloat(((sin(seed * 3.1) + 1) * 0.11))) + CGFloat(sin(t * 2.2 + seed) * 7)
+                                    : sz.width * (0.10 + CGFloat(((cos(seed * 4.7) + 1) * 0.40))) + CGFloat(sin(t * 1.1 + seed) * 10)
+                                let ey = sz.height * (0.88 - CGFloat(p) * 0.78)
+                                let alpha = sin(p * .pi) * (isHearthEmber ? 0.85 : 0.48)
+                                let r: CGFloat = isHearthEmber ? CGFloat(1.6 + Double(i % 2) * 0.9) : 1.4
+                                ctx.fill(
+                                    Path(ellipseIn: CGRect(x: ex - r, y: ey - r, width: r * 2, height: r * 2)),
+                                    with: .color((isHearthEmber ? Color(hex: "FBBF24") : Theme.kingdomGoldBright).opacity(alpha))
+                                )
+                            }
+                        }
+                        .allowsHitTesting(false)
+
+                        // 3. Soft cinematic top/bottom vignette so seated clan heroes stand out vividly
+                        LinearGradient(
+                            colors: [
+                                Color.black.opacity(0.32),
+                                Color.clear,
+                                Color(hex: "0D0805").opacity(0.72)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .allowsHitTesting(false)
+
+                        // 4. Dynamic Class-Styled Animated Guild Patrons (Scales with Clan Member Count!)
+                        ForEach(Array(visibleMembers.enumerated()), id: \.element.id) { idx, member in
+                            let seat = Self.seatMap[idx % Self.seatMap.count]
+                            let isActive = member.repsContributed > 0
+                            let phaseOffset = Double(idx) * 1.37
+                            let bobY: CGFloat = reduceMotion ? 0 : CGFloat(sin(t * (isActive ? 3.1 : 1.8) + phaseOffset) * (isActive ? 3.2 : 1.4))
+                            let swayDeg: Double = reduceMotion ? 0 : (isActive ? sin(t * 2.0 + phaseOffset) * 3.0 : 0)
+
+                            Button(action: {
+                                HapticManager.selection()
+                                selectedMember = member
+                            }) {
+                                TavernClassPatronView(
+                                    member: member,
+                                    isActive: isActive,
+                                    time: t,
+                                    phaseOffset: phaseOffset,
+                                    scale: seat.scale
+                                )
+                                .rotationEffect(.degrees(swayDeg))
+                                .offset(y: bobY)
+                            }
+                            .buttonStyle(.plain)
+                            .position(x: w * seat.x, y: h * seat.y)
+                        }
+
+                        // Overflow badge if clan has >12 heroes
+                        if clan.members.count > 12 {
+                            VStack {
+                                Spacer()
+                                HStack {
+                                    Spacer()
+                                    Text("+\(clan.members.count - 12) \(isRussian ? "В ЗАЛЕ" : "MORE IN HALL")")
+                                        .font(.system(size: 9, weight: .black, design: .monospaced))
+                                        .foregroundStyle(Theme.kingdomGoldBright)
+                                        .padding(.horizontal, 9)
+                                        .padding(.vertical, 4)
+                                        .background(Capsule().fill(Color.black.opacity(0.76)))
+                                        .overlay(Capsule().stroke(Theme.kingdomGold.opacity(0.55), lineWidth: 1))
+                                }
+                                .padding(10)
+                            }
                         }
                     }
-                    .buttonStyle(PlainButtonStyle())
-                    .offset(x: CGFloat(x), y: CGFloat(y))
-                }
-                
-                // Place inactive members sleeping in the corners
-                ForEach(0..<inactiveMembers.count, id: \.self) { idx in
-                    let member = inactiveMembers[idx]
-                    let x: CGFloat = idx % 2 == 0 ? -120 + CGFloat(idx / 2 * 32) : 120 - CGFloat(idx / 2 * 32)
-                    let y: CGFloat = -45 + CGFloat(idx / 2 * 20)
-                    
-                    Button(action: { selectedMember = member }) {
-                        VStack(spacing: 2) {
-                            ZStack(alignment: .topTrailing) {
-                                memberAvatarView(member: member, isActive: false)
-                                    .opacity(0.65)
-                                
-                                // sleeping Zzz bubble
-                                Text("💤")
-                                    .font(.system(size: 7))
-                                    .offset(x: 4, y: -4)
-                            }
-                            
-                            Text(BlockedUsersStore.isBlocked(member.id) ? AppLanguageManager.shared.localized("Blocked Player") : member.username)
-                                .font(.system(size: 7))
-                                .foregroundColor(Theme.textSecondary)
-                                .lineLimit(1)
-                                .frame(width: 44)
-                        }
-                    }
-                    .buttonStyle(PlainButtonStyle())
-                    .offset(x: x, y: y)
                 }
             }
-            .frame(height: 200)
-            .padding(.horizontal, 14)
+            .frame(height: 256)
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .stroke(
+                        LinearGradient(
+                            colors: [Theme.kingdomGoldBright.opacity(0.65), Theme.kingdomBronze.opacity(0.45), Theme.kingdomGold.opacity(0.25)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1.5
+                    )
+            )
+            .shadow(color: Color.black.opacity(0.55), radius: 10, y: 5)
+            .padding(.horizontal, 12)
+
+            // Guild Class Roster Strip (Shows exact class composition inside the tavern!)
+            HStack(spacing: 6) {
+                ForEach(CharacterClass.allCases) { cls in
+                    let count = classCounts[cls] ?? 0
+                    HStack(spacing: 4) {
+                        CharacterClassGlyph(charClass: cls, size: 11, tint: count > 0 ? cls.themeColor : Theme.textMuted)
+                        Text("\(count)")
+                            .font(.system(size: 11, weight: .black, design: .monospaced))
+                            .foregroundStyle(count > 0 ? Theme.textPrimary : Theme.textMuted)
+                            .monospacedDigit()
+                        Text(LocalizedStringKey(cls.shortTitle))
+                            .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                            .foregroundStyle(count > 0 ? cls.themeColor : Theme.textMuted.opacity(0.6))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                    .padding(.horizontal, 4)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(count > 0 ? cls.themeColor.opacity(0.14) : Color.white.opacity(0.04))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke(count > 0 ? cls.themeColor.opacity(0.45) : Color.white.opacity(0.08), lineWidth: 1)
+                    )
+                }
+            }
+            .padding(.horizontal, 12)
             .padding(.bottom, 14)
         }
-        .background(Theme.cardBackground.opacity(0.85))
-        .cornerRadius(16)
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.border, lineWidth: 1))
-        .dndBorder(color: Theme.accent.opacity(0.3), length: 12, lineWidth: 1)
-        .shadow(color: Color.black.opacity(0.2), radius: 8, y: 4)
+        .tavernCard(cornerRadius: 20, padding: 0, accentColor: Theme.kingdomGold, showMoss: true)
         .padding(.horizontal)
     }
-    
-    @ViewBuilder
-    private func memberAvatarView(member: ClanMember, isActive: Bool) -> some View {
-        let avatar = avatarName(for: member)
-        ZStack {
-            if let uiImage = loadLocalAvatar(named: avatar) {
-                Image(platformImage: uiImage)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .frame(width: 32, height: 32)
-                    .clipShape(Circle())
-            } else {
-                Circle()
-                    .fill(member.characterClass.themeColor.opacity(0.15))
-                    .frame(width: 32, height: 32)
-                    .overlay(
-                        Image(systemName: "person.fill")
-                            .font(.caption2)
-                            .foregroundColor(member.characterClass.themeColor)
-                    )
-            }
-        }
-        .overlay(Circle().stroke(isActive ? Color.green.opacity(0.8) : member.characterClass.themeColor.opacity(0.4), lineWidth: 1.5))
-        .glow(color: isActive ? Color.green.opacity(0.4) : member.characterClass.themeColor.opacity(0.2), radius: 3)
-    }
-    
-    private func avatarName(for member: ClanMember) -> String {
-        switch member.characterClass {
+}
+
+/// Class-Tailored Animated Hero Patron inside the Clan Tavern!
+private struct TavernClassPatronView: View {
+    let member: ClanMember
+    let isActive: Bool
+    let time: TimeInterval
+    let phaseOffset: Double
+    let scale: CGFloat
+
+    private var cls: CharacterClass { member.characterClass }
+
+    private var portraitName: String {
+        switch cls {
         case .archer: return "avatar_archer"
         case .mage: return "avatar_mage"
         case .swordsman: return "avatar_knight"
         case .healer: return "avatar_healer"
+        }
+    }
+
+    var body: some View {
+        let pulse = (sin(time * 3.0 + phaseOffset) + 1.0) * 0.5
+        let avatarSize: CGFloat = 42 * scale
+
+        VStack(spacing: 3) {
+            ZStack {
+                // Class-distinctive animated aura halo!
+                if cls == .healer {
+                    // Paladin radiant rotating solar ring
+                    Circle()
+                        .stroke(
+                            AngularGradient(colors: [Theme.kingdomGoldBright, Theme.healerColor, .clear, Theme.kingdomGoldBright], center: .center),
+                            lineWidth: isActive ? 2.2 : 1.2
+                        )
+                        .frame(width: avatarSize + 10, height: avatarSize + 10)
+                        .rotationEffect(.degrees(time * 32.0 + phaseOffset * 40))
+                } else if cls == .mage {
+                    // Arcane floating violet rune ring
+                    Circle()
+                        .stroke(Theme.mageColor.opacity(0.55 + pulse * 0.35), style: StrokeStyle(lineWidth: 1.8, dash: [5, 3]))
+                        .frame(width: avatarSize + 10, height: avatarSize + 10)
+                        .rotationEffect(.degrees(-time * 28.0 + phaseOffset * 30))
+                } else if cls == .swordsman {
+                    // Vanguard fiery crimson forge glow
+                    Circle()
+                        .fill(Theme.swordsmanColor.opacity(isActive ? 0.30 + pulse * 0.16 : 0.14))
+                        .frame(width: avatarSize + 12, height: avatarSize + 12)
+                        .blur(radius: 4)
+                } else {
+                    // Ranger emerald moonlight aura
+                    Circle()
+                        .stroke(Theme.archerColor.opacity(0.6 + pulse * 0.3), lineWidth: 1.6)
+                        .frame(width: avatarSize + 8, height: avatarSize + 8)
+                }
+
+                // Regenerated AAA Class Hero Portrait
+                if let uiImage = loadLocalAvatar(named: portraitName) {
+                    Image(platformImage: uiImage)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: avatarSize, height: avatarSize)
+                        .clipShape(Circle())
+                        .saturation(isActive ? 1.08 : 0.78)
+                } else {
+                    Circle()
+                        .fill(cls.themeColor.opacity(0.28))
+                        .frame(width: avatarSize, height: avatarSize)
+                    CharacterClassGlyph(charClass: cls, size: avatarSize * 0.45)
+                }
+
+                // Class-color metallic rim
+                Circle()
+                    .stroke(
+                        LinearGradient(
+                            colors: [cls.themeColor, Theme.kingdomGoldBright, cls.themeColor.opacity(0.6)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: isActive ? 2.2 : 1.4
+                    )
+                    .frame(width: avatarSize, height: avatarSize)
+
+                // Class Emblem Medallion (bottom-right) — AncientQuillIcon for Mage!
+                CharacterClassGlyph(charClass: cls, size: 10 * scale, tint: .white)
+                    .frame(width: 19 * scale, height: 19 * scale)
+                    .background(Circle().fill(cls.themeColor))
+                    .overlay(Circle().stroke(Color(hex: "160F0A"), lineWidth: 1.6))
+                    .offset(x: avatarSize * 0.36, y: avatarSize * 0.34)
+
+                // Active Rep Flame Badge (top-right when contributing!)
+                if isActive {
+                    Text("\(member.repsContributed)")
+                        .font(.system(size: 8, weight: .black, design: .monospaced))
+                        .foregroundStyle(Color(hex: "1B1206"))
+                        .padding(.horizontal, 4.5)
+                        .padding(.vertical, 1.5)
+                        .background(Capsule().fill(Theme.kingdomGoldBright))
+                        .overlay(Capsule().stroke(Color.black.opacity(0.65), lineWidth: 0.8))
+                        .offset(x: avatarSize * 0.34, y: -avatarSize * 0.40)
+                }
+            }
+            .shadow(color: cls.themeColor.opacity(isActive ? 0.55 : 0.25), radius: 7, y: 2)
+
+            // Crisp Dark-Oak Nameplate Pill
+            Text(BlockedUsersStore.isBlocked(member.id) ? AppLanguageManager.shared.localized("Blocked Player") : member.username)
+                .font(.system(size: 8.5, weight: .black, design: .rounded))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Capsule().fill(Color.black.opacity(0.74)))
+                .overlay(Capsule().stroke(cls.themeColor.opacity(0.55), lineWidth: 0.8))
+                .frame(maxWidth: 68)
         }
     }
 }

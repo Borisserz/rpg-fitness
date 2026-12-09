@@ -414,6 +414,39 @@ private struct DebugRoutePreviewHost: View {
                     onEquip: { _ in },
                     onDismiss: {}
                 )
+            case let r where r.hasPrefix("boss_chest_step_"):
+                let stepNum = Int(r.replacingOccurrences(of: "boss_chest_step_", with: "")) ?? 1
+                let sparkProg: Double? = {
+                    switch stepNum {
+                    case 4: return 0.12
+                    case 5: return 0.34
+                    case 7: return 0.24
+                    case 8: return 0.56
+                    case 10: return 0.36
+                    default: return nil
+                    }
+                }()
+                let spinProg: Double? = {
+                    switch stepNum {
+                    case 7: return 0.14
+                    case 8: return 0.46
+                    case 9: return 0.95
+                    default: return nil
+                    }
+                }()
+                BossLootChestOverlay(
+                    bossName: "Infernal Titan",
+                    xpEarned: 680,
+                    goldEarned: 320,
+                    droppedItem: EquipmentItem.findWeapon(by: "wpn_leg_3"),
+                    initialOpened: stepNum >= 10,
+                    forcedBackdropIndex: 0, // bg_loot_01 Torchlit Royal Vault
+                    previewFrozenSparkProgress: sparkProg,
+                    previewFrozenSpinProgress: spinProg,
+                    previewStoryboardStep: stepNum,
+                    onEquip: { _ in },
+                    onDismiss: {}
+                )
             case "camp":
                 CameraTrackingView(selectedClass: .swordsman)
             default:

@@ -25,61 +25,79 @@ struct DungeonBoss {
     let attackInterval: TimeInterval  // How often boss attacks (seconds)
     let attackDamage: Int          // Damage per attack when player is idle
     let repDamage: Int             // Damage player deals per rep
+    let effectName: String         // Unique passive combat effect
+    let weaknessClass: CharacterClass // Strictly from our real tracked catalog (Squats, Push-ups, Pull-ups, Dips)
     var maxHP: Int
     var currentHP: Int
 
-    static func wave(_ wave: Int, charLevel: Int, combatPower: Int = 100) -> DungeonBoss {
+    struct Blueprint {
+        let id: String
+        let name: String
+        let role: String
+        let imageName: String
+        let colorHex: String
+        let attackInterval: TimeInterval
+        let baseAttackDmg: Int
+        let baseRepDmg: Int
+        let hpMultiplier: Double
+        let effectName: String
+        let weaknessClass: CharacterClass
+        let tier: Int // 1 = Wave 1, 2 = Wave 2, 3 = Final Boss Wave 3
+    }
+
+    /// 18 Unique Handcrafted Dungeon Bosses (6 per Wave Tier) using strictly tracked exercises.
+    static let roster: [Blueprint] = [
+        // TIER 1 — DUNGEON GUARDIANS (Wave 1)
+        Blueprint(id: "goblin_brute", name: "Goblin Brute", role: "DUNGEON GUARDIAN", imageName: "boss_goblin_brute", colorHex: "34D399", attackInterval: 3.2, baseAttackDmg: 8, baseRepDmg: 15, hpMultiplier: 10.0, effectName: "Wild Club Slam", weaknessClass: .archer, tier: 1),
+        Blueprint(id: "cinder_hound", name: "Cinder Hound", role: "ASH STALKER", imageName: "boss_volcanic_peak", colorHex: "F97316", attackInterval: 2.9, baseAttackDmg: 9, baseRepDmg: 15, hpMultiplier: 10.5, effectName: "Ember Bleed", weaknessClass: .mage, tier: 1),
+        Blueprint(id: "crypt_stalker", name: "Crypt Stalker", role: "SHADOW SCOUT", imageName: "boss_shadow_reaper", colorHex: "A78BFA", attackInterval: 2.8, baseAttackDmg: 10, baseRepDmg: 16, hpMultiplier: 10.5, effectName: "Dusk Chill", weaknessClass: .healer, tier: 1),
+        Blueprint(id: "mire_gorgon", name: "Mire Gorgon", role: "STONE SENTRY", imageName: "boss_gorgon_behemoth", colorHex: "D97706", attackInterval: 3.4, baseAttackDmg: 9, baseRepDmg: 15, hpMultiplier: 11.2, effectName: "Granite Shell", weaknessClass: .swordsman, tier: 1),
+        Blueprint(id: "frost_sentinel", name: "Frost Sentinel", role: "GLACIER GUARD", imageName: "boss_ice_colossus", colorHex: "38BDF8", attackInterval: 3.1, baseAttackDmg: 9, baseRepDmg: 15, hpMultiplier: 11.0, effectName: "Frostbite Aura", weaknessClass: .mage, tier: 1),
+        Blueprint(id: "iron_acolyte", name: "Forge Acolyte", role: "MOLTEN SENTRY", imageName: "boss_iron_juggernaut", colorHex: "EA580C", attackInterval: 3.3, baseAttackDmg: 10, baseRepDmg: 16, hpMultiplier: 11.5, effectName: "Heated Plating", weaknessClass: .archer, tier: 1),
+
+        // TIER 2 — ELITE WARDENS (Wave 2)
+        Blueprint(id: "shadow_reaper", name: "Shadow Reaper", role: "UNDEAD SENTINEL", imageName: "boss_shadow_reaper", colorHex: "A78BFA", attackInterval: 2.5, baseAttackDmg: 15, baseRepDmg: 20, hpMultiplier: 16.0, effectName: "Soul Siphon", weaknessClass: .healer, tier: 2),
+        Blueprint(id: "crimson_vampire", name: "Lord Malakor", role: "BLOOD SOVEREIGN", imageName: "boss_crimson_vampire", colorHex: "E11D48", attackInterval: 2.4, baseAttackDmg: 16, baseRepDmg: 20, hpMultiplier: 16.5, effectName: "Crimson Drain", weaknessClass: .healer, tier: 2),
+        Blueprint(id: "storm_leviathan", name: "Tempestus", role: "STORM LEVIATHAN", imageName: "boss_storm_leviathan", colorHex: "06B6D4", attackInterval: 2.5, baseAttackDmg: 17, baseRepDmg: 21, hpMultiplier: 16.8, effectName: "Chain Lightning", weaknessClass: .swordsman, tier: 2),
+        Blueprint(id: "venom_hydra", name: "Vexara Hydra", role: "TOXIC WARDEN", imageName: "boss_goblin_brute", colorHex: "10B981", attackInterval: 2.7, baseAttackDmg: 14, baseRepDmg: 20, hpMultiplier: 17.2, effectName: "Venom Spores", weaknessClass: .archer, tier: 2),
+        Blueprint(id: "frost_valkyrie", name: "Glacier Empress", role: "FROST WARDEN", imageName: "boss_ice_colossus", colorHex: "67E8F9", attackInterval: 2.6, baseAttackDmg: 16, baseRepDmg: 20, hpMultiplier: 16.4, effectName: "Permafrost Nova", weaknessClass: .mage, tier: 2),
+        Blueprint(id: "obsidian_sentinel", name: "Obsidian Warden", role: "DARK KNIGHT", imageName: "boss_dark_lord", colorHex: "C026D3", attackInterval: 2.6, baseAttackDmg: 17, baseRepDmg: 21, hpMultiplier: 17.0, effectName: "Void Counter", weaknessClass: .swordsman, tier: 2),
+
+        // TIER 3 — FINAL DUNGEON OVERLORDS (Wave 3)
+        Blueprint(id: "ancient_dragon", name: "Ancient Dragon", role: "ETERNAL FLAME", imageName: "boss_ancient_dragon", colorHex: "F97316", attackInterval: 2.1, baseAttackDmg: 25, baseRepDmg: 25, hpMultiplier: 24.0, effectName: "Hellfire Breath", weaknessClass: .archer, tier: 3),
+        Blueprint(id: "iron_juggernaut", name: "Forgemaster Krag", role: "MOLTEN COLOSSUS", imageName: "boss_iron_juggernaut", colorHex: "EA580C", attackInterval: 2.3, baseAttackDmg: 26, baseRepDmg: 25, hpMultiplier: 25.0, effectName: "Anvil Quake", weaknessClass: .mage, tier: 3),
+        Blueprint(id: "blood_baron", name: "Archon Sanguis", role: "SCARLET TYRANT", imageName: "boss_crimson_vampire", colorHex: "BE123C", attackInterval: 2.0, baseAttackDmg: 27, baseRepDmg: 26, hpMultiplier: 24.5, effectName: "Blood Frenzy", weaknessClass: .healer, tier: 3),
+        Blueprint(id: "thunder_drake", name: "Valkor Tempest", role: "SKY CALAMITY", imageName: "boss_storm_leviathan", colorHex: "0EA5E9", attackInterval: 2.0, baseAttackDmg: 26, baseRepDmg: 26, hpMultiplier: 24.5, effectName: "Storm Overload", weaknessClass: .swordsman, tier: 3),
+        Blueprint(id: "void_architect", name: "Void Emperor", role: "ABYSS SOVEREIGN", imageName: "boss_dark_lord", colorHex: "8B5CF6", attackInterval: 2.1, baseAttackDmg: 28, baseRepDmg: 26, hpMultiplier: 25.5, effectName: "Gravity Crush", weaknessClass: .mage, tier: 3),
+        Blueprint(id: "abyssal_emperor", name: "Abyssal Devourer", role: "FINAL CALAMITY", imageName: "boss_abyssal_world_eater", colorHex: "EF4444", attackInterval: 1.95, baseAttackDmg: 29, baseRepDmg: 27, hpMultiplier: 26.5, effectName: "Cosmic Rift", weaknessClass: .archer, tier: 3)
+    ]
+
+    static func wave(_ wave: Int, charLevel: Int, combatPower: Int = 100, runSeed: Int = 0) -> DungeonBoss {
         let powerMult = max(1.0, Double(max(100, combatPower)) / 100.0)
-        switch wave {
-        case 1:
-            let baseRepDmg = 15
-            let expectedRepDmg = max(12.0, Double(baseRepDmg) * powerMult)
-            let hp = max(180 + charLevel * 8, Int((expectedRepDmg * 10.0).rounded()))
-            return DungeonBoss(
-                id: "goblin_brute",
-                name: "Goblin Brute",
-                subtitle: "WAVE 1 · DUNGEON GUARDIAN",
-                imageName: "boss_goblin_brute",
-                color: Color(hex: "34D399"),
-                attackInterval: 3.0,
-                attackDamage: 8 + charLevel,
-                repDamage: baseRepDmg,
-                maxHP: hp,
-                currentHP: hp
-            )
-        case 2:
-            let baseRepDmg = 20
-            let expectedRepDmg = max(18.0, Double(baseRepDmg) * powerMult)
-            let hp = max(420 + charLevel * 14, Int((expectedRepDmg * 16.0).rounded()))
-            return DungeonBoss(
-                id: "shadow_reaper",
-                name: "Shadow Reaper",
-                subtitle: "WAVE 2 · UNDEAD SENTINEL",
-                imageName: "boss_shadow_reaper",
-                color: Color(hex: "A78BFA"),
-                attackInterval: 2.5,
-                attackDamage: 15 + charLevel,
-                repDamage: baseRepDmg,
-                maxHP: hp,
-                currentHP: hp
-            )
-        default:
-            let baseRepDmg = 25
-            let expectedRepDmg = max(25.0, Double(baseRepDmg) * powerMult)
-            let hp = max(900 + charLevel * 20, Int((expectedRepDmg * 24.0).rounded()))
-            return DungeonBoss(
-                id: "ancient_dragon",
-                name: "Ancient Dragon",
-                subtitle: "WAVE 3 · FINAL BOSS",
-                imageName: "boss_ancient_dragon",
-                color: Color(hex: "F97316"),
-                attackInterval: 2.0,
-                attackDamage: 25 + charLevel * 2,
-                repDamage: baseRepDmg,
-                maxHP: hp,
-                currentHP: hp
-            )
-        }
+        let tier = min(3, max(1, wave))
+        let tierPool = roster.filter { $0.tier == tier }
+        let pickIndex = abs(runSeed + wave * 3) % max(1, tierPool.count)
+        let bp = tierPool[pickIndex]
+
+        let expectedRepDmg = max(12.0, Double(bp.baseRepDmg) * powerMult)
+        let minHP = (tier == 1 ? 180 : (tier == 2 ? 420 : 900)) + charLevel * (tier == 1 ? 8 : (tier == 2 ? 14 : 20))
+        let hp = max(minHP, Int((expectedRepDmg * bp.hpMultiplier).rounded()))
+        let dmg = bp.baseAttackDmg + charLevel * (tier == 3 ? 2 : 1)
+
+        return DungeonBoss(
+            id: bp.id,
+            name: bp.name,
+            subtitle: "WAVE \(tier) · \(bp.role)",
+            imageName: bp.imageName,
+            color: Color(hex: bp.colorHex),
+            attackInterval: bp.attackInterval,
+            attackDamage: dmg,
+            repDamage: bp.baseRepDmg,
+            effectName: bp.effectName,
+            weaknessClass: bp.weaknessClass,
+            maxHP: hp,
+            currentHP: hp
+        )
     }
 }
 
@@ -117,6 +135,11 @@ class DungeonVM: ObservableObject {
     @Published var isStartingSession: Bool = false
     @Published var startError: String? = nil
     @Published var lastHitWasCrit: Bool = false
+    @Published var lastDamageDealt: Int = 0
+    @Published var lastHitWasWeakness: Bool = false
+    @Published var bossHitTrigger: Int = 0
+    @Published var bossAttackTrigger: Int = 0
+    private var currentRunSeed: Int = Int.random(in: 0...9999)
 
     nonisolated(unsafe) private var bossAttackTimer: AnyCancellable?
     nonisolated(unsafe) private var idleWarningTimer: AnyCancellable?
@@ -228,7 +251,12 @@ class DungeonVM: ObservableObject {
         let didCrit = bonuses.critChance > 0 && Double.random(in: 0..<1) < bonuses.critChance
         lastHitWasCrit = didCrit
         let critMult = didCrit ? 1.45 : 1.0
-        let dmg = max(1, Int(Double(b.repDamage) * powerMult * clanDmgMult * starMult * critMult * max(1.0, combo)))
+        let isWeakness = char?.selectedClass == b.weaknessClass
+        lastHitWasWeakness = isWeakness
+        let weaknessMult = isWeakness ? 1.25 : 1.0
+        let dmg = max(1, Int(Double(b.repDamage) * powerMult * clanDmgMult * starMult * critMult * weaknessMult * max(1.0, combo)))
+        lastDamageDealt = dmg
+        bossHitTrigger += 1
         b.currentHP = max(0, b.currentHP - dmg)
         repCount += 1
         totalSessionReps += 1
@@ -256,7 +284,10 @@ class DungeonVM: ObservableObject {
         guard let char = FirebaseService.shared.currentCharacter else { return }
         repCount = 0
         hasDetectedPlayerInWave = false
-        let b = DungeonBoss.wave(wave, charLevel: char.level, combatPower: char.combatPower)
+        if wave == 1 {
+            currentRunSeed = Int.random(in: 0...9999)
+        }
+        let b = DungeonBoss.wave(wave, charLevel: char.level, combatPower: char.combatPower, runSeed: currentRunSeed)
         boss = b
         bossHPPercent = 1.0
         lastRepTime = .distantPast
@@ -306,7 +337,8 @@ class DungeonVM: ObservableObject {
         playerHP = max(0, playerHP - mitigatedDamage)
         playerHPPercent = Double(playerHP) / Double(max(1, playerMaxHP))
 
-        // Visual flash
+        // Visual flash + boss lunge trigger
+        bossAttackTrigger += 1
         playerFlash = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             self?.playerFlash = false

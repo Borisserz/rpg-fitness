@@ -28,6 +28,7 @@ enum FitRPGEconomyCaps {
         switch outcome {
         case "win": return (pvpWinXP, pvpWinGold)
         case "loss": return (pvpLossXP, pvpLossGold)
+        case "early_surrender": return (0, 0)
         default: return (pvpDrawXP, pvpDrawGold)
         }
     }

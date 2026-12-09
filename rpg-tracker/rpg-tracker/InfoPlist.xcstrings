@@ -35,6 +35,23 @@
         }
       }
     },
+    "NSHealthUpdateUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FitRPG connects to Apple Health solely to read your steps, active energy, and workouts (with your permission) to award in-game progress and does not write data to Apple Health."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FitRPG подключается к Apple Health исключительно для чтения шагов, активных калорий и тренировок (с вашего разрешения) и не записывает данные в Apple Health."
+          }
+        }
+      }
+    },
     "NSPhotoLibraryAddUsageDescription" : {
       "extractionState" : "manual",
       "localizations" : {

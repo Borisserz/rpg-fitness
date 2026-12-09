@@ -56,7 +56,6 @@ struct WorldBossBattleView: View {
                     }
                 )
                 .transition(.opacity)
-                .ignoresSafeArea()
 
             case .result:
                 if let result = raidResult {
@@ -105,9 +104,11 @@ struct WorldBossBattleView: View {
                             .foregroundStyle(Theme.textSecondary)
                             .multilineTextAlignment(.center)
                         Button("RETRY SUBMIT") {
+                            HapticManager.medium()
                             submitWorldBossStrike(reps: repsToRetry, bossMaxHP: pendingBossMaxHP)
                         }
                         .buttonStyle(KingdomGoldButtonStyle())
+                        .disabled(isSubmittingDamage)
                         Button("BACK TO WORLD BOSS") {
                             dismiss()
                         }

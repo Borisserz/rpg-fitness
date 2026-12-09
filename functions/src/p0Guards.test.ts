@@ -102,6 +102,45 @@ assert(!applyPlayerStrike({
   eventId: "e3",
 }).ok, "dead player cannot strike");
 
+// 3v3 Healer class role: striking in a 3v3 team heals lowest-HP living teammate and logs Heal event
+{
+  const healer = { id: "h1", name: "Lyra", characterClass: "Healer", health: 120, maxHealth: 120, reps: 0 };
+  const injuredAlly = { id: "a1", name: "Kael", characterClass: "Swordsman", health: 40, maxHealth: 120, reps: 0 };
+  const deadAlly = { id: "d1", name: "Frey", characterClass: "Mage", health: 0, maxHealth: 120, reps: 0 };
+  const opp1 = { id: "o1", name: "Foe1", characterClass: "Archer", health: 100, maxHealth: 100, reps: 0 };
+  const teamStrike = applyPlayerStrike({
+    localTeam: [healer, injuredAlly, deadAlly],
+    opponentTeam: [opp1],
+    uid: "h1",
+    damage: 20,
+    eventId: "e_heal_3v3",
+    actorClass: "Healer",
+  });
+  assert(teamStrike.ok, "3v3 healer strike succeeds");
+  if (teamStrike.ok) {
+    assert(teamStrike.opponentTeam[0].health === 80, "healer still damages enemy");
+    assert((teamStrike.localTeam[1].health || 0) === 49, "lowest-HP living ally healed by 9 HP");
+    assert((teamStrike.localTeam[2].health || 0) === 0, "dead ally is not healed");
+    assert(teamStrike.healEvent?.actionType === "Heal" && teamStrike.healEvent?.value === 9, "healEvent recorded");
+  }
+
+  const soloHealerStrike = applyPlayerStrike({
+    localTeam: [{ ...healer, health: 80 }],
+    opponentTeam: [opp1],
+    uid: "h1",
+    damage: 20,
+    eventId: "e_heal_1v1",
+    actorClass: "Healer",
+  });
+  assert(
+    soloHealerStrike.ok
+      && (soloHealerStrike.localTeam[0].health || 0) === 87
+      && soloHealerStrike.healEvent?.actionType === "Heal"
+      && soloHealerStrike.healEvent?.value === 7,
+    "1v1 healer self-heals for 35% of strike damage when injured"
+  );
+}
+
 const ticked = applyBotTick({
   localTeam: [hero],
   opponentTeam: [{ id: "bot_1", name: "Goblin", health: 90, reps: 0 }],
@@ -453,8 +492,20 @@ assert(findBlockedTerm("сunt") !== null, "Cyrillic с lookalike caught");
   assert(sw.ok && sw.activeClassLevel === 3, "class switch payload includes activeClassLevel");
 }
 
-// P1 Rules Parity: lastPvEResolveAt MUST be protected in firestore.rules
+// P1 Rules Parity: lastPvEResolveAt and report rate-limit keys MUST be protected in firestore.rules
 assert(protectedKeys.includes("lastPvEResolveAt"), "firestore.rules fitrpgProtectedKeys() must include lastPvEResolveAt");
+assert(protectedKeys.includes("fitrpgReportHourKey"), "firestore.rules fitrpgProtectedKeys() must include fitrpgReportHourKey");
+assert(protectedKeys.includes("fitrpgReportHourCount"), "firestore.rules fitrpgProtectedKeys() must include fitrpgReportHourCount");
+
+// BE-P1-1: FitRPG-only user who submitted a UGC report MUST still pass fitrpgAuthDeleteSafe() (App Store 5.1.1(v))
+assert(
+  fitrpgAuthDeleteSafe(
+    ["username", "selectedClass", "fitrpgReportHourKey", "fitrpgReportHourCount"],
+    ["notifications", "fitrpg_blocked"],
+    "Archer"
+  ) === true,
+  "FitRPG-only user with report rate-limit keys must remain eligible for Auth deletion"
+);
 
 // P0-1 Account Deletion: defer server auth.deleteUser when client must revoke Sign in with Apple token first
 assert(shouldDeleteAuthOnServer(true, false) === true, "solo account without defer deletes Auth on server");

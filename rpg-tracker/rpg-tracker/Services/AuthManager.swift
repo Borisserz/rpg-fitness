@@ -16,6 +16,7 @@ final class AuthManager: ObservableObject {
     nonisolated static let defaultInteractiveLeaseTTL: TimeInterval = 120
 
     private var authStateHandle: AuthStateDidChangeListenerHandle?
+    private var idTokenHandle: IDTokenDidChangeListenerHandle?
     private var activeInteractiveLeases: [UUID: Date] = [:]
     private var endedEarlyLeases: Set<UUID> = []
     private var manualInteractiveSignInFlag: Bool = false
@@ -30,14 +31,42 @@ final class AuthManager: ObservableObject {
         }
     }
 
+    nonisolated static func shouldResumeAnonymousSession(
+        hasUser: Bool,
+        isInteractiveSignInInFlight: Bool
+    ) -> Bool {
+        !hasUser && !isInteractiveSignInInFlight
+    }
+
     private init() {
         authStateHandle = Auth.auth().addStateDidChangeListener { [weak self] _, user in
-            guard let self = self else { return }
-            self.applyUserState(user)
-            self.pruneExpiredInteractiveLeases()
-            if user == nil && !self.isInteractiveSignInInFlight {
-                self.signInAnonymously()
+            Task { @MainActor [weak self] in
+                guard let self = self else { return }
+                self.applyUserState(user)
+                self.pruneExpiredInteractiveLeases()
+                if Self.shouldResumeAnonymousSession(
+                    hasUser: user != nil,
+                    isInteractiveSignInInFlight: self.isInteractiveSignInInFlight
+                ) {
+                    self.signInAnonymously()
+                }
             }
+        }
+        idTokenHandle = Auth.auth().addIDTokenDidChangeListener { [weak self] _, user in
+            Task { @MainActor [weak self] in
+                self?.applyUserState(user)
+            }
+        }
+    }
+
+    func ensureAnonymousSessionIfNeeded() {
+        pruneExpiredInteractiveLeases()
+        let hasUser = currentUser != nil || Auth.auth().currentUser != nil
+        if Self.shouldResumeAnonymousSession(
+            hasUser: hasUser,
+            isInteractiveSignInInFlight: isInteractiveSignInInFlight
+        ) {
+            signInAnonymously()
         }
     }
 
@@ -90,22 +119,29 @@ final class AuthManager: ObservableObject {
         }
     }
     
+    private var isAnonymousSignInInFlight = false
+
     private func signInAnonymously() {
+        guard !isAnonymousSignInInFlight else { return }
+        isAnonymousSignInInFlight = true
         isConnecting = true
         Auth.auth().signInAnonymously { [weak self] authResult, error in
-            guard let self = self else { return }
-            if let error = error {
-                #if DEBUG
-                print("Error signing in anonymously: \(error.localizedDescription)")
-                #endif
-                self.isConnecting = false
-                self.authError = error.localizedDescription
-            } else {
-                #if DEBUG
-                print("Signed in anonymously with uid: \(authResult?.user.uid ?? "")")
-                #endif
-                self.isConnecting = false
-                self.authError = nil
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isAnonymousSignInInFlight = false
+                if let error {
+                    #if DEBUG
+                    print("Error signing in anonymously: \(error.localizedDescription)")
+                    #endif
+                    self.isConnecting = false
+                    self.authError = error.localizedDescription
+                } else {
+                    #if DEBUG
+                    print("Signed in anonymously with uid: \(authResult?.user.uid ?? "")")
+                    #endif
+                    self.isConnecting = false
+                    self.authError = nil
+                }
             }
         }
     }

@@ -5,9 +5,13 @@ struct InventoryView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var selectedTab: EquipmentSlot = .weapon
+    @State private var selectedTab: EquipmentSlot
     @State private var selectedItem: EquipmentItem? = nil
     @State private var showArmoryShop = false
+
+    init(initialSlot: EquipmentSlot = .weapon) {
+        _selectedTab = State(initialValue: initialSlot)
+    }
 
     private var character: Character {
         firebaseService.currentCharacter ?? Character(id: "local", username: "Hero", selectedClass: .archer)
@@ -67,7 +71,7 @@ struct InventoryView: View {
                             .foregroundStyle(Theme.kingdomGoldBright)
                             .tracking(1.0)
 
-                        Text("\(ownedWeapons.count + ownedArmors.count + ownedRings.count + ownedAmulets.count) ITEMS")
+                        Text(AppLanguageManager.shared.localizedFormat("%d ITEMS", ownedWeapons.count + ownedArmors.count + ownedRings.count + ownedAmulets.count))
                             .font(.system(.caption, design: .monospaced))
                             .foregroundStyle(Theme.textSecondary)
                     }
@@ -101,11 +105,12 @@ struct InventoryView: View {
                             Image(systemName: "backpack.fill")
                                 .font(.system(size: 42))
                                 .foregroundStyle(Theme.kingdomGold.opacity(0.6))
-                            Text("No \(selectedTab.rawValue.lowercased()) owned yet")
+                            Text(AppLanguageManager.shared.localizedFormat("No %@ owned yet", AppLanguageManager.shared.localized(selectedTab.rawValue).lowercased()))
                                 .font(.headline)
                                 .foregroundStyle(Theme.textSecondary)
 
                             Button("Visit Armory Shop") {
+                                HapticManager.selection()
                                 showArmoryShop = true
                             }
                             .buttonStyle(KingdomGoldButtonStyle(verticalPadding: 12))
@@ -138,6 +143,7 @@ struct InventoryView: View {
                 ZStack {
                     Color.black.opacity(0.65)
                         .ignoresSafeArea()
+                        .contentShape(Rectangle())
                         .onTapGesture {
                             withAnimation(reduceMotion ? nil : Theme.Motion.easeOut) { selectedItem = nil }
                         }
@@ -156,29 +162,6 @@ struct InventoryView: View {
         .sheet(isPresented: $showArmoryShop) {
             ArmoryShopView(initialSlot: selectedTab)
         }
-    }
-}
-
-struct TabButton: View {
-    var title: String
-    var isSelected: Bool
-    var action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Text(LocalizedStringKey(title))
-                .font(.system(size: 11, weight: .black, design: .monospaced))
-                .foregroundStyle(isSelected ? Color.black : Theme.textSecondary)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity)
-                .background {
-                    if isSelected {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(Theme.kingdomGoldBright)
-                    }
-                }
-        }
-        .buttonStyle(TactileButtonStyle())
     }
 }
 
@@ -262,130 +245,163 @@ struct InventoryItemSheet: View {
         return false
     }
 
-    var body: some View {
-        VStack(spacing: 18) {
-            HStack(alignment: .top) {
-                ItemIconView(item: item, fallbackIcon: "shield.fill")
-                    .frame(width: 78, height: 78)
-                    .foregroundStyle(item.rarity.color)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .stroke(item.rarity.color.opacity(0.6), lineWidth: 1.5)
-                    )
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(LocalizedStringKey(item.name))
-                        .font(.title3.weight(.black))
-                        .foregroundStyle(.white)
-
-                    Text(LocalizedStringKey(item.rarity.rawValue.uppercased()))
-                        .font(.system(size: 11, weight: .bold))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(item.rarity.color.opacity(0.2))
-                        .foregroundStyle(item.rarity.color)
-                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-
-                    if let restricted = item.classRestriction {
-                        Text("Class: \(restricted.rawValue)")
-                            .font(.caption)
-                            .foregroundStyle(restricted == character.selectedClass ? Theme.success : Theme.danger)
-                    } else {
-                        Text("Class: All")
-                            .font(.caption)
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-                }
-                .padding(.leading, 8)
-
-                Spacer()
-
-                RPGCloseButton(action: onClose, biome: .royalKingdom)
-            }
-
-            Text(LocalizedStringKey(item.description))
-                .font(.subheadline)
-                .foregroundStyle(Theme.textSecondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            HStack {
-                if item.slot == .weapon || item.combatPowerBonus > 0 {
-                    StatBadge(icon: "bolt.fill", title: "POWER", value: "+\(item.combatPowerBonus)", color: Theme.kingdomGoldBright)
-                }
-                if item.slot == .armor || item.defense > 0 {
-                    StatBadge(icon: "shield.fill", title: "DEFENSE", value: "+\(item.defense)", color: Theme.success)
-                }
-            }
-
-            if let actionError {
-                Text(LocalizedStringKey(actionError))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.danger)
-                    .multilineTextAlignment(.center)
-            }
-
-            if isEquipped {
-                Button {
-                    guard !isApplying else { return }
-                    isApplying = true
-                    actionError = nil
-                    firebaseService.unequipItem(slot: item.slot) { ok, err in
-                        isApplying = false
-                        if ok {
-                            HapticManager.selection()
-                            onClose()
-                        } else {
-                            HapticManager.warning()
-                            actionError = err ?? AppLanguageManager.shared.localized("Couldn't unequip item. Check your connection.")
-                        }
-                    }
-                } label: {
-                    if isApplying {
-                        ProgressView().tint(.white)
-                    } else {
-                        Text("UNEQUIP ITEM")
-                    }
-                }
-                .disabled(isApplying)
-                .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger, biome: .royalKingdom))
-            } else if isWrongClass {
-                Button(action: {}) {
-                    HStack {
-                        Image(systemName: "lock.fill")
-                        Text("WRONG CLASS (\(item.classRestriction?.rawValue.uppercased() ?? ""))")
-                    }
-                }
-                .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger, biome: .tavernMoss))
-                .disabled(true)
-            } else {
-                Button {
-                    guard !isApplying else { return }
-                    isApplying = true
-                    actionError = nil
-                    firebaseService.equipItem(itemId: item.id, slot: item.slot) { ok, err in
-                        isApplying = false
-                        if ok {
-                            HapticManager.medium()
-                            onClose()
-                        } else {
-                            HapticManager.warning()
-                            actionError = err ?? AppLanguageManager.shared.localized("Couldn't equip item. Check your connection.")
-                        }
-                    }
-                } label: {
-                    if isApplying {
-                        ProgressView().tint(.black)
-                    } else {
-                        Text("EQUIP ITEM")
-                    }
-                }
-                .disabled(isApplying)
-                .buttonStyle(KingdomGoldButtonStyle())
-            }
+    private var equippedInSameSlot: EquipmentItem? {
+        switch item.slot {
+        case .weapon: return character.equippedWeapon
+        case .armor: return character.equippedArmor
+        case .ring: return character.equippedRing
+        case .amulet: return character.equippedAmulet
         }
-        .royalCard(cornerRadius: 24, padding: 24, accentColor: item.rarity.color)
-        .readableContainer(maxWidth: 500)
+    }
+
+    private var comparisonDelta: (text: String, isNetUpgrade: Bool)? {
+        guard !isEquipped, let eq = equippedInSameSlot else { return nil }
+        let pwrDelta = item.combatPowerBonus - eq.combatPowerBonus
+        let defDelta = item.defense - eq.defense
+        let vsText = AppLanguageManager.shared.localized("vs equipped")
+        var parts: [String] = []
+        if pwrDelta != 0 { parts.append("\(pwrDelta > 0 ? "+" : "")\(pwrDelta) PWR \(vsText)") }
+        if defDelta != 0 { parts.append("\(defDelta > 0 ? "+" : "")\(defDelta) DEF \(vsText)") }
+        guard !parts.isEmpty else { return nil }
+        return (parts.joined(separator: " · "), (pwrDelta + defDelta) >= 0)
+    }
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 18) {
+                HStack(alignment: .top) {
+                    ItemIconView(item: item, fallbackIcon: "shield.fill")
+                        .frame(width: 78, height: 78)
+                        .foregroundStyle(item.rarity.color)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .stroke(item.rarity.color.opacity(0.6), lineWidth: 1.5)
+                        )
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(LocalizedStringKey(item.name))
+                            .font(.title3.weight(.black))
+                            .foregroundStyle(.white)
+
+                        Text(LocalizedStringKey(item.rarity.rawValue.uppercased()))
+                            .font(.system(size: 11, weight: .bold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(item.rarity.color.opacity(0.2))
+                            .foregroundStyle(item.rarity.color)
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+
+                        if let restricted = item.classRestriction {
+                            Text(AppLanguageManager.shared.localizedFormat("Class: %@", AppLanguageManager.shared.localized(restricted.rawValue)))
+                                .font(.caption)
+                                .foregroundStyle(restricted == character.selectedClass ? Theme.success : Theme.danger)
+                        } else {
+                            Text("Class: All")
+                                .font(.caption)
+                                .foregroundStyle(Theme.textSecondary)
+                        }
+                    }
+                    .padding(.leading, 8)
+
+                    Spacer()
+
+                    RPGCloseButton(action: onClose, biome: .royalKingdom)
+                }
+
+                Text(LocalizedStringKey(item.description))
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                if let delta = comparisonDelta {
+                    Text(delta.text)
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .foregroundStyle(delta.isNetUpgrade ? Theme.success : Theme.warning)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                HStack {
+                    if item.slot == .weapon || item.combatPowerBonus > 0 {
+                        StatBadge(icon: "bolt.fill", title: "POWER", value: "+\(item.combatPowerBonus)", color: Theme.kingdomGoldBright)
+                    }
+                    if item.slot == .armor || item.defense > 0 {
+                        StatBadge(icon: "shield.fill", title: "DEFENSE", value: "+\(item.defense)", color: Theme.success)
+                    }
+                }
+
+                if let actionError {
+                    Text(LocalizedStringKey(actionError))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.danger)
+                        .multilineTextAlignment(.center)
+                }
+
+                if isEquipped {
+                    Button {
+                        guard !isApplying else { return }
+                        isApplying = true
+                        actionError = nil
+                        firebaseService.unequipItem(slot: item.slot) { ok, err in
+                            isApplying = false
+                            if ok {
+                                HapticManager.selection()
+                                onClose()
+                            } else {
+                                HapticManager.warning()
+                                actionError = err ?? AppLanguageManager.shared.localized("Couldn't unequip item. Check your connection.")
+                            }
+                        }
+                    } label: {
+                        if isApplying {
+                            ProgressView().tint(.white)
+                        } else {
+                            Text("UNEQUIP ITEM")
+                        }
+                    }
+                    .disabled(isApplying)
+                    .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger, biome: .royalKingdom))
+                } else if isWrongClass {
+                    Button(action: {}) {
+                        HStack {
+                            Image(systemName: "lock.fill")
+                            let restrictedLabel = item.classRestriction.map { AppLanguageManager.shared.localized($0.rawValue).uppercased() } ?? ""
+                            Text(AppLanguageManager.shared.localizedFormat("WRONG CLASS (%@)", restrictedLabel))
+                        }
+                    }
+                    .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger, biome: .tavernMoss))
+                    .disabled(true)
+                } else {
+                    Button {
+                        guard !isApplying else { return }
+                        isApplying = true
+                        actionError = nil
+                        firebaseService.equipItem(itemId: item.id, slot: item.slot) { ok, err in
+                            isApplying = false
+                            if ok {
+                                HapticManager.medium()
+                                onClose()
+                            } else {
+                                HapticManager.warning()
+                                actionError = err ?? AppLanguageManager.shared.localized("Couldn't equip item. Check your connection.")
+                            }
+                        }
+                    } label: {
+                        if isApplying {
+                            ProgressView().tint(.black)
+                        } else {
+                            Text("EQUIP ITEM")
+                        }
+                    }
+                    .disabled(isApplying)
+                    .buttonStyle(KingdomGoldButtonStyle())
+                }
+            }
+            .royalCard(cornerRadius: 24, padding: 24, accentColor: item.rarity.color)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 16)
+            .readableContainer(maxWidth: 500)
+        }
     }
 }
 

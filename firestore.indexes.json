@@ -17,6 +17,14 @@
       ]
     },
     {
+      "collectionGroup": "attackers",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "bossStartedAtMs", "order": "ASCENDING" },
+        { "fieldPath": "damage", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "clans",
       "queryScope": "COLLECTION",
       "fields": [

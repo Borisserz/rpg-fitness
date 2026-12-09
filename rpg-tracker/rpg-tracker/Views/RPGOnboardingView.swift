@@ -2,11 +2,22 @@ import SwiftUI
 import AuthenticationServices
 
 struct RPGOnboardingView: View {
+    private enum OnboardingSheet: Identifiable {
+        case legal(LegalDocumentRef)
+        case returningSignIn
+
+        var id: String {
+            switch self {
+            case .legal(let doc): return "legal_\(doc.id)"
+            case .returningSignIn: return "returningSignIn"
+            }
+        }
+    }
+
     let onComplete: () -> Void
     @State private var currentSlide: Int = 0
     @State private var isTransitioning: Bool = false
-    @State private var onboardingLegalDoc: LegalDocumentRef? = nil
-    @State private var showReturningSignInSheet: Bool = false
+    @State private var activeSheet: OnboardingSheet? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let dialogues: [NPCDialogue] = [
@@ -199,6 +210,7 @@ struct RPGOnboardingView: View {
                             }
 
                             Button(action: {
+                                HapticManager.selection()
                                 withAnimation(reduceMotion ? nil : Theme.Motion.card) {
                                     currentSlide += 1
                                 }
@@ -233,14 +245,26 @@ struct RPGOnboardingView: View {
                                     .foregroundStyle(Theme.textMuted)
                                     .multilineTextAlignment(.center)
                                 HStack(spacing: 6) {
-                                    Button("Terms of Use") {
-                                        onboardingLegalDoc = LegalDocumentRef(name: "terms", title: "Terms of Use")
+                                    Button {
+                                        HapticManager.selection()
+                                        activeSheet = .legal(LegalDocumentRef(name: "terms", title: "Terms of Use"))
+                                    } label: {
+                                        Text("Terms of Use")
+                                            .frame(minHeight: 44)
+                                            .padding(.horizontal, 4)
+                                            .contentShape(Rectangle())
                                     }
                                     .foregroundStyle(Theme.kingdomGoldBright)
                                     Text("&")
                                         .foregroundStyle(Theme.textMuted)
-                                    Button("Privacy Policy") {
-                                        onboardingLegalDoc = LegalDocumentRef(name: "privacy", title: "Privacy Policy")
+                                    Button {
+                                        HapticManager.selection()
+                                        activeSheet = .legal(LegalDocumentRef(name: "privacy", title: "Privacy Policy"))
+                                    } label: {
+                                        Text("Privacy Policy")
+                                            .frame(minHeight: 44)
+                                            .padding(.horizontal, 4)
+                                            .contentShape(Rectangle())
                                     }
                                     .foregroundStyle(Theme.kingdomGoldBright)
                                 }
@@ -256,13 +280,7 @@ struct RPGOnboardingView: View {
                                         .tracking(1.4)
                                 }
                             }
-                            .buttonStyle(
-                                TavernMossButtonStyle(
-                                    colors: [Theme.gold, Color(hex: "9A4814")],
-                                    accent: Theme.kingdomGold,
-                                    verticalPadding: 16
-                                )
-                            )
+                            .buttonStyle(KingdomGoldButtonStyle(verticalPadding: 16))
                             .disabled(isTransitioning)
                             .padding(.horizontal, 22)
 
@@ -275,22 +293,24 @@ struct RPGOnboardingView: View {
             .readableContainer()
         }
         .hideNavigationBar()
-        .sheet(item: $onboardingLegalDoc) { doc in
-            NavigationStack {
-                LegalDocumentView(documentName: doc.name)
-                    .navigationTitle(LocalizedStringKey(doc.title))
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { onboardingLegalDoc = nil }
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .legal(let doc):
+                NavigationStack {
+                    LegalDocumentView(documentName: doc.name)
+                        .navigationTitle(LocalizedStringKey(doc.title))
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { activeSheet = nil }
+                            }
                         }
-                    }
-            }
-        }
-        .sheet(isPresented: $showReturningSignInSheet) {
-            ReturningHeroSignInSheet {
-                showReturningSignInSheet = false
-                enterTavern()
+                }
+            case .returningSignIn:
+                ReturningHeroSignInSheet {
+                    activeSheet = nil
+                    enterTavern()
+                }
             }
         }
     }
@@ -298,14 +318,15 @@ struct RPGOnboardingView: View {
     private var returningSignInButton: some View {
         Button {
             HapticManager.selection()
-            showReturningSignInSheet = true
+            activeSheet = .returningSignIn
         } label: {
             Text("Already have a hero? Sign in")
                 .font(.system(size: 12, weight: .semibold, design: .rounded))
                 .foregroundStyle(Theme.kingdomGoldBright.opacity(0.92))
                 .underline()
                 .padding(.vertical, 6)
-                .frame(minHeight: 36)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(isTransitioning)
@@ -319,106 +340,150 @@ struct RPGOnboardingView: View {
     }
 }
 
-private struct ReturningHeroSignInSheet: View {
+struct ReturningHeroSignInSheet: View {
     let onSignedIn: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var isBusy = false
     @State private var errorMessage: String? = nil
+    @State private var legalDoc: LegalDocumentRef? = nil
 
     var body: some View {
         ZStack {
             AnimatedBackgroundView(backgroundType: .tavern, isAnimated: false)
 
-            VStack(spacing: 22) {
-                HStack {
-                    Spacer()
-                    RPGCloseButton(action: { dismiss() }, biome: .royalKingdom)
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 16)
-
-                Spacer(minLength: 8)
-
-                VStack(spacing: 16) {
-                    ZStack {
-                        Circle()
-                            .fill(Theme.kingdomGold.opacity(0.16))
-                            .frame(width: 78, height: 78)
-                            .overlay(
-                                Circle().stroke(Theme.kingdomGoldBright.opacity(0.6), lineWidth: 1.8)
-                            )
-                        Image(systemName: "shield.lefthalf.filled")
-                            .font(.system(size: 32, weight: .bold))
-                            .foregroundStyle(Theme.kingdomGoldBright)
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 22) {
+                    HStack {
+                        Spacer()
+                        RPGCloseButton(action: { dismiss() }, biome: .royalKingdom)
                     }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 16)
 
-                    VStack(spacing: 6) {
-                        Text("Sign In")
-                            .font(.system(.title2, design: .rounded).weight(.black))
-                            .foregroundStyle(Theme.textPrimary)
-
-                        Text("Sign in with Apple or Google to restore your saved cloud hero.")
-                            .font(.system(.subheadline, design: .rounded))
-                            .foregroundStyle(Theme.textSecondary)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    VStack(spacing: 12) {
-                        SignInWithAppleButton(.signIn) { request in
-                            SocialAuthService.shared.configureAppleButtonRequest(request)
-                        } onCompletion: { result in
-                            performExistingSignIn {
-                                try await SocialAuthService.shared.handleAppleButtonCompletion(result, forceExistingSignIn: true)
-                            }
+                    VStack(spacing: 16) {
+                        ZStack {
+                            Circle()
+                                .fill(Theme.kingdomGold.opacity(0.16))
+                                .frame(width: 78, height: 78)
+                                .overlay(
+                                    Circle().stroke(Theme.kingdomGoldBright.opacity(0.6), lineWidth: 1.8)
+                                )
+                            Image(systemName: "shield.lefthalf.filled")
+                                .font(.system(size: 32, weight: .bold))
+                                .foregroundStyle(Theme.kingdomGoldBright)
                         }
-                        .signInWithAppleButtonStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 48)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .disabled(isBusy)
 
-                        Button {
-                            performExistingSignIn {
-                                try await SocialAuthService.shared.signInWithGoogle(forceExistingSignIn: true)
-                            }
-                        } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: "g.circle.fill")
-                                Text("Google Sign-In")
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.85)
-                            }
-                        }
-                        .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.kingdomGoldBright, verticalPadding: 13, biome: .royalKingdom))
-                        .disabled(isBusy)
-                    }
+                        VStack(spacing: 6) {
+                            Text("Sign In")
+                                .font(.system(.title2, design: .rounded).weight(.black))
+                                .foregroundStyle(Theme.textPrimary)
 
-                    if isBusy {
-                        HStack(spacing: 8) {
-                            ProgressView()
-                                .tint(Theme.kingdomGoldBright)
-                            Text("Processing account request...")
-                                .font(.system(size: 12, design: .rounded))
+                            Text("Sign in with Apple or Google to restore your saved cloud hero.")
+                                .font(.system(.subheadline, design: .rounded))
                                 .foregroundStyle(Theme.textSecondary)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        VStack(spacing: 12) {
+                            SignInWithAppleButton(.signIn) { request in
+                                SocialAuthService.shared.configureAppleButtonRequest(request)
+                            } onCompletion: { result in
+                                performExistingSignIn {
+                                    try await SocialAuthService.shared.handleAppleButtonCompletion(result, forceExistingSignIn: true)
+                                }
+                            }
+                            .signInWithAppleButtonStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 48)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .disabled(isBusy)
+
+                            Button {
+                                performExistingSignIn {
+                                    try await SocialAuthService.shared.signInWithGoogle(forceExistingSignIn: true)
+                                }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "g.circle.fill")
+                                    Text("Google Sign-In")
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.85)
+                                }
+                            }
+                            .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.kingdomGoldBright, verticalPadding: 13, biome: .royalKingdom))
+                            .disabled(isBusy)
+                        }
+
+                        if isBusy {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                    .tint(Theme.kingdomGoldBright)
+                                Text("Processing account request...")
+                                    .font(.system(size: 12, design: .rounded))
+                                    .foregroundStyle(Theme.textSecondary)
+                            }
+                        }
+
+                        if let errorMessage {
+                            Text(errorMessage)
+                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                .foregroundStyle(Theme.danger)
+                                .multilineTextAlignment(.center)
+                        }
+
+                        VStack(spacing: 4) {
+                            Text("By continuing you agree to our")
+                                .foregroundStyle(Theme.textMuted)
+                                .multilineTextAlignment(.center)
+                            HStack(spacing: 6) {
+                                Button {
+                                    HapticManager.selection()
+                                    legalDoc = LegalDocumentRef(name: "terms", title: "Terms of Use")
+                                } label: {
+                                    Text("Terms of Use")
+                                        .frame(minHeight: 44)
+                                        .padding(.horizontal, 4)
+                                        .contentShape(Rectangle())
+                                }
+                                .foregroundStyle(Theme.kingdomGoldBright)
+                                Text("&")
+                                    .foregroundStyle(Theme.textMuted)
+                                Button {
+                                    HapticManager.selection()
+                                    legalDoc = LegalDocumentRef(name: "privacy", title: "Privacy Policy")
+                                } label: {
+                                    Text("Privacy Policy")
+                                        .frame(minHeight: 44)
+                                        .padding(.horizontal, 4)
+                                        .contentShape(Rectangle())
+                                }
+                                .foregroundStyle(Theme.kingdomGoldBright)
+                            }
+                        }
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .padding(.top, 4)
+                    }
+                    .royalCard(cornerRadius: 22, padding: 22, accentColor: Theme.kingdomGold)
+                    .padding(.horizontal, 22)
+                    .padding(.bottom, 28)
+                }
+                .readableContainer(maxWidth: 480)
+            }
+        }
+        .presentationDetents([.large])
+        .sheet(item: $legalDoc) { doc in
+            NavigationStack {
+                LegalDocumentView(documentName: doc.name)
+                    .navigationTitle(LocalizedStringKey(doc.title))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { legalDoc = nil }
                         }
                     }
-
-                    if let errorMessage {
-                        Text(errorMessage)
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
-                            .foregroundStyle(Theme.danger)
-                            .multilineTextAlignment(.center)
-                    }
-                }
-                .royalCard(cornerRadius: 22, padding: 22, accentColor: Theme.kingdomGold)
-                .padding(.horizontal, 22)
-
-                Spacer()
             }
-            .readableContainer(maxWidth: 480)
         }
-        .presentationDetents([.medium, .large])
     }
 
     private func performExistingSignIn(_ action: @escaping () async throws -> Void) {

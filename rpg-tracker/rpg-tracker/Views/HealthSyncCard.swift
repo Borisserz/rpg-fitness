@@ -6,6 +6,7 @@ import UIKit
 struct HealthRewardsView: View {
     let result: HealthSyncResult
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         ZStack {
@@ -39,6 +40,19 @@ struct HealthRewardsView: View {
                                 .font(.system(.caption, design: .rounded))
                                 .foregroundStyle(Theme.textMuted)
                                 .multilineTextAlignment(.center)
+
+                            #if canImport(UIKit)
+                            Button("Open Health Settings") {
+                                if let url = URL(string: UIApplication.openSettingsURLString) {
+                                    openURL(url)
+                                }
+                            }
+                            .font(.system(size: 12, weight: .bold, design: .monospaced))
+                            .foregroundStyle(Theme.kingdomGoldBright)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                            #endif
                         }
                         .tavernCard(cornerRadius: 20, padding: 24, accentColor: Theme.mossBright)
                     } else {
@@ -53,12 +67,20 @@ struct HealthRewardsView: View {
                                 .font(.system(size: 12, weight: .black, design: .monospaced))
                                 .foregroundStyle(Theme.kingdomGold)
 
-                            HStack(spacing: 12) {
-                                RewardBadge(icon: "star.fill", value: "+\(result.xpGained) XP", color: Theme.warning)
-                                if result.energyGained > 0 {
-                                    RewardBadge(icon: "bolt.fill", value: "+\(result.energyGained) ENERGY", color: Theme.primary)
+                            if result.xpGained == 0 && result.goldGained == 0 && result.energyGained == 0 {
+                                Text("Daily Health Sync cap reached (200 XP / 80g) — daily quests updated!")
+                                    .font(.system(.caption, design: .rounded).weight(.semibold))
+                                    .foregroundStyle(Theme.textSecondary)
+                                    .multilineTextAlignment(.center)
+                                    .padding(.horizontal, 8)
+                            } else {
+                                HStack(spacing: 12) {
+                                    RewardBadge(icon: "star.fill", value: "+\(result.xpGained) XP", color: Theme.warning)
+                                    if result.energyGained > 0 {
+                                        RewardBadge(icon: "bolt.fill", value: "+\(result.energyGained) ENERGY", color: Theme.primary)
+                                    }
+                                    RewardBadge(icon: Theme.goldCoinIcon, value: "+\(result.goldGained) G", color: Theme.kingdomGoldBright)
                                 }
-                                RewardBadge(icon: Theme.goldCoinIcon, value: "+\(result.goldGained) G", color: Theme.kingdomGoldBright)
                             }
                         }
                         .royalCard(cornerRadius: 20, padding: 18, accentColor: Theme.kingdomGold)
@@ -109,7 +131,7 @@ struct RewardBadge: View {
                 .font(.system(size: 12, weight: .black, design: .monospaced))
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.7)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)

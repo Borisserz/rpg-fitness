@@ -46,13 +46,16 @@ rules_version = '2';
 //       `userId` on create and update. FitRPG hero creation is
 //       server-authoritative via `createFitRPGHero` (Admin SDK); client create
 //       is restricted to sibling-app fields only (no gold, energy, selectedClass,
-//       usernameLower, or fitrpgProtectedKeys). Updates cannot introduce or
-//       increase gold/energy, cannot touch any protected keys (including
-//       usernameLower and lastPvEResolveAt), lock selectedClass (switchFitRPGClass
-//       CF only; non-FitRPG docs cannot introduce selectedClass), bound avatarName
-//       (<= 64) and fcmToken (<= 512), enforce strict FitRPG stats keys when stats
-//       belongs to a FitRPG profile or contains FitRPG stat keys, and keep
-//       username immutable on existing FitRPG heroes. Delete is CF-only.
+//       usernameLower, fitrpgProtectedKeys, or FitRPG stat keys inside stats).
+//       Updates cannot introduce or increase gold/energy, cannot touch any
+//       protected keys (including usernameLower and lastPvEResolveAt), lock
+//       selectedClass (switchFitRPGClass CF only; non-FitRPG docs cannot
+//       introduce selectedClass), bound avatarName (<= 64) and fcmToken (<= 512),
+//       require timestamp type when modifying lastActive/lastHealthSyncDate on
+//       FitRPG profiles, lock `stats` to server-only writes for FitRPG profiles
+//       and any doc with/introducing FitRPG stat keys (totalSquats, totalPushups,
+//       totalPullups, totalDips) while preserving non-FitRPG sibling `stats` maps,
+//       and keep username immutable on existing FitRPG heroes. Delete is CF-only.
 //   - users/{userId}/notifications/{notifId}:
 //       Strictly owner-only read/create/update(isRead)/delete. Cross-user FitRPG
 //       notifications (friend request, duel challenge, 3v3 team invite) are written
@@ -71,19 +74,26 @@ rules_version = '2';
 //   - battles/{battleId}:
 //       FitRPG multiplayer battles. Server-stamped battles (`createdByServer == true`)
 //       only allow participants to update `surrenderedBy` (once, to own uid).
-//       Client creates and legacy unstamped updates forbid all server-controlled
-//       combat/metadata keys (strikeCounts, lastStrikeAt, lastBotTickAt,
-//       isFriendDuel, clanId, clanWarAttackClaimedBy, createdByServer, settledBy,
-//       settledAt, rewardsSettled, winnerId), bound createdAt (±5m on create,
-//       immutable on update), and enforce size bounds (<= 25 keys, teams <= 3,
-//       participantUids <= 6, combatLog <= 200). Delete is denied.
+//       Client creates require explicit field allowlist, id == battleId,
+//       status == "Searching...", type in ["1v1 Duel", "3v3 Team Battle"],
+//       participantUids == [auth.uid], empty combatLog (if present), and createdAt
+//       within ±5m. Client creates and legacy unstamped updates forbid all
+//       server-controlled combat/metadata keys (strikeCounts, lastStrikeAt,
+//       lastBotTickAt, isFriendDuel, clanId, clanWarAttackClaimedBy,
+//       createdByServer, settledBy, settledAt, rewardsSettled, winnerId), keep
+//       createdAt immutable on update, and enforce size bounds (<= 25 keys,
+//       teams <= 3, participantUids <= 6, combatLog <= 200). Delete is denied.
 //   - matchmaking/{ticketId}:
-//       Signed-in read; owner-only create (status in searchingOpponent/
-//       searchingTeammates/waitingForFriend, serverTimestamp createdAt, validated
-//       teamType/battleId/targetUid and team size 1..3), owner-only update (uid,
-//       createdAt, and battleId immutable; status cannot transition to matched),
-//       and owner-only delete. All invite accept/decline/join/match actions use
-//       Admin SDK Cloud Functions.
+//       Split get/list read: non-waitingForFriend queue states
+//       (searchingOpponent/searchingTeammates/matched) readable by signed-in users;
+//       waitingForFriend friend-duel tickets restricted strictly to challenger
+//       (uid) or target (targetUid). Owner-only create with explicit field
+//       allowlist, status in searchingOpponent/searchingTeammates/waitingForFriend,
+//       serverTimestamp createdAt, targetUid != auth.uid, validated
+//       teamType/battleId/targetUid and team size 1..3; owner-only update (uid,
+//       createdAt, battleId, pendingInvites, and targetUid immutable; status cannot
+//       transition to matched); and owner-only delete. All invite accept/decline/
+//       join/match actions use Admin SDK Cloud Functions.
 //   - pve_sessions/{sessionId}:
 //       FitRPG PvE combat sessions; server-only (Admin SDK via startPvEBattle /
 //       resolvePvEBattle).
@@ -370,6 +380,7 @@ service cloud.firestore {
         'claimedDailyQuests', 'currentLevel',
         'claimedClanBossCycles', 'fitrpgRewardBudget',
         'fitrpgReportCount', 'fitrpgModerationStatus',
+        'fitrpgReportHourKey', 'fitrpgReportHourCount',
         'unlockedConstellationIds', 'currentStreak', 'bestStreak', 'lastWorkoutDate',
         'pveResolveCount', 'pveResolveWindowStart', 'lastPvEResolveAt',
         'pvpResolveCount', 'pvpResolveWindowStart',
@@ -417,32 +428,34 @@ service cloud.firestore {
         && ts <= request.time + duration.value(5, 'm');
     }
 
-    function isValidStatRepCount(stats, key) {
-      return !(key in stats)
-        || (stats[key] is int
-            && stats[key] >= 0
-            && stats[key] <= 10000000);
+    // FitRPG rep stats (totalSquats, totalPushups, totalPullups, totalDips) are
+    // strictly server-only (Admin SDK via createFitRPGHero / awardActivityRewards /
+    // recordBattleRep). Non-FitRPG sibling apps may still write non-FitRPG `stats`
+    // maps on non-FitRPG user documents.
+    function fitrpgStatsKeys() {
+      return ['totalSquats', 'totalPushups', 'totalPullups', 'totalDips'];
     }
 
-    function fitrpgStatsMapOk(stats, isFitRPGDoc) {
+    function hasFitRPGStatsKeys(data) {
+      return 'stats' in data
+        && data.stats is map
+        && data.stats.keys().hasAny(fitrpgStatsKeys());
+    }
+
+    function isValidNonFitRPGStatsMap(stats) {
       return stats is map
         && stats.keys().size() <= 10
-        && isValidStatRepCount(stats, 'totalSquats')
-        && isValidStatRepCount(stats, 'totalPushups')
-        && isValidStatRepCount(stats, 'totalPullups')
-        && isValidStatRepCount(stats, 'totalDips')
-        && (
-          !(isFitRPGDoc
-            || stats.keys().hasAny(['totalSquats', 'totalPushups', 'totalPullups', 'totalDips']))
-          || stats.keys().hasOnly(['totalSquats', 'totalPushups', 'totalPullups', 'totalDips'])
-        );
+        && !stats.keys().hasAny(fitrpgStatsKeys());
     }
 
     function fitrpgStatsOnUpdateOk() {
       let affected = request.resource.data.diff(resource.data).affectedKeys();
       return !('stats' in affected)
-        || ('stats' in request.resource.data
-            && fitrpgStatsMapOk(request.resource.data.stats, isFitRPGProfile(resource.data)));
+        || (!isFitRPGProfile(resource.data)
+            && !isFitRPGProfile(request.resource.data)
+            && !hasFitRPGStatsKeys(resource.data)
+            && 'stats' in request.resource.data
+            && isValidNonFitRPGStatsMap(request.resource.data.stats));
     }
 
     // Client-side users/{uid} creation is strictly for sibling apps (FoodTracker,
@@ -456,10 +469,9 @@ service cloud.firestore {
         && !('selectedClass' in data)
         && !('usernameLower' in data)
         && !data.keys().toSet().hasAny(fitrpgProtectedKeys())
-        && (!('clanId' in data) || data.clanId == null)
         && isValidOptionalString(data, 'avatarName', 0, 64)
         && isValidOptionalString(data, 'fcmToken', 0, 512)
-        && (!('stats' in data) || fitrpgStatsMapOk(data.stats, false));
+        && (!('stats' in data) || isValidNonFitRPGStatsMap(data.stats));
     }
 
     // Energy never increases via client and can NEVER be introduced by client.
@@ -509,6 +521,14 @@ service cloud.firestore {
             || isValidOptionalString(request.resource.data, 'avatarName', 0, 64))
         && (!('fcmToken' in affected)
             || isValidOptionalString(request.resource.data, 'fcmToken', 0, 512))
+        && (!isFitRPGProfile(resource.data)
+            || !('lastActive' in affected)
+            || !('lastActive' in request.resource.data)
+            || request.resource.data.lastActive is timestamp)
+        && (!isFitRPGProfile(resource.data)
+            || !('lastHealthSyncDate' in affected)
+            || !('lastHealthSyncDate' in request.resource.data)
+            || request.resource.data.lastHealthSyncDate is timestamp)
         && fitrpgStatsOnUpdateOk()
         && fitrpgUsernameOnUpdateOk();
     }
@@ -571,18 +591,34 @@ service cloud.firestore {
       ].toSet();
     }
 
-    function isValidBattleCreate(data) {
-      return data.keys().size() <= 25
+    function isValidBattleCreate(data, battleId) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'type', 'status', 'localTeam', 'opponentTeam',
+          'participantUids', 'createdAt', 'secondsRemaining', 'combatLog'
+        ])
+        && 'id' in data
+        && data.id is string
+        && data.id == battleId
+        && 'status' in data
+        && data.status is string
+        && data.status == 'Searching...'
+        && 'type' in data
+        && data.type is string
+        && data.type in ['1v1 Duel', '3v3 Team Battle']
+        && 'participantUids' in data
         && data.participantUids is list
-        && data.participantUids.size() >= 1
-        && data.participantUids.size() <= 6
-        && request.auth.uid in data.participantUids
+        && data.participantUids.size() == 1
+        && data.participantUids[0] == request.auth.uid
         && (!('localTeam' in data)
             || (data.localTeam is list && data.localTeam.size() <= 3))
         && (!('opponentTeam' in data)
             || (data.opponentTeam is list && data.opponentTeam.size() <= 3))
         && (!('combatLog' in data)
-            || (data.combatLog is list && data.combatLog.size() <= 200))
+            || (data.combatLog is list && data.combatLog.size() == 0))
+        && (!('secondsRemaining' in data)
+            || (data.secondsRemaining is int
+                && data.secondsRemaining >= 0
+                && data.secondsRemaining <= 300))
         && !('surrenderedBy' in data)
         && !data.keys().toSet().hasAny(fitrpgBattleServerKeys())
         // Live iOS Battle Codable serializes createdAt: Date() on placeholder create;
@@ -633,7 +669,11 @@ service cloud.firestore {
     }
 
     function isValidMatchmakingTicketBase(data) {
-      return data.keys().size() <= 30
+      return hasOnlyAllowedFields(data, [
+          'uid', 'playerClass', 'playerLevel', 'playerAvatar', 'playerName',
+          'status', 'battleId', 'teamType', 'team', 'targetUid',
+          'pendingInvites', 'createdAt'
+        ])
         && 'uid' in data
         && data.uid is string
         && 'status' in data
@@ -652,7 +692,13 @@ service cloud.firestore {
             || data.targetUid == null
             || (data.targetUid is string
                 && data.targetUid.size() > 0
-                && data.targetUid.size() <= 128))
+                && data.targetUid.size() <= 128
+                && data.targetUid != request.auth.uid))
+        && (data.status != 'waitingForFriend'
+            || ('targetUid' in data
+                && data.targetUid is string
+                && data.targetUid.size() > 0
+                && data.targetUid != request.auth.uid))
         && (!('team' in data)
             || (data.team is list
                 && data.team.size() >= 1
@@ -675,20 +721,36 @@ service cloud.firestore {
       return isValidMatchmakingTicketBase(data)
         && data.uid == request.auth.uid
         && 'createdAt' in data
-        && isServerTimestamp(data, 'createdAt');
+        && isServerTimestamp(data, 'createdAt')
+        // Clients can only seed team with themselves (never arbitrary foreign UIDs or extra teammates);
+        // joinTeam, leaveTeamMatchmaking, and fillTeammatesWithBots mutate team via Admin SDK.
+        && (!('team' in data)
+            || (data.team is list
+                && data.team.size() == 1
+                && data.team[0] is map
+                && 'id' in data.team[0]
+                && data.team[0].id is string
+                && data.team[0].id == request.auth.uid))
+        // Clients cannot seed pendingInvites directly; inviteToTeam3v3 CF writes invites via Admin SDK after block checks.
+        && (!('pendingInvites' in data)
+            || (data.pendingInvites is list && data.pendingInvites.size() == 0));
     }
 
     function isValidMatchmakingUpdate() {
       let affected = request.resource.data.diff(resource.data).affectedKeys();
-      // Owner only (accept/decline/join/match actions use Admin SDK CFs);
-      // uid, createdAt, and battleId are immutable; status stays in client-allowed queue states.
+      // Owner only (accept/decline/join/leave/fill/match actions use Admin SDK CFs);
+      // uid, createdAt, battleId, pendingInvites, targetUid, and team are immutable;
+      // status stays in client-allowed queue states.
       return resource.data.uid == request.auth.uid
         && isValidMatchmakingTicketBase(request.resource.data)
         && request.resource.data.uid == resource.data.uid
         && !('createdAt' in affected)
         && (!('createdAt' in resource.data)
             || request.resource.data.createdAt == resource.data.createdAt)
-        && !('battleId' in affected);
+        && !('battleId' in affected)
+        && !('pendingInvites' in affected)
+        && !('targetUid' in affected)
+        && !('team' in affected);
     }
 
     // Users Collection (and all its subcollections like notifications)
@@ -763,17 +825,34 @@ service cloud.firestore {
     // Battles — participants only; server-stamped battles allow only surrenderedBy;
     // winnerId/rewardsSettled/participantUids/createdByServer immutable; surrender cannot be overwritten.
     match /battles/{battleId} {
-      allow read: if isSignedIn();
+      allow get: if isSignedIn()
+                 && (resource == null
+                     || (resource.data.participantUids is list
+                         && request.auth.uid in resource.data.participantUids));
+      allow list: if isSignedIn()
+                  && resource.data.participantUids is list
+                  && request.auth.uid in resource.data.participantUids;
       allow create: if isSignedIn()
-                    && isValidBattleCreate(request.resource.data);
+                    && isValidBattleCreate(request.resource.data, battleId);
       allow update: if isSignedIn()
                     && isValidBattleUpdate();
       allow delete: if false;
     }
 
-    // Matchmaking — owner create/update/delete (uid and createdAt immutable; team size 1..3; invites via CFs)
+    // Matchmaking — queue tickets readable by signed-in users; waitingForFriend restricted
+    // strictly to challenger (uid) or target (targetUid); owner create/update/delete
+    // (uid, createdAt, battleId, pendingInvites, targetUid, and team immutable on update;
+    // team restricted to [self] on create; team mutations & invites via Admin SDK CFs)
     match /matchmaking/{ticketId} {
-      allow read: if isSignedIn();
+      allow get: if isSignedIn()
+                 && (resource == null
+                     || resource.data.status in ['searchingOpponent', 'searchingTeammates', 'matched']
+                     || resource.data.uid == request.auth.uid
+                     || resource.data.targetUid == request.auth.uid);
+      allow list: if isSignedIn()
+                  && (resource.data.status in ['searchingOpponent', 'searchingTeammates', 'matched']
+                      || resource.data.uid == request.auth.uid
+                      || resource.data.targetUid == request.auth.uid);
       allow create: if isSignedIn()
                     && isValidMatchmakingCreate(request.resource.data);
       allow update: if isSignedIn()

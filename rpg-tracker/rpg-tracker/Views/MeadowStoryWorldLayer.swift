@@ -158,7 +158,7 @@ struct MeadowTiledMapBackdrop: View {
     let width: CGFloat
 
     var body: some View {
-        VStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             ForEach(0..<4, id: \.self) { idx in
                 Image("meadow_map_chunk_\(idx)")
                     .interpolation(.none)
@@ -178,9 +178,11 @@ struct MeadowLivingMobsLayer: View {
 
     @ObservedObject private var languageManager = AppLanguageManager.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @State private var tappedMobId: String? = nil
     @State private var tappedUntil: Date = .distantPast
     @State private var phraseCounters: [String: Int] = [:]
+    @State private var dismissTapTask: Task<Void, Never>? = nil
 
     private var isRussian: Bool {
         languageManager.selectedOption.languageCode == "ru"
@@ -188,7 +190,7 @@ struct MeadowLivingMobsLayer: View {
 
     var body: some View {
         let totalH = MeadowWorldGeometry.totalHeight(for: width)
-        TimelineView(.animation(minimumInterval: 1.0 / 12.0, paused: reduceMotion)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 12.0, paused: reduceMotion || scenePhase != .active)) { timeline in
             let now = timeline.date
             let t = now.timeIntervalSinceReferenceDate
 
@@ -247,23 +249,39 @@ struct MeadowLivingMobsLayer: View {
                                 )
                                 .shadow(color: Color.black.opacity(0.45), radius: 4, y: 2)
                                 .offset(
-                                    x: mob.normX < 0.25 ? 24 : (mob.normX > 0.75 ? -24 : 0),
+                                    x: mob.normX < 0.25 ? 36 : (mob.normX > 0.75 ? -36 : 0),
                                     y: -(mob.species.spriteSize * 0.68 + 14)
                                 )
                                 .allowsHitTesting(false)
                         }
                     }
-                    .position(x: baseX + pos.dx, y: baseY + pos.dy)
+                    .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Circle())
                     .onTapGesture {
                         HapticManager.light()
                         phraseCounters[mob.id] = (phraseCounters[mob.id] ?? 0) + 1
                         tappedMobId = mob.id
                         tappedUntil = Date().addingTimeInterval(4.0)
+                        dismissTapTask?.cancel()
+                        let targetId = mob.id
+                        dismissTapTask = Task { @MainActor in
+                            try? await Task.sleep(for: .seconds(4.0))
+                            guard !Task.isCancelled else { return }
+                            if tappedMobId == targetId {
+                                tappedMobId = nil
+                                tappedUntil = .distantPast
+                            }
+                        }
                     }
+                    .accessibilityAddTraits(.isButton)
+                    .position(x: baseX + pos.dx, y: baseY + pos.dy)
                 }
             }
             .frame(width: width, height: totalH)
+        }
+        .onDisappear {
+            dismissTapTask?.cancel()
+            dismissTapTask = nil
         }
     }
 

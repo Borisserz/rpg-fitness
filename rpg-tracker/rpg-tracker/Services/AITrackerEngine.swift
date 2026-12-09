@@ -259,7 +259,16 @@ struct TrackingState: Sendable {
     fileprivate var maxShoulderRiseRatio: Double = 0.0
     fileprivate var maxWristShiftRatio: Double = 0.0
     fileprivate var standingHipY: Double? = nil
+    fileprivate var standingThighRatio: Double? = nil
     fileprivate var hasValidSquatHipDescent: Bool = false
+    fileprivate var pressStartShoulderY: Double? = nil
+    fileprivate var pressStartWristY: Double? = nil
+    fileprivate var pressTopSpanY: Double? = nil
+    fileprivate var pressWristShiftStreak: Int = 0
+    fileprivate var recentHipYs: [Double] = []
+    fileprivate var recentShoulderYs: [Double] = []
+    fileprivate var recentWristYs: [Double] = []
+    fileprivate var recentThighRatios: [Double] = []
 }
 
 // MARK: - RepetitionTracker
@@ -278,6 +287,64 @@ struct RepetitionTracker {
         self.profile = profile
         self.state = TrackingState()
         self.minRepInterval = minRepInterval
+    }
+
+    /// Resets the in-progress repetition, smoothing/median buffers, and anchor baselines while preserving `repsCount`.
+    mutating func resetCurrentRep() {
+        let preservedReps = state.repsCount
+        let preservedLastRepTimestamp = state.lastRepTimestamp
+        state = TrackingState()
+        state.repsCount = preservedReps
+        state.lastRepTimestamp = preservedLastRepTimestamp
+    }
+
+    private struct FilteredAnchors {
+        let hipY: Double?
+        let shoulderY: Double?
+        let wristY: Double?
+        let thighRatio: Double?
+        let rawThighRatio: Double?
+    }
+
+    private static func median3(_ buffer: inout [Double], next value: Double) -> Double {
+        buffer.append(value)
+        if buffer.count > 3 {
+            buffer.removeFirst()
+        }
+        if buffer.count == 3 {
+            return buffer.sorted()[1]
+        }
+        return value
+    }
+
+    private mutating func resetAnchorMedianBuffers() {
+        state.recentHipYs.removeAll()
+        state.recentShoulderYs.removeAll()
+        state.recentWristYs.removeAll()
+        state.recentThighRatios.removeAll()
+    }
+
+    private mutating func updateFilteredAnchors(
+        joints: [AgnosticJointName: CGPoint],
+        aspectRatio: Double
+    ) -> FilteredAnchors {
+        let hipY = joints[.hip].map { Self.median3(&state.recentHipYs, next: $0.y) }
+        let shoulderY = joints[.shoulder].map { Self.median3(&state.recentShoulderYs, next: $0.y) }
+        let wristY = joints[.wrist].map { Self.median3(&state.recentWristYs, next: $0.y) }
+        let thighRatio: Double?
+        let rawThighRatio: Double?
+        if let hip = joints[.hip],
+           let knee = joints[.knee],
+           let torso = BiomechanicsMath.torsoHeight(joints: joints, aspectRatio: aspectRatio),
+           torso > 0 {
+            let raw = (knee.y - hip.y) / torso
+            rawThighRatio = raw
+            thighRatio = Self.median3(&state.recentThighRatios, next: raw)
+        } else {
+            rawThighRatio = nil
+            thighRatio = nil
+        }
+        return FilteredAnchors(hipY: hipY, shoulderY: shoulderY, wristY: wristY, thighRatio: thighRatio, rawThighRatio: rawThighRatio)
     }
 
     mutating func process(
@@ -306,8 +373,10 @@ struct RepetitionTracker {
                 state.smoothedMetricValue = nil
                 state.recentRawMetrics.removeAll()
                 state.phase = .unknown
+                resetAnchorMedianBuffers()
                 resetPullupAnchorBaseline()
                 resetSquatHipBaseline()
+                resetPressAnchorBaseline()
             } else {
                 // Symmetric hysteresis on secondary -> primary return so a brief 1-4 frame ankle flicker
                 // mid-squat preserves the active secondary hip-fallback cycle instead of wiping `phase`.
@@ -325,8 +394,10 @@ struct RepetitionTracker {
                     state.smoothedMetricValue = nil
                     state.recentRawMetrics.removeAll()
                     state.phase = .unknown
+                    resetAnchorMedianBuffers()
                     resetPullupAnchorBaseline()
                     resetSquatHipBaseline()
+                    resetPressAnchorBaseline()
                 }
             }
         } else {
@@ -334,20 +405,24 @@ struct RepetitionTracker {
             state.primaryReturnStreak = 0
         }
 
+        let filteredAnchors = updateFilteredAnchors(joints: joints, aspectRatio: aspectRatio)
+
+        // Camera-angle-invariant vertical foreshortening blend for front-facing camera angles:
+        // When facing straight at the camera, knees (squats) and elbows (push-ups/dips) move along Z-axis
+        // so 2D joint angles stay ~140-175° even at full depth. Blending with normalized vertical projection
+        // enables reliable front-facing AND sideways tracking without loosening any posture anti-cheat rules.
+        effectiveMetricValue = applyFrontFacingProjectionBlend(
+            rawAngle: effectiveMetricValue,
+            joints: joints,
+            filteredAnchors: filteredAnchors,
+            aspectRatio: aspectRatio
+        )
+
         state.missingFramesCount = 0
         state.lastValidMetricValue = effectiveMetricValue
 
         // 3-frame median pre-filter blocks single-frame Vision spikes before EMA smoothing.
-        state.recentRawMetrics.append(effectiveMetricValue)
-        if state.recentRawMetrics.count > 3 {
-            state.recentRawMetrics.removeFirst()
-        }
-        let filteredValue: Double
-        if state.recentRawMetrics.count == 3 {
-            filteredValue = state.recentRawMetrics.sorted()[1]
-        } else {
-            filteredValue = effectiveMetricValue
-        }
+        let filteredValue = Self.median3(&state.recentRawMetrics, next: effectiveMetricValue)
 
         let smoothed: Double
         if let prev = state.smoothedMetricValue {
@@ -364,9 +439,9 @@ struct RepetitionTracker {
             contracted: profile.thresholds.contracted
         )
 
-        updatePullupAnchorsBeforePhase(joints: joints, aspectRatio: aspectRatio)
-        updateSquatHipDescentBeforePhase(joints: joints, aspectRatio: aspectRatio)
-        updatePhase(with: smoothed, joints: joints, aspectRatio: aspectRatio, timestamp: timestamp)
+        updatePullupAnchorsBeforePhase(joints: joints, filteredAnchors: filteredAnchors, aspectRatio: aspectRatio)
+        updateSquatHipDescentBeforePhase(joints: joints, filteredAnchors: filteredAnchors, aspectRatio: aspectRatio)
+        updatePhase(with: smoothed, joints: joints, filteredAnchors: filteredAnchors, aspectRatio: aspectRatio, timestamp: timestamp)
         return state
     }
 
@@ -399,9 +474,9 @@ struct RepetitionTracker {
                 return !isStandingUpright
             }
             // Hip cropped out of frame: reject upward bicep curls where wrist rises above shoulder
-            // or meaningfully above elbow (hands must remain planted downward during push-ups).
+            // or meaningfully above elbow (allow 0.04 floor-level tolerance at deep push-up bottom).
             if let wrist = joints[.wrist] {
-                if wrist.y <= sh.y { return false }
+                if wrist.y < sh.y - 0.04 { return false }
                 if let elbow = joints[.elbow] {
                     let upperArm = BiomechanicsMath.distance(p1: sh, p2: elbow, aspectRatio: safeAspect)
                     if wrist.y < elbow.y - (0.15 * max(0.05, upperArm)) { return false }
@@ -421,9 +496,10 @@ struct RepetitionTracker {
                 if let wrist = joints[.wrist], wrist.y < sh.y - (0.08 * torso) { return false }
                 return true
             }
-            // Hip cropped out of frame: require hands pressing downward below shoulders and not curling upward above elbows.
+            // Hip cropped out of frame: require hands pressing downward below shoulders (matching push-up 0.04 tolerance)
+            // and not curling upward above elbows.
             if let wrist = joints[.wrist] {
-                if wrist.y <= sh.y { return false }
+                if wrist.y < sh.y - 0.04 { return false }
                 if let elbow = joints[.elbow] {
                     let upperArm = BiomechanicsMath.distance(p1: sh, p2: elbow, aspectRatio: safeAspect)
                     if wrist.y < elbow.y - (0.15 * max(0.05, upperArm)) { return false }
@@ -435,33 +511,154 @@ struct RepetitionTracker {
         }
     }
 
+    private mutating func resetPressAnchorBaseline() {
+        state.pressStartShoulderY = nil
+        state.pressStartWristY = nil
+        state.pressTopSpanY = nil
+        state.pressWristShiftStreak = 0
+    }
+
+    private mutating func seedPressAnchorBaseline(joints: [AgnosticJointName: CGPoint]) {
+        guard profile.postureRule == .pushupHorizontalTorso || profile.postureRule == .dipUprightTorso,
+              let sh = joints[.shoulder],
+              let wrist = joints[.wrist] else { return }
+        let span = wrist.y - sh.y
+        guard span >= 0.10 else {
+            resetPressAnchorBaseline()
+            return
+        }
+        state.pressStartShoulderY = sh.y
+        state.pressStartWristY = wrist.y
+        state.pressTopSpanY = span
+        state.pressWristShiftStreak = 0
+    }
+
+    private mutating func applyFrontFacingProjectionBlend(
+        rawAngle: Double,
+        joints: [AgnosticJointName: CGPoint],
+        filteredAnchors: FilteredAnchors,
+        aspectRatio: Double
+    ) -> Double {
+        switch profile.postureRule {
+        case .squatHipDescent:
+            // Only apply projection blend after `.relaxed` has been reached so elevated/tilted phones
+            // with smaller standing thigh ratios never lock permanently in `.unknown`.
+            guard state.phase != .unknown,
+                  let thighRatio = filteredAnchors.thighRatio else { return rawAngle }
+            if state.phase == .relaxed {
+                if let base = state.standingThighRatio {
+                    if thighRatio > base {
+                        state.standingThighRatio = thighRatio
+                        return rawAngle
+                    }
+                } else if thighRatio > 0.2 {
+                    state.standingThighRatio = thighRatio
+                    return rawAngle
+                }
+            }
+            guard let standingRatio = state.standingThighRatio, standingRatio > 0.2 else {
+                return rawAngle
+            }
+            let effectiveStanding = min(standingRatio, 0.82)
+            // Use current-frame thighRatio for projection so it is median-filtered once by `recentRawMetrics`
+            // (avoiding a double-median 2-frame lag on fast squat ascents), while `standingThighRatio`
+            // remains protected by the 3-frame median baseline filter above.
+            let activeThighRatio = filteredAnchors.rawThighRatio ?? thighRatio
+            let normalizedRatio = activeThighRatio / effectiveStanding
+            let projectedAngle = max(75.0, min(180.0, 32.0 + normalizedRatio * 144.0))
+            return min(rawAngle, projectedAngle)
+
+        case .pushupHorizontalTorso, .dipUprightTorso:
+            guard let sh = joints[.shoulder], let wrist = joints[.wrist] else { return rawAngle }
+            let currentSpan = wrist.y - sh.y
+            // While relaxed, refresh baseline if user extends taller into full lockout.
+            if state.phase == .relaxed, currentSpan >= 0.10,
+               let prevSpan = state.pressTopSpanY, currentSpan > prevSpan {
+                state.pressStartShoulderY = sh.y
+                state.pressStartWristY = wrist.y
+                state.pressTopSpanY = currentSpan
+                state.pressWristShiftStreak = 0
+                return rawAngle
+            }
+            guard let startShY = state.pressStartShoulderY,
+                  let startWristY = state.pressStartWristY,
+                  let topSpan = state.pressTopSpanY,
+                  topSpan >= 0.10 else { return rawAngle }
+            // Only blend when hands remain anchored (blocks standing curls where wrists rise & shoulders stay fixed).
+            let wristShift = abs(wrist.y - startWristY)
+            let shoulderDescent = sh.y - startShY
+            let maxAllowedWristShift = max(0.09, 0.32 * topSpan)
+            let isInBottomOrAscent = (state.phase == .contracted || state.phase == .extending)
+            var effectiveWristY = wrist.y
+            if wristShift > maxAllowedWristShift {
+                if isInBottomOrAscent {
+                    state.pressWristShiftStreak += 1
+                    if state.pressWristShiftStreak >= 3 {
+                        return rawAngle
+                    }
+                    // Transient wrist-shift glitch at bottom/ascent: hold the anchored wrist baseline
+                    // for up to 2 frames instead of snapping to rawAngle and falsely completing a rep.
+                    effectiveWristY = startWristY
+                } else {
+                    state.pressWristShiftStreak = 0
+                    return rawAngle
+                }
+            } else {
+                state.pressWristShiftStreak = 0
+            }
+            guard shoulderDescent >= 0.04 else {
+                return rawAngle
+            }
+            let effectiveSpan = effectiveWristY - sh.y
+            let spanRatio = effectiveSpan / topSpan
+            let projectedAngle = max(60.0, min(180.0, 40.0 + spanRatio * 125.0))
+            return min(rawAngle, projectedAngle)
+
+        case .none, .pullupAnchoredBar:
+            return rawAngle
+        }
+    }
+
     private mutating func resetSquatHipBaseline() {
         state.standingHipY = nil
+        state.standingThighRatio = nil
         state.hasValidSquatHipDescent = false
     }
 
-    private mutating func seedSquatHipBaseline(joints: [AgnosticJointName: CGPoint]) {
+    private mutating func seedSquatHipBaseline(filteredAnchors: FilteredAnchors) {
         guard profile.postureRule == .squatHipDescent,
-              let hip = joints[.hip] else { return }
-        state.standingHipY = hip.y
+              let hipY = filteredAnchors.hipY else { return }
+        state.standingHipY = hipY
         state.hasValidSquatHipDescent = false
+        if let ratio = filteredAnchors.thighRatio {
+            state.standingThighRatio = ratio > 0.2 ? ratio : nil
+        } else {
+            state.standingThighRatio = nil
+        }
     }
 
-    private mutating func updateSquatHipDescentBeforePhase(joints: [AgnosticJointName: CGPoint], aspectRatio: Double) {
+    private mutating func updateSquatHipDescentBeforePhase(
+        joints: [AgnosticJointName: CGPoint],
+        filteredAnchors: FilteredAnchors,
+        aspectRatio: Double
+    ) {
         guard profile.postureRule == .squatHipDescent,
-              let hip = joints[.hip] else { return }
+              let rawHipY = joints[.hip]?.y else { return }
 
         guard let baseHipY = state.standingHipY else {
             return
         }
 
-        // If user stands slightly taller while still relaxed, update the standing hip ceiling (smaller y).
-        if state.phase == .relaxed && hip.y < baseHipY {
-            state.standingHipY = hip.y
+        // If user stands slightly taller while still relaxed, update the standing hip ceiling (smaller y)
+        // using the median-filtered hipY so a 1-frame upward Vision glitch cannot ratchet the baseline.
+        if state.phase == .relaxed,
+           let filteredHipY = filteredAnchors.hipY,
+           filteredHipY < baseHipY {
+            state.standingHipY = filteredHipY
             return
         }
 
-        let descent = hip.y - baseHipY
+        let descent = rawHipY - baseHipY
         let minDescent: Double
         if let torso = BiomechanicsMath.torsoHeight(joints: joints, aspectRatio: aspectRatio) {
             minDescent = 0.06 * torso
@@ -480,20 +677,24 @@ struct RepetitionTracker {
         state.maxWristShiftRatio = 0.0
     }
 
-    private mutating func seedPullupAnchorBaseline(joints: [AgnosticJointName: CGPoint]) {
+    private mutating func seedPullupAnchorBaseline(filteredAnchors: FilteredAnchors) {
         guard profile.postureRule == .pullupAnchoredBar,
-              let sh = joints[.shoulder],
-              let wrist = joints[.wrist] else { return }
-        state.repStartShoulderY = sh.y
-        state.repStartWristY = wrist.y
+              let shY = filteredAnchors.shoulderY,
+              let wristY = filteredAnchors.wristY else { return }
+        state.repStartShoulderY = shY
+        state.repStartWristY = wristY
         state.maxShoulderRiseRatio = 0.0
         state.maxWristShiftRatio = 0.0
     }
 
-    private mutating func updatePullupAnchorsBeforePhase(joints: [AgnosticJointName: CGPoint], aspectRatio: Double) {
+    private mutating func updatePullupAnchorsBeforePhase(
+        joints: [AgnosticJointName: CGPoint],
+        filteredAnchors: FilteredAnchors,
+        aspectRatio: Double
+    ) {
         guard profile.postureRule == .pullupAnchoredBar,
-              let sh = joints[.shoulder],
-              let wrist = joints[.wrist],
+              let shY = filteredAnchors.shoulderY,
+              let wristY = filteredAnchors.wristY,
               let torso = BiomechanicsMath.torsoHeight(joints: joints, aspectRatio: aspectRatio),
               torso > 0 else { return }
 
@@ -503,14 +704,14 @@ struct RepetitionTracker {
         }
 
         // If user relaxes slightly deeper into a dead hang while still relaxed, lower the hang floor baseline.
-        if state.phase == .relaxed && sh.y > startShY {
-            state.repStartShoulderY = sh.y
-            state.repStartWristY = wrist.y
+        if state.phase == .relaxed && shY > startShY {
+            state.repStartShoulderY = shY
+            state.repStartWristY = wristY
             return
         }
 
-        let shoulderRise = (startShY - sh.y) / torso
-        let wristShift = abs(wrist.y - startWristY) / torso
+        let shoulderRise = (startShY - shY) / torso
+        let wristShift = abs(wristY - startWristY) / torso
         if shoulderRise > state.maxShoulderRiseRatio {
             state.maxShoulderRiseRatio = shoulderRise
         }
@@ -527,8 +728,10 @@ struct RepetitionTracker {
             state.lastValidMetricValue = nil
             state.smoothedMetricValue = nil
             state.recentRawMetrics.removeAll()
+            resetAnchorMedianBuffers()
             resetPullupAnchorBaseline()
             resetSquatHipBaseline()
+            resetPressAnchorBaseline()
         }
         return state
     }
@@ -536,6 +739,7 @@ struct RepetitionTracker {
     private mutating func updatePhase(
         with value: Double,
         joints: [AgnosticJointName: CGPoint],
+        filteredAnchors: FilteredAnchors,
         aspectRatio: Double,
         timestamp: TimeInterval?
     ) {
@@ -554,8 +758,9 @@ struct RepetitionTracker {
             // Must observe a true relaxed starting position before tracking a rep
             if reachedRelaxed {
                 state.phase = .relaxed
-                seedPullupAnchorBaseline(joints: joints)
-                seedSquatHipBaseline(joints: joints)
+                seedPullupAnchorBaseline(filteredAnchors: filteredAnchors)
+                seedSquatHipBaseline(filteredAnchors: filteredAnchors)
+                seedPressAnchorBaseline(joints: joints)
             }
         case .relaxed:
             if !reachedRelaxed {
@@ -568,8 +773,9 @@ struct RepetitionTracker {
                 }
             } else if reachedRelaxed {
                 state.phase = .relaxed
-                seedPullupAnchorBaseline(joints: joints)
-                seedSquatHipBaseline(joints: joints)
+                seedPullupAnchorBaseline(filteredAnchors: filteredAnchors)
+                seedSquatHipBaseline(filteredAnchors: filteredAnchors)
+                seedPressAnchorBaseline(joints: joints)
             }
         case .contracted:
             if !reachedContracted { state.phase = .extending }
@@ -585,8 +791,9 @@ struct RepetitionTracker {
                 default:
                     allowedByPosture = true
                 }
-                seedPullupAnchorBaseline(joints: joints)
-                seedSquatHipBaseline(joints: joints)
+                seedPullupAnchorBaseline(filteredAnchors: filteredAnchors)
+                seedSquatHipBaseline(filteredAnchors: filteredAnchors)
+                seedPressAnchorBaseline(joints: joints)
 
                 let allowedByDebounce: Bool
                 if let now = timestamp, let last = state.lastRepTimestamp {
@@ -761,8 +968,14 @@ final class AITrackerEngine: ObservableObject {
             newFeedback = profile.texts.extending
             nextCorrectForm = true
         case .unknown:
-            newFeedback = "Body parts occluded. Adjust camera!"
-            nextCorrectForm = false
+            let isActuallyOccluded = state.lastValidMetricValue == nil || state.missingFramesCount > profile.maxOccludedFrames
+            if isActuallyOccluded {
+                newFeedback = "Body parts occluded. Adjust camera!"
+                nextCorrectForm = false
+            } else {
+                newFeedback = "Get into starting position"
+                nextCorrectForm = true
+            }
         }
 
         if self.isCorrectForm != nextCorrectForm {
@@ -781,6 +994,25 @@ final class AITrackerEngine: ObservableObject {
         self.isPersonDetected = true
     }
     #endif
+
+    var currentPhase: MovementPhase {
+        repetitionTracker?.state.phase ?? .unknown
+    }
+
+    /// Resets the in-progress repetition (phase, EMA/median buffers, SideSelector, anchor baselines)
+    /// while preserving `repsCount` — e.g. when switching between front and back cameras mid-set.
+    func resetCurrentRep() {
+        self.movementAmplitude = 0.0
+        self.sideSelector = SideSelector()
+        if var tracker = self.repetitionTracker {
+            tracker.resetCurrentRep()
+            self.repetitionTracker = tracker
+        }
+        if let profile = self.profile {
+            self.feedbackMessage = profile.texts.relaxed
+            self.isCorrectForm = true
+        }
+    }
 
     func reset() {
         self.repsCount = 0

@@ -68,7 +68,6 @@ struct BossRaidView: View {
                     }
                 )
                 .transition(.opacity)
-                .ignoresSafeArea()
 
             case .result:
                 if let result = raidResult {
@@ -775,7 +774,8 @@ struct BossSelectionScreen: View {
                                             size: 20,
                                             tint: isChosen ? cls.themeColor : Theme.textMuted
                                         )
-                                        Text(LocalizedStringKey(cls.primaryExercise.uppercased()))
+                                        Text(LocalizedStringKey(cls.primaryExercise))
+                                            .textCase(.uppercase)
                                             .font(.system(size: 10, weight: .black, design: .monospaced))
                                             .foregroundStyle(isChosen ? Theme.textPrimary : Theme.textMuted)
                                             .lineLimit(1)
@@ -814,7 +814,7 @@ struct BossSelectionScreen: View {
                                     .tint(.black)
                             } else {
                                 Image(systemName: "bolt.fill")
-                                Text("\(AppLanguageManager.shared.localized("RAID")) \(selectedBoss.name.uppercased()) · 10 EN")
+                                Text("\(AppLanguageManager.shared.localized("RAID")) \(AppLanguageManager.shared.localized(selectedBoss.name).uppercased()) · 10 EN")
                                     .tracking(1.0)
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.8)
@@ -881,11 +881,13 @@ struct BossCard: View {
                     Image(systemName: boss.element.icon)
                         .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(boss.displayColor)
-                    Text(LocalizedStringKey(boss.element.rawValue.uppercased()))
+                    Text(LocalizedStringKey(boss.element.rawValue))
+                        .textCase(.uppercase)
                         .font(.system(size: 10, weight: .bold, design: .monospaced))
                         .foregroundStyle(boss.displayColor)
                 }
-                Text(LocalizedStringKey(boss.name.uppercased()))
+                Text(LocalizedStringKey(boss.name))
+                    .textCase(.uppercase)
                     .font(.system(size: 18, weight: .black, design: .monospaced))
                     .foregroundStyle(.white)
                 Text(LocalizedStringKey(boss.title))
@@ -916,6 +918,7 @@ struct BossRaidCameraView: View {
     let onExit: (Int) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var vm: CameraTrackingVM
     @State private var playerHP: Int
     @State private var bossAttackTimer: Timer? = nil
@@ -993,34 +996,41 @@ struct BossRaidCameraView: View {
         ))
     }
 
+    private var isRaidCombatPaused: Bool {
+        showFleeConfirm || !vm.isPersonDetected || scenePhase != .active
+    }
+
     var playerHPFraction: Double {
         guard playerMaxHP > 0 else { return 1.0 }
         return Double(max(0, playerHP)) / Double(playerMaxHP)
     }
 
     var body: some View {
-        GeometryReader { geo in
-            let isLandscape = geo.size.width > geo.size.height
-            let splitLength = max(0, (isLandscape ? geo.size.width : geo.size.height) - 3)
+        GeometryReader { safeGeo in
+            let safeInsets = safeGeo.safeAreaInsets
+            let fullWidth = safeGeo.size.width + safeInsets.leading + safeInsets.trailing
+            let fullHeight = safeGeo.size.height + safeInsets.top + safeInsets.bottom
+            let isLandscape = fullWidth > fullHeight
+            let splitLength = max(0, (isLandscape ? fullWidth : fullHeight) - 3)
             ZStack {
                 Color.black.ignoresSafeArea()
 
                 Group {
                     if isLandscape {
                         HStack(spacing: 0) {
-                            bossArenaHalf(geo: geo, isLandscape: true)
-                                .frame(width: splitLength * 0.46, height: geo.size.height)
+                            bossArenaHalf(geo: safeGeo, safeInsets: safeInsets, isLandscape: true)
+                                .frame(width: splitLength * 0.46, height: fullHeight)
                             hammeredGoldDivider(isLandscape: true)
-                            cameraArenaHalf(geo: geo, isLandscape: true)
-                                .frame(width: splitLength * 0.54, height: geo.size.height)
+                            cameraArenaHalf(geo: safeGeo, safeInsets: safeInsets, isLandscape: true)
+                                .frame(width: splitLength * 0.54, height: fullHeight)
                                 .clipped()
                         }
                     } else {
                         VStack(spacing: 0) {
-                            bossArenaHalf(geo: geo, isLandscape: false)
+                            bossArenaHalf(geo: safeGeo, safeInsets: safeInsets, isLandscape: false)
                                 .frame(height: splitLength * 0.48)
                             hammeredGoldDivider(isLandscape: false)
-                            cameraArenaHalf(geo: geo, isLandscape: false)
+                            cameraArenaHalf(geo: safeGeo, safeInsets: safeInsets, isLandscape: false)
                                 .frame(height: splitLength * 0.52)
                                 .clipped()
                         }
@@ -1042,7 +1052,7 @@ struct BossRaidCameraView: View {
                     }
                 }
 
-                if bossDefeated {
+                if bossDefeated && !isWorldBoss {
                     LinearGradient(colors: [Theme.kingdomGold.opacity(0.65), Color.black], startPoint: .top, endPoint: .bottom)
                         .ignoresSafeArea()
                     if let failMsg = settlementFailedMessage {
@@ -1062,7 +1072,9 @@ struct BossRaidCameraView: View {
                                 settleBossVictory()
                             }
                             .buttonStyle(KingdomGoldButtonStyle())
+                            .disabled(isSettlingVictory)
                             Button("Exit") {
+                                vm.endWorkoutLiveActivity()
                                 onExit(vm.repCount)
                             }
                             .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger, biome: .tavernMoss))
@@ -1089,8 +1101,9 @@ struct BossRaidCameraView: View {
                     }
                 }
             }
+            .frame(width: fullWidth, height: fullHeight)
+            .ignoresSafeArea()
         }
-        .ignoresSafeArea()
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
             vfxFeed.warmUp(for: characterClass, extra: [ORFXEffectCode.forBossElement(boss.element)])
@@ -1103,11 +1116,13 @@ struct BossRaidCameraView: View {
                 while !Task.isCancelled && !bossDefeated && !playerDefeated && worldBossSecondsRemaining > 0 {
                     try? await Task.sleep(for: .seconds(1))
                     guard !Task.isCancelled && !bossDefeated && !playerDefeated else { break }
+                    guard !isRaidCombatPaused else { continue }
                     worldBossSecondsRemaining = max(0, worldBossSecondsRemaining - 1)
                 }
                 if !Task.isCancelled && !bossDefeated && !playerDefeated && worldBossSecondsRemaining == 0 {
                     showFleeConfirm = false
                     vm.isRepRegistrationPaused = true
+                    vm.endWorkoutLiveActivity()
                     if vm.repCount == 0 {
                         onComplete(BossRaidResult(
                             victory: false,
@@ -1127,13 +1142,29 @@ struct BossRaidCameraView: View {
             let leadTime: TimeInterval = 0.92
             let waitBeforeTelegraph = max(0.6, boss.attackInterval - leadTime)
             while !Task.isCancelled && !bossDefeated && !playerDefeated {
-                try? await Task.sleep(for: .seconds(waitBeforeTelegraph))
+                var waited: TimeInterval = 0
+                while waited < waitBeforeTelegraph && !Task.isCancelled && !bossDefeated && !playerDefeated {
+                    try? await Task.sleep(for: .milliseconds(200))
+                    if !isRaidCombatPaused {
+                        waited += 0.2
+                    }
+                }
                 guard !Task.isCancelled && !bossDefeated && !playerDefeated else { break }
+                if isRaidCombatPaused { continue }
                 withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
                     bossAttackTelegraph = true
                 }
-                try? await Task.sleep(for: .seconds(leadTime))
+                var telegraphElapsed: TimeInterval = 0
+                while telegraphElapsed < leadTime && !Task.isCancelled && !bossDefeated && !playerDefeated {
+                    try? await Task.sleep(for: .milliseconds(100))
+                    if isRaidCombatPaused {
+                        bossAttackTelegraph = false
+                        break
+                    }
+                    telegraphElapsed += 0.1
+                }
                 guard !Task.isCancelled && !bossDefeated && !playerDefeated else { break }
+                if isRaidCombatPaused { continue }
                 bossAttackTelegraph = false
                 performBossStrike()
             }
@@ -1143,6 +1174,7 @@ struct BossRaidCameraView: View {
             bossAttackTimer?.invalidate()
             bossAttackTimer = nil
             vm.cameraManager.stopSession()
+            vm.endWorkoutLiveActivity()
             ORFXAssetStore.shared.clearTransientCaches()
         }
         .onChange(of: vm.isPersonDetected) { _, detected in
@@ -1191,7 +1223,8 @@ struct BossRaidCameraView: View {
                 vm.isRepRegistrationPaused = true
                 bossAttackTimer?.invalidate()
                 vm.cameraManager.stopSession()
-                recordSessionRepsIfNeeded()
+                vm.endWorkoutLiveActivity()
+                recordSessionRepsIfNeeded(syncStatsLocally: true)
                 onExit(vm.repCount)
             }
             Button("Keep Fighting", role: .cancel) {}
@@ -1214,7 +1247,7 @@ struct BossRaidCameraView: View {
     }
 
     @ViewBuilder
-    private func bossArenaHalf(geo: GeometryProxy, isLandscape: Bool) -> some View {
+    private func bossArenaHalf(geo: GeometryProxy, safeInsets: EdgeInsets, isLandscape: Bool) -> some View {
         let bossArtHeight = min(geo.size.height, geo.size.width) * (isLandscape ? 0.34 : 0.24)
         let telegraphSize = min(geo.size.height, geo.size.width) * (isLandscape ? 0.38 : 0.27)
         ZStack {
@@ -1236,7 +1269,9 @@ struct BossRaidCameraView: View {
             )
 
             if bossAttackFlash {
-                boss.element.color.opacity(0.22).transition(.opacity)
+                boss.element.color.opacity(0.22)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
             }
 
             VStack(spacing: 0) {
@@ -1253,46 +1288,53 @@ struct BossRaidCameraView: View {
                     .buttonStyle(TactileButtonStyle())
                     .accessibilityLabel("Retreat from raid")
 
-                    Spacer()
+                    Spacer(minLength: 6)
 
                     VStack(spacing: 2) {
                         HStack(spacing: 5) {
                             Image(systemName: boss.element.icon)
                                 .font(.system(size: 10, weight: .bold))
                                 .foregroundStyle(boss.element.color)
-                            Text(LocalizedStringKey(boss.element.rawValue.uppercased()))
+                            Text(LocalizedStringKey(boss.element.rawValue))
+                        .textCase(.uppercase)
                                 .font(.system(size: 10, weight: .black, design: .monospaced))
                                 .foregroundStyle(boss.element.color)
-                                .tracking(1.2)
+                                .tracking(1.1)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
                         }
                         if isWorldBoss {
                             Text("\(worldBossSecondsRemaining)s")
-                                .font(.system(size: 11, weight: .black, design: .monospaced))
+                                .font(.system(size: 20, weight: .black, design: .monospaced))
                                 .foregroundStyle(worldBossSecondsRemaining <= 10 ? Theme.danger : Theme.kingdomGoldBright)
                                 .monospacedDigit()
                         } else {
                             Text(LocalizedStringKey(hasLockedPlayerOnce ? "BOSS RAID" : "POSITION IN RETICLE"))
                                 .font(.system(size: 10, weight: .black, design: .monospaced))
-                                .foregroundStyle(hasLockedPlayerOnce ? .white.opacity(0.7) : Theme.warning)
-                                .tracking(1.5)
+                                .foregroundStyle(hasLockedPlayerOnce ? .white.opacity(0.78) : Theme.warning)
+                                .tracking(1.2)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.72)
                         }
                     }
                     .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(.black.opacity(0.55))
+                    .padding(.vertical, 6)
+                    .background(.black.opacity(0.62))
                     .clipShape(Capsule())
-                    .overlay(Capsule().stroke(boss.element.color.opacity(0.35), lineWidth: 1))
+                    .overlay(Capsule().stroke(boss.element.color.opacity(0.4), lineWidth: 1))
 
-                    Spacer()
+                    Spacer(minLength: 6)
 
                     HStack(spacing: 5) {
                         Image(systemName: "flame.fill")
                             .font(.system(size: 10))
                             .foregroundStyle(characterClass.themeColor)
-                        Text(LocalizedStringKey(characterClass.primaryExercise.uppercased()))
+                        Text(LocalizedStringKey(characterClass.primaryExercise))
+                            .textCase(.uppercase)
                             .font(.system(size: 10, weight: .black, design: .monospaced))
                             .foregroundStyle(.white)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.72)
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
@@ -1300,8 +1342,9 @@ struct BossRaidCameraView: View {
                     .clipShape(Capsule())
                     .overlay(Capsule().stroke(characterClass.themeColor.opacity(0.35), lineWidth: 1))
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, max(geo.safeAreaInsets.top + 8, 18))
+                .padding(.leading, max(safeInsets.leading + 8, 16))
+                .padding(.trailing, 16)
+                .padding(.top, max(safeInsets.top + 8, 18))
 
                 Spacer(minLength: 6)
 
@@ -1324,12 +1367,35 @@ struct BossRaidCameraView: View {
                     passiveBadgeText: isWorldBoss ? "GLOBAL TITAN · \(boss.effectName)" : "\(boss.effectName) · WEAK: \(boss.weaknessClass.primaryExercise)",
                     bossHeight: max(155, min(228, stageHeight))
                 )
+                .overlay(alignment: .bottom) {
+                    if bossAttackTelegraph {
+                        HStack(spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 13, weight: .bold))
+                            Text("INCOMING STRIKE")
+                                .font(.system(size: 14, weight: .black, design: .monospaced))
+                                .tracking(1.1)
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                        .background(Theme.danger.opacity(0.92))
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(Theme.warning.opacity(0.7), lineWidth: 1.2))
+                        .shadow(color: Theme.danger.opacity(0.75), radius: 8)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                    }
+                }
 
-                VStack(spacing: 7) {
+                VStack(spacing: 8) {
                     HStack(spacing: 8) {
-                        Text(LocalizedStringKey(boss.name.uppercased()))
+                        Text(LocalizedStringKey(boss.name))
+                    .textCase(.uppercase)
                             .font(.system(size: 16, weight: .black, design: .monospaced))
                             .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                         if let badge = vm.floatingComboBadge {
                             Text(badge)
                                 .font(.system(size: 11, weight: .black, design: .monospaced))
@@ -1340,11 +1406,11 @@ struct BossRaidCameraView: View {
                     VStack(spacing: 5) {
                         HStack {
                             Text("BOSS HP")
-                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                .font(.system(size: 12, weight: .bold, design: .monospaced))
                                 .foregroundStyle(vm.hpBarBurn ? Theme.kingdomGoldBright : boss.displayColor)
                             Spacer()
                             Text("\(vm.bossCurrentHP) / \(vm.bossMaxHP)")
-                                .font(.system(size: 11, weight: .black, design: .monospaced))
+                                .font(.system(size: 14, weight: .black, design: .monospaced))
                                 .foregroundStyle(.white)
                                 .monospacedDigit()
                         }
@@ -1361,13 +1427,13 @@ struct BossRaidCameraView: View {
                     .tavernCard(cornerRadius: 14, padding: 0, accentColor: boss.displayColor, showMoss: false)
                 }
                 .padding(.horizontal, 20)
-                .padding(.bottom, isLandscape ? max(geo.safeAreaInsets.bottom + 12, 18) : 12)
+                .padding(.bottom, isLandscape ? max(safeInsets.bottom + 12, 18) : 12)
             }
         }
     }
 
     @ViewBuilder
-    private func cameraArenaHalf(geo: GeometryProxy, isLandscape: Bool) -> some View {
+    private func cameraArenaHalf(geo: GeometryProxy, safeInsets: EdgeInsets, isLandscape: Bool) -> some View {
         ZStack(alignment: .bottom) {
             RPGTacticalCameraSurface(
                 cameraManager: vm.cameraManager,
@@ -1378,11 +1444,14 @@ struct BossRaidCameraView: View {
                 repCount: vm.repCount,
                 movementAmplitude: vm.repAmplitude,
                 comboMultiplier: vm.activeCombo,
+                showReticleStatusPill: false,
                 isSessionPausedForOverlay: bossDefeated || playerDefeated
             )
 
             if playerDamageFlash {
-                Color.red.opacity(0.32).transition(.opacity)
+                Color.red.opacity(0.32)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
             }
 
             VStack(spacing: 6) {
@@ -1390,33 +1459,45 @@ struct BossRaidCameraView: View {
 
                 HStack(spacing: 8) {
                     Circle()
-                        .fill(vm.isPersonDetected ? Theme.success : Theme.danger)
-                        .frame(width: 8, height: 8)
+                        .fill(vm.isPersonDetected ? (vm.isCorrectForm ? Theme.success : .white) : Theme.warning)
+                        .frame(width: 9, height: 9)
                     Text(LocalizedStringKey(vm.feedbackMessage))
-                        .font(.system(.caption, design: .monospaced).weight(.semibold))
+                        .font(.system(size: 14, weight: .bold, design: .rounded))
                         .foregroundStyle(.white)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
                 }
                 .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .background(Capsule().fill(vm.isCorrectForm ? Color.black.opacity(0.68) : Theme.danger.opacity(0.84)))
-
-                if showDamageFlash {
-                    Text(damageFlashText)
-                        .font(.system(size: 24, weight: .black, design: .monospaced))
-                        .foregroundStyle(Theme.danger)
-                        .shadow(color: .black, radius: 4)
-                }
+                .padding(.vertical, 8)
+                .background(Capsule().fill(vm.isCorrectForm ? Color.black.opacity(0.72) : Theme.danger.opacity(0.88)))
+                .padding(.horizontal, 16)
 
                 HStack(alignment: .lastTextBaseline, spacing: 6) {
                     Text("\(vm.repCount)")
                         .font(.system(size: 62, weight: .black, design: .rounded))
                         .foregroundStyle(.white)
                         .monospacedDigit()
+                        .shadow(color: .black.opacity(0.85), radius: 6, y: 2)
                         .contentTransition(.numericText())
                     Text("REPS")
                         .font(.system(size: 14, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.65))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .shadow(color: .black.opacity(0.8), radius: 4, y: 1)
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 6)
+                .background(Color.black.opacity(0.45))
+                .clipShape(Capsule())
+                .overlay(alignment: .top) {
+                    if showDamageFlash {
+                        Text(damageFlashText)
+                            .font(.system(size: 24, weight: .black, design: .monospaced))
+                            .foregroundStyle(Theme.danger)
+                            .shadow(color: .black, radius: 4)
+                            .offset(y: -34)
+                            .allowsHitTesting(false)
+                            .transition(.opacity)
+                    }
                 }
 
                 Spacer()
@@ -1424,11 +1505,11 @@ struct BossRaidCameraView: View {
                 VStack(spacing: 5) {
                     HStack {
                         Text("YOUR HP")
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .foregroundStyle(playerHPFraction < 0.25 ? Theme.danger : .white.opacity(0.75))
+                            .font(.system(size: 12, weight: .bold, design: .monospaced))
+                            .foregroundStyle(playerHPFraction < 0.25 ? Theme.danger : .white.opacity(0.85))
                         Spacer()
                         Text("\(max(0, playerHP)) / \(playerMaxHP)")
-                            .font(.system(size: 11, weight: .black, design: .monospaced))
+                            .font(.system(size: 14, weight: .black, design: .monospaced))
                             .foregroundStyle(.white)
                             .monospacedDigit()
                     }
@@ -1439,13 +1520,14 @@ struct BossRaidCameraView: View {
                         colors: playerHPFraction < 0.25
                             ? [Theme.danger, Theme.warning]
                             : [characterClass.themeColor, Theme.mossBright],
-                        height: 11,
+                        height: 14,
                         showCriticalPulse: playerHPFraction < 0.25
                     )
                 }
-                .padding(.horizontal, 16)
+                .padding(.leading, 16)
+                .padding(.trailing, max(safeInsets.trailing + 8, 16))
                 .padding(.top, 8)
-                .padding(.bottom, max(geo.safeAreaInsets.bottom + 8, 14))
+                .padding(.bottom, max(safeInsets.bottom + 10, 16))
                 .background(
                     LinearGradient(
                         colors: [.clear, Color.black.opacity(0.88)],
@@ -1454,6 +1536,7 @@ struct BossRaidCameraView: View {
                     )
                 )
             }
+            .allowsHitTesting(false)
         }
     }
 
@@ -1533,13 +1616,15 @@ struct BossRaidCameraView: View {
         }
     }
 
-    private func recordSessionRepsIfNeeded() {
+    private func recordSessionRepsIfNeeded(syncStatsLocally: Bool) {
         guard !isWorldBoss, !hasRecordedSessionReps, vm.repCount > 0 else { return }
         hasRecordedSessionReps = true
-        let reps = vm.repCount
-        if var live = FirebaseService.shared.currentCharacter {
-            live.recordReps(for: characterClass, count: reps)
-            FirebaseService.shared.syncCharacter(live)
+        let reps = min(vm.repCount, 200)
+        if syncStatsLocally {
+            let exerciseClass = characterClass
+            Task {
+                await FirebaseService.shared.logExerciseReps(exercise: exerciseClass, reps: reps)
+            }
         }
         DailyQuestProgressStore.recordExercise(for: characterClass, amount: reps)
         if FirebaseService.shared.currentCharacter?.clanId != nil {
@@ -1548,30 +1633,30 @@ struct BossRaidCameraView: View {
     }
 
     private func triggerVictory() {
+        vm.endWorkoutLiveActivity()
         let damageDealt = max(0, boss.maxHP - max(0, vm.bossCurrentHP))
         HapticManager.success()
 
         if isWorldBoss {
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(900))
-                onComplete(BossRaidResult(
-                    victory: true,
-                    repsCompleted: vm.repCount,
-                    damageDealt: damageDealt,
-                    bossMaxHP: boss.maxHP,
-                    xpEarned: 0,
-                    goldEarned: 0
-                ))
-            }
+            onComplete(BossRaidResult(
+                victory: true,
+                repsCompleted: vm.repCount,
+                damageDealt: damageDealt,
+                bossMaxHP: boss.maxHP,
+                xpEarned: 0,
+                goldEarned: 0
+            ))
             return
         }
 
-        // Credit completed solo Boss Raid reps to profile stats, daily quests, and guild reps.
-        recordSessionRepsIfNeeded()
+        // Server `resolvePvEBattle` atomically increments `stats.total*` and class reps;
+        // only record daily quests & guild reps locally to avoid double-counting.
+        recordSessionRepsIfNeeded(syncStatsLocally: false)
         settleBossVictory()
     }
 
     private func settleBossVictory() {
+        guard !isSettlingVictory else { return }
         let damageDealt = max(0, boss.maxHP - max(0, vm.bossCurrentHP))
         isSettlingVictory = true
         settlementFailedMessage = nil
@@ -1613,10 +1698,11 @@ struct BossRaidCameraView: View {
     }
 
     private func triggerDefeat() {
+        vm.endWorkoutLiveActivity()
         let damageDealt = max(0, boss.maxHP - max(0, vm.bossCurrentHP))
         HapticManager.warning()
 
-        recordSessionRepsIfNeeded()
+        recordSessionRepsIfNeeded(syncStatsLocally: true)
         if !isWorldBoss {
             TrackingManager.shared.track(.pveBattleCompleted(mode: "solo_raid", bossId: boss.id, won: false))
         }
@@ -1675,7 +1761,10 @@ struct BossRaidResultScreen: View {
                                 .font(.system(size: 28, weight: .black, design: .monospaced))
                                 .foregroundStyle(result.victory ? Theme.kingdomGoldBright : Theme.danger)
 
-                            Text(result.victory ? boss.name.uppercased() + " HAS FALLEN" : "YOU WERE SLAIN BY " + boss.name.uppercased())
+                            let localizedBoss = AppLanguageManager.shared.localized(boss.name).uppercased()
+                            Text(result.victory
+                                 ? AppLanguageManager.shared.localizedFormat("%@ HAS FALLEN", localizedBoss)
+                                 : AppLanguageManager.shared.localizedFormat("YOU WERE SLAIN BY %@", localizedBoss))
                                 .font(.system(size: 12, design: .monospaced))
                                 .foregroundStyle(Theme.textSecondary)
                                 .multilineTextAlignment(.center)
@@ -1731,10 +1820,10 @@ struct BossRaidResultScreen: View {
                                     Text("LOOT DROPPED!")
                                         .font(.system(size: 10, weight: .black, design: .monospaced))
                                         .foregroundStyle(Theme.kingdomGoldBright)
-                                    Text(item.name)
+                                    Text(LocalizedStringKey(item.name))
                                         .font(.system(.subheadline, design: .rounded).weight(.bold))
                                         .foregroundStyle(Theme.textPrimary)
-                                    Text("\(item.rarity.rawValue) · +\(item.combatPowerBonus) PWR")
+                                    Text("\(AppLanguageManager.shared.localized(item.rarity.rawValue)) · +\(item.combatPowerBonus) PWR")
                                         .font(.system(size: 11, design: .monospaced))
                                         .foregroundStyle(item.rarity.color)
                                 }
@@ -1747,7 +1836,7 @@ struct BossRaidResultScreen: View {
                             }
                             .royalCard(cornerRadius: 16, padding: 14, accentColor: item.rarity.color)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(TactileButtonStyle())
                     }
 
                     VStack(spacing: 12) {
@@ -1780,15 +1869,17 @@ struct BossRaidResultScreen: View {
                         }
                         .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.kingdomGoldBright, biome: .royalKingdom))
 
-                        Button(action: onPlayAgain) {
-                            HStack(spacing: 8) {
-                                Image(systemName: "arrow.clockwise")
-                                Text("TRY AGAIN")
+                        if !isWorldBoss {
+                            Button(action: onPlayAgain) {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "arrow.clockwise")
+                                    Text("TRY AGAIN")
+                                }
                             }
+                            .buttonStyle(KingdomGoldButtonStyle())
                         }
-                        .buttonStyle(KingdomGoldButtonStyle())
 
-                        Button("BACK TO ARENA", action: onExit)
+                        Button(LocalizedStringKey(isWorldBoss ? "BACK TO WORLD BOSS" : "BACK TO ARENA"), action: onExit)
                             .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.textSecondary, biome: .tavernMoss))
                     }
                     .padding(.bottom, 32)
@@ -1819,7 +1910,10 @@ struct BossRaidResultScreen: View {
         }
         .task {
             withAnimation(reduceMotion ? nil : Theme.Motion.snappy) { appear = true }
-            if !didShowChestOnce && (result.victory || result.droppedItemId != nil) {
+            let shouldAutoShowChest = (!isWorldBoss && result.victory)
+                || result.droppedItemId != nil
+                || (isWorldBoss && (result.xpEarned > 0 || result.goldEarned > 0))
+            if !didShowChestOnce && shouldAutoShowChest {
                 didShowChestOnce = true
                 try? await Task.sleep(for: .milliseconds(420))
                 if !Task.isCancelled {

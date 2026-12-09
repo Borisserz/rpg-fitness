@@ -5,6 +5,7 @@ enum BattleArenaSheetType: Identifiable, Equatable {
     case storyStagePrep(stage: Int)
     case storyCameraTracker(exerciseClass: CharacterClass, bossMaxHP: Int, damagePerRep: Int, bossName: String?, bossImage: String?)
     case pvpInviteFriends
+    case bossRaid
     
     var id: String {
         switch self {
@@ -16,6 +17,8 @@ enum BattleArenaSheetType: Identifiable, Equatable {
             return "storyCameraTracker_\(cls.rawValue)_\(hp)_\(dmg)_\(name ?? "")"
         case .pvpInviteFriends:
             return "pvpInviteFriends"
+        case .bossRaid:
+            return "bossRaid"
         }
     }
     
@@ -33,16 +36,13 @@ struct BattleArenaView: View {
     @Environment(\.dismiss) var dismiss
     @StateObject private var viewModel = BattleVM()
     @State private var selectedTab: Int = 0 // 0: Arena, 1: 1v1 Leaderboards
-    @State private var isInLobby: Bool = false
     @State private var showInviteSheet: Bool = false
     @State private var showMatchmakingClassPicker: Bool = false
-    @State private var showBossRaid: Bool = false
     var initialPvPType: BattleType? = nil
+    var onSubscreenVisibilityChanged: ((Bool) -> Void)? = nil
     
     // Story mode state extensions
     @State private var isStoryModeActive: Bool = false
-    @State private var isStoryCoop: Bool = false
-    @State private var storyCoopFriend: String? = nil
     @State private var selectedStoryStage: Int? = nil
     @State private var activeSheet: BattleArenaSheetType? = nil
     @State private var storySetupStep: StorySetupStep? = nil
@@ -56,6 +56,7 @@ struct BattleArenaView: View {
     @State private var storyDailyCapReached: Bool = false
     @State private var pendingStoryRetry: (stage: Int, reps: Int, exerciseClass: CharacterClass)? = nil
     @State private var showStoryRetryAlert: Bool = false
+    @State private var backgroundForfeitTask: Task<Void, Never>? = nil
     
     var body: some View {
         arenaWithSheets
@@ -80,11 +81,24 @@ struct BattleArenaView: View {
             }
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .background {
-                    if viewModel.activeBattle != nil {
-                        MultiplayerService.shared.surrenderMatch()
+                    if let battle = viewModel.activeBattle, battle.type != .bossRaid {
+                        let battleId = battle.id
+                        backgroundForfeitTask?.cancel()
+                        backgroundForfeitTask = Task { @MainActor in
+                            try? await Task.sleep(for: .seconds(12))
+                            guard !Task.isCancelled else { return }
+                            if let liveBattle = viewModel.activeBattle,
+                               liveBattle.id == battleId,
+                               liveBattle.type != .bossRaid {
+                                MultiplayerService.shared.surrenderMatch()
+                            }
+                        }
                     } else if viewModel.isSearching {
                         viewModel.cancelQueue()
                     }
+                } else if newPhase == .active {
+                    backgroundForfeitTask?.cancel()
+                    backgroundForfeitTask = nil
                 }
             }
             .onChange(of: viewModel.activeBattle) { oldBattle, newBattle in
@@ -99,6 +113,18 @@ struct BattleArenaView: View {
             }
             .onAppear {
                 handleInitialAppear()
+                onSubscreenVisibilityChanged?(isStoryModeActive || viewModel.isInTeamLobby)
+            }
+            .onChange(of: isStoryModeActive) { _, _ in
+                onSubscreenVisibilityChanged?(isStoryModeActive || viewModel.isInTeamLobby)
+            }
+            .onChange(of: viewModel.isInTeamLobby) { _, _ in
+                onSubscreenVisibilityChanged?(isStoryModeActive || viewModel.isInTeamLobby)
+            }
+            .onDisappear {
+                backgroundForfeitTask?.cancel()
+                backgroundForfeitTask = nil
+                onSubscreenVisibilityChanged?(false)
             }
     }
 
@@ -106,7 +132,7 @@ struct BattleArenaView: View {
         guard let type = initialPvPType else { return }
         viewModel.selectedPvPType = type
         if type == .bossRaid {
-            showBossRaid = true
+            activeSheet = .bossRaid
         } else if type == .worldBoss {
             viewModel.startQueue(type: .worldBoss)
         } else if type == .clanWar {
@@ -119,9 +145,6 @@ struct BattleArenaView: View {
     @ViewBuilder
     private var arenaWithSheets: some View {
         arenaRootContent
-            .fullScreenCover(isPresented: $showBossRaid) {
-                BossRaidView()
-            }
             .fullScreenCover(item: $activeSheet) { sheet in
                 activeSheetContent(sheet)
             }
@@ -129,9 +152,13 @@ struct BattleArenaView: View {
                 MatchmakingClassPickerSheet(onSelected: { chosenClass in
                     showMatchmakingClassPicker = false
                     if FirebaseService.shared.currentCharacter?.selectedClass != chosenClass {
-                        FirebaseService.shared.switchPrimaryClass(chosenClass) { ok, _ in
+                        FirebaseService.shared.switchPrimaryClass(chosenClass) { ok, err in
                             if ok {
                                 viewModel.startQueue()
+                            } else {
+                                HapticManager.warning()
+                                MultiplayerService.shared.matchmakingError = err
+                                    ?? AppLanguageManager.shared.localized("Couldn't switch class. Try again.")
                             }
                         }
                     } else {
@@ -174,8 +201,6 @@ struct BattleArenaView: View {
         case .storyStagePrep(let stage):
             StoryStagePrepView(
                 stage: stage,
-                isCoop: isStoryCoop,
-                coopFriend: storyCoopFriend,
                 onStartWorkout: { exerciseClass, bossHP, repDMG in
                     selectedStoryExerciseClass = exerciseClass
                     selectedStoryBossMaxHP = bossHP
@@ -223,6 +248,8 @@ struct BattleArenaView: View {
             InviteFriendsSheet(viewModel: viewModel)
                 .environmentObject(MultiplayerService.shared)
                 .environmentObject(FirebaseService.shared)
+        case .bossRaid:
+            BossRaidView()
         }
     }
 
@@ -249,20 +276,8 @@ struct BattleArenaView: View {
                         TeamLobbyView(isEmbedded: true, onBattleStarted: { })
                             .environmentObject(MultiplayerService.shared)
                             .environmentObject(FirebaseService.shared)
-                    } else if isInLobby {
-                        BattleArenaTeamLobbyView(viewModel: viewModel, backAction: {
-                            isInLobby = false
-                            MultiplayerService.shared.leaveMatch()
-                            viewModel.selectedPvPType = .duel1v1
-                        }, inviteAction: {
-                            showInviteSheet = true
-                        }, searchAction: {
-                            showMatchmakingClassPicker = true
-                        })
                     } else if isStoryModeActive {
                         StoryMapView(
-                            isCoop: isStoryCoop,
-                            coopFriend: storyCoopFriend,
                             onBack: {
                                 withAnimation {
                                     isStoryModeActive = false
@@ -289,19 +304,16 @@ struct BattleArenaView: View {
                                 },
                                 select3v3: {
                                     viewModel.selectedPvPType = .team3v3
-                                    viewModel.invitedFriends.removeAll()
                                     showInviteSheet = true
                                 },
                                 selectStory: {
-                                    isStoryCoop = false
-                                    storyCoopFriend = nil
                                     withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
                                         isStoryModeActive = true
                                         storySetupStep = .activeMap
                                     }
                                 },
                                 selectBossRaid: {
-                                    showBossRaid = true
+                                    activeSheet = .bossRaid
                                 }
                             )
                         }
@@ -310,18 +322,11 @@ struct BattleArenaView: View {
                 .overlay(
                     Group {
                         if viewModel.duelFinished {
-                            if viewModel.selectedPvPType == .bossRaid {
-                                BossRaidResultOverlay(
-                                    winnerTitle: viewModel.winnerName,
-                                    closeAction: viewModel.endMatch
-                                )
-                            } else {
-                                DuelResultOverlay(
-                                    winnerTitle: viewModel.winnerName,
-                                    battle: viewModel.activeBattle,
-                                    closeAction: viewModel.endMatch
-                                )
-                            }
+                            DuelResultOverlay(
+                                winnerTitle: viewModel.winnerName,
+                                battle: viewModel.activeBattle,
+                                closeAction: viewModel.endMatch
+                            )
                         }
                         if showStoryWinOverlay {
                             StoryWinOverlay(
@@ -481,7 +486,7 @@ struct PvPModeSelectorView: View {
                 }
                 .padding(.horizontal, 16)
 
-                Color.clear.frame(height: 112)
+                Color.clear.frame(height: 160)
             }
             .readableContainer()
         }
@@ -567,198 +572,13 @@ private struct ArenaHeroCard: View {
     }
 }
 
-// 2. 3v3 Party/Lobby screen
-struct BattleArenaTeamLobbyView: View {
-    @ObservedObject var viewModel: BattleVM
-    let backAction: () -> Void
-    let inviteAction: () -> Void
-    let searchAction: () -> Void
-    
-    var body: some View {
-        VStack(spacing: 24) {
-            Spacer()
-                .frame(height: 60)
-            
-            // Header
-            HStack {
-                Button(action: backAction) {
-                    Image(systemName: "chevron.left")
-                        .font(.title3)
-                        .foregroundColor(.white)
-                        .padding(12)
-                        .background(Theme.cardBackground)
-                        .clipShape(Circle())
-                        .overlay(Circle().stroke(Theme.border, lineWidth: 1))
-                }
-                .buttonStyle(TactileButtonStyle())
-                
-                Spacer()
-                
-                Text("CO-OP LOBBY (3V3)")
-                    .font(.system(.headline, design: .monospaced))
-                    .fontWeight(.black)
-                    .foregroundColor(Theme.textPrimary)
-                    .tracking(1)
-                
-                Spacer()
-                Image(systemName: "chevron.left").opacity(0).padding(10) // balance
-            }
-            .padding(.horizontal)
-            
-            Text("Invite friends to form a 3-player team")
-                .font(.system(.caption, design: .monospaced))
-                .foregroundColor(Theme.textSecondary)
-                .padding(.top, -10)
-            
-            // Slots List
-            VStack(spacing: 16) {
-                // Slot 1: You
-                HStack(spacing: 12) {
-                    Circle()
-                        .fill(viewModel.currentClass.themeColor.opacity(0.15))
-                        .frame(width: 44, height: 44)
-                        .overlay(
-                            Image(systemName: "person.fill")
-                                .foregroundColor(viewModel.currentClass.themeColor)
-                        )
-                        .glow(color: viewModel.currentClass.themeColor.opacity(0.35), radius: 5)
-                    
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("You (Leader)")
-                            .font(.subheadline)
-                            .fontWeight(.bold)
-                            .foregroundColor(Theme.textPrimary)
-                        Text(viewModel.currentClass.rawValue.uppercased())
-                            .font(.system(size: 8, weight: .bold, design: .monospaced))
-                            .foregroundColor(viewModel.currentClass.themeColor)
-                    }
-                    Spacer()
-                }
-                .padding()
-                .background(Theme.cardBackground.opacity(0.85))
-                .cornerRadius(16)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16)
-                        .stroke(viewModel.currentClass.themeColor.opacity(0.5), lineWidth: 1.5)
-                )
-                
-                // Slot 2
-                LobbySlotRow(friendName: viewModel.invitedFriends.first, inviteAction: inviteAction, removeAction: {
-                    if let first = viewModel.invitedFriends.first {
-                        viewModel.removeFriend(first)
-                    }
-                })
-                
-                // Slot 3
-                LobbySlotRow(friendName: viewModel.invitedFriends.count > 1 ? viewModel.invitedFriends[1] : nil, inviteAction: inviteAction, removeAction: {
-                    if viewModel.invitedFriends.count > 1 {
-                        viewModel.removeFriend(viewModel.invitedFriends[1])
-                    }
-                })
-            }
-            .padding(.horizontal)
-            
-            Spacer()
-            
-            // Search Match button
-            Button(action: searchAction) {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.headline)
-                    Text("START TEAM BATTLE")
-                        .font(.system(.subheadline, design: .monospaced))
-                        .fontWeight(.black)
-                }
-                .frame(maxWidth: .infinity)
-                .padding()
-                .background(Theme.primary)
-                .foregroundColor(.white)
-                .cornerRadius(14)
-                .shadow(color: Theme.primary.opacity(0.35), radius: 10, y: 5)
-            }
-            .buttonStyle(TactileButtonStyle())
-            .padding(.horizontal)
-            .padding(.bottom, 100)
-        }
-    }
-}
-
-struct LobbySlotRow: View {
-    let friendName: String?
-    let inviteAction: () -> Void
-    let removeAction: () -> Void
-    
-    var body: some View {
-        HStack(spacing: 12) {
-            if let name = friendName {
-                let friendClass: CharacterClass = .swordsman
-                Circle()
-                    .fill(friendClass.themeColor.opacity(0.15))
-                    .frame(width: 44, height: 44)
-                    .overlay(
-                        Image(systemName: "person.fill")
-                            .foregroundColor(friendClass.themeColor)
-                    )
-                    .glow(color: friendClass.themeColor.opacity(0.3), radius: 4)
-                
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(name)
-                        .font(.subheadline)
-                        .fontWeight(.bold)
-                        .foregroundColor(Theme.textPrimary)
-                    Text(friendClass.rawValue.uppercased())
-                        .font(.system(size: 8, weight: .bold, design: .monospaced))
-                        .foregroundColor(friendClass.themeColor)
-                }
-                
-                Spacer()
-                
-                Button(action: removeAction) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.title3)
-                        .foregroundColor(Theme.danger.opacity(0.8))
-                }
-                .buttonStyle(TactileButtonStyle())
-            } else {
-                Button(action: inviteAction) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "plus.circle.fill")
-                            .font(.title3)
-                            .foregroundColor(Theme.textSecondary)
-                        Text("INVITE FRIEND")
-                            .font(.system(.subheadline, design: .monospaced))
-                            .fontWeight(.black)
-                            .foregroundColor(Theme.textPrimary)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(TactileButtonStyle())
-            }
-        }
-        .padding()
-        .background(Theme.cardBackground.opacity(0.65))
-        .cornerRadius(16)
-        .overlay(
-            Group {
-                if friendName == nil {
-                    RoundedRectangle(cornerRadius: 16)
-                        .stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .miter, miterLimit: 10, dash: [6, 6], dashPhase: 0))
-                        .foregroundColor(Theme.border)
-                } else {
-                    RoundedRectangle(cornerRadius: 16)
-                        .stroke(Theme.border, lineWidth: 1)
-                }
-            }
-        )
-    }
-}
-
 // 3. Friend Invitation Modal bottom sheet
 struct InviteFriendsSheet: View {
     @ObservedObject var viewModel: BattleVM
     @Environment(\.dismiss) private var dismiss
     @StateObject private var friendsVM = FriendsVM()
     @State private var showTeamLobby = false
+    @State private var isStarting = false
     @EnvironmentObject var multiplayerService: MultiplayerService
     
     var body: some View {
@@ -776,11 +596,13 @@ struct InviteFriendsSheet: View {
                         Image(systemName: "xmark")
                             .font(.body.bold())
                             .foregroundStyle(Theme.textSecondary)
-                            .padding(10)
+                            .frame(width: 44, height: 44)
                             .background(Theme.cardBackground)
                             .clipShape(Circle())
+                            .contentShape(Circle())
                     }
                     .buttonStyle(TactileButtonStyle())
+                    .accessibilityLabel("Close")
                     Spacer()
                     Text("INVITE TO 3V3")
                         .font(.system(.headline, design: .monospaced))
@@ -840,25 +662,27 @@ struct InviteFriendsSheet: View {
                                         Text(friend.username)
                                             .font(.subheadline.bold())
                                             .foregroundStyle(Theme.textPrimary)
-                                        Text("Lv.\(friend.level) • \(friend.selectedClass.rawValue)")
+                                        Text(AppLanguageManager.shared.localizedFormat("LV %lld · %@", friend.level, friend.selectedClass.localizedName))
                                             .font(.system(size: 11, design: .monospaced))
                                             .foregroundStyle(friend.selectedClass.themeColor)
                                     }
                                     Spacer()
                                     Button {
                                         if !isInvited {
+                                            HapticManager.selection()
                                             multiplayerService.sendTeamInvite(uid: friend.id, friendName: friend.username)
                                         }
                                     } label: {
-                                        Text(hasJoined ? "JOINED ✓" : (isInvited ? "INVITED ✓" : "INVITE"))
+                                        Text(LocalizedStringKey(hasJoined ? "JOINED ✓" : (isInvited ? "INVITED ✓" : "INVITE")))
                                             .font(.system(size: 11, weight: .black, design: .monospaced))
                                             .foregroundStyle(isInvited ? .white : Theme.primary)
                                             .padding(.horizontal, 14)
-                                            .padding(.vertical, 8)
+                                            .frame(minWidth: 72, minHeight: 44)
                                             .background(isInvited ? (hasJoined ? Theme.success : Theme.primary) : Theme.primary.opacity(0.12))
                                             .clipShape(Capsule())
+                                            .contentShape(Rectangle())
                                     }
-                                    .buttonStyle(PlainButtonStyle())
+                                    .buttonStyle(TactileButtonStyle())
                                     .disabled(isInvited)
                                 }
                                 .padding(14)
@@ -886,11 +710,36 @@ struct InviteFriendsSheet: View {
                 }
 
                 Button {
+                    guard !isStarting else { return }
+                    FirebaseService.shared.applyEnergyRegenIfNeeded()
+                    if (FirebaseService.shared.currentCharacter?.energy ?? 0) < 10 {
+                        HapticManager.warning()
+                        multiplayerService.matchmakingError = AppLanguageManager.shared.localized("Not enough energy for 3v3 (need 10).")
+                        return
+                    }
+                    isStarting = true
+                    multiplayerService.matchmakingError = nil
                     multiplayerService.startTeamBattleFromLobby()
-                    dismiss()
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(400))
+                        if let err = multiplayerService.matchmakingError, !err.isEmpty {
+                            isStarting = false
+                            HapticManager.warning()
+                        } else if multiplayerService.isSearching || multiplayerService.activeBattle != nil {
+                            dismiss()
+                        } else {
+                            isStarting = false
+                        }
+                    }
                 } label: {
-                    HStack {
-                        Image(systemName: "person.3.fill")
+                    HStack(spacing: 8) {
+                        if isStarting {
+                            ProgressView()
+                                .controlSize(.small)
+                                .tint(.white)
+                        } else {
+                            Image(systemName: "person.3.fill")
+                        }
                         Text(activeCount <= 1 ? "FIGHT SOLO 🤖" : "BATTLE! (\(activeCount)/3)")
                             .fontWeight(.black)
                     }
@@ -905,9 +754,15 @@ struct InviteFriendsSheet: View {
                     .shadow(color: Theme.primary.opacity(0.35), radius: 10, y: 4)
                 }
                 .buttonStyle(TactileButtonStyle())
-                .disabled(multiplayerService.teamLobbyTicketId == nil)
-                .opacity(multiplayerService.teamLobbyTicketId == nil ? 0.5 : 1.0)
+                .disabled(isStarting || multiplayerService.teamLobbyTicketId == nil)
+                .opacity((isStarting || multiplayerService.teamLobbyTicketId == nil) ? 0.5 : 1.0)
                 .padding()
+            }
+            .readableContainer()
+        }
+        .onChange(of: multiplayerService.matchmakingError) { _, err in
+            if let err, !err.isEmpty {
+                isStarting = false
             }
         }
         .onAppear {
@@ -966,21 +821,46 @@ struct MatchmakingQueueView: View {
                 }
                 
                 VStack(spacing: 12) {
-                    Text(LocalizedStringKey(multiplayerService.isWaitingForTeamHost ? "JOINED TEAM — WAITING FOR HOST..." : "Searching for Opponents..."))
-                        .font(.headline)
-                        .foregroundColor(Theme.textPrimary)
-                        .tracking(1)
-                        .multilineTextAlignment(.center)
-                    
-                    Text(LocalizedStringKey(multiplayerService.isWaitingForTeamHost ? "Your squad leader will launch the 3v3 battle shortly." : "Estimated wait time: ~30s"))
-                        .font(.subheadline)
-                        .foregroundColor(Theme.textSecondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.top, 4)
+                    if let waitSeconds = multiplayerService.friendDuelWaitSecondsRemaining {
+                        let waitingHeadline: String = {
+                            if let name = multiplayerService.pendingDuelTargetName, !name.isEmpty {
+                                return AppLanguageManager.shared.localizedFormat("Waiting for %@...", name)
+                            }
+                            return AppLanguageManager.shared.localized("WAITING FOR RESPONSE...")
+                        }()
+                        Text(waitingHeadline)
+                            .font(.headline)
+                            .foregroundColor(Theme.textPrimary)
+                            .tracking(1)
+                            .multilineTextAlignment(.center)
+
+                        Text(AppLanguageManager.shared.localizedFormat("Response window: %ds", waitSeconds))
+                            .font(.system(.subheadline, design: .monospaced).weight(.bold))
+                            .foregroundColor(waitSeconds <= 15 ? Theme.warning : Theme.kingdomGoldBright)
+                            .monospacedDigit()
+                            .padding(.top, 4)
+
+                        Text("Keep your camera ready while your friend accepts.")
+                            .font(.caption)
+                            .foregroundColor(Theme.textMuted)
+                            .multilineTextAlignment(.center)
+                    } else {
+                        Text(LocalizedStringKey(multiplayerService.isWaitingForTeamHost ? "JOINED TEAM — WAITING FOR HOST..." : "Searching for Opponents..."))
+                            .font(.headline)
+                            .foregroundColor(Theme.textPrimary)
+                            .tracking(1)
+                            .multilineTextAlignment(.center)
                         
-                    Text(LocalizedStringKey(multiplayerService.isWaitingForTeamHost ? "Stay ready with your camera positioned." : "Securing low latency server sync..."))
-                        .font(.caption)
-                        .foregroundColor(Theme.textMuted)
+                        Text(LocalizedStringKey(multiplayerService.isWaitingForTeamHost ? "Your squad leader will launch the 3v3 battle shortly." : "Estimated wait time: ~30s"))
+                            .font(.subheadline)
+                            .foregroundColor(Theme.textSecondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.top, 4)
+                            
+                        Text(LocalizedStringKey(multiplayerService.isWaitingForTeamHost ? "Stay ready with your camera positioned." : "Securing low latency server sync..."))
+                            .font(.caption)
+                            .foregroundColor(Theme.textMuted)
+                    }
                 }
                 .padding(.horizontal, 24)
                 
@@ -1004,6 +884,7 @@ struct MatchmakingQueueView: View {
                 .padding(.horizontal)
                 .padding(.bottom, 120) // Raised significantly to clear the Tab Bar
             }
+            .readableContainer()
         }
     }
 }
@@ -1014,12 +895,14 @@ struct FloatingDamage: Identifiable {
     let amount: Int
     let isCritical: Bool
     let isPlayer: Bool
+    var isHeal: Bool = false
     var position: CGPoint
 }
 
 struct CombatArenaView: View {
     let battle: Battle
     @ObservedObject var viewModel: BattleVM
+    @ObservedObject private var firebaseService = FirebaseService.shared
 
     @StateObject private var cameraVM: CameraTrackingVM
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1047,15 +930,14 @@ struct CombatArenaView: View {
         self.battle = battle
         self.viewModel = viewModel
 
-        let dmg = max(10, Int(Double(FirebaseService.shared.currentCharacter?.combatPower ?? 10) * 0.15))
         let cls = viewModel.currentClass
         let oppName = battle.type == .bossRaid ? nil : (battle.opponentTeam.first?.name ?? "Rival")
 
         _cameraVM = StateObject(wrappedValue: CameraTrackingVM(
             selectedClass: cls,
             targetReps: nil,
-            bossMaxHP: battle.type == .bossRaid ? BattleEngine.shared.activeBoss?.maxHealth : nil,
-            damagePerRep: battle.type == .bossRaid ? dmg : nil,
+            bossMaxHP: nil,
+            damagePerRep: nil,
             isDungeonMode: false,
             pvpOpponentName: oppName,
             onComplete: nil
@@ -1120,6 +1002,16 @@ struct CombatArenaView: View {
             let newCount = battle.combatLog.count
             combatLogCount = newCount
             if let lastEvent = battle.combatLog.last {
+                if lastEvent.actionType == .heal {
+                    let isLocalTeamTarget = battle.localTeam.contains { $0.name == lastEvent.targetName }
+                    spawnDamageNumber(
+                        amount: lastEvent.value,
+                        isCritical: false,
+                        isPlayerTarget: isLocalTeamTarget,
+                        isHeal: true
+                    )
+                    return
+                }
                 if lastEvent.actionType == .skill {
                     shakeTrigger += 1
                 }
@@ -1183,11 +1075,6 @@ struct CombatArenaView: View {
                 }
             }
         }
-        .onChange(of: cameraVM.isPersonDetected) { _, detected in
-            if !showCountdown {
-                BattleEngine.shared.isCombatPaused = !detected
-            }
-        }
         .sensoryFeedback(.increase, trigger: cameraVM.repCount)
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
@@ -1200,7 +1087,6 @@ struct CombatArenaView: View {
             let canStartCamera = cameraVM.cameraManager.isAuthorized || cameraVM.cameraManager.isSimulator
             showCountdown = canStartCamera
             cameraVM.isRepRegistrationPaused = canStartCamera
-            BattleEngine.shared.isCombatPaused = true
             if canStartCamera {
                 hasStartedCountdown = true
                 startCountdownThenBattleClock()
@@ -1230,12 +1116,10 @@ struct CombatArenaView: View {
             ORFXAssetStore.shared.clearTransientCaches()
             localTimerTask?.invalidate()
             localTimerTask = nil
-            BattleEngine.shared.isCombatPaused = false
         }
         .confirmationDialog("Forfeit Match?", isPresented: $showForfeitConfirm, titleVisibility: .visible) {
             Button("Forfeit & Leave", role: .destructive) {
                 if battle.type == .bossRaid {
-                    BattleEngine.shared.endBattle()
                     viewModel.endMatch()
                 } else {
                     // Online PvP / 3v3 / Clan War: let surrenderMatch() apply local completion
@@ -1325,9 +1209,11 @@ struct CombatArenaView: View {
                     .buttonStyle(TactileButtonStyle())
                     .accessibilityLabel("Forfeit Match")
 
-                    Text(battle.type == .bossRaid ? "BOSS RAID" : (battle.type == .clanWar ? "CLAN WAR" : (battle.type == .duel1v1 ? "1V1 DUEL" : "3V3 TEAM BATTLE")))
+                    Text(LocalizedStringKey(battle.type == .bossRaid ? "BOSS RAID" : (battle.type == .clanWar ? "CLAN WAR" : (battle.type == .duel1v1 ? "1V1 DUEL" : "3V3 TEAM BATTLE"))))
                         .font(.system(size: 11, weight: .black, design: .monospaced))
                         .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .background(Color.black.opacity(0.65))
@@ -1338,86 +1224,47 @@ struct CombatArenaView: View {
 
                     ZStack {
                         Circle()
-                            .stroke(Color.white.opacity(0.14), lineWidth: 3.5)
-                            .frame(width: 46, height: 46)
+                            .stroke(Color.white.opacity(0.16), lineWidth: 4)
+                            .frame(width: 58, height: 58)
                         Circle()
                             .trim(from: 0.0, to: CGFloat(localSecondsRemaining) / 60.0)
                             .stroke(
-                                localSecondsRemaining < 15 ? Theme.danger : Theme.kingdomGoldBright,
-                                style: StrokeStyle(lineWidth: 3.5, lineCap: .round)
+                                localSecondsRemaining <= 10 ? Theme.danger : Theme.kingdomGoldBright,
+                                style: StrokeStyle(lineWidth: 4, lineCap: .round)
                             )
-                            .frame(width: 46, height: 46)
+                            .frame(width: 58, height: 58)
                             .rotationEffect(.degrees(-90))
                         Text("\(localSecondsRemaining)")
-                            .font(.system(size: 13, weight: .black, design: .monospaced))
-                            .foregroundStyle(.white)
+                            .font(.system(size: 22, weight: .black, design: .monospaced))
+                            .foregroundStyle(localSecondsRemaining <= 10 ? Theme.danger : .white)
                             .monospacedDigit()
                     }
+                    .background(Circle().fill(Color.black.opacity(0.55)))
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, max(geo.safeAreaInsets.top + 8, 16))
 
                 Spacer(minLength: 6)
 
-                if battle.type == .bossRaid {
-                    if let boss = BattleEngine.shared.activeBoss {
-                        let stageH = max(150, min(215, min(geo.size.height, geo.size.width) * (isLandscape ? 0.40 : 0.45)))
-                        VStack(spacing: 6) {
-                            BossBattleStageView(
-                                bossImageName: boss.avatarName,
-                                bossName: boss.name,
-                                bossSubtitle: "BOSS RAID",
-                                elementColor: Theme.danger,
-                                currentHP: boss.currentHealth,
-                                maxHP: max(1, boss.maxHealth),
-                                attackClass: cameraVM.selectedClass,
-                                hitTrigger: cameraVM.repCount,
-                                lastDamageDealt: max(12, Int(Double(FirebaseService.shared.currentCharacter?.combatPower ?? 100) * 0.18 * cameraVM.activeCombo)),
-                                lastHitWasCrit: cameraVM.activeCombo >= 1.5,
-                                lastCombo: cameraVM.activeCombo,
-                                isWeaknessHit: false,
-                                bossAttackTelegraph: false,
-                                bossAttackTrigger: 0,
-                                passiveBadgeText: nil,
-                                bossHeight: stageH
-                            )
-
-                            VStack(spacing: 4) {
-                                HStack {
-                                    Text(boss.name.uppercased())
-                                        .font(.system(size: 11, weight: .black, design: .monospaced))
-                                        .foregroundStyle(Theme.danger)
-                                    Spacer()
-                                    Text("\(boss.currentHealth) / \(boss.maxHealth)")
-                                        .font(.system(size: 11, weight: .black, design: .monospaced))
-                                        .foregroundStyle(.white)
-                                        .monospacedDigit()
-                                }
-                                KineticBossHPBar(
-                                    currentHP: boss.currentHealth,
-                                    maxHP: max(1, boss.maxHealth),
-                                    accentColor: Theme.danger,
-                                    height: 11
-                                )
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .tavernCard(cornerRadius: 12, padding: 0, accentColor: Theme.danger, showMoss: false)
-                            .padding(.horizontal, 20)
-                        }
-                    }
-                } else if battle.type == .duel1v1 || battle.type == .clanWar {
+                if battle.type == .duel1v1 || battle.type == .clanWar {
+                    let _ = firebaseService.blockedUsersRevision
                     if let opponent = battle.opponentTeam.first {
+                        let isOppBlocked = BlockedUsersStore.isBlocked(opponent.id)
+                        let oppDisplayName = isOppBlocked
+                            ? AppLanguageManager.shared.localized("Blocked Player")
+                            : opponent.name
                         let stageH = max(140, min(192, min(geo.size.height, geo.size.width) * (isLandscape ? 0.36 : 0.42)))
-                        VStack(spacing: 6) {
+                        VStack(spacing: 10) {
                             HStack(spacing: 6) {
-                                Text(opponent.name.uppercased())
+                                Text(oppDisplayName.uppercased())
                                     .font(.system(size: 15, weight: .black, design: .monospaced))
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(isOppBlocked ? Theme.textMuted : .white)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
                                 if !opponent.id.hasPrefix("bot_") && !opponent.id.contains("_bot_") {
                                     PlayerSafetyMenu(
                                         targetUid: opponent.id,
-                                        displayName: opponent.name,
+                                        displayName: oppDisplayName,
                                         contextLabel: "Player"
                                     )
                                 }
@@ -1425,7 +1272,7 @@ struct CombatArenaView: View {
 
                             BossBattleStageView(
                                 bossImageName: opponent.avatarName ?? opponent.characterClass.defaultAvatarName,
-                                bossName: opponent.name,
+                                bossName: oppDisplayName,
                                 bossSubtitle: opponent.characterClass.rawValue.uppercased(),
                                 elementColor: opponent.characterClass.themeColor,
                                 currentHP: max(0, opponent.health),
@@ -1464,26 +1311,37 @@ struct CombatArenaView: View {
                         }
                     }
                 } else {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 6) {
+                        let myUid = FirebaseService.shared.currentCharacter?.id ?? ""
                         VStack(spacing: 6) {
                             ForEach(battle.localTeam) { player in
-                                ArenaTeamMemberRow(player: player, isLocal: player.id == FirebaseService.shared.currentCharacter?.id, alignment: .leading)
+                                ArenaTeamMemberRow(
+                                    player: player,
+                                    isLocal: player.id == myUid,
+                                    alignment: .leading,
+                                    showSafetyMenu: player.id != myUid && !Battle.isBotPlayerId(player.id)
+                                )
                             }
                         }
                         .frame(maxWidth: .infinity)
 
                         Image(systemName: "bolt.fill")
-                            .font(.system(size: 16, weight: .black))
+                            .font(.system(size: 14, weight: .black))
                             .foregroundStyle(Theme.kingdomGoldBright)
 
                         VStack(spacing: 6) {
                             ForEach(battle.opponentTeam) { player in
-                                ArenaTeamMemberRow(player: player, isLocal: false, alignment: .trailing)
+                                ArenaTeamMemberRow(
+                                    player: player,
+                                    isLocal: false,
+                                    alignment: .trailing,
+                                    showSafetyMenu: player.id != myUid && !Battle.isBotPlayerId(player.id)
+                                )
                             }
                         }
                         .frame(maxWidth: .infinity)
                     }
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 8)
                 }
 
                 Spacer(minLength: isLandscape ? max(geo.safeAreaInsets.bottom + 12, 18) : 8)
@@ -1503,89 +1361,56 @@ struct CombatArenaView: View {
                 repCount: cameraVM.repCount,
                 movementAmplitude: cameraVM.repAmplitude,
                 comboMultiplier: cameraVM.activeCombo,
+                showReticleStatusPill: false,
                 isSessionPausedForOverlay: viewModel.duelFinished || showForfeitConfirm
             )
-
-            if let player = localPlayer {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        if let avatar = FirebaseService.shared.currentCharacter?.avatarName, let uiImage = loadLocalAvatar(named: avatar) {
-                            Image(platformImage: uiImage)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: 30, height: 30)
-                                .clipShape(Circle())
-                        } else {
-                            Image(systemName: cameraVM.selectedClass.iconName)
-                                .font(.system(size: 16, weight: .bold))
-                                .foregroundStyle(cameraVM.selectedClass.themeColor)
-                                .frame(width: 30, height: 30)
-                        }
-
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(player.name)
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(.white)
-                            Text("HP: \(max(0, player.health))/\(player.maxHealth)")
-                                .font(.system(size: 10, design: .monospaced))
-                                .foregroundStyle(.white.opacity(0.85))
-                                .monospacedDigit()
-                        }
-                    }
-
-                    CombatHealthBarView(
-                        currentHP: max(0, player.health),
-                        maxHP: max(1, player.maxHealth),
-                        colors: [cameraVM.selectedClass.themeColor, Theme.mossBright],
-                        height: 5
-                    )
-                    .frame(width: 96)
-                }
-                .padding(8)
-                .tavernCard(cornerRadius: 12, padding: 0, accentColor: cameraVM.selectedClass.themeColor, showMoss: false)
-                .padding(.leading, 12)
-                .padding(.top, 10)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            }
 
             VStack(spacing: 6) {
                 Spacer()
 
                 HStack(spacing: 8) {
                     Circle()
-                        .fill(cameraVM.isPersonDetected ? Theme.success : Theme.danger)
-                        .frame(width: 8, height: 8)
+                        .fill(cameraVM.isPersonDetected ? (cameraVM.isCorrectForm ? Theme.success : .white) : Theme.warning)
+                        .frame(width: 9, height: 9)
                     Text(LocalizedStringKey(cameraVM.feedbackMessage))
-                        .font(.system(.caption, design: .monospaced).weight(.semibold))
+                        .font(.system(size: 14, weight: .bold, design: .rounded))
                         .foregroundStyle(.white)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
                 }
                 .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .background(Capsule().fill(Color.black.opacity(0.68)))
+                .padding(.vertical, 8)
+                .background(Capsule().fill(cameraVM.isCorrectForm ? Color.black.opacity(0.72) : Theme.danger.opacity(0.88)))
+                .padding(.horizontal, 16)
 
-                HStack(alignment: .lastTextBaseline, spacing: 4) {
+                HStack(alignment: .lastTextBaseline, spacing: 6) {
                     Text("\(cameraVM.repCount)")
-                        .font(.system(size: 60, weight: .black, design: .rounded))
+                        .font(.system(size: 62, weight: .black, design: .rounded))
                         .foregroundStyle(.white)
                         .monospacedDigit()
+                        .shadow(color: .black.opacity(0.85), radius: 6, y: 2)
                         .contentTransition(.numericText())
                     Text("REPS")
                         .font(.system(size: 14, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.65))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .shadow(color: .black.opacity(0.8), radius: 4, y: 1)
                 }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 6)
+                .background(Color.black.opacity(0.48))
+                .clipShape(Capsule())
 
                 Spacer()
 
                 VStack(spacing: 5) {
                     HStack {
                         Text("YOUR HP")
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .foregroundStyle(localHPPercent < 0.25 ? Theme.danger : .white.opacity(0.75))
+                            .font(.system(size: 12, weight: .bold, design: .monospaced))
+                            .foregroundStyle(localHPPercent < 0.25 ? Theme.danger : .white.opacity(0.85))
                         Spacer()
                         if let p = localPlayer {
                             Text("\(max(0, p.health)) / \(p.maxHealth)")
-                                .font(.system(size: 11, weight: .black, design: .monospaced))
+                                .font(.system(size: 14, weight: .black, design: .monospaced))
                                 .foregroundStyle(.white)
                                 .monospacedDigit()
                         }
@@ -1597,7 +1422,7 @@ struct CombatArenaView: View {
                         colors: localHPPercent < 0.25
                             ? [Theme.danger, Theme.warning]
                             : [cameraVM.selectedClass.themeColor, Theme.mossBright],
-                        height: 11,
+                        height: 15,
                         showCriticalPulse: localHPPercent < 0.25
                     )
                 }
@@ -1612,6 +1437,7 @@ struct CombatArenaView: View {
                     )
                 )
             }
+            .allowsHitTesting(false)
         }
     }
 
@@ -1663,7 +1489,6 @@ struct CombatArenaView: View {
             withAnimation(.easeOut(duration: 0.25)) {
                 showCountdown = false
             }
-            BattleEngine.shared.isCombatPaused = !cameraVM.isPersonDetected
             startBattleClock()
         }
     }
@@ -1672,18 +1497,23 @@ struct CombatArenaView: View {
         localTimerTask?.invalidate()
         localTimerTask = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { _ in
             Task { @MainActor in
-                if localSecondsRemaining > 0 {
+                if battle.type != .bossRaid,
+                   let authoritativeRemaining = MultiplayerService.shared.remainingSeconds(for: battle.id) {
+                    localSecondsRemaining = authoritativeRemaining
+                } else if localSecondsRemaining > 0 {
                     localSecondsRemaining -= 1
-                } else {
-                    localTimerTask?.invalidate()
-                    localTimerTask = nil
-                    MultiplayerService.shared.forceEndBattleTimeout()
+                }
+                if localSecondsRemaining <= 0 {
+                    if MultiplayerService.shared.forceEndBattleTimeout() {
+                        localTimerTask?.invalidate()
+                        localTimerTask = nil
+                    }
                 }
             }
         }
     }
 
-    private func spawnDamageNumber(amount: Int, isCritical: Bool, isPlayerTarget: Bool) {
+    private func spawnDamageNumber(amount: Int, isCritical: Bool, isPlayerTarget: Bool, isHeal: Bool = false) {
         let w = max(320, arenaViewportSize.width)
         let h = max(568, arenaViewportSize.height)
         let horizontalSpread = min(110, w * 0.22)
@@ -1694,6 +1524,7 @@ struct CombatArenaView: View {
             amount: amount,
             isCritical: isCritical,
             isPlayer: !isPlayerTarget,
+            isHeal: isHeal,
             position: CGPoint(x: (w * 0.5) + xOff + CGFloat.random(in: -18...18), y: yPos + CGFloat.random(in: -16...16))
         )
         damageNumbers.append(damage)
@@ -1776,22 +1607,46 @@ struct ArenaTeamMemberRow: View {
     let player: BattlePlayer
     let isLocal: Bool
     let alignment: HorizontalAlignment
+    var showSafetyMenu: Bool = false
+    @ObservedObject private var firebaseService = FirebaseService.shared
+
+    private var isBlockedPlayer: Bool {
+        !isLocal && BlockedUsersStore.isBlocked(player.id)
+    }
+
+    private var displayName: String {
+        isBlockedPlayer ? AppLanguageManager.shared.localized("Blocked Player") : player.name
+    }
 
     var body: some View {
-        HStack(spacing: 8) {
-            if alignment == .trailing {
-                Spacer()
+        let _ = firebaseService.blockedUsersRevision
+        HStack(spacing: 4) {
+            if alignment == .trailing, showSafetyMenu {
+                PlayerSafetyMenu(
+                    targetUid: player.id,
+                    displayName: displayName,
+                    contextLabel: "Player"
+                )
             }
 
-            Circle()
-                .fill(player.characterClass.themeColor)
-                .frame(width: 8, height: 8)
-
             VStack(alignment: alignment == .leading ? .leading : .trailing, spacing: 3) {
-                Text(player.name)
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    if alignment == .leading {
+                        Circle()
+                            .fill(player.characterClass.themeColor)
+                            .frame(width: 6, height: 6)
+                    }
+                    Text(displayName)
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(isBlockedPlayer ? Theme.textMuted : .white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    if alignment == .trailing {
+                        Circle()
+                            .fill(player.characterClass.themeColor)
+                            .frame(width: 6, height: 6)
+                    }
+                }
 
                 CombatHealthBarView(
                     currentHP: max(0, player.health),
@@ -1800,18 +1655,26 @@ struct ArenaTeamMemberRow: View {
                     height: 5
                 )
 
-                Text("HP:\(max(0, player.health)) · \(player.reps) reps")
-                    .font(.system(size: 10, design: .monospaced))
+                Text("\(AppLanguageManager.shared.localized("HP")):\(max(0, player.health)) · \(player.reps) \(AppLanguageManager.shared.localized("reps"))")
+                    .font(.system(size: 9.5, design: .monospaced))
                     .foregroundStyle(isLocal ? player.characterClass.themeColor : Theme.textSecondary)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: alignment == .leading ? .leading : .trailing)
+            .layoutPriority(1)
 
-            if alignment == .leading {
-                Spacer()
+            if alignment == .leading, showSafetyMenu {
+                PlayerSafetyMenu(
+                    targetUid: player.id,
+                    displayName: displayName,
+                    contextLabel: "Player"
+                )
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 6)
         .tavernCard(
             cornerRadius: 10,
             padding: 0,
@@ -1831,9 +1694,9 @@ struct DamageNumberView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Text("-\(damage.amount)")
+        Text(damage.isHeal ? "+\(damage.amount)" : "-\(damage.amount)")
             .font(.system(size: damage.isCritical ? 34 : 24, weight: .black, design: .monospaced))
-            .foregroundColor(damage.isCritical ? Theme.kingdomGoldBright : Theme.danger)
+            .foregroundColor(damage.isHeal ? Theme.success : (damage.isCritical ? Theme.kingdomGoldBright : Theme.danger))
             .shadow(color: .black, radius: 2)
             .scaleEffect(scale)
             .position(x: damage.position.x + xDrift, y: damage.position.y + yOffset)
@@ -2097,12 +1960,12 @@ struct DuelResultOverlay: View {
             if firebaseService.lastClanWarSettlement?.battleId != (battle?.id ?? "") {
                 return multiplayerService.clanWarSettlementFailed ? "—" : "..."
             }
-            return "+\(goldNumeric) Gold"
+            return AppLanguageManager.shared.localizedFormat("+%lld Gold", goldNumeric)
         }
         if case .settling = firebaseService.lastPvPSettlement?.status {
             return "..."
         }
-        return "+\(goldNumeric) Gold"
+        return AppLanguageManager.shared.localizedFormat("+%lld Gold", goldNumeric)
     }
 
     private var accentColor: Color {
@@ -2118,218 +1981,87 @@ struct DuelResultOverlay: View {
             Color.black.opacity(0.84)
                 .ignoresSafeArea()
 
-            VStack(spacing: 22) {
-                HStack {
-                    Spacer()
-                    Text(LocalizedStringKey(winnerTitle))
-                        .font(.system(size: 34, weight: .black, design: .monospaced))
-                        .foregroundStyle(accentColor)
-                    Spacer()
-                }
-                .overlay(alignment: .trailing) {
-                    if let opponent = humanOpponent {
-                        PlayerSafetyMenu(
-                            targetUid: opponent.id,
-                            displayName: opponent.name,
-                            contextLabel: "Player"
-                        )
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 22) {
+                    HStack {
+                        Spacer()
+                        Text(LocalizedStringKey(winnerTitle))
+                            .font(.system(size: 32, weight: .black, design: .monospaced))
+                            .foregroundStyle(accentColor)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.65)
+                            .padding(.horizontal, 44)
+                        Spacer()
                     }
-                }
-
-                VStack(spacing: 12) {
-                    Text("REWARDS GAINED")
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                        .foregroundStyle(Theme.textMuted)
-
-                    HStack(spacing: 24) {
-                        RewardBadge(icon: "star.fill", value: xpText, color: Theme.success)
-                        RewardBadge(icon: Theme.goldCoinIcon, value: goldText, color: Theme.kingdomGoldBright)
-                    }
-                }
-                .tavernCard(cornerRadius: 14, padding: 14, accentColor: accentColor, showMoss: false)
-
-                if isClanWar && multiplayerService.clanWarSettlementFailed {
-                    Text("Could not verify war battle result. Please try again.")
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Theme.warning)
-                        .multilineTextAlignment(.center)
-                }
-
-                Button(action: {
-                    let char = FirebaseService.shared.currentCharacter
-                    let cls = char?.selectedClass ?? .swordsman
-                    let localizedClass = AppLanguageManager.shared.localized(cls.rawValue)
-                    sharePayload = RPGShareCardPayload(
-                        headline: winnerTitle == "VICTORY!" ? "ARENA CHAMPION" : "ARENA CLASH",
-                        subtitle: AppLanguageManager.shared.localizedFormat("%@ · PvP Duel", localizedClass),
-                        heroName: char?.username ?? "Hero",
-                        heroClass: cls,
-                        level: char?.level ?? 1,
-                        metricValue: AppLanguageManager.shared.localized(winnerTitle),
-                        metricLabel: "DUEL RESULT",
-                        funComparison: AppLanguageManager.shared.localizedFormat("Earned %@ and %@ in 60s combat", xpText, goldText),
-                        xpGained: xpNumeric,
-                        goldGained: goldNumeric,
-                        streakDays: char?.unwrappedStreak ?? 1
-                    )
-                }) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "square.and.arrow.up")
-                        Text("SHARE DUEL CARD")
-                    }
-                }
-                .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.kingdomGoldBright, biome: .royalKingdom))
-
-                Button(action: {
-                    HapticManager.medium()
-                    closeAction()
-                }) {
-                    Text("CONFIRM & CLOSE")
-                        .tracking(1.0)
-                }
-                .buttonStyle(KingdomGoldButtonStyle())
-            }
-            .royalCard(cornerRadius: 24, padding: 24, accentColor: accentColor)
-            .padding(.horizontal, 26)
-            .readableContainer(maxWidth: 480)
-        }
-        .sheet(item: $sharePayload) { payload in
-            RPGShareReceiptSheet(payload: payload)
-        }
-    }
-}
-
-struct BossRaidResultOverlay: View {
-    @ObservedObject var engine = BattleEngine.shared
-    let winnerTitle: String
-    let closeAction: () -> Void
-    @State private var sharePayload: RPGShareCardPayload? = nil
-
-    private var settledRewards: (xp: Int, gold: Int)? {
-        if case let .settled(xp, gold) = engine.raidRewardSettlement {
-            return (xp, gold)
-        }
-        return nil
-    }
-    private var bossXP: Int { settledRewards?.xp ?? 0 }
-    private var bossGold: Int { settledRewards?.gold ?? 0 }
-
-    var body: some View {
-        ZStack {
-            Color.black.opacity(0.86)
-                .ignoresSafeArea()
-
-            VStack(spacing: 22) {
-                Text(LocalizedStringKey(winnerTitle))
-                    .font(.system(size: 32, weight: .black, design: .rounded))
-                    .foregroundStyle(winnerTitle == "VICTORY!" ? Theme.kingdomGoldBright : Theme.danger)
-
-                VStack(spacing: 12) {
-                    Text(winnerTitle == "VICTORY!" ? "BOSS DEFEATED" : "YOU FELL IN BATTLE")
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                        .foregroundStyle(Theme.textMuted)
-
-                    if winnerTitle == "VICTORY!" {
-                        if case .settling = engine.raidRewardSettlement {
-                            ProgressView()
-                                .tint(Theme.kingdomGoldBright)
-                                .padding(.vertical, 8)
-                        } else if case .failed = engine.raidRewardSettlement {
-                            Text("Couldn't confirm raid rewards. Check your connection.")
-                                .font(.caption)
-                                .foregroundStyle(Theme.danger)
-                                .multilineTextAlignment(.center)
-                        } else {
-                            HStack(spacing: 24) {
-                                RewardBadge(icon: "star.fill", value: "+\(bossXP) XP", color: Theme.success)
-                                RewardBadge(icon: Theme.goldCoinIcon, value: "+\(bossGold) Gold", color: Theme.kingdomGoldBright)
-                            }
+                    .overlay(alignment: .trailing) {
+                        if let opponent = humanOpponent {
+                            PlayerSafetyMenu(
+                                targetUid: opponent.id,
+                                displayName: BlockedUsersStore.isBlocked(opponent.id) ? AppLanguageManager.shared.localized("Blocked Player") : opponent.name,
+                                contextLabel: "Player"
+                            )
                         }
+                    }
 
-                        if let droppedLoot = engine.droppedLoot {
-                            Divider()
-                                .background(Theme.border)
-                                .padding(.vertical, 6)
+                    VStack(spacing: 12) {
+                        Text("REWARDS GAINED")
+                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                            .foregroundStyle(Theme.textMuted)
 
-                            Text("LOOT SECURED")
-                                .font(.system(.caption, design: .monospaced).weight(.black))
-                                .foregroundStyle(droppedLoot.rarity.color)
-
-                            HStack(spacing: 14) {
-                                ItemIconView(item: droppedLoot, fallbackIcon: "shield.fill")
-                                    .frame(width: 44, height: 44)
-                                    .foregroundStyle(droppedLoot.rarity.color)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                            .stroke(droppedLoot.rarity.color, lineWidth: 1.5)
-                                    )
-
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(droppedLoot.name)
-                                        .font(.subheadline.weight(.bold))
-                                        .foregroundStyle(Theme.textPrimary)
-                                    Text("\(droppedLoot.rarity.rawValue) \(droppedLoot.slot.rawValue)")
-                                        .font(.caption)
-                                        .foregroundStyle(droppedLoot.rarity.color)
-                                }
-                                Spacer()
-                            }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 10)
-                            .background(Color.white.opacity(0.05))
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        HStack(spacing: 24) {
+                            RewardBadge(icon: "star.fill", value: xpText, color: Theme.success)
+                            RewardBadge(icon: Theme.goldCoinIcon, value: goldText, color: Theme.kingdomGoldBright)
                         }
-                    } else {
-                        Text("The Boss proved too powerful. Train harder and challenge again.")
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    .tavernCard(cornerRadius: 14, padding: 14, accentColor: accentColor, showMoss: false)
+
+                    if isClanWar && multiplayerService.clanWarSettlementFailed {
+                        Text("Could not verify war battle result. Please try again.")
+                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .foregroundStyle(Theme.warning)
                             .multilineTextAlignment(.center)
                     }
-                }
-                .tavernCard(cornerRadius: 16, padding: 16, accentColor: Theme.kingdomGold, showMoss: false)
 
-                if winnerTitle == "VICTORY!" {
                     Button(action: {
                         let char = FirebaseService.shared.currentCharacter
                         let cls = char?.selectedClass ?? .swordsman
-                        let bossName = AppLanguageManager.shared.localized(engine.activeBoss?.name ?? "Raid Boss")
+                        let localizedClass = AppLanguageManager.shared.localized(cls.rawValue)
                         sharePayload = RPGShareCardPayload(
-                            headline: "BOSS VANQUISHED",
-                            subtitle: bossName,
+                            headline: winnerTitle == "VICTORY!" ? "ARENA CHAMPION" : "ARENA CLASH",
+                            subtitle: AppLanguageManager.shared.localizedFormat("%@ · PvP Duel", localizedClass),
                             heroName: char?.username ?? "Hero",
                             heroClass: cls,
                             level: char?.level ?? 1,
-                            metricValue: AppLanguageManager.shared.localized("VICTORY"),
-                            metricLabel: "RAID STATUS",
-                            funComparison: engine.droppedLoot.map {
-                                AppLanguageManager.shared.localizedFormat("Secured %@!", AppLanguageManager.shared.localized($0.name))
-                            } ?? AppLanguageManager.shared.localizedFormat("Defeated %@", bossName),
-                            xpGained: bossXP,
-                            goldGained: bossGold,
+                            metricValue: AppLanguageManager.shared.localized(winnerTitle),
+                            metricLabel: "DUEL RESULT",
+                            funComparison: AppLanguageManager.shared.localizedFormat("Earned %@ and %@ in 60s combat", xpText, goldText),
+                            xpGained: xpNumeric,
+                            goldGained: goldNumeric,
                             streakDays: char?.unwrappedStreak ?? 1
                         )
                     }) {
                         HStack(spacing: 8) {
                             Image(systemName: "square.and.arrow.up")
-                            Text("SHARE RAID CARD")
+                            Text("SHARE DUEL CARD")
                         }
                     }
                     .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.kingdomGoldBright, biome: .royalKingdom))
-                }
 
-                Button(action: {
-                    HapticManager.medium()
-                    closeAction()
-                }) {
-                    Text("CONFIRM & CLOSE")
-                        .tracking(1.0)
+                    Button(action: {
+                        HapticManager.medium()
+                        closeAction()
+                    }) {
+                        Text("CONFIRM & CLOSE")
+                            .tracking(1.0)
+                    }
+                    .buttonStyle(KingdomGoldButtonStyle())
                 }
-                .buttonStyle(KingdomGoldButtonStyle())
+                .royalCard(cornerRadius: 24, padding: 24, accentColor: accentColor)
+                .padding(.horizontal, 26)
+                .padding(.vertical, 32)
+                .readableContainer(maxWidth: 480)
             }
-            .royalCard(cornerRadius: 24, padding: 24, accentColor: winnerTitle == "VICTORY!" ? Theme.kingdomGoldBright : Theme.danger)
-            .padding(.horizontal, 26)
-            .readableContainer(maxWidth: 480)
+            .scrollBounceBehavior(.basedOnSize)
         }
         .sheet(item: $sharePayload) { payload in
             RPGShareReceiptSheet(payload: payload)
@@ -2337,322 +2069,192 @@ struct BossRaidResultOverlay: View {
     }
 }
 
-// 7. PvP 1v1 Leaderboards list view (uses .forest background)
+// 7. PvP 1v1 Leaderboards list view (uses .arena background)
 struct PvPLeaderboardView: View {
     @ObservedObject var firebaseService = FirebaseService.shared
-    @State private var isLoading: Bool = false
-    
+
     var body: some View {
+        let _ = firebaseService.blockedUsersRevision
+        let players = (firebaseService.leaderboards["pvp_1v1"] ?? [])
+            .filter { !BlockedUsersStore.isBlocked($0.id) }
+        let isInitialLoading = firebaseService.leaderboardLoadingTypes.contains("pvp_1v1") && players.isEmpty
+        let loadError = firebaseService.leaderboardErrors["pvp_1v1"]
+        let myChar = firebaseService.currentCharacter
+        let isMeInTopList = myChar.map { me in players.contains(where: { $0.id == me.id }) } ?? false
+
         ZStack {
-            AnimatedBackgroundView(backgroundType: .arena)
             Color.black.opacity(0.5)
                 .ignoresSafeArea()
-            
-            VStack(spacing: 16) {
+
+            VStack(spacing: 14) {
                 Spacer()
-                    .frame(height: 60)
-                
+                    .frame(height: 56)
+
                 Text("1V1 PVP LEADERBOARDS")
-                    .font(.system(.headline, design: .monospaced))
-                    .fontWeight(.black)
-                    .foregroundColor(Theme.textPrimary)
+                    .font(.system(.headline, design: .monospaced).weight(.black))
+                    .foregroundStyle(Theme.kingdomGoldBright)
                     .tracking(2)
-                    .glow(color: Theme.accent.opacity(0.35), radius: 8)
-                
-                ScrollView {
-                    VStack(spacing: 8) {
-                        let _ = firebaseService.blockedUsersRevision
-                        let players = (firebaseService.leaderboards["pvp_1v1"] ?? [])
-                            .filter { !BlockedUsersStore.isBlocked($0.id) }
-                        if isLoading {
+                    .glow(color: Theme.kingdomGold.opacity(0.35), radius: 8)
+
+                ScrollView(showsIndicators: false) {
+                    LazyVStack(spacing: 10) {
+                        if isInitialLoading {
                             VStack(spacing: 12) {
                                 ProgressView()
-                                    .progressViewStyle(CircularProgressViewStyle(tint: Theme.primary))
-                                    .scaleEffect(1.3)
+                                    .progressViewStyle(CircularProgressViewStyle(tint: Theme.kingdomGoldBright))
+                                    .scaleEffect(1.2)
                                 Text("Loading PvP rankings...")
-                                    .font(.caption)
-                                    .foregroundColor(Theme.textMuted)
+                                    .font(.system(.caption, design: .monospaced))
+                                    .foregroundStyle(Theme.textMuted)
                             }
                             .padding(.top, 60)
                         } else if players.isEmpty {
-                            VStack(spacing: 12) {
+                            VStack(spacing: 14) {
                                 Image(systemName: "trophy")
-                                    .font(.system(size: 36))
-                                    .foregroundColor(Theme.textMuted.opacity(0.4))
-                                Text("No PvP rankings yet")
-                                    .font(.system(.subheadline, design: .monospaced))
-                                    .foregroundColor(Theme.textMuted)
-                                Text("Win 1v1 duels to appear here!")
-                                    .font(.caption)
-                                    .foregroundColor(Theme.textMuted.opacity(0.6))
+                                    .font(.system(size: 38))
+                                    .foregroundStyle(Theme.textMuted.opacity(0.45))
+
+                                if let loadError {
+                                    Text(loadError)
+                                        .font(.system(.subheadline, design: .rounded).weight(.bold))
+                                        .foregroundStyle(Theme.warning)
+                                        .multilineTextAlignment(.center)
+                                        .padding(.horizontal, 20)
+                                } else {
+                                    Text("No PvP rankings yet")
+                                        .font(.system(.subheadline, design: .monospaced).weight(.bold))
+                                        .foregroundStyle(Theme.textMuted)
+                                    Text("Win 1v1 duels to appear here!")
+                                        .font(.caption)
+                                        .foregroundStyle(Theme.textMuted.opacity(0.7))
+                                }
+
                                 Button(action: {
-                                    isLoading = true
-                                    FirebaseService.shared.fetchLeaderboards(for: ["pvp_1v1"])
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { isLoading = false }
+                                    HapticManager.selection()
+                                    firebaseService.fetchLeaderboards(for: ["pvp_1v1"])
                                 }) {
                                     Label("Refresh", systemImage: "arrow.clockwise")
-                                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                        .foregroundColor(Theme.primary)
-                                        .padding(.horizontal, 16)
-                                        .padding(.vertical, 8)
-                                        .background(Theme.primary.opacity(0.12))
-                                        .cornerRadius(10)
-                                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.primary.opacity(0.3), lineWidth: 1))
+                                        .font(.system(size: 12, weight: .bold, design: .monospaced))
+                                        .foregroundStyle(Theme.kingdomGoldBright)
+                                        .padding(.horizontal, 20)
+                                        .frame(minHeight: 44)
+                                        .background(Theme.kingdomGold.opacity(0.16))
+                                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.kingdomGold.opacity(0.4), lineWidth: 1))
                                 }
                                 .buttonStyle(TactileButtonStyle())
                             }
-                            .padding(.top, 40)
+                            .padding(.top, 44)
                         } else {
-                            ForEach(Array(players.enumerated()), id: \.offset) { index, player in
-                                let isMe = player.id == FirebaseService.shared.currentCharacter?.id
-                                HStack(spacing: 12) {
-                                    RankIndicator(rank: index + 1)
-                                    
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        HStack(spacing: 5) {
-                                            Text(player.username)
-                                                .font(.subheadline)
-                                                .fontWeight(.bold)
-                                                .foregroundColor(isMe ? Theme.primary : Theme.textPrimary)
-                                            if isMe {
-                                                Text("YOU")
-                                                    .font(.system(size: 8, weight: .black, design: .monospaced))
-                                                    .foregroundColor(.white)
-                                                    .padding(.horizontal, 5)
-                                                    .padding(.vertical, 2)
-                                                    .background(Theme.primary)
-                                                    .cornerRadius(4)
-                                            }
-                                        }
-                                        Text("Lvl \(player.level) • \(player.selectedClass.rawValue)")
-                                            .font(.caption2)
-                                            .foregroundColor(player.selectedClass.themeColor)
-                                    }
-                                    
-                                    Spacer()
-                                    
-                                    VStack(alignment: .trailing, spacing: 2) {
-                                        Label("\(player.unwrappedPvPTrophies)", systemImage: "trophy.fill")
-                                            .font(.system(.caption, design: .monospaced))
-                                            .foregroundColor(Theme.healerColor)
-                                            .fontWeight(.bold)
-                                        
-                                        Text("\(player.unwrappedPvPWins) Wins")
-                                            .font(.system(size: 10, design: .default))
-                                            .foregroundColor(Theme.textSecondary)
-                                    }
+                            ForEach(Array(players.enumerated()), id: \.element.id) { index, player in
+                                let isMe = player.id == myChar?.id
+                                pvpLeaderboardRow(player: player, rank: index + 1, isMe: isMe)
+                            }
 
-                                    if !isMe {
-                                        PlayerSafetyMenu(
-                                            targetUid: player.id,
-                                            displayName: player.username,
-                                            contextLabel: "Player"
-                                        )
-                                    }
+                            if let me = myChar, !isMeInTopList {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text("YOUR RANKING")
+                                        .font(.system(size: 10, weight: .black, design: .monospaced))
+                                        .foregroundStyle(Theme.textSecondary)
+                                        .tracking(1.4)
+                                        .padding(.top, 8)
+                                        .padding(.leading, 4)
+
+                                    pvpLeaderboardRow(player: me, rank: nil, isMe: true)
                                 }
-                                .padding()
-                                .background(isMe ? Theme.primary.opacity(0.15) : Theme.cardBackground.opacity(0.85))
-                                .cornerRadius(12)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12)
-                                        .stroke(isMe ? Theme.primary.opacity(0.6) : (index < 3 ? Theme.warning.opacity(0.3) : Theme.border), lineWidth: isMe ? 1.5 : 1)
-                                )
                             }
                         }
                     }
                     .padding(.horizontal)
-                    .padding(.bottom, 60)
+                    .padding(.bottom, 160)
+                }
+                .refreshable {
+                    await firebaseService.fetchLeaderboardsAsync(for: ["pvp_1v1"])
                 }
             }
+            .readableContainer()
         }
         .onAppear {
-            isLoading = true
-            FirebaseService.shared.fetchLeaderboards(for: ["pvp_1v1"])
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { isLoading = false }
+            firebaseService.fetchLeaderboards(for: ["pvp_1v1"])
         }
     }
-}
 
-struct StoryModePromptInlineView: View {
-    let selectSolo: () -> Void
-    let selectCoop: () -> Void
-    let onCancel: () -> Void
-    
-    var body: some View {
-        VStack(spacing: 24) {
-            Text("STORY CAMPAIGN MODE")
-                .font(.system(.title3, design: .monospaced))
-                .fontWeight(.black)
-                .foregroundColor(Theme.textPrimary)
-                .tracking(2)
-                .glow(color: Theme.primary.opacity(0.4), radius: 8)
-            
-            Text("Choose how you want to conquer the 40 fitness islands")
-                .font(.caption)
-                .foregroundColor(Theme.textSecondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal)
-            
-            VStack(spacing: 16) {
-                Button(action: selectSolo) {
-                    HStack {
-                        Image(systemName: "person.fill")
-                        Text("SOLO ADVENTURE")
-                            .fontWeight(.bold)
-                    }
-                    .font(.system(.subheadline, design: .monospaced))
-                    .frame(maxWidth: .infinity)
-                    .padding()
-                    .background(Theme.primary)
-                    .foregroundColor(.white)
-                    .cornerRadius(12)
-                    .shadow(color: Theme.primary.opacity(0.3), radius: 8, y: 4)
-                }
-                .buttonStyle(TactileButtonStyle())
-                
-                Button(action: selectCoop) {
-                    HStack {
-                        Image(systemName: "person.2.fill")
-                        Text("CO-OP WITH A FRIEND")
-                            .fontWeight(.bold)
-                    }
-                    .font(.system(.subheadline, design: .monospaced))
-                    .frame(maxWidth: .infinity)
-                    .padding()
-                    .background(Theme.healerColor)
-                    .foregroundColor(.white)
-                    .cornerRadius(12)
-                    .shadow(color: Theme.healerColor.opacity(0.3), radius: 8, y: 4)
-                }
-                .buttonStyle(TactileButtonStyle())
-            }
-            .padding(.horizontal)
-            
-            Button(action: {
-                onCancel()
-            }) {
-                Text("CANCEL")
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundColor(Theme.danger)
-                    .fontWeight(.bold)
-                    .padding(.top, 8)
-            }
-            .buttonStyle(PlainButtonStyle())
-        }
-        .padding(24)
-        .background(Theme.cardBackground.opacity(0.85))
-        .cornerRadius(20)
-        .overlay(
-            RoundedRectangle(cornerRadius: 20)
-                .stroke(Theme.border, lineWidth: 1)
-        )
-        .padding(.horizontal, 32)
-    }
-}
-
-struct StoryInviteFriendsInlineView: View {
-    @Binding var invitedFriend: String?
-    let onCompleted: () -> Void
-    let onCancel: () -> Void
-    
-    @StateObject private var vm = FriendsVM()
-    
-    var body: some View {
-        VStack(spacing: 20) {
-            Text("INVITE STORY COMPANION")
-                .font(.system(.headline, design: .monospaced))
-                .fontWeight(.black)
-                .foregroundColor(Theme.textPrimary)
-                .tracking(1.5)
-            
-            if vm.isLoading {
-                ProgressView()
-                    .frame(height: 100)
-            } else if vm.friends.isEmpty {
-                Text("No friends available")
-                    .foregroundColor(Theme.textSecondary)
-                    .frame(height: 100)
+    @ViewBuilder
+    private func pvpLeaderboardRow(player: Character, rank: Int?, isMe: Bool) -> some View {
+        HStack(spacing: 11) {
+            if let rank {
+                RankIndicator(rank: rank)
             } else {
-                ScrollView {
-                    VStack(spacing: 12) {
-                        ForEach(vm.friends) { friend in
-                            let friendClass = friend.selectedClass
-                            let isOnline = friend.isOnline
-                            
-                            HStack {
-                                Circle()
-                                    .fill(friendClass.themeColor.opacity(0.15))
-                                    .frame(width: 38, height: 38)
-                                    .overlay(
-                                        Image(systemName: "person.fill")
-                                            .foregroundColor(friendClass.themeColor)
-                                    )
-                                
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(friend.username)
-                                        .font(.caption)
-                                        .fontWeight(.bold)
-                                        .foregroundColor(Theme.textPrimary)
-                                    Text("\(isOnline ? "Online" : "Offline") • Lvl \(friend.level) \(friendClass.rawValue)")
-                                        .font(.system(size: 8))
-                                        .foregroundColor(isOnline ? Theme.success : Theme.textSecondary)
-                                }
-                                
-                                Spacer()
-                                
-                                Button(action: {
-                                    invitedFriend = friend.username
-                                    onCompleted()
-                                }) {
-                                    Text("INVITE")
-                                        .font(.caption)
-                                        .fontWeight(.bold)
-                                        .foregroundColor(isOnline ? .white : .gray)
-                                        .padding(.horizontal, 16)
-                                        .padding(.vertical, 6)
-                                        .background(isOnline ? Theme.primary : Color.gray.opacity(0.3))
-                                        .cornerRadius(8)
-                                }
-                                .buttonStyle(TactileButtonStyle())
-                                .disabled(!isOnline)
-                            }
-                            .padding()
-                            .background(Theme.secondaryCard)
-                            .cornerRadius(12)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .stroke(Theme.border, lineWidth: 0.5)
-                            )
-                        }
+                Text("50+")
+                    .font(.system(size: 10, weight: .black, design: .monospaced))
+                    .foregroundStyle(Theme.kingdomGoldBright)
+                    .frame(width: 32, height: 32)
+                    .background(Theme.kingdomGold.opacity(0.16))
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(Theme.kingdomGold.opacity(0.45), lineWidth: 1))
+            }
+
+            LeaderboardPlayerAvatar(
+                avatarName: player.avatarName,
+                characterClass: player.selectedClass,
+                rank: rank ?? 99,
+                isMe: isMe
+            )
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 5) {
+                    Text(player.username)
+                        .font(.system(.subheadline, design: .rounded).weight(.black))
+                        .foregroundStyle(isMe ? Theme.kingdomGoldBright : Theme.textPrimary)
+                        .lineLimit(1)
+                    if isMe {
+                        Text("YOU")
+                            .font(.system(size: 8, weight: .black, design: .monospaced))
+                            .foregroundStyle(Color(hex: "1B1206"))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(Theme.kingdomGoldBright)
+                            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                     }
                 }
-                .frame(maxHeight: 250)
+                Text("\(AppLanguageManager.shared.localized("LVL")) \(player.level) · \(player.selectedClass.localizedName)")
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(player.selectedClass.themeColor)
+                    .lineLimit(1)
             }
-            
-            Button(action: {
-                onCancel()
-            }) {
-                Text("CANCEL")
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundColor(Theme.danger)
-                    .fontWeight(.bold)
+
+            Spacer(minLength: 6)
+
+            VStack(alignment: .trailing, spacing: 3) {
+                Label("\(player.unwrappedPvPTrophies)", systemImage: "trophy.fill")
+                    .font(.system(.caption, design: .monospaced).weight(.bold))
+                    .foregroundStyle(Theme.kingdomGoldBright)
+                    .monospacedDigit()
+
+                Text("\(player.unwrappedPvPWins) \(AppLanguageManager.shared.localized("Wins"))")
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Theme.textSecondary)
+                    .monospacedDigit()
             }
-            .buttonStyle(PlainButtonStyle())
+
+            if !isMe {
+                PlayerSafetyMenu(
+                    targetUid: player.id,
+                    displayName: player.username,
+                    contextLabel: "Player"
+                )
+            }
         }
-        .padding(24)
-        .background(Theme.cardBackground.opacity(0.85))
-        .cornerRadius(20)
-        .overlay(
-            RoundedRectangle(cornerRadius: 20)
-                .stroke(Theme.border, lineWidth: 1)
+        .tavernCard(
+            cornerRadius: 16,
+            padding: 12,
+            accentColor: isMe ? Theme.kingdomGoldBright : ((rank ?? 99) <= 3 ? Theme.kingdomGold.opacity(0.7) : nil),
+            showMoss: false
         )
-        .padding(.horizontal, 24)
     }
 }
 
 struct StoryMapView: View {
-    let isCoop: Bool
-    let coopFriend: String?
     let onBack: () -> Void
     let onSelectStage: (Int) -> Void
 
@@ -2680,9 +2282,11 @@ struct StoryMapView: View {
                 ScrollViewReader { scrollProxy in
                     ScrollView(.vertical, showsIndicators: false) {
                         VStack(spacing: 0) {
+                            Color.clear.frame(height: 76)
                             ZStack(alignment: .top) {
                                 // 4-chunk crisp Wang-autotiled meadow road, wildflowers & curved ponds
                                 MeadowTiledMapBackdrop(width: contentWidth)
+                                    .allowsHitTesting(false)
 
                                 // Invisible scroll anchors aligned to every stage row
                                 ForEach(1...40, id: \.self) { stage in
@@ -2690,6 +2294,7 @@ struct StoryMapView: View {
                                     Color.clear
                                         .frame(width: 10, height: 10)
                                         .position(x: pt.x, y: pt.y)
+                                        .allowsHitTesting(false)
                                         .id(stage)
                                 }
 
@@ -2712,6 +2317,7 @@ struct StoryMapView: View {
                                     ),
                                     style: StrokeStyle(lineWidth: 4.0, lineCap: .round, lineJoin: .round, dash: [8, 6])
                                 )
+                                .allowsHitTesting(false)
 
                                 // Living animated meadow mobs (swimming pufferfish, grazing boars, scarecrows, yetis, bees...) + speech bubbles
                                 MeadowLivingMobsLayer(width: contentWidth)
@@ -2737,7 +2343,7 @@ struct StoryMapView: View {
                             .frame(width: contentWidth, height: totalMapHeight)
                             .frame(maxWidth: .infinity)
 
-                            Color.clear.frame(height: 115)
+                            Color.clear.frame(height: 160)
                         }
                     }
                     .task {
@@ -2777,15 +2383,9 @@ struct StoryMapView: View {
                             .font(.system(.caption, design: .monospaced).weight(.black))
                             .foregroundStyle(Theme.kingdomGoldBright)
 
-                        if isCoop, let name = coopFriend {
-                            Text("CO-OP COMPANION: \(name)")
-                                .font(.system(size: 10, design: .monospaced))
-                                .foregroundStyle(Theme.mossBright)
-                        } else {
-                            Text("SOLO EXPEDITION")
-                                .font(.system(size: 10, design: .monospaced))
-                                .foregroundStyle(Theme.textSecondary)
-                        }
+                        Text("SOLO EXPEDITION")
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(Theme.textSecondary)
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
@@ -2930,14 +2530,13 @@ struct VolcanicCracksOverlay: View {
 // Preparation Countdown Screen
 struct StoryStagePrepView: View {
     let stage: Int
-    let isCoop: Bool
-    let coopFriend: String?
     let onStartWorkout: (CharacterClass, Int, Int) -> Void
     
     @State private var timeRemaining: Int = 25
     @State private var selectedExerciseIndex: Int = 0
     @State private var timer: Timer? = nil
     @State private var pulse: Bool = false
+    @State private var hasStarted: Bool = false
     @Environment(\.dismiss) private var dismiss
     
     private var isBoss: Bool { stage % 10 == 0 }
@@ -2985,7 +2584,7 @@ struct StoryStagePrepView: View {
                         VStack(spacing: 6) {
                             HStack(spacing: 6) {
                                 Image(systemName: isBoss ? "flame.fill" : "bolt.shield.fill")
-                                Text(isBoss ? "BOSS PREPARATION" : "PREPARATION ARENA")
+                                Text(LocalizedStringKey(isBoss ? "BOSS PREPARATION" : "PREPARATION ARENA"))
                                 Image(systemName: isBoss ? "flame.fill" : "bolt.shield.fill")
                             }
                             .font(.system(size: 11, design: .monospaced))
@@ -3070,8 +2669,7 @@ struct StoryStagePrepView: View {
                                 ForEach(0..<eligibleExercises.count, id: \.self) { idx in
                                     let cls = eligibleExercises[idx]
                                     let isSelected = selectedExerciseIndex == idx
-                                    let rawDMG = damagePerRep(for: cls)
-                                    let dmg = isCoop ? Int(Double(rawDMG) * 1.25) : rawDMG
+                                    let dmg = damagePerRep(for: cls)
                                     let repsNeeded = Int(ceil(Double(bossMaxHP) / Double(dmg)))
                                     
                                     Button(action: {
@@ -3099,20 +2697,20 @@ struct StoryStagePrepView: View {
                                             }
                                             
                                             VStack(alignment: .leading, spacing: 2) {
-                                                Text(cls.rawValue.uppercased())
+                                                Text(cls.localizedName.uppercased())
                                                     .font(.system(size: 12, weight: .black, design: .monospaced))
                                                     .foregroundColor(isSelected ? .white : Theme.textPrimary)
                                                     .lineLimit(1)
                                                     .minimumScaleFactor(0.8)
                                                 
-                                                Text(cls.primaryExercise)
+                                                Text(LocalizedStringKey(cls.primaryExercise))
                                                     .font(.system(size: 9, weight: .medium))
                                                     .foregroundColor(Theme.textSecondary)
                                             }
                                             
                                             HStack(alignment: .bottom) {
                                                 VStack(alignment: .leading, spacing: 0) {
-                                                    Text("+\(dmg) DMG")
+                                                    Text("+\(dmg) \(AppLanguageManager.shared.localized("DMG"))")
                                                         .font(.system(size: 9, weight: .bold))
                                                         .foregroundColor(Theme.textMuted)
                                                 }
@@ -3138,17 +2736,6 @@ struct StoryStagePrepView: View {
                                 }
                             }
                             .padding(.horizontal, 20)
-                            
-                            if isCoop {
-                                HStack {
-                                    Spacer()
-                                    Label("+25% Co-op Damage Buff Active", systemImage: "person.2.fill")
-                                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                        .foregroundColor(Theme.success)
-                                        .padding(.top, 4)
-                                    Spacer()
-                                }
-                            }
                         }
                         
                         Spacer().frame(height: 10)
@@ -3169,15 +2756,20 @@ struct StoryStagePrepView: View {
                         }
                     }
                     .buttonStyle(RPGPrimaryButtonStyle(colors: activeClass.gradientColors))
+                    .disabled(hasStarted)
                     
                     Button(action: {
+                        timer?.invalidate()
+                        timer = nil
                         dismiss()
                     }) {
                         Text("CANCEL EXPEDITION")
                             .font(.system(size: 12, weight: .bold, design: .monospaced))
                             .foregroundColor(Theme.textSecondary)
-                            .padding(.vertical, 10)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 32)
@@ -3187,6 +2779,7 @@ struct StoryStagePrepView: View {
                         .ignoresSafeArea()
                 )
             }
+            .readableContainer()
         }
         .onAppear {
             pulse = true
@@ -3194,24 +2787,32 @@ struct StoryStagePrepView: View {
         }
         .onDisappear {
             timer?.invalidate()
+            timer = nil
         }
     }
     
     private func startTimeCountdown() {
+        timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { _ in
-            if timeRemaining > 0 {
-                timeRemaining -= 1
-            } else {
-                timer?.invalidate()
-                startWorkout()
+            Task { @MainActor in
+                if timeRemaining > 0 {
+                    timeRemaining -= 1
+                } else {
+                    timer?.invalidate()
+                    timer = nil
+                    startWorkout()
+                }
             }
         }
     }
     
     private func startWorkout() {
+        guard !hasStarted else { return }
+        hasStarted = true
         timer?.invalidate()
+        timer = nil
         let cls = eligibleExercises[selectedExerciseIndex]
-        let dmg = isCoop ? Int(Double(damagePerRep(for: cls)) * 1.25) : damagePerRep(for: cls)
+        let dmg = damagePerRep(for: cls)
         onStartWorkout(cls, bossMaxHP, dmg)
     }
     
@@ -3221,16 +2822,24 @@ struct StoryStagePrepView: View {
     
     private func stageName(for stage: Int) -> String {
         if stage % 10 == 0 {
-            if stage == 10 { return "Gorgon's Behemoth Isle" }
-            if stage == 20 { return "Dark Lord's Spire" }
-            if stage == 30 { return "Ice Colossus Cave" }
-            return "Final Volcanic Peak"
+            if stage == 10 { return AppLanguageManager.shared.localized("Gorgon's Behemoth Isle") }
+            if stage == 20 { return AppLanguageManager.shared.localized("Dark Lord's Spire") }
+            if stage == 30 { return AppLanguageManager.shared.localized("Ice Colossus Cave") }
+            return AppLanguageManager.shared.localized("Final Volcanic Peak")
         }
-        let descriptors = ["Whispering", "Sunken", "Crimson", "Shadowy", "Frozen", "Volcanic", "Forgotten", "Glimmering", "Haunted", "Emerald"]
-        let nouns = ["Isle", "Atoll", "Reef", "Rock", "Cove", "Shoal", "Bay", "Peak", "Haven", "Sanctuary"]
-        let desc = descriptors[stage % descriptors.count]
-        let noun = nouns[stage % nouns.count]
-        return "\(desc) \(noun)"
+        let stageNames = [
+            "Whispering Isle",
+            "Sunken Atoll",
+            "Crimson Reef",
+            "Shadowy Rock",
+            "Frozen Cove",
+            "Volcanic Shoal",
+            "Forgotten Bay",
+            "Glimmering Peak",
+            "Haunted Haven",
+            "Emerald Sanctuary"
+        ]
+        return AppLanguageManager.shared.localized(stageNames[stage % stageNames.count])
     }
 }
 
@@ -3247,70 +2856,74 @@ struct StoryWinOverlay: View {
             Color.black.opacity(0.86)
                 .ignoresSafeArea()
 
-            VStack(spacing: 22) {
-                Text("STAGE CONQUERED!")
-                    .font(.system(size: 26, weight: .black, design: .monospaced))
-                    .foregroundStyle(Theme.kingdomGoldBright)
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 22) {
+                    Text("STAGE CONQUERED!")
+                        .font(.system(size: 26, weight: .black, design: .monospaced))
+                        .foregroundStyle(Theme.kingdomGoldBright)
 
-                Text("You defeated the defender of Stage \(stage) and advanced on the adventure map.")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal)
+                    Text("You defeated the defender of Stage \(stage) and advanced on the adventure map.")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.textSecondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal)
 
-                VStack(spacing: 12) {
-                    if isDailyCapReached && xp == 0 && gold == 0 {
-                        Text("DAILY REWARD LIMIT REACHED")
-                            .font(.system(size: 11, weight: .bold, design: .monospaced))
-                            .foregroundStyle(Theme.warning)
-                        Text("You have reached today's 5-stage Story reward cap. Come back tomorrow for more XP & Gold!")
-                            .font(.caption)
-                            .foregroundStyle(Theme.textSecondary)
-                            .multilineTextAlignment(.center)
-                    } else {
-                        Text("REWARDS EARNED")
-                            .font(.system(size: 11, weight: .bold, design: .monospaced))
-                            .foregroundStyle(Theme.textMuted)
+                    VStack(spacing: 12) {
+                        if isDailyCapReached && xp == 0 && gold == 0 {
+                            Text("DAILY REWARD LIMIT REACHED")
+                                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                .foregroundStyle(Theme.warning)
+                            Text("You have reached today's 5-stage Story reward cap. Come back tomorrow for more XP & Gold!")
+                                .font(.caption)
+                                .foregroundStyle(Theme.textSecondary)
+                                .multilineTextAlignment(.center)
+                        } else {
+                            Text("REWARDS EARNED")
+                                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                .foregroundStyle(Theme.textMuted)
 
-                        HStack(spacing: 20) {
-                            RewardBadge(icon: "star.fill", value: "+\(xp) XP", color: Theme.success)
-                            RewardBadge(icon: Theme.goldCoinIcon, value: "+\(gold) Gold", color: Theme.kingdomGoldBright)
+                            HStack(spacing: 20) {
+                                RewardBadge(icon: "star.fill", value: "+\(xp) XP", color: Theme.success)
+                                RewardBadge(icon: Theme.goldCoinIcon, value: AppLanguageManager.shared.localizedFormat("+%lld Gold", gold), color: Theme.kingdomGoldBright)
+                            }
                         }
                     }
-                }
-                .tavernCard(cornerRadius: 14, padding: 14, accentColor: Theme.kingdomGold, showMoss: false)
+                    .tavernCard(cornerRadius: 14, padding: 14, accentColor: Theme.kingdomGold, showMoss: false)
 
-                Button(action: {
-                    let char = FirebaseService.shared.currentCharacter
-                    let cls = char?.selectedClass ?? .swordsman
-                    let localizedClass = AppLanguageManager.shared.localized(cls.rawValue)
-                    sharePayload = RPGShareCardPayload(
-                        headline: "ISLAND CONQUERED",
-                        subtitle: AppLanguageManager.shared.localizedFormat("Story Stage %d · %@", stage, localizedClass),
-                        heroName: char?.username ?? "Hero",
-                        heroClass: cls,
-                        level: char?.level ?? 1,
-                        metricValue: AppLanguageManager.shared.localizedFormat("STAGE %d", stage),
-                        metricLabel: "EXPEDITION PROGRESS",
-                        funComparison: AppLanguageManager.shared.localizedFormat("Earned +%d XP and +%d Gold", xp, gold),
-                        xpGained: xp,
-                        goldGained: gold,
-                        streakDays: char?.unwrappedStreak ?? 1
-                    )
-                }) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "square.and.arrow.up")
-                        Text("SHARE STAGE VICTORY")
+                    Button(action: {
+                        let char = FirebaseService.shared.currentCharacter
+                        let cls = char?.selectedClass ?? .swordsman
+                        let localizedClass = AppLanguageManager.shared.localized(cls.rawValue)
+                        sharePayload = RPGShareCardPayload(
+                            headline: "ISLAND CONQUERED",
+                            subtitle: AppLanguageManager.shared.localizedFormat("Story Stage %d · %@", stage, localizedClass),
+                            heroName: char?.username ?? "Hero",
+                            heroClass: cls,
+                            level: char?.level ?? 1,
+                            metricValue: AppLanguageManager.shared.localizedFormat("STAGE %d", stage),
+                            metricLabel: "EXPEDITION PROGRESS",
+                            funComparison: AppLanguageManager.shared.localizedFormat("Earned +%d XP and +%d Gold", xp, gold),
+                            xpGained: xp,
+                            goldGained: gold,
+                            streakDays: char?.unwrappedStreak ?? 1
+                        )
+                    }) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "square.and.arrow.up")
+                            Text("SHARE STAGE VICTORY")
+                        }
                     }
-                }
-                .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.kingdomGoldBright, biome: .royalKingdom))
+                    .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.kingdomGoldBright, biome: .royalKingdom))
 
-                Button("CONTINUE ADVENTURE", action: closeAction)
-                    .buttonStyle(KingdomGoldButtonStyle())
+                    Button("CONTINUE ADVENTURE", action: closeAction)
+                        .buttonStyle(KingdomGoldButtonStyle())
+                }
+                .royalCard(cornerRadius: 24, padding: 24, accentColor: Theme.kingdomGoldBright)
+                .padding(.horizontal, 26)
+                .padding(.vertical, 32)
+                .readableContainer(maxWidth: 480)
             }
-            .royalCard(cornerRadius: 24, padding: 24, accentColor: Theme.kingdomGoldBright)
-            .padding(.horizontal, 26)
-            .readableContainer(maxWidth: 480)
+            .scrollBounceBehavior(.basedOnSize)
         }
         .sheet(item: $sharePayload) { payload in
             RPGShareReceiptSheet(payload: payload)
@@ -3341,20 +2954,28 @@ struct MatchmakingClassPickerSheet: View {
         ZStack {
             AnimatedBackgroundView(backgroundType: .arena, isAnimated: false)
             
-            VStack(spacing: 20) {
-                // Header
-                VStack(spacing: 6) {
-                    Text("PVP MATCHMAKING PREPARATION")
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundColor(Theme.textSecondary)
-                        .tracking(1.5)
-                        .padding(.top, 24)
-                    
-                    Text("CHOOSE COMBAT CLASS")
-                        .font(.system(.title3, design: .monospaced))
-                        .fontWeight(.black)
-                        .foregroundColor(Theme.textPrimary)
-                }
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 20) {
+                    // Header
+                    ZStack(alignment: .topTrailing) {
+                        VStack(spacing: 6) {
+                            Text("PVP MATCHMAKING PREPARATION")
+                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                .foregroundColor(Theme.textSecondary)
+                                .tracking(1.5)
+                                .padding(.top, 24)
+                            
+                            Text("CHOOSE COMBAT CLASS")
+                                .font(.system(.title3, design: .monospaced))
+                                .fontWeight(.black)
+                                .foregroundColor(Theme.textPrimary)
+                        }
+                        .frame(maxWidth: .infinity)
+
+                        RPGCloseButton(action: { dismiss() }, biome: .royalKingdom)
+                            .padding(.top, 14)
+                            .padding(.trailing, 16)
+                    }
                 
                 Text("Choose your combat class and exercise for this 60-second Arena duel. Clean AI-tracked reps power your attacks!")
                     .font(.caption2)
@@ -3385,12 +3006,14 @@ struct MatchmakingClassPickerSheet: View {
                                 .glow(color: isSelected ? charClass.themeColor.opacity(0.3) : .clear, radius: 5)
                                 
                                 VStack(spacing: 2) {
-                                    Text(charClass.rawValue.uppercased())
+                                    Text(LocalizedStringKey(charClass.rawValue))
+                                        .textCase(.uppercase)
                                         .font(.system(.caption, design: .monospaced))
                                         .fontWeight(.black)
                                         .foregroundColor(isSelected ? Theme.textPrimary : Theme.textSecondary)
                                     
-                                    Text(charClass.primaryExercise.uppercased())
+                                    Text(LocalizedStringKey(charClass.primaryExercise))
+                                        .textCase(.uppercase)
                                         .font(.system(size: 8, weight: .bold, design: .monospaced))
                                         .foregroundColor(isSelected ? charClass.themeColor : Theme.textMuted)
                                 }
@@ -3414,7 +3037,7 @@ struct MatchmakingClassPickerSheet: View {
                 HStack(spacing: 8) {
                     Image(systemName: "flame.fill")
                         .foregroundColor(tempClassSelection.themeColor)
-                    Text("ACTIVE COMPETING EXERCISE: \(tempClassSelection.primaryExercise.uppercased())")
+                    Text(AppLanguageManager.shared.localizedFormat("ACTIVE COMPETING EXERCISE: %@", AppLanguageManager.shared.localized(tempClassSelection.primaryExercise).uppercased()))
                         .font(.system(size: 9, weight: .bold, design: .monospaced))
                         .foregroundColor(Theme.textSecondary)
                     Spacer()
@@ -3436,9 +3059,11 @@ struct MatchmakingClassPickerSheet: View {
                     Text("FIND EQUAL-EXERCISE MATCH")
                         .tracking(1.2)
                 }
-                .buttonStyle(RPGPrimaryButtonStyle(colors: tempClassSelection.gradientColors))
+                .buttonStyle(RPGPrimaryButtonStyle(colors: tempClassSelection.gradientColors, textColor: tempClassSelection.contrastingForeground))
                 .padding(.horizontal, 24)
                 .padding(.bottom, 24)
+                }
+                .readableContainer()
             }
         }
         .onAppear {

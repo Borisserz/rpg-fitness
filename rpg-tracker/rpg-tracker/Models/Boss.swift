@@ -117,9 +117,9 @@ struct WorldBossEntry: Identifiable, Hashable {
             skills: [
                 BossSkill(name: signatureAbility, damageMultiplier: 2.5, cooldown: 18.0, isUnblockable: true)
             ],
-            xpReward: xpReward,
-            goldReward: goldReward,
-            lootDropChance: 1.0,
+            xpReward: min(xpReward, FitRPGEconomyCaps.pveXP),
+            goldReward: min(goldReward, FitRPGEconomyCaps.pveGold),
+            lootDropChance: 0.35,
             possibleLootRarity: [.epic, .legendary]
         )
     }
@@ -595,9 +595,9 @@ extension Boss {
                 BossSkill(name: "Savage Cleave", damageMultiplier: 2.0, cooldown: 15.0, isUnblockable: false),
                 BossSkill(name: "Bloodlust Strike", damageMultiplier: 1.2, cooldown: 8.0, isUnblockable: true)
             ],
-            xpReward: 800,
-            goldReward: 150,
-            lootDropChance: 0.6,
+            xpReward: min(400, FitRPGEconomyCaps.pveXP),
+            goldReward: min(150, FitRPGEconomyCaps.pveGold),
+            lootDropChance: 0.32,
             possibleLootRarity: [.rare, .epic]
         ),
         Boss(
@@ -614,9 +614,9 @@ extension Boss {
                 BossSkill(name: "Hellfire Breath", damageMultiplier: 2.5, cooldown: 20.0, isUnblockable: true),
                 BossSkill(name: "Tail Swipe", damageMultiplier: 1.5, cooldown: 10.0, isUnblockable: false)
             ],
-            xpReward: 2500,
-            goldReward: 1000,
-            lootDropChance: 1.0,
+            xpReward: FitRPGEconomyCaps.pveXP,
+            goldReward: min(200, FitRPGEconomyCaps.pveGold),
+            lootDropChance: 0.35,
             possibleLootRarity: [.epic, .legendary]
         ),
         Boss(
@@ -633,9 +633,9 @@ extension Boss {
                 BossSkill(name: "Cosmic Annihilation", damageMultiplier: 3.0, cooldown: 25.0, isUnblockable: true),
                 BossSkill(name: "Abyssal Roar", damageMultiplier: 1.5, cooldown: 12.0, isUnblockable: false)
             ],
-            xpReward: 10000,
-            goldReward: 5000,
-            lootDropChance: 1.0,
+            xpReward: FitRPGEconomyCaps.pveXP,
+            goldReward: FitRPGEconomyCaps.pveGold,
+            lootDropChance: 0.35,
             possibleLootRarity: [.legendary]
         )
     ] + WorldBossCatalog.all

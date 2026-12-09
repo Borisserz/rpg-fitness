@@ -115,6 +115,7 @@ class DungeonVM: ObservableObject {
     @Published var repCount: Int = 0
     @Published var totalSessionReps: Int = 0
     @Published var hasDetectedPlayerInWave: Bool = false
+    @Published var isCombatPaused: Bool = false
 
     // Visual feedback
     @Published var bossShake: Bool = false
@@ -229,9 +230,7 @@ class DungeonVM: ObservableObject {
 
     func exitDungeon() {
         stopTimers()
-        recordSessionRepsIfNeeded()
-        BattleEngine.shared.activeBattle = nil
-        BattleEngine.shared.activeBoss = nil
+        recordSessionRepsIfNeeded(syncStatsLocally: Self.shouldSyncLifetimeStatsLocally(forServerSettledVictory: false))
     }
 
     /// Called by CameraTrackingVM / rep detection callback
@@ -284,6 +283,7 @@ class DungeonVM: ObservableObject {
         guard let char = FirebaseService.shared.currentCharacter else { return }
         repCount = 0
         hasDetectedPlayerInWave = false
+        isCombatPaused = false
         if wave == 1 {
             currentRunSeed = Int.random(in: 0...9999)
         }
@@ -298,6 +298,20 @@ class DungeonVM: ObservableObject {
         startBossAttackTimer(boss: b)
     }
 
+    func setCombatPaused(_ paused: Bool) {
+        isCombatPaused = paused
+        if paused {
+            idleWarning = false
+        } else {
+            // Reset idle clock so boss never strikes immediately upon resuming combat or dismissing Flee dialog.
+            lastRepTime = Date()
+        }
+    }
+
+    func setPaused(_ paused: Bool) {
+        setCombatPaused(paused)
+    }
+
     private func startBossAttackTimer(boss: DungeonBoss) {
         let interval = boss.attackInterval
         let damage = boss.attackDamage
@@ -308,7 +322,7 @@ class DungeonVM: ObservableObject {
         bossAttackTimer = Timer.publish(every: interval, on: .main, in: .common)
             .autoconnect()
             .sink { [weak self] _ in
-                guard let self = self, case .combat = self.phase, self.hasDetectedPlayerInWave else { return }
+                guard let self = self, !self.isCombatPaused, case .combat = self.phase, self.hasDetectedPlayerInWave else { return }
                 let timeSinceLastRep = Date().timeIntervalSince(self.lastRepTime)
                 // Attack if player hasn't done a rep in the last `interval` seconds
                 if timeSinceLastRep >= interval * 0.9 {
@@ -320,7 +334,7 @@ class DungeonVM: ObservableObject {
         idleWarningTimer = Timer.publish(every: warningInterval, on: .main, in: .common)
             .autoconnect()
             .sink { [weak self] _ in
-                guard let self = self, case .combat = self.phase, self.hasDetectedPlayerInWave else { return }
+                guard let self = self, !self.isCombatPaused, case .combat = self.phase, self.hasDetectedPlayerInWave else { return }
                 let timeSinceLastRep = Date().timeIntervalSince(self.lastRepTime)
                 if timeSinceLastRep >= warningInterval * 0.9 {
                     self.idleWarning = true
@@ -348,7 +362,7 @@ class DungeonVM: ObservableObject {
 
         if playerHP <= 0 {
             stopTimers()
-            recordSessionRepsIfNeeded()
+            recordSessionRepsIfNeeded(syncStatsLocally: Self.shouldSyncLifetimeStatsLocally(forServerSettledVictory: false))
             TrackingManager.shared.track(.pveBattleCompleted(mode: "dungeon", bossId: "dungeon", won: false))
             phase = .defeat
         }
@@ -373,8 +387,14 @@ class DungeonVM: ObservableObject {
         grantVictoryRewards()
     }
 
+    static func shouldSyncLifetimeStatsLocally(forServerSettledVictory: Bool) -> Bool {
+        !forServerSettledVictory
+    }
+
     private func grantVictoryRewards() {
-        recordSessionRepsIfNeeded()
+        // Server `resolvePvEBattle` atomically increments `stats.total*` and `progressions[cls].totalReps`.
+        // Skip local `syncCharacter` on victory to prevent double-counting lifetime reps.
+        recordSessionRepsIfNeeded(syncStatsLocally: Self.shouldSyncLifetimeStatsLocally(forServerSettledVictory: true))
         let cls = FirebaseService.shared.currentCharacter?.selectedClass
         let reps = totalSessionReps
         let sessionId = activeSessionId
@@ -413,18 +433,26 @@ class DungeonVM: ObservableObject {
         }
     }
 
-    private func recordSessionRepsIfNeeded() {
+    static let maxLocalStatsRepDelta = 200
+
+    static func clampedLocalStatsRepDelta(_ reps: Int) -> Int {
+        min(max(0, reps), maxLocalStatsRepDelta)
+    }
+
+    private func recordSessionRepsIfNeeded(syncStatsLocally: Bool) {
         guard !hasRecordedSessionReps, totalSessionReps > 0 else { return }
         hasRecordedSessionReps = true
-        guard var char = FirebaseService.shared.currentCharacter else { return }
+        guard let char = FirebaseService.shared.currentCharacter else { return }
         let reps = totalSessionReps
-        switch char.selectedClass {
-        case .archer:    char.stats.totalSquats += reps
-        case .mage:      char.stats.totalPushups += reps
-        case .swordsman: char.stats.totalPullups += reps
-        case .healer:    char.stats.totalDips += reps
+        if syncStatsLocally {
+            let repsToSync = Self.clampedLocalStatsRepDelta(reps)
+            let exercise = char.selectedClass
+            if repsToSync > 0 {
+                Task {
+                    await FirebaseService.shared.logExerciseReps(exercise: exercise, reps: repsToSync)
+                }
+            }
         }
-        FirebaseService.shared.syncCharacter(char)
         DailyQuestProgressStore.recordExercise(for: char.selectedClass, amount: reps)
         FirebaseService.shared.addClanReps(reps)
     }

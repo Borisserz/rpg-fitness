@@ -67,9 +67,35 @@ final class CameraManager: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self, self.isSessionActive else { return }
                 let isMediaServicesReset = (avError?.code == .mediaServicesWereReset)
-                guard isMediaServicesReset || self.runtimeRecoveryAttempts < 3 else { return }
+                let maxAttempts = isMediaServicesReset ? 5 : 3
+                guard self.runtimeRecoveryAttempts < maxAttempts else { return }
+                let attempt = self.runtimeRecoveryAttempts
                 self.runtimeRecoveryAttempts += 1
-                try? await Task.sleep(for: .milliseconds(isMediaServicesReset ? 200 : 500))
+                if isMediaServicesReset {
+                    let sessionRef = self.session
+                    let outputRef = self.videoOutput
+                    self.activeDevice = nil
+                    self.sessionQueue.async { [weak self] in
+                        guard let self else { return }
+                        outputRef.setSampleBufferDelegate(nil, queue: nil)
+                        if sessionRef.isRunning {
+                            sessionRef.stopRunning()
+                        }
+                        sessionRef.beginConfiguration()
+                        for input in sessionRef.inputs {
+                            sessionRef.removeInput(input)
+                        }
+                        for output in sessionRef.outputs {
+                            sessionRef.removeOutput(output)
+                        }
+                        sessionRef.commitConfiguration()
+                        self.isSessionConfigured = false
+                    }
+                }
+                let delayMs: UInt64 = isMediaServicesReset
+                    ? (200 * (1 << min(attempt, 4)))
+                    : 500
+                try? await Task.sleep(for: .milliseconds(delayMs))
                 guard self.isSessionActive else { return }
                 self.startOrConfigureSession()
             }
@@ -225,6 +251,9 @@ final class CameraManager: ObservableObject {
                 switched = false
             }
             sessionRef.commitConfiguration()
+            if switched {
+                Self.applyThermalFrameRate(for: newDevice)
+            }
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 if switched {
@@ -278,7 +307,7 @@ final class CameraManager: ObservableObject {
                     sessionRef.startRunning()
                 }
                 Task { @MainActor [weak self] in
-                    guard let self else { return }
+                    guard let self, self.isSessionActive else { return }
                     self.cameraError = nil
                     if let device = self.activeDevice {
                         self.sessionQueue.async {
@@ -299,6 +328,12 @@ final class CameraManager: ObservableObject {
             }
 
             sessionRef.beginConfiguration()
+            for existingInput in sessionRef.inputs {
+                sessionRef.removeInput(existingInput)
+            }
+            for existingOutput in sessionRef.outputs {
+                sessionRef.removeOutput(existingOutput)
+            }
             // Keep AVAudioSession under ORFXAssetStore (.ambient + .mixWithOthers) so camera startup never interrupts Spotify/Apple Music.
             sessionRef.automaticallyConfiguresApplicationAudioSession = false
             sessionRef.sessionPreset = .hd1280x720
@@ -307,10 +342,14 @@ final class CameraManager: ObservableObject {
                     ?? AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else {
                 sessionRef.commitConfiguration()
                 #if targetEnvironment(simulator)
-                Task { @MainActor [weak self] in self?.isSimulator = true }
+                Task { @MainActor [weak self] in
+                    guard let self, self.isSessionActive else { return }
+                    self.isSimulator = true
+                }
                 #else
                 Task { @MainActor [weak self] in
-                    self?.cameraError = "No compatible camera was found on this device. Make sure no other app is locking the camera and tap Retry."
+                    guard let self, self.isSessionActive else { return }
+                    self.cameraError = "No compatible camera was found on this device. Make sure no other app is locking the camera and tap Retry."
                 }
                 #endif
                 return
@@ -320,10 +359,14 @@ final class CameraManager: ObservableObject {
                   sessionRef.canAddInput(videoInput) else {
                 sessionRef.commitConfiguration()
                 #if targetEnvironment(simulator)
-                Task { @MainActor [weak self] in self?.isSimulator = true }
+                Task { @MainActor [weak self] in
+                    guard let self, self.isSessionActive else { return }
+                    self.isSimulator = true
+                }
                 #else
                 Task { @MainActor [weak self] in
-                    self?.cameraError = "Camera hardware could not be initialized. Close other camera apps and tap Retry."
+                    guard let self, self.isSessionActive else { return }
+                    self.cameraError = "Camera hardware could not be initialized. Close other camera apps and tap Retry."
                 }
                 #endif
                 return
@@ -341,10 +384,12 @@ final class CameraManager: ObservableObject {
             }
 
             sessionRef.commitConfiguration()
+            // Apply thermal frame rate cap AFTER commitConfiguration() so sessionPreset = .hd1280x720 does not overwrite it.
+            Self.applyThermalFrameRate(for: videoDevice)
             self.isSessionConfigured = true
             sessionRef.startRunning()
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                guard let self, self.isSessionActive else { return }
                 self.cameraError = nil
                 self.activeDevice = videoDevice
                 self.isFrontCamera = videoDevice.position == .front
@@ -393,10 +438,20 @@ final class CameraManager: ObservableObject {
         }
     }
 
+    nonisolated static func captureConfiguration(for thermalState: ProcessInfo.ThermalState) -> (sensorFps: Double, visionStride: Int) {
+        switch thermalState {
+        case .serious, .critical:
+            // Cap sensor at 15 fps with stride 2 -> 7.5 fps Vision inference (never double-throttle to 5 fps).
+            return (sensorFps: 15.0, visionStride: 2)
+        default:
+            // 20 fps sensor with stride 2 -> 10 fps Vision inference.
+            return (sensorFps: 20.0, visionStride: 2)
+        }
+    }
+
     private nonisolated static func applyThermalFrameRateLocked(for device: AVCaptureDevice) {
         // Cap sensor frame rate to 20 fps (15 fps under thermal stress) to reduce thermal/battery load.
-        let thermal = ProcessInfo.processInfo.thermalState
-        let targetFps: Double = (thermal == .serious || thermal == .critical) ? 15.0 : 20.0
+        let targetFps = captureConfiguration(for: ProcessInfo.processInfo.thermalState).sensorFps
         if device.activeFormat.videoSupportedFrameRateRanges.contains(where: { $0.minFrameRate <= targetFps && targetFps <= $0.maxFrameRate }) {
             let duration = CMTime(value: 1, timescale: CMTimeScale(targetFps))
             device.activeVideoMinFrameDuration = duration
@@ -513,9 +568,8 @@ nonisolated final class CameraDelegate: NSObject, AVCaptureVideoDataOutputSample
         didOutput sampleBuffer: CMSampleBuffer,
         from connection: AVCaptureConnection
     ) {
-        // Adapt frame stride under thermal pressure (20fps / 2 = 10fps normal, / 3 under serious heat)
-        let thermal = ProcessInfo.processInfo.thermalState
-        let stride = (thermal == .serious || thermal == .critical) ? 3 : 2
+        // Keep effective Vision inference >= 7.5 fps under thermal pressure (never compound 15 fps + stride 3 = 5 fps).
+        let stride = CameraManager.captureConfiguration(for: ProcessInfo.processInfo.thermalState).visionStride
         guard bodyFrameCounter.incrementAndCheck(stride: stride) else { return }
 
         autoreleasepool {

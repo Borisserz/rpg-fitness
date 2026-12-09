@@ -11,6 +11,7 @@ class NotificationManager: NSObject, ObservableObject, UNUserNotificationCenterD
     @Published var inAppNotifications: [InAppNotification] = []
     
     @Published var pendingDeepLink: String? = nil
+    @Published var pendingChallengeTicketId: String? = nil
     
     private var listenerRegistration: ListenerRegistration?
     private var cancellables = Set<AnyCancellable>()
@@ -162,8 +163,22 @@ class NotificationManager: NSObject, ObservableObject, UNUserNotificationCenterD
     
     func markAllAsRead() {
         let unread = inAppNotifications.filter { !$0.isRead }
+        guard !unread.isEmpty else { return }
+        let batch = db.batch()
+        var hasUpdates = false
         for note in unread {
-            markAsRead(note)
+            guard let id = note.id else { continue }
+            let ref = db.collection("users").document(note.userId).collection("notifications").document(id)
+            batch.updateData(["isRead": true], forDocument: ref)
+            hasUpdates = true
+        }
+        guard hasUpdates else { return }
+        batch.commit { error in
+            if let error {
+                #if DEBUG
+                print("Failed to mark all notifications as read: \(error.localizedDescription)")
+                #endif
+            }
         }
     }
     
@@ -318,12 +333,14 @@ class NotificationManager: NSObject, ObservableObject, UNUserNotificationCenterD
         let identifier = response.notification.request.identifier
         let userInfo = response.notification.request.content.userInfo
         let actionType = userInfo["type"] as? String
+        let ticketId = userInfo["ticketId"] as? String
         
         Task { @MainActor in
             if let actionType {
                 switch actionType {
                 case "duel", "teamInvite":
-                    self.pendingDeepLink = "duel"
+                    self.pendingChallengeTicketId = ticketId
+                    self.pendingDeepLink = actionType
                 case "arena":
                     self.pendingDeepLink = "arena"
                 case "friendRequest":

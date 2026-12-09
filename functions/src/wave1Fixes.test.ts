@@ -119,6 +119,9 @@ function createMockDb(initialDocs: Record<string, Record<string, any>>) {
           if (hasWritten) {
             throw new Error("Firestore transaction read after write violation!");
           }
+          if (typeof ref?.path !== "string" && typeof ref?.get === "function") {
+            return ref.get();
+          }
           const val = store.get(ref.path);
           return {
             exists: val !== undefined,
@@ -234,7 +237,7 @@ function createMockDb(initialDocs: Record<string, Record<string, any>>) {
   assert(reduced.damage < unreduced.damage, "defender damageReduction lowers damage taken");
 }
 
-// 2. Anti-win-trade early surrender detection
+// 2. Anti-win-trade early surrender detection (< 15s OR < 3 total strikes)
 {
   const t0 = 1_700_000_000_000;
   assert(
@@ -260,8 +263,8 @@ function createMockDb(initialDocs: Record<string, Record<string, any>>) {
         opponentTeam: [{ id: "u2", reps: 2 }],
       },
       t0 + 5_000
-    ) === false,
-    "surrender with >= 3 total strikes is not early win-trade"
+    ) === true,
+    "surrender < 15s is still early win-trade even with >= 3 strikes"
   );
   assert(
     isEarlyWinTradeSurrender(
@@ -271,8 +274,21 @@ function createMockDb(initialDocs: Record<string, Record<string, any>>) {
         strikeCounts: {},
       },
       t0 + 20_000
+    ) === true,
+    "surrender with < 3 strikes is early win-trade even after >= 15s (blocks delayed settle bypass)"
+  );
+  assert(
+    isEarlyWinTradeSurrender(
+      {
+        surrenderedBy: "u1",
+        createdAtMs: t0,
+        strikeCounts: { u1: 2, u2: 1 },
+        localTeam: [{ id: "u1", reps: 2 }],
+        opponentTeam: [{ id: "u2", reps: 1 }],
+      },
+      t0 + 20_000
     ) === false,
-    "surrender >= 15s elapsed is not early win-trade"
+    "surrender >= 15s elapsed AND >= 3 total strikes is legitimate"
   );
 }
 
@@ -741,9 +757,28 @@ async function runAsyncHandlerTests() {
     Array.isArray(battleAfterLeave?.localTeam) && battleAfterLeave.localTeam.length === 1 && !battleAfterLeave.participantUids.includes("guest1"),
     "guest removed from lobby battle localTeam and participantUids"
   );
+  // Wave 2: submitFitRPGReport hourly rate limit (max 10 reports/hour across distinct targets)
+  const rateLimitDocs: Record<string, Record<string, any>> = {
+    "users/spammer": { selectedClass: "Archer", username: "Spammer" },
+  };
+  for (let i = 1; i <= 11; i++) {
+    rateLimitDocs[`users/victim${i}`] = { selectedClass: "Mage", username: `Victim${i}` };
+  }
+  const db7 = createMockDb(rateLimitDocs);
+  for (let i = 1; i <= 10; i++) {
+    const r = await handleSubmitFitRPGReport(db7, "spammer", { targetType: "player", targetId: `victim${i}`, reason: "spam" });
+    assert(r.success && !r.alreadyReported, `report #${i} should succeed`);
+  }
+  let rateLimited = false;
+  try {
+    await handleSubmitFitRPGReport(db7, "spammer", { targetType: "player", targetId: "victim11", reason: "spam" });
+  } catch (err: any) {
+    rateLimited = err?.code === "resource-exhausted";
+  }
+  assert(rateLimited, "11th distinct report within 1 hour must throw resource-exhausted");
 }
 
-// 9. Config guards: deploy script includes startPvEBattle & leaveTeamMatchmaking & firestore.indexes.json keeps all 11 + adds selectedClass+currentLevel
+// 9. Config guards: deploy script includes startPvEBattle & leaveTeamMatchmaking & firestore.indexes.json keeps all sibling + FitRPG indexes
 {
   const deployScript = fs.readFileSync(path.resolve(__dirname, "../../scripts/deploy-fitrpg-safe.sh"), "utf8");
   assert(deployScript.includes('"startPvEBattle"'), "deploy-fitrpg-safe.sh must include startPvEBattle");
@@ -751,9 +786,20 @@ async function runAsyncHandlerTests() {
 
   const indexesJson = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../firestore.indexes.json"), "utf8"));
   const indexes: any[] = indexesJson.indexes || [];
-  assert(indexes.length >= 12, `expected >= 12 indexes (11 existing + new currentLevel index), got ${indexes.length}`);
+  assert(indexes.length >= 13, `expected >= 13 indexes (12 existing + attackers index), got ${indexes.length}`);
   assert(indexes.some((i) => i.collectionGroup === "autora_listings"), "autora_listings index preserved");
   assert(indexes.some((i) => i.collectionGroup === "autora_messages"), "autora_messages index preserved");
+  assert(
+    indexes.some(
+      (i) =>
+        i.collectionGroup === "attackers"
+        && i.fields?.length === 2
+        && i.fields[0].fieldPath === "bossStartedAtMs"
+        && i.fields[1].fieldPath === "damage"
+        && i.fields[1].order === "DESCENDING"
+    ),
+    "attackers(bossStartedAtMs ASC, damage DESC) index present"
+  );
   assert(
     indexes.some(
       (i) =>

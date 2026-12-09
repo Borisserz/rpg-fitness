@@ -187,3 +187,16 @@ export const SHOP_ITEM_CLASS_RESTRICTIONS: Record<string, string> = {
   "arm_leg_1": "Archer", "arm_leg_2": "Mage", "arm_leg_3": "Swordsman", "arm_leg_4": "Healer",
   "arm_myt_1": "Mage", "arm_myt_2": "Swordsman", "arm_myt_3": "Archer", "arm_myt_4": "Healer",
 };
+
+export type ShopRarity = "com" | "rar" | "epi" | "leg" | "myt";
+
+/** Full PvE chest loot pool covering all shop weapons, armor, rings, and amulets (including _2 tiers). */
+export const PVE_LOOT_POOL: readonly string[] = Object.keys(SHOP_ITEM_COSTS);
+
+export const PVE_LOOT_BY_RARITY: Record<ShopRarity, readonly string[]> = {
+  com: PVE_LOOT_POOL.filter((id) => id.includes("_com_")),
+  rar: PVE_LOOT_POOL.filter((id) => id.includes("_rar_")),
+  epi: PVE_LOOT_POOL.filter((id) => id.includes("_epi_")),
+  leg: PVE_LOOT_POOL.filter((id) => id.includes("_leg_")),
+  myt: PVE_LOOT_POOL.filter((id) => id.includes("_myt_")),
+};

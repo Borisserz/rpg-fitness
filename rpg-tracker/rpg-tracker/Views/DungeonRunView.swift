@@ -155,8 +155,12 @@ struct DungeonRunView: View {
                     )
                 }
             case .victory:
+                cameraVM.endWorkoutLiveActivity()
                 ASCIIBackgroundEventBus.shared.activeMood = .victory
                 ASCIIBackgroundEventBus.shared.triggerStrike(intensity: 1.8)
+            case .defeat:
+                cameraVM.endWorkoutLiveActivity()
+                ASCIIBackgroundEventBus.shared.activeMood = .idle
             default:
                 ASCIIBackgroundEventBus.shared.activeMood = .idle
             }
@@ -198,6 +202,7 @@ struct DungeonRunView: View {
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
             debuffTask?.cancel()
+            cameraVM.endWorkoutLiveActivity()
             ASCIIBackgroundEventBus.shared.activeMood = .idle
             ORFXAssetStore.shared.clearTransientCaches()
             vm.exitDungeon()
@@ -371,8 +376,13 @@ private struct DungeonCombatView: View {
     let onExit: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showExitAlert = false
     @State private var bossHitTrigger = 0
+
+    private var isCombatPausedNow: Bool {
+        showExitAlert || scenePhase != .active || !cameraVM.isPersonDetected
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -402,30 +412,40 @@ private struct DungeonCombatView: View {
                         }
                     }
                 }
+                if showExitAlert {
+                    DungeonFleeOverlay(
+                        onStay: {
+                            withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
+                                showExitAlert = false
+                            }
+                        },
+                        onFlee: onExit
+                    )
+                    .zIndex(200)
+                    .transition(.opacity)
+                }
             }
             .onAppear {
                 cameraVM.cameraManager.checkPermission()
+                vm.setCombatPaused(isCombatPausedNow)
             }
             .onDisappear {
+                vm.setCombatPaused(false)
                 cameraVM.cameraManager.stopSession()
+            }
+            .onChange(of: showExitAlert) { _, _ in
+                vm.setCombatPaused(isCombatPausedNow)
+            }
+            .onChange(of: scenePhase) { _, _ in
+                vm.setCombatPaused(isCombatPausedNow)
+            }
+            .onChange(of: cameraVM.isPersonDetected) { _, _ in
+                vm.setCombatPaused(isCombatPausedNow)
             }
             .onChange(of: vm.bossShake) { _, newValue in
                 if newValue {
                     bossHitTrigger += 1
                 }
-            }
-
-            if showExitAlert {
-                DungeonFleeOverlay(
-                    onStay: {
-                        withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
-                            showExitAlert = false
-                        }
-                    },
-                    onFlee: onExit
-                )
-                .zIndex(200)
-                .transition(.opacity)
             }
         }
     }
@@ -455,11 +475,15 @@ private struct DungeonCombatView: View {
             )
 
             if vm.idleWarning {
-                Color.red.opacity(0.16).transition(.opacity)
+                Color.red.opacity(0.16)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
             }
 
             if vm.playerFlash {
-                Color.red.opacity(0.24).transition(.opacity)
+                Color.red.opacity(0.24)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
             }
 
             VStack(spacing: 0) {
@@ -484,7 +508,8 @@ private struct DungeonCombatView: View {
                                 Image(systemName: "flame.fill")
                                     .font(.system(size: 10))
                                     .foregroundStyle(boss.color)
-                                Text(LocalizedStringKey(boss.name.uppercased()))
+                                Text(LocalizedStringKey(boss.name))
+                                    .textCase(.uppercase)
                                     .font(.system(size: 12, weight: .black, design: .monospaced))
                                     .foregroundStyle(boss.color)
                             }
@@ -500,21 +525,7 @@ private struct DungeonCombatView: View {
 
                     Spacer()
 
-                    if vm.idleWarning {
-                        HStack(spacing: 4) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.system(size: 11))
-                            Text("MOVE!")
-                                .font(.system(size: 10, weight: .black, design: .monospaced))
-                        }
-                        .foregroundStyle(Theme.danger)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(Theme.danger.opacity(0.22))
-                        .clipShape(Capsule())
-                    } else {
-                        Color.clear.frame(width: 44, height: 44)
-                    }
+                    Color.clear.frame(width: 44, height: 44)
                 }
                 .padding(.horizontal, 14)
                 .padding(.top, max(geo.safeAreaInsets.top + 6, 14))
@@ -523,6 +534,7 @@ private struct DungeonCombatView: View {
 
                 if let boss = vm.boss {
                     let stageHeight = min(geo.size.height, geo.size.width) * (isLandscape ? 0.44 : 0.48)
+                    let clampedHeight = max(155, min(228, stageHeight))
                     BossBattleStageView(
                         bossImageName: boss.imageName,
                         bossName: boss.name,
@@ -539,8 +551,32 @@ private struct DungeonCombatView: View {
                         bossAttackTelegraph: vm.idleWarning,
                         bossAttackTrigger: vm.bossAttackTrigger,
                         passiveBadgeText: "\(boss.effectName) · WEAK: \(boss.weaknessClass.primaryExercise)",
-                        bossHeight: max(155, min(228, stageHeight))
+                        bossHeight: clampedHeight
                     )
+                    .overlay {
+                        BossDebuffOverlay(debuff: activeDebuff)
+                            .frame(width: clampedHeight, height: clampedHeight)
+                            .allowsHitTesting(false)
+                    }
+                    .overlay(alignment: .bottom) {
+                        if vm.idleWarning {
+                            HStack(spacing: 6) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .font(.system(size: 14, weight: .bold))
+                                Text("MOVE!")
+                                    .font(.system(size: 16, weight: .black, design: .monospaced))
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 7)
+                            .background(Theme.danger.opacity(0.92))
+                            .clipShape(Capsule())
+                            .overlay(Capsule().stroke(Color.white.opacity(0.45), lineWidth: 1.2))
+                            .shadow(color: Theme.danger.opacity(0.75), radius: 8)
+                            .allowsHitTesting(false)
+                            .transition(.opacity)
+                        }
+                    }
                 }
 
                 if let boss = vm.boss {
@@ -585,7 +621,8 @@ private struct DungeonCombatView: View {
                 repCount: vm.repCount,
                 movementAmplitude: cameraVM.repAmplitude,
                 comboMultiplier: cameraVM.activeCombo,
-                isSessionPausedForOverlay: showExitAlert
+                showReticleStatusPill: false,
+                isSessionPausedForOverlay: showExitAlert || scenePhase != .active
             )
 
             // Render incoming player damage floaters visibly on camera half
@@ -593,6 +630,7 @@ private struct DungeonCombatView: View {
                 let xOff = CGFloat(((idx * 43) % 80) - 40)
                 DamageFloater(value: dmg.value, color: Theme.danger)
                     .offset(x: xOff, y: -120)
+                    .allowsHitTesting(false)
             }
 
             VStack(spacing: 6) {
@@ -602,16 +640,20 @@ private struct DungeonCombatView: View {
                     Image(systemName: "camera.fill")
                         .font(.system(size: 11))
                         .foregroundStyle(selectedClass.themeColor)
-                    Text("\(selectedClass.primaryExercise.uppercased()) = ATTACK")
+                    Text(AppLanguageManager.shared.localizedFormat("%@ = ATTACK", AppLanguageManager.shared.localized(selectedClass.primaryExercise).uppercased()))
                         .font(.system(size: 11, weight: .black, design: .monospaced))
                         .foregroundStyle(.white)
-                    Spacer()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.72)
+                    Spacer(minLength: 6)
                     Circle()
                         .fill(cameraVM.isPersonDetected ? Theme.success : Theme.danger)
                         .frame(width: 8, height: 8)
                     Text(LocalizedStringKey(cameraVM.isPersonDetected ? "TRACKING" : "POSITION IN FRAME"))
                         .font(.system(size: 10, weight: .bold, design: .monospaced))
                         .foregroundStyle(cameraVM.isPersonDetected ? Theme.success : Theme.warning)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.72)
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
@@ -619,27 +661,33 @@ private struct DungeonCombatView: View {
                 .clipShape(Capsule())
                 .padding(.horizontal, 16)
 
-                HStack(alignment: .lastTextBaseline, spacing: 5) {
+                HStack(alignment: .lastTextBaseline, spacing: 6) {
                     Text("\(vm.repCount)")
-                        .font(.system(size: 58, weight: .black, design: .rounded))
+                        .font(.system(size: 60, weight: .black, design: .rounded))
                         .foregroundStyle(.white)
                         .monospacedDigit()
+                        .shadow(color: .black.opacity(0.85), radius: 6, y: 2)
                         .contentTransition(.numericText())
                     Text("REPS")
                         .font(.system(size: 14, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.65))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .shadow(color: .black.opacity(0.8), radius: 4, y: 1)
                 }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 6)
+                .background(Color.black.opacity(0.45))
+                .clipShape(Capsule())
 
                 Spacer()
 
                 VStack(spacing: 5) {
                     HStack {
                         Text("YOUR HP")
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .foregroundStyle(vm.playerHPPercent < 0.25 ? Theme.danger : .white.opacity(0.75))
+                            .font(.system(size: 12, weight: .bold, design: .monospaced))
+                            .foregroundStyle(vm.playerHPPercent < 0.25 ? Theme.danger : .white.opacity(0.85))
                         Spacer()
                         Text("\(vm.playerHP) / \(vm.playerMaxHP)")
-                            .font(.system(size: 11, weight: .black, design: .monospaced))
+                            .font(.system(size: 14, weight: .black, design: .monospaced))
                             .foregroundStyle(.white)
                             .monospacedDigit()
                     }
@@ -650,7 +698,7 @@ private struct DungeonCombatView: View {
                         colors: vm.playerHPPercent < 0.25
                             ? [Theme.danger, Theme.warning]
                             : [selectedClass.themeColor, Theme.mossBright],
-                        height: 11,
+                        height: 14,
                         showCriticalPulse: vm.playerHPPercent < 0.25
                     )
                 }
@@ -665,6 +713,7 @@ private struct DungeonCombatView: View {
                     )
                 )
             }
+            .allowsHitTesting(false)
         }
     }
 }
@@ -797,7 +846,8 @@ private struct DungeonWaveClearView: View {
                                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(nextBoss.color.opacity(0.6), lineWidth: 1.5))
 
                             VStack(alignment: .leading, spacing: 5) {
-                                Text(LocalizedStringKey(nextBoss.name.uppercased()))
+                                Text(LocalizedStringKey(nextBoss.name))
+                                    .textCase(.uppercase)
                                     .font(.system(size: 15, weight: .black, design: .monospaced))
                                     .foregroundStyle(nextBoss.color)
                                 Text(LocalizedStringKey(nextBoss.subtitle))
@@ -891,7 +941,7 @@ private struct DungeonVictoryView: View {
 
                         ZStack {
                             RarityPixelChestView(
-                                rarity: vm.droppedLoot?.rarity ?? .legendary,
+                                rarity: vm.droppedLoot?.rarity ?? .common,
                                 stage: chestOpen ? .open : (chestSparkToken > 0 ? .cracked : .closed),
                                 size: 146,
                                 shakeAngle: pose.angleDegrees,
@@ -903,7 +953,7 @@ private struct DungeonVictoryView: View {
                             )
 
                             ChestTapSparkBurstView(
-                                rarity: vm.droppedLoot?.rarity ?? .legendary,
+                                rarity: vm.droppedLoot?.rarity ?? .common,
                                 burstToken: chestSparkToken,
                                 burstTier: chestSparkTier
                             )
@@ -918,7 +968,7 @@ private struct DungeonVictoryView: View {
                     .frame(height: 196)
 
                     if showLootCard {
-                        Image(BossLootChestSpec.catPresenterAsset(rarity: vm.droppedLoot?.rarity ?? .legendary))
+                        Image(BossLootChestSpec.catPresenterAsset(rarity: vm.droppedLoot?.rarity ?? .common))
                             .resizable()
                             .scaledToFit()
                             .frame(height: 132)
@@ -976,6 +1026,8 @@ private struct DungeonVictoryView: View {
                     }
                     .padding(.bottom, 32)
                     .opacity(showLootCard ? 1 : 0)
+                    .allowsHitTesting(showLootCard)
+                    .disabled(!showLootCard)
                 }
                 .padding(.horizontal, 22)
                 .readableContainer(maxWidth: 500)
@@ -1210,10 +1262,11 @@ struct HolographicLootCard: View {
                 )
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(LocalizedStringKey(loot.name.uppercased()))
+                Text(LocalizedStringKey(loot.name))
+                    .textCase(.uppercase)
                     .font(.system(size: 14, weight: .black))
                     .foregroundStyle(loot.rarity.color)
-                Text("\(loot.rarity.rawValue.uppercased()) · \(loot.slot.rawValue.uppercased())")
+                Text("\(AppLanguageManager.shared.localized(loot.rarity.rawValue).uppercased()) · \(AppLanguageManager.shared.localized(loot.slot.rawValue).uppercased())")
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
                     .foregroundStyle(Theme.textSecondary)
             }

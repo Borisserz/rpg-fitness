@@ -1,5 +1,5 @@
 import { computeConstellationBonuses } from "./constellationCatalog";
-import { computeEffectiveCombatPower } from "./economyHelpers";
+import { computeEffectiveCombatPower, isItemAllowedForClass, PVE_GOLD_CAP } from "./economyHelpers";
 
 /**
  * Pure helpers for PvP battle participation / outcome (unit-testable).
@@ -148,6 +148,7 @@ export const ACTIVITY_REASON_ALLOWLIST = new Set([
   "story",
   "practice",
   "activity",
+  "rep_log",
 ]);
 
 export function isAllowedActivityReason(reason: unknown): boolean {
@@ -209,11 +210,14 @@ export const EARLY_SURRENDER_MIN_ELAPSED_MS = 15_000;
 export const EARLY_SURRENDER_MIN_STRIKES = 3;
 
 /**
- * Anti-win-trade guard: detects instant/early surrenders (< 15s AND < 3 total strikes)
- * so players cannot farm free XP/Gold/Trophies via 1-second surrenders.
+ * Anti-win-trade guard: detects instant/early surrenders (< 15s OR < 3 total strikes)
+ * so players cannot farm free XP/Gold/Trophies via 1-second surrenders or by surrendering
+ * immediately and waiting >= 15s before calling resolvePvPBattle.
+ * Once `battle.earlySurrender === true` is persisted, returns true symmetrically for all participants.
  */
 export function isEarlyWinTradeSurrender(
   battle: {
+    earlySurrender?: boolean | null;
     surrenderedBy?: string | null;
     createdAtMs?: number | null;
     strikeCounts?: Record<string, unknown> | null;
@@ -222,14 +226,10 @@ export function isEarlyWinTradeSurrender(
   },
   nowMs: number = Date.now()
 ): boolean {
+  if (battle.earlySurrender === true) {
+    return true;
+  }
   if (typeof battle.surrenderedBy !== "string" || battle.surrenderedBy.length === 0) {
-    return false;
-  }
-  if (battle.createdAtMs == null || !Number.isFinite(battle.createdAtMs)) {
-    return false;
-  }
-  const elapsed = nowMs - battle.createdAtMs;
-  if (elapsed >= EARLY_SURRENDER_MIN_ELAPSED_MS) {
     return false;
   }
   let strikeCountSum = 0;
@@ -241,7 +241,16 @@ export function isEarlyWinTradeSurrender(
   }
   const totalReps = teamReps(battle.localTeam || []) + teamReps(battle.opponentTeam || []);
   const totalStrikes = Math.max(strikeCountSum, totalReps);
-  return totalStrikes < EARLY_SURRENDER_MIN_STRIKES;
+  if (totalStrikes < EARLY_SURRENDER_MIN_STRIKES) {
+    return true;
+  }
+  if (battle.createdAtMs != null && Number.isFinite(battle.createdAtMs)) {
+    const elapsed = nowMs - battle.createdAtMs;
+    if (elapsed < EARLY_SURRENDER_MIN_ELAPSED_MS) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -374,23 +383,161 @@ export function sanitizeBattlePlayerFromUser(
   };
 }
 
+export const PVE_DUPLICATE_LOOT_GOLD_BONUS = 25;
+
 /**
- * Picks an unowned PvE loot item matching the rolled rarity filter, falling back to any
- * remaining unowned item in the pool, or returning null when the player already owns all items.
+ * Computes a small capped gold bonus when a PvE loot chest rolls an item but the player
+ * already owns every item in the loot pool, clamped to `PVE_GOLD_CAP`.
+ */
+export function computeDuplicateLootBonusGold(
+  baseGold: number,
+  goldCap: number = PVE_GOLD_CAP,
+  bonus: number = PVE_DUPLICATE_LOOT_GOLD_BONUS
+): number {
+  const safeBase = Math.max(0, Math.floor(Number(baseGold) || 0));
+  const safeCap = Math.max(0, Math.floor(Number(goldCap) || 0));
+  const safeBonus = Math.max(0, Math.floor(Number(bonus) || 0));
+  return Math.max(0, Math.min(safeBonus, safeCap - safeBase));
+}
+
+/**
+ * Picks an unowned PvE loot item matching the rolled rarity filter, preferring
+ * class-compatible unowned items (`isItemAllowedForClass`) when `selectedClass` is provided
+ * before falling back to other unowned items, or returning null when all pool items are owned.
  */
 export function pickUnownedLootDrop(
   possibleLoot: readonly string[],
   rarityFilter: string,
   ownedIds: readonly string[] | undefined | null,
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  selectedClass?: string | null
 ): string | null {
   const owned = new Set((ownedIds || []).filter((id): id is string => typeof id === "string" && id.length > 0));
-  const unownedInRarity = possibleLoot.filter((id) => id.includes(rarityFilter) && !owned.has(id));
-  const candidates = unownedInRarity.length > 0
-    ? unownedInRarity
-    : possibleLoot.filter((id) => !owned.has(id));
-  if (candidates.length === 0) return null;
+  const unownedAll = possibleLoot.filter((id) => !owned.has(id));
+  if (unownedAll.length === 0) return null;
+
+  const unownedInRarity = unownedAll.filter((id) => id.includes(rarityFilter));
+  let candidates: string[];
+  if (selectedClass && selectedClass.length > 0) {
+    const classInRarity = unownedInRarity.filter((id) => isItemAllowedForClass(id, selectedClass));
+    if (classInRarity.length > 0) {
+      candidates = classInRarity;
+    } else if (unownedInRarity.length > 0) {
+      candidates = unownedInRarity;
+    } else {
+      const classAny = unownedAll.filter((id) => isItemAllowedForClass(id, selectedClass));
+      candidates = classAny.length > 0 ? classAny : unownedAll;
+    }
+  } else {
+    candidates = unownedInRarity.length > 0 ? unownedInRarity : unownedAll;
+  }
+
   const raw = rng();
   const normalized = Number.isFinite(raw) ? Math.min(0.999999999, Math.max(0, raw)) : 0;
   return candidates[Math.floor(normalized * candidates.length)];
+}
+
+/** Total exercise reps summed across all 4 exercise counters. */
+export function totalPlayerReps(player: Record<string, any> | undefined | null): number {
+  const s = player?.stats;
+  if (!s || typeof s !== "object") return 0;
+  return (
+    Math.max(0, Math.floor(Number(s.totalSquats) || 0)) +
+    Math.max(0, Math.floor(Number(s.totalPushups) || 0)) +
+    Math.max(0, Math.floor(Number(s.totalPullups) || 0)) +
+    Math.max(0, Math.floor(Number(s.totalDips) || 0))
+  );
+}
+
+/** Maximum level across `currentLevel` and all class progressions (matches Global display). */
+export function effectiveGlobalLevel(player: Record<string, any> | undefined | null): number {
+  let maxLvl = Math.max(1, Math.floor(Number(player?.currentLevel) || 1));
+  const progs = player?.progressions;
+  if (progs && typeof progs === "object") {
+    for (const val of Object.values(progs)) {
+      const lvl = Math.floor(Number((val as any)?.level) || 0);
+      if (lvl > maxLvl) maxLvl = lvl;
+    }
+  }
+  return maxLvl;
+}
+
+/** Per-class trophy count with legacy `pvpTrophies` fallback when `classTrophies[cls]` is absent on the active class. */
+export function effectiveClassTrophies(
+  player: Record<string, any> | undefined | null,
+  cls: string
+): number {
+  const map = player?.classTrophies;
+  if (map && typeof map === "object" && cls in map && Number.isFinite(Number(map[cls]))) {
+    return Math.max(0, Math.floor(Number(map[cls])));
+  }
+  if (player?.selectedClass === cls) {
+    return Math.max(0, Math.floor(Number(player?.pvpTrophies) || 0));
+  }
+  return 0;
+}
+
+/** Deterministic global leaderboard sort: max level -> total reps -> pvpTrophies -> id. */
+export function sortGlobalLeaderboard<T extends Record<string, any>>(players: readonly T[]): T[] {
+  return [...players].sort((a, b) => {
+    const lvlDiff = effectiveGlobalLevel(b) - effectiveGlobalLevel(a);
+    if (lvlDiff !== 0) return lvlDiff;
+    const repsDiff = totalPlayerReps(b) - totalPlayerReps(a);
+    if (repsDiff !== 0) return repsDiff;
+    const trophyDiff = (Number(b.pvpTrophies) || 0) - (Number(a.pvpTrophies) || 0);
+    if (trophyDiff !== 0) return trophyDiff;
+    return String(a.id || "").localeCompare(String(b.id || ""));
+  });
+}
+
+/** Deterministic PvP 1v1 leaderboard sort: pvpTrophies -> pvpWins -> max level -> id. */
+export function sortPvpLeaderboard<T extends Record<string, any>>(players: readonly T[]): T[] {
+  return [...players].sort((a, b) => {
+    const trophyDiff = (Number(b.pvpTrophies) || 0) - (Number(a.pvpTrophies) || 0);
+    if (trophyDiff !== 0) return trophyDiff;
+    const winsDiff = (Number(b.pvpWins) || 0) - (Number(a.pvpWins) || 0);
+    if (winsDiff !== 0) return winsDiff;
+    const lvlDiff = effectiveGlobalLevel(b) - effectiveGlobalLevel(a);
+    if (lvlDiff !== 0) return lvlDiff;
+    return String(a.id || "").localeCompare(String(b.id || ""));
+  });
+}
+
+/** Deterministic per-class leaderboard sort: classTrophies -> class level -> class reps -> id. */
+export function sortClassLeaderboard<T extends Record<string, any>>(
+  players: readonly T[],
+  cls: string
+): T[] {
+  return [...players].sort((a, b) => {
+    const trophyDiff = effectiveClassTrophies(b, cls) - effectiveClassTrophies(a, cls);
+    if (trophyDiff !== 0) return trophyDiff;
+    const aProg = a?.progressions?.[cls] || {};
+    const bProg = b?.progressions?.[cls] || {};
+    const lvlDiff = (Number(bProg.level) || 1) - (Number(aProg.level) || 1);
+    if (lvlDiff !== 0) return lvlDiff;
+    const repsDiff = (Number(bProg.totalReps) || 0) - (Number(aProg.totalReps) || 0);
+    if (repsDiff !== 0) return repsDiff;
+    return String(a.id || "").localeCompare(String(b.id || ""));
+  });
+}
+
+/**
+ * Merges and deduplicates multiple leaderboard candidate scans by player UID (`id`),
+ * preserving first-seen entries and skipping records without a valid string `id`.
+ */
+export function mergeLeaderboardPlayers<T extends Record<string, any>>(
+  ...scans: Array<readonly T[] | null | undefined>
+): T[] {
+  const seen = new Set<string>();
+  const merged: T[] = [];
+  for (const scan of scans) {
+    if (!Array.isArray(scan)) continue;
+    for (const player of scan) {
+      const id = typeof player?.id === "string" ? player.id : "";
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      merged.push(player);
+    }
+  }
+  return merged;
 }

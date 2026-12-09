@@ -22,7 +22,6 @@ private enum HubSheet: Identifiable, Equatable {
 struct MainHubView: View {
     @ObservedObject var firebaseService = FirebaseService.shared
     @ObservedObject var multiplayerService = MultiplayerService.shared
-    @ObservedObject var battleEngine = BattleEngine.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var currentTab: Int = 0
@@ -30,13 +29,16 @@ struct MainHubView: View {
     @State private var queuedSheet: HubSheet? = nil
     @State private var toastMessage: String? = nil
     @State private var showDungeonRun: Bool = false
+    @State private var isArenaSubscreenOpen: Bool = false
     @State private var levelUpBannerDismissTask: Task<Void, Never>? = nil
+    @State private var isHandlingDuelInvite: Bool = false
+    @State private var isHandlingTeamInvite: Bool = false
 
     private var hideBottomNavBar: Bool {
         currentTab == 2 && (
             multiplayerService.activeBattle != nil
-            || battleEngine.activeBattle != nil
             || multiplayerService.isSearching
+            || isArenaSubscreenOpen
         )
     }
 
@@ -89,6 +91,36 @@ struct MainHubView: View {
                 if firebaseService.currentCharacter == nil {
                     if firebaseService.isLoadingCharacter {
                         TavernLoadingStateView()
+                    } else if let loadError = firebaseService.characterLoadError {
+                        VStack(spacing: 16) {
+                            Image(systemName: "wifi.exclamationmark")
+                                .font(.system(size: 40, weight: .bold))
+                                .foregroundStyle(Theme.kingdomGoldBright)
+
+                            Text("COULD NOT LOAD HERO")
+                                .font(.system(.headline, design: .monospaced).weight(.black))
+                                .foregroundStyle(Theme.textPrimary)
+                                .tracking(1.4)
+
+                            Text(loadError)
+                                .font(.subheadline)
+                                .foregroundStyle(Theme.textSecondary)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 24)
+
+                            Button {
+                                HapticManager.selection()
+                                firebaseService.retryCharacterLoad()
+                            } label: {
+                                Label("RETRY", systemImage: "arrow.clockwise")
+                                    .font(.system(.subheadline, design: .monospaced).weight(.black))
+                            }
+                            .buttonStyle(KingdomGoldButtonStyle())
+                            .padding(.horizontal, 36)
+                        }
+                        .royalCard(cornerRadius: 22, padding: 24, accentColor: Theme.kingdomGold)
+                        .padding(.horizontal, 24)
+                        .readableContainer()
                     } else {
                         ClassSelectionView {
                             activeSheet = nil
@@ -109,7 +141,9 @@ struct MainHubView: View {
                             case 1:
                                 TrainingSelectionView()
                             case 2:
-                                BattleArenaView()
+                                BattleArenaView(onSubscreenVisibilityChanged: { isOpen in
+                                    isArenaSubscreenOpen = isOpen
+                                })
                             case 3:
                                 ClanDashboardView(currentTab: $currentTab)
                             case 4:
@@ -153,6 +187,7 @@ struct MainHubView: View {
                             .padding(.top, 42)
                         Spacer()
                     }
+                    .allowsHitTesting(false)
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .zIndex(100)
                 }
@@ -225,13 +260,26 @@ struct MainHubView: View {
 
                         HStack(spacing: 14) {
                             Button("Decline") {
+                                guard !isHandlingDuelInvite else { return }
+                                isHandlingDuelInvite = true
                                 MultiplayerService.shared.declineDuel(duelTicket)
+                                Task { @MainActor in
+                                    try? await Task.sleep(for: .milliseconds(800))
+                                    isHandlingDuelInvite = false
+                                }
                             }
                             .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger, biome: .tavernMoss))
+                            .disabled(isHandlingDuelInvite)
 
                             Button {
+                                guard !isHandlingDuelInvite else { return }
+                                isHandlingDuelInvite = true
                                 MultiplayerService.shared.acceptDuel(duelTicket)
                                 currentTab = 2
+                                Task { @MainActor in
+                                    try? await Task.sleep(for: .milliseconds(800))
+                                    isHandlingDuelInvite = false
+                                }
                             } label: {
                                 HStack(spacing: 6) {
                                     Text("Accept Duel!")
@@ -241,6 +289,7 @@ struct MainHubView: View {
                                 }
                             }
                             .buttonStyle(TavernMossButtonStyle(colors: [Theme.mossBright, Theme.mossDark], accent: Theme.kingdomGold))
+                            .disabled(isHandlingDuelInvite)
                         }
                     }
                     .tavernCard(cornerRadius: 24, padding: 26, accentColor: duelTicket.playerClass.themeColor, showMoss: true)
@@ -291,17 +340,40 @@ struct MainHubView: View {
 
                         HStack(spacing: 14) {
                             Button("Decline") {
+                                guard !isHandlingTeamInvite else { return }
+                                isHandlingTeamInvite = true
                                 withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
                                     multiplayerService.declineTeamInvite(teamTicket)
                                 }
+                                Task { @MainActor in
+                                    try? await Task.sleep(for: .milliseconds(800))
+                                    isHandlingTeamInvite = false
+                                }
                             }
                             .buttonStyle(RPGSecondaryButtonStyle(accentColor: Theme.danger, biome: .tavernMoss))
+                            .disabled(isHandlingTeamInvite)
 
-                            Button("Join Team!") {
+                            Button {
+                                guard !isHandlingTeamInvite else { return }
+                                isHandlingTeamInvite = true
                                 multiplayerService.acceptTeamInvite(teamTicket)
-                                currentTab = 2
+                                if (firebaseService.currentCharacter?.energy ?? 0) >= 10 {
+                                    currentTab = 2
+                                }
+                                Task { @MainActor in
+                                    try? await Task.sleep(for: .milliseconds(800))
+                                    isHandlingTeamInvite = false
+                                }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Text("Join Team!")
+                                    Text("· 10 ⚡")
+                                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                                        .foregroundStyle(Color(hex: "140F06"))
+                                }
                             }
                             .buttonStyle(KingdomGoldButtonStyle())
+                            .disabled(isHandlingTeamInvite)
                         }
                     }
                     .royalCard(cornerRadius: 24, padding: 26, accentColor: Theme.kingdomGold)
@@ -408,9 +480,17 @@ struct MainHubView: View {
                     queuedSheet = nil
                     activeSheet = nil
                     currentTab = 0
-                case "duel", "arena":
+                case "duel", "teamInvite":
                     queuedSheet = nil
                     activeSheet = nil
+                    let ticketId = NotificationManager.shared.pendingChallengeTicketId
+                    NotificationManager.shared.pendingChallengeTicketId = nil
+                    currentTab = 2
+                    MultiplayerService.shared.openChallengeFromNotification(ticketId: ticketId, expectedType: link)
+                case "arena":
+                    queuedSheet = nil
+                    activeSheet = nil
+                    NotificationManager.shared.pendingChallengeTicketId = nil
                     currentTab = 2
                 case "friends":
                     presentSheet(.friends)
@@ -424,10 +504,26 @@ struct MainHubView: View {
                 NotificationManager.shared.pendingDeepLink = nil
             }
             .onChange(of: multiplayerService.friendDuelCountdown) { _, newVal in
+                if newVal != nil, activeSheet == .friends || activeSheet == .profile || activeSheet == .notifications {
+                    queuedSheet = nil
+                    activeSheet = nil
+                }
                 if newVal == nil && multiplayerService.activeBattle != nil {
                     withAnimation(reduceMotion ? nil : Theme.Motion.easeOut) {
                         currentTab = 2
                     }
+                }
+            }
+            .onChange(of: multiplayerService.incomingDuel?.id) { _, newId in
+                if newId != nil, activeSheet == .friends || activeSheet == .profile || activeSheet == .notifications {
+                    queuedSheet = nil
+                    activeSheet = nil
+                }
+            }
+            .onChange(of: multiplayerService.incomingTeamInvite?.id) { _, newId in
+                if newId != nil, activeSheet == .friends || activeSheet == .profile || activeSheet == .notifications {
+                    queuedSheet = nil
+                    activeSheet = nil
                 }
             }
             .onChange(of: multiplayerService.isSearching) { _, searching in
@@ -612,11 +708,22 @@ struct HomeDashboardView: View {
     @Binding var toastMessage: String?
     @Binding var showNotifications: Bool
 
-    @State private var showArmoryShop: Bool = false
-    @State private var armoryInitialSlot: EquipmentSlot = .weapon
+    private enum HomeSheet: Identifiable {
+        case armoryShop(EquipmentSlot)
+        case share(RPGShareCardPayload)
+        case healthRewards(HealthSyncResult)
+
+        var id: String {
+            switch self {
+            case .armoryShop(let slot): return "armory_\(slot.rawValue)"
+            case .share(let payload): return "share_\(payload.id)"
+            case .healthRewards: return "healthRewards"
+            }
+        }
+    }
+
+    @State private var activeSheet: HomeSheet? = nil
     @State private var showConstellations: Bool = false
-    @State private var sharePayload: RPGShareCardPayload? = nil
-    @State private var recentHealthResult: HealthSyncResult? = nil
     @State private var showHealthPermissionAlert: Bool = false
 
     private var character: Character? { firebaseService.currentCharacter }
@@ -653,7 +760,7 @@ struct HomeDashboardView: View {
                         char: char,
                         showProfile: $showProfile,
                         showNotifications: $showNotifications,
-                        onShop: { showArmoryShop = true },
+                        onShop: { activeSheet = .armoryShop(.weapon) },
                         onSwitchClass: { showClassSelection = true },
                         onFriends: { showFriends = true }
                     )
@@ -665,14 +772,14 @@ struct HomeDashboardView: View {
                         equippedArmor: equippedArmor,
                         equippedRing: equippedRing,
                         equippedAmulet: equippedAmulet,
-                        onWeaponTap: { armoryInitialSlot = .weapon; showArmoryShop = true },
-                        onArmorTap: { armoryInitialSlot = .armor; showArmoryShop = true },
-                        onRingTap: { armoryInitialSlot = .ring; showArmoryShop = true },
-                        onAmuletTap: { armoryInitialSlot = .amulet; showArmoryShop = true },
+                        onWeaponTap: { activeSheet = .armoryShop(.weapon) },
+                        onArmorTap: { activeSheet = .armoryShop(.armor) },
+                        onRingTap: { activeSheet = .armoryShop(.ring) },
+                        onAmuletTap: { activeSheet = .armoryShop(.amulet) },
                         onSkillPointsTap: { showConstellations = true },
                         onShareTap: {
                             let localizedClass = AppLanguageManager.shared.localized(char.selectedClass.rawValue)
-                            sharePayload = RPGShareCardPayload(
+                            activeSheet = .share(RPGShareCardPayload(
                                 headline: "HERO LEDGER",
                                 subtitle: AppLanguageManager.shared.localizedFormat("%@ · Level %d", localizedClass, char.level),
                                 heroName: char.username,
@@ -687,7 +794,7 @@ struct HomeDashboardView: View {
                                 xpGained: char.xp,
                                 goldGained: char.gold,
                                 streakDays: char.unwrappedStreak
-                            )
+                            ))
                         }
                     )
                     .padding(.horizontal)
@@ -702,7 +809,19 @@ struct HomeDashboardView: View {
 
                     HomeHealthSyncStrip(
                         char: char,
-                        recentResult: $recentHealthResult,
+                        recentResult: Binding(
+                            get: {
+                                if case .healthRewards(let res) = activeSheet { return res }
+                                return nil
+                            },
+                            set: { newVal in
+                                if let res = newVal {
+                                    activeSheet = .healthRewards(res)
+                                } else if case .healthRewards = activeSheet {
+                                    activeSheet = nil
+                                }
+                            }
+                        ),
                         showPermissionHelp: $showHealthPermissionAlert
                     )
                     .padding(.horizontal)
@@ -723,27 +842,23 @@ struct HomeDashboardView: View {
                         .uberEntrance(index: 6)
                         .uberScrollDepth()
 
-                    Color.clear.frame(height: 112)
+                    Color.clear.frame(height: 160)
                 }
             }
             .readableContainer()
         }
-        .sheet(isPresented: $showArmoryShop) {
-            ArmoryShopView(initialSlot: armoryInitialSlot)
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .armoryShop(let slot):
+                ArmoryShopView(initialSlot: slot)
+            case .share(let payload):
+                RPGShareReceiptSheet(payload: payload)
+            case .healthRewards(let res):
+                HealthRewardsView(result: res)
+            }
         }
         .fullScreenCover(isPresented: $showConstellations) {
             ConstellationSkillTreeView()
-        }
-        .sheet(item: $sharePayload) { payload in
-            RPGShareReceiptSheet(payload: payload)
-        }
-        .sheet(isPresented: Binding(
-            get: { recentHealthResult != nil },
-            set: { if !$0 { recentHealthResult = nil } }
-        )) {
-            if let res = recentHealthResult {
-                HealthRewardsView(result: res)
-            }
         }
         .alert("Health Access Required", isPresented: $showHealthPermissionAlert) {
             #if canImport(UIKit)
@@ -775,9 +890,9 @@ struct DashboardNavBar: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             Button(action: { showProfile = true }) {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     ZStack {
                         if let avatar = char.avatarName, let uiImage = loadLocalAvatar(named: avatar) {
                             Image(platformImage: uiImage)
@@ -795,24 +910,24 @@ struct DashboardNavBar: View {
                     .overlay(Circle().stroke(Theme.kingdomGold.opacity(0.8), lineWidth: 2))
 
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("LV \(char.level) · \(AppLanguageManager.shared.localized(char.selectedClass.rawValue.uppercased()))")
-                            .font(.system(size: 11, weight: .black, design: .monospaced))
+                        Text("\(AppLanguageManager.shared.localized("LVL")) \(char.level) · \(AppLanguageManager.shared.localized(char.selectedClass.rawValue.uppercased()))")
+                            .font(.system(size: 10, weight: .black, design: .monospaced))
                             .foregroundStyle(char.selectedClass.themeColor)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.8)
+                            .minimumScaleFactor(0.72)
 
                         Text(char.username)
-                            .font(.system(size: 15, weight: .black, design: .rounded))
+                            .font(.system(size: 14, weight: .black, design: .rounded))
                             .foregroundStyle(Theme.textPrimary)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.75)
+                            .minimumScaleFactor(0.72)
 
                         RPGAnimatedProgressBar(
                             progress: Double(char.xp) / Double(max(1, char.xpForNextLevel)),
                             colors: char.selectedClass.gradientColors,
                             height: 4
                         )
-                        .frame(width: 92)
+                        .frame(width: 72)
                     }
                 }
             }
@@ -820,7 +935,7 @@ struct DashboardNavBar: View {
             .accessibilityLabel("Open hero profile")
             .layoutPriority(1)
 
-            Spacer(minLength: 4)
+            Spacer(minLength: 2)
 
             // Matching 44x44 Gold Treasure Chest with Glittering Golden Coin Count Above!
             GoldChestHeaderButton(gold: char.gold, action: onShop)
@@ -836,7 +951,7 @@ struct DashboardNavBar: View {
             navIconButton(
                 systemName: "person.2.fill",
                 color: Theme.cyan,
-                showDot: false,
+                showDot: !char.unwrappedFriendRequests.isEmpty,
                 label: "Friends"
             ) {
                 onFriends()
@@ -850,7 +965,7 @@ struct DashboardNavBar: View {
                 onShop()
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 14)
         .padding(.top, 14)
     }
 
@@ -980,10 +1095,12 @@ struct HeroCard: View {
                             Image(systemName: "square.and.arrow.up")
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(Theme.kingdomGoldBright)
-                                .frame(width: 34, height: 34)
+                                .frame(width: 36, height: 36)
                                 .background(Theme.royalObsidian.opacity(0.85))
                                 .clipShape(Circle())
                                 .overlay(Circle().stroke(Theme.kingdomGold.opacity(0.45), lineWidth: 1))
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Circle())
                         }
                         .buttonStyle(TactileButtonStyle())
                         .accessibilityLabel("Share Hero Card")
@@ -1055,7 +1172,7 @@ struct HeroCard: View {
                         HStack(spacing: 5) {
                             Image(systemName: "bolt.fill")
                                 .font(.system(size: 10, weight: .bold))
-                            Text("ENERGY \(char.energy)/\(char.maxEnergy)")
+                            Text(AppLanguageManager.shared.localizedFormat("ENERGY %d/%d", char.energy, char.maxEnergy))
                                 .font(.system(size: 11, weight: .black, design: .monospaced))
                                 .monospacedDigit()
                         }
@@ -1163,6 +1280,7 @@ struct GearSlotStrip: View {
                     .font(.system(size: 10, weight: .black, design: .monospaced))
                     .foregroundStyle(item != nil ? Theme.textSecondary : Theme.textMuted)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
 
                 if let item = item {
                     Text(LocalizedStringKey(item.name))
@@ -1190,6 +1308,7 @@ private struct HomeHealthSyncStrip: View {
     @Binding var recentResult: HealthSyncResult?
     @Binding var showPermissionHelp: Bool
     @ObservedObject private var healthService = HealthKitService.shared
+    @State private var isRequestingSync: Bool = false
 
     private var syncStatusText: String {
         guard let date = char.lastHealthSyncDate else {
@@ -1202,55 +1321,107 @@ private struct HomeHealthSyncStrip: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                Circle()
-                    .fill(Theme.danger.opacity(0.16))
-                    .frame(width: 42, height: 42)
-                Image(systemName: "heart.text.square.fill")
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(Theme.danger)
-            }
-
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 5) {
-                    UbernaturalPulseBeacon(color: Theme.mossBright, size: 5.5)
-                    Text("APPLE HEALTH")
-                        .font(.system(size: 11, weight: .black, design: .monospaced))
-                        .foregroundStyle(Theme.textPrimary)
-                        .tracking(0.8)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .fill(Theme.danger.opacity(0.16))
+                        .frame(width: 42, height: 42)
+                    Image(systemName: "heart.text.square.fill")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(Theme.danger)
                 }
-                Text(syncStatusText)
-                    .font(.system(size: 11, design: .rounded))
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
-            }
 
-            Spacer(minLength: 6)
-
-            Button(action: triggerQuickSync) {
-                HStack(spacing: 5) {
-                    if healthService.isSyncing {
-                        ProgressView()
-                            .scaleEffect(0.8)
-                            .tint(.white)
-                    } else {
-                        Image(systemName: "arrow.triangle.2.circlepath")
-                            .font(.system(size: 12, weight: .bold))
-                        Text("Sync")
-                            .font(.system(size: 12, weight: .black, design: .monospaced))
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 5) {
+                        if healthService.isAvailable {
+                            UbernaturalPulseBeacon(color: Theme.mossBright, size: 5.5)
+                        } else {
+                            Circle()
+                                .fill(Theme.textMuted)
+                                .frame(width: 6, height: 6)
+                        }
+                        Text("APPLE HEALTH")
+                            .font(.system(size: 11, weight: .black, design: .monospaced))
+                            .foregroundStyle(healthService.isAvailable ? Theme.textPrimary : Theme.textSecondary)
+                            .tracking(0.8)
+                            .lineLimit(1)
                     }
+                    Text(healthService.isAvailable ? syncStatusText : AppLanguageManager.shared.localized("Apple Health is unavailable on this device."))
+                        .font(.system(size: 11, design: .rounded))
+                        .foregroundStyle(healthService.isAvailable ? Theme.textSecondary : Theme.textMuted)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .layoutPriority(1)
+
+                Spacer(minLength: 6)
+
+                if healthService.isAvailable {
+                    Button(action: triggerQuickSync) {
+                        HStack(spacing: 5) {
+                            if healthService.isSyncing || isRequestingSync {
+                                ProgressView()
+                                    .scaleEffect(0.8)
+                                    .tint(.white)
+                            } else {
+                                Image(systemName: "arrow.triangle.2.circlepath")
+                                    .font(.system(size: 12, weight: .bold))
+                                Text("Sync")
+                                    .font(.system(size: 12, weight: .black, design: .monospaced))
+                            }
+                        }
+                    }
+                    .buttonStyle(TavernMossButtonStyle(colors: [Theme.mossBright, Theme.mossDark], accent: Theme.kingdomGold, verticalPadding: 10))
+                    .fixedSize(horizontal: true, vertical: false)
+                    .disabled(healthService.isSyncing || isRequestingSync)
+                } else {
+                    Text("UNAVAILABLE")
+                        .font(.system(size: 10, weight: .black, design: .monospaced))
+                        .foregroundStyle(Theme.textMuted)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Theme.royalObsidian.opacity(0.75))
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(Theme.border, lineWidth: 1))
+                        .fixedSize(horizontal: true, vertical: false)
                 }
             }
-            .buttonStyle(TavernMossButtonStyle(colors: [Theme.mossBright, Theme.mossDark], accent: Theme.kingdomGold, verticalPadding: 10))
-            .frame(minWidth: 82)
-            .disabled(healthService.isSyncing || !healthService.isAvailable)
+
+            if let err = healthService.lastErrorMessage, !err.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(Theme.warning)
+                    Text(LocalizedStringKey(err))
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Theme.warning)
+                        .lineLimit(2)
+                    Spacer(minLength: 4)
+                    Button {
+                        healthService.lastErrorMessage = nil
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(Theme.textMuted)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Dismiss error")
+                }
+                .padding(.top, 2)
+            }
         }
         .tavernCard(cornerRadius: 16, padding: 12, accentColor: Theme.mossBright, showMoss: true)
     }
 
     private func triggerQuickSync() {
+        guard !isRequestingSync && !healthService.isSyncing else { return }
+        isRequestingSync = true
+        healthService.lastErrorMessage = nil
         Task {
+            defer { isRequestingSync = false }
             do {
                 if !healthService.isAuthorized {
                     try await healthService.requestAuthorization()
@@ -1260,6 +1431,8 @@ private struct HomeHealthSyncStrip: View {
                 let confirmed = await FirebaseService.shared.handleHealthSync(result: res)
                 await MainActor.run {
                     if confirmed.didFailServerSync {
+                        healthService.lastErrorMessage = FirebaseService.shared.lastActionError
+                            ?? AppLanguageManager.shared.localized("Couldn't save Health rewards. Check your connection and retry.")
                         HapticManager.warning()
                     } else {
                         recentResult = confirmed
@@ -1268,8 +1441,16 @@ private struct HomeHealthSyncStrip: View {
                     }
                 }
             } catch {
-                HapticManager.warning()
-                showPermissionHelp = true
+                let nsError = error as NSError
+                if nsError.domain == "HealthKit" && nsError.code == 3 { return }
+                await MainActor.run {
+                    HapticManager.warning()
+                    if HealthKitService.isAuthorizationError(error) {
+                        showPermissionHelp = true
+                    } else {
+                        healthService.lastErrorMessage = error.localizedDescription
+                    }
+                }
             }
         }
     }
@@ -1286,6 +1467,9 @@ struct DailyQuestsSection: View {
         let secs = Int(DailyQuestEngine.secondsUntilReset)
         let h = secs / 3600
         let m = (secs % 3600) / 60
+        if AppLanguageManager.shared.selectedOption.languageCode == "ru" {
+            return "\(h)ч \(m)м"
+        }
         return "\(h)h \(m)m"
     }
 
@@ -1306,7 +1490,7 @@ struct DailyQuestsSection: View {
                     Image(systemName: "clock.fill")
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(Theme.textMuted)
-                    Text("RESETS IN \(resetLabel)")
+                    Text(AppLanguageManager.shared.localizedFormat("RESETS IN %@", resetLabel))
                         .font(.system(size: 11, weight: .bold, design: .monospaced))
                         .foregroundStyle(Theme.textMuted)
                 }
@@ -1329,10 +1513,13 @@ struct DailyQuestsSection: View {
                         progress: progress,
                         isClaimed: claimed
                     ) {
-                        HapticManager.success()
-                        ASCIIBackgroundEventBus.shared.triggerBurst(.celebration, intensity: 1.6)
+                        var didClaim = false
                         withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
-                            _ = questStore.claimReward(for: quest)
+                            didClaim = questStore.claimReward(for: quest)
+                        }
+                        if didClaim {
+                            HapticManager.success()
+                            ASCIIBackgroundEventBus.shared.triggerBurst(.celebration, intensity: 1.6)
                         }
                     }
                     .uberEntrance(index: 4 + idx)
@@ -1347,10 +1534,13 @@ struct DailyQuestsSection: View {
                     claimedCount: quests.filter { questStore.isClaimed($0.id, character: character) }.count,
                     totalCount: quests.count
                 ) {
-                    HapticManager.success()
-                    ASCIIBackgroundEventBus.shared.triggerBurst(.celebration, intensity: 1.6)
+                    var didClaim = false
                     withAnimation(reduceMotion ? nil : Theme.Motion.celebration) {
-                        _ = questStore.claimAllQuestsBonusChest(quests: quests)
+                        didClaim = questStore.claimAllQuestsBonusChest(quests: quests)
+                    }
+                    if didClaim {
+                        HapticManager.success()
+                        ASCIIBackgroundEventBus.shared.triggerBurst(.celebration, intensity: 1.6)
                     }
                 }
                 .uberEntrance(index: 7)
@@ -1406,9 +1596,14 @@ private struct DailyBonusChestCard: View {
             Spacer(minLength: 6)
 
             if canClaim {
-                Button("OPEN", action: onClaim)
-                    .buttonStyle(KingdomGoldButtonStyle(verticalPadding: 10))
-                    .frame(width: 82)
+                Button(action: onClaim) {
+                    Text("OPEN")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+                .buttonStyle(KingdomGoldButtonStyle(verticalPadding: 10))
+                .frame(minWidth: 88, minHeight: 44)
+                .fixedSize(horizontal: true, vertical: false)
             } else if isClaimed {
                 Image(systemName: "checkmark.seal.fill")
                     .font(.system(size: 22))
@@ -1494,9 +1689,12 @@ struct DailyQuestCard: View {
                 Button(action: onClaim) {
                     Text("CLAIM")
                         .font(.system(size: 11, weight: .black, design: .monospaced))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                 }
                 .buttonStyle(KingdomGoldButtonStyle(verticalPadding: 9))
-                .frame(width: 78)
+                .frame(minWidth: 88, minHeight: 44)
+                .fixedSize(horizontal: true, vertical: false)
             } else {
                 VStack(alignment: .trailing, spacing: 4) {
                     (isClaimed ? Text("DONE") : Text("+\(quest.xpReward) XP"))
@@ -1506,7 +1704,7 @@ struct DailyQuestCard: View {
                         .background((isClaimed ? Theme.success : Theme.info).opacity(0.14))
                         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     if !isClaimed && quest.goldReward > 0 {
-                        Text("+\(quest.goldReward)g")
+                        Text("+\(quest.goldReward)\(AppLanguageManager.shared.selectedOption.languageCode == "ru" ? "з" : "g")")
                             .font(.system(size: 10, weight: .black, design: .monospaced))
                             .foregroundStyle(Theme.kingdomGoldBright)
                             .padding(.horizontal, 7).padding(.vertical, 3)
@@ -1651,6 +1849,7 @@ struct NavBarItem: View {
                 Text(LocalizedStringKey(label))
                     .font(.system(size: 9.5, weight: .black, design: .monospaced))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.72)
             }
             .foregroundStyle(isSelected ? Theme.kingdomGoldBright : Theme.textSecondary)
             .frame(maxWidth: .infinity)
@@ -1678,14 +1877,23 @@ struct ClassSwitcherPanel: View {
     @Binding var toastMessage: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var toastDismissTask: Task<Void, Never>? = nil
+    @State private var isSwitchingClass: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("ACTIVE HERO CLASS")
-                .font(.system(size: 11, weight: .bold, design: .monospaced))
-                .foregroundStyle(Theme.textSecondary)
-                .tracking(1.4)
-                .padding(.horizontal)
+            HStack(spacing: 8) {
+                Text("ACTIVE HERO CLASS")
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .foregroundStyle(Theme.textSecondary)
+                    .tracking(1.4)
+
+                if isSwitchingClass {
+                    ProgressView()
+                        .scaleEffect(0.7)
+                        .tint(Theme.kingdomGoldBright)
+                }
+            }
+            .padding(.horizontal)
 
             HStack(spacing: 8) {
                 ForEach(CharacterClass.allCases) { charClass in
@@ -1694,15 +1902,24 @@ struct ClassSwitcherPanel: View {
                     let lvl = prog?.level ?? 1
 
                     Button(action: {
-                        guard let char = firebaseService.currentCharacter else { return }
-                        if char.selectedClass != charClass {
-                            HapticManager.selection()
-                            let msg = AppLanguageManager.shared.localizedFormat("Switched to %@!", AppLanguageManager.shared.localized(charClass.rawValue))
+                        guard !isSwitchingClass,
+                              let char = firebaseService.currentCharacter,
+                              char.selectedClass != charClass else { return }
+                        HapticManager.selection()
+                        isSwitchingClass = true
+                        firebaseService.switchPrimaryClass(charClass) { ok, err in
+                            isSwitchingClass = false
+                            let msg = ok
+                                ? AppLanguageManager.shared.localizedFormat("Switched to %@!", charClass.localizedName)
+                                : (err ?? AppLanguageManager.shared.localized("Couldn't switch class. Try again."))
+                            if ok {
+                                HapticManager.success()
+                            } else {
+                                HapticManager.warning()
+                            }
                             withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
-                                firebaseService.switchPrimaryClass(charClass)
                                 toastMessage = msg
                             }
-
                             toastDismissTask?.cancel()
                             toastDismissTask = Task { @MainActor in
                                 try? await Task.sleep(for: .seconds(1.8))
@@ -1731,7 +1948,7 @@ struct ClassSwitcherPanel: View {
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.75)
 
-                                Text("LV \(lvl)")
+                                Text("\(AppLanguageManager.shared.localized("LVL")) \(lvl)")
                                     .font(.system(size: 10, weight: .bold, design: .monospaced))
                                     .foregroundStyle(isSelected ? Theme.kingdomGoldBright : Theme.textMuted)
                             }
@@ -1747,6 +1964,8 @@ struct ClassSwitcherPanel: View {
                         .scaleEffect(isSelected ? 1.02 : 0.98)
                     }
                     .buttonStyle(TactileButtonStyle(shedMossOnPress: true))
+                    .disabled(isSwitchingClass)
+                    .opacity(isSwitchingClass ? 0.65 : 1.0)
                 }
             }
             .padding(.horizontal)

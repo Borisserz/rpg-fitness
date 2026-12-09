@@ -12,6 +12,7 @@ struct HealthSyncTabView: View {
     @State private var showRewards: Bool = false
     @State private var recentResult: HealthSyncResult? = nil
     @State private var showPermissionHelp: Bool = false
+    @State private var isRequestingSync: Bool = false
 
     private var lastSyncText: String {
         guard let date = firebaseService.currentCharacter?.lastHealthSyncDate else {
@@ -37,6 +38,16 @@ struct HealthSyncTabView: View {
         case .linkedPendingData: return healthService.lastSyncReturnedZero ? "CHECK HEALTH IF 0" : "LINKED"
         case .notConnected: return "NOT CONNECTED"
         case .unavailable: return "UNAVAILABLE"
+        }
+    }
+
+    private var headerTitle: String {
+        if healthService.isSyncing { return "Syncing..." }
+        switch healthService.connectionState {
+        case .connected: return "Health Connected"
+        case .linkedPendingData: return "Health Linked"
+        case .notConnected: return "Connect Apple Health"
+        case .unavailable: return "Apple Health Unavailable"
         }
     }
 
@@ -84,7 +95,7 @@ struct HealthSyncTabView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(LocalizedStringKey(healthService.isSyncing ? "Syncing..." : (healthService.isAuthorized ? "Health Connected" : "Connect Apple Health")))
+                        Text(LocalizedStringKey(headerTitle))
                             .font(.system(.subheadline, design: .rounded).weight(.bold))
                             .foregroundStyle(Theme.textPrimary)
 
@@ -106,7 +117,7 @@ struct HealthSyncTabView: View {
                             Circle()
                                 .fill(healthService.isAuthorized ? Theme.danger : Theme.primary)
                                 .frame(width: 44, height: 44)
-                            if healthService.isSyncing {
+                            if healthService.isSyncing || isRequestingSync {
                                 ProgressView()
                                     .tint(.white)
                             } else {
@@ -118,7 +129,7 @@ struct HealthSyncTabView: View {
                         .frame(minWidth: 44, minHeight: 44)
                     }
                     .buttonStyle(TactileButtonStyle())
-                    .disabled(healthService.isSyncing || !healthService.isAvailable)
+                    .disabled(healthService.isSyncing || isRequestingSync || !healthService.isAvailable)
                     .accessibilityLabel("Sync Apple Health")
                 }
                 .padding(16)
@@ -136,6 +147,31 @@ struct HealthSyncTabView: View {
                 }
                 .padding(14)
 
+                if healthService.lastSyncReturnedZero && healthService.lastErrorMessage == nil {
+                    HStack(spacing: 8) {
+                        Image(systemName: "info.circle.fill")
+                            .foregroundStyle(Theme.warning)
+                        Text("Seeing 0? Enable Steps, Calories & Workouts in Apple Health → Sharing → Apps → FitRPG.")
+                            .font(.system(.caption, design: .rounded))
+                            .foregroundStyle(Theme.textSecondary)
+                        Spacer()
+                        #if canImport(UIKit)
+                        Button("Open Health Settings") {
+                            if let url = URL(string: UIApplication.openSettingsURLString) {
+                                openURL(url)
+                            }
+                        }
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .foregroundStyle(Theme.kingdomGoldBright)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                        #endif
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 12)
+                }
+
                 if let err = healthService.lastErrorMessage {
                     HStack(spacing: 8) {
                         Image(systemName: "exclamationmark.triangle.fill")
@@ -152,7 +188,9 @@ struct HealthSyncTabView: View {
                         }
                         .font(.system(size: 12, weight: .bold, design: .monospaced))
                         .foregroundStyle(Theme.kingdomGoldBright)
+                        .padding(.horizontal, 10)
                         .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                         #endif
                     }
                     .padding(.horizontal, 16)
@@ -181,7 +219,10 @@ struct HealthSyncTabView: View {
     }
 
     private func performSync() {
+        guard !isRequestingSync && !healthService.isSyncing else { return }
+        isRequestingSync = true
         Task {
+            defer { isRequestingSync = false }
             do {
                 if !healthService.isAuthorized {
                     try await healthService.requestAuthorization()
@@ -192,6 +233,8 @@ struct HealthSyncTabView: View {
                 let res = try await healthService.syncHealthData(since: char.lastHealthSyncDate)
                 let confirmed = await firebaseService.handleHealthSync(result: res)
                 if confirmed.didFailServerSync {
+                    healthService.lastErrorMessage = firebaseService.lastActionError
+                        ?? AppLanguageManager.shared.localized("Couldn't save Health rewards. Check your connection and retry.")
                     HapticManager.warning()
                 } else {
                     recentResult = confirmed
@@ -199,8 +242,14 @@ struct HealthSyncTabView: View {
                     HapticManager.success()
                 }
             } catch {
+                let nsError = error as NSError
+                if nsError.domain == "HealthKit" && nsError.code == 3 { return }
                 HapticManager.warning()
-                showPermissionHelp = true
+                if HealthKitService.isAuthorizationError(error) {
+                    showPermissionHelp = true
+                } else {
+                    healthService.lastErrorMessage = error.localizedDescription
+                }
             }
         }
     }

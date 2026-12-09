@@ -85,8 +85,7 @@ class CameraTrackingVM: ObservableObject {
             self.targetReps = targetReps
         }
         
-        let duration = BattleEngine.shared.activeBattle?.secondsRemaining
-            ?? MultiplayerService.shared.activeBattle?.secondsRemaining
+        let duration = MultiplayerService.shared.activeBattle?.secondsRemaining
             ?? 60
         self.endDate = Date().addingTimeInterval(TimeInterval(duration))
         
@@ -94,7 +93,6 @@ class CameraTrackingVM: ObservableObject {
         
         setupBindings()
         let isCombatSession = (maxHP > 0)
-            || (BattleEngine.shared.activeBattle != nil)
             || (MultiplayerService.shared.activeBattle != nil)
             || (bossName != nil)
             || (pvpOpponentName != nil)
@@ -148,6 +146,15 @@ class CameraTrackingVM: ObservableObject {
                     confidences: self.cameraManager.jointConfidences,
                     aspectRatio: Double(self.cameraManager.videoAspectRatio)
                 )
+            }
+            .store(in: &cancellables)
+
+        cameraManager.$isFrontCamera
+            .dropFirst()
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.engine.resetCurrentRep()
             }
             .store(in: &cancellables)
             
@@ -222,8 +229,6 @@ class CameraTrackingVM: ObservableObject {
             let isCritical = activeCombo >= 1.5
             if MultiplayerService.shared.activeBattle != nil {
                 MultiplayerService.shared.registerRepetition(isCorrectForm: self.isCorrectForm, isCritical: isCritical)
-            } else if BattleEngine.shared.activeBattle != nil {
-                BattleEngine.shared.registerPlayerRepetition(isCorrectForm: self.isCorrectForm, isCritical: isCritical)
             }
             // Free-train: quests + daily cap advanced once on FINISH via awardWorkoutRewards.
         }
@@ -306,8 +311,8 @@ class CameraTrackingVM: ObservableObject {
             }
             return nil
         }()
-        let bName = bossName ?? pvpLabel ?? BattleEngine.shared.activeBoss?.name
-        let bImg = bossImage ?? BattleEngine.shared.activeBoss?.avatarName
+        let bName = bossName ?? pvpLabel
+        let bImg = bossImage
         let exercise = AppLanguageManager.shared.localized(selectedClass.primaryExercise)
         
         ownedLiveActivityId = LiveActivityManager.shared.startLiveActivity(
@@ -330,6 +335,14 @@ class CameraTrackingVM: ObservableObject {
         )
     }
     
+    func endWorkoutLiveActivity() {
+        guard let activityId = ownedLiveActivityId else { return }
+        ownedLiveActivityId = nil
+        Task { @MainActor in
+            await LiveActivityManager.shared.endLiveActivity(activityId: activityId)
+        }
+    }
+
     nonisolated deinit {
         completionTask?.cancel()
         shakeResetTask?.cancel()

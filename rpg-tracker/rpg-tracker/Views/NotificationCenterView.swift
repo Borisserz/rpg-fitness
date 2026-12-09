@@ -13,6 +13,8 @@ struct NotificationCenterView: View {
                     Text("NOTIFICATIONS")
                         .font(.system(size: 19, weight: .black, design: .rounded))
                         .foregroundStyle(Theme.kingdomGoldBright)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
 
                     Spacer()
 
@@ -24,8 +26,10 @@ struct NotificationCenterView: View {
                             Text("Mark All Read")
                                 .font(.caption.weight(.bold))
                                 .foregroundStyle(Theme.kingdomGoldBright)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
                                 .padding(.horizontal, 12)
-                                .frame(minHeight: 36)
+                                .frame(minHeight: 44)
                                 .background(Theme.kingdomGold.opacity(0.16))
                                 .clipShape(Capsule())
                         }
@@ -114,7 +118,8 @@ struct NotificationCard: View {
             }
             if let type = notification.actionData?["type"] {
                 if type == "duel" || type == "teamInvite" {
-                    NotificationManager.shared.pendingDeepLink = "duel"
+                    NotificationManager.shared.pendingChallengeTicketId = notification.actionData?["ticketId"]
+                    NotificationManager.shared.pendingDeepLink = type
                     onNavigate?()
                 } else if type == "friendRequest" {
                     NotificationManager.shared.pendingDeepLink = "friends"
@@ -141,6 +146,7 @@ struct NotificationCard: View {
                         Text(notification.title)
                             .font(.subheadline.weight(.bold))
                             .foregroundStyle(notification.isRead ? Theme.textSecondary : Theme.textPrimary)
+                            .lineLimit(2)
 
                         Spacer()
 

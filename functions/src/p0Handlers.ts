@@ -24,12 +24,14 @@ import {
   appendCombatLog,
   applyBotTick,
   applyPlayerStrike,
+  BOT_AUTO_TICK_INTERVAL_MS,
   botTickDamage,
   computeModifiedStrikeDamage,
   cooldownReady,
   MAX_STRIKES_PER_BATTLE,
   BOT_TICK_MIN_INTERVAL_MS,
   shouldAutoTickBots,
+  simulateMissedBotTicks,
   STRIKE_MIN_INTERVAL_MS,
 } from "./battleStrike";
 import { readRewardBudget } from "./rewardFacts";
@@ -378,6 +380,20 @@ function battleActive(status: unknown): boolean {
   return status === "Active Combat" || status === "active" || status === "Active";
 }
 
+function readTimestampMs(raw: unknown): number {
+  if (raw == null) return 0;
+  if (typeof (raw as any)?.toMillis === "function") return Number((raw as any).toMillis()) || 0;
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
+  if (typeof raw === "object") {
+    const secs = Number((raw as any)._seconds ?? (raw as any).seconds);
+    const nanos = Number((raw as any)._nanoseconds ?? (raw as any).nanoseconds ?? 0);
+    if (Number.isFinite(secs) && secs > 0) {
+      return secs * 1000 + Math.floor((Number.isFinite(nanos) ? nanos : 0) / 1e6);
+    }
+  }
+  return 0;
+}
+
 export async function handleRecordBattleRep(
   db: DB,
   uid: string,
@@ -459,6 +475,8 @@ export async function handleRecordBattleRep(
       damage,
       eventId: randomUUID(),
       isCrit,
+      actorClass: userData.selectedClass,
+      healEventId: randomUUID(),
     });
     if (!applied.ok) {
       throw httpsError(
@@ -474,6 +492,12 @@ export async function handleRecordBattleRep(
       ...applied.event,
       timestamp: nowTs,
     });
+    if (applied.healEvent) {
+      nextCombatLog = appendCombatLog(nextCombatLog, {
+        ...applied.healEvent,
+        timestamp: nowTs,
+      });
+    }
 
     const updatePayload: admin.firestore.UpdateData<admin.firestore.DocumentData> = {
       localTeam: nextLocalTeam,
@@ -485,12 +509,8 @@ export async function handleRecordBattleRep(
 
     // Server-side bot auto-tick: suppressing client tickBotCombat cannot freeze bots.
     if (!isBattleWiped(nextLocalTeam, nextOppTeam)) {
-      const lastBotTickAtMs = battle.lastBotTickAt?.toMillis
-        ? battle.lastBotTickAt.toMillis()
-        : Number(battle.lastBotTickAt || 0);
-      const createdAtMs = battle.createdAt?.toMillis
-        ? battle.createdAt.toMillis()
-        : Number(battle.createdAt || 0);
+      const lastBotTickAtMs = readTimestampMs(battle.lastBotTickAt);
+      const createdAtMs = readTimestampMs(battle.createdAt);
       if (
         shouldAutoTickBots(
           {
@@ -502,17 +522,21 @@ export async function handleRecordBattleRep(
           nowMs
         )
       ) {
-        const ticked = applyBotTick({
+        const sim = simulateMissedBotTicks({
           localTeam: nextLocalTeam,
           opponentTeam: nextOppTeam,
+          surrenderedBy: battle.surrenderedBy,
+          lastBotTickAtMs: lastBotTickAtMs || (createdAtMs ? 0 : nowMs - BOT_AUTO_TICK_INTERVAL_MS),
+          createdAtMs,
+          nowMs,
           damage: botTickDamage(heroLevel(userData)),
-          rng: Math.random,
+          seed: `${battleId}_${nowMs}`,
           eventId: () => randomUUID(),
         });
-        if (ticked.didHit) {
-          nextLocalTeam = ticked.localTeam;
-          nextOppTeam = ticked.opponentTeam;
-          for (const botEvent of ticked.events) {
+        if (sim.ticksApplied > 0) {
+          nextLocalTeam = sim.localTeam;
+          nextOppTeam = sim.opponentTeam;
+          for (const botEvent of sim.events) {
             nextCombatLog = appendCombatLog(nextCombatLog, { ...botEvent, timestamp: nowTs });
           }
           updatePayload.localTeam = nextLocalTeam;
@@ -669,18 +693,20 @@ export async function handleUpdateFitRPGUsername(db: DB, uid: string, rawUsernam
     throw httpsError("invalid-argument", "Use 2–18 letters or numbers. No links or slurs.");
   }
   const lower = nameVerdict.value.toLowerCase();
-  const [byLower, byExact] = await Promise.all([
-    db.collection("users").where("usernameLower", "==", lower).limit(2).get(),
-    db.collection("users").where("username", "==", nameVerdict.value).limit(2).get(),
-  ]);
-  const taken = [...byLower.docs, ...byExact.docs].some((doc) => doc.id !== uid);
-  if (taken) {
-    throw httpsError("already-exists", "This name is already taken. Please choose another.");
-  }
-
   const userRef = db.collection("users").doc(uid);
+  const lowerQuery = db.collection("users").where("usernameLower", "==", lower).limit(2);
+  const exactQuery = db.collection("users").where("username", "==", nameVerdict.value).limit(2);
+
   await db.runTransaction(async (tx) => {
-    const snap = await tx.get(userRef);
+    const [snap, byLower, byExact] = await Promise.all([
+      tx.get(userRef),
+      tx.get(lowerQuery),
+      tx.get(exactQuery),
+    ]);
+    const taken = [...byLower.docs, ...byExact.docs].some((doc) => doc.id !== uid);
+    if (taken) {
+      throw httpsError("already-exists", "This name is already taken. Please choose another.");
+    }
     if (!snap.exists) throw httpsError("not-found", "User not found.");
     const data = snap.data() || {};
     if (!isFitRPGClass(data.selectedClass)) {
@@ -753,6 +779,19 @@ export async function handleSubmitFitRPGReport(
       return { alreadyReported: true };
     }
 
+    // Per-user hourly report rate limit (max 10 distinct reports/hour)
+    const MAX_REPORTS_PER_HOUR = 10;
+    const currentHourKey = Math.floor(Date.now() / 3_600_000);
+    const prevHourKey = Number(reporterData.fitrpgReportHourKey || 0);
+    const prevHourCount = prevHourKey === currentHourKey ? Number(reporterData.fitrpgReportHourCount || 0) : 0;
+    if (prevHourCount >= MAX_REPORTS_PER_HOUR) {
+      throw httpsError("resource-exhausted", "Too many reports submitted recently. Please try again later.");
+    }
+    const reporterRateUpdate = {
+      fitrpgReportHourKey: currentHourKey,
+      fitrpgReportHourCount: prevHourCount + 1,
+    };
+
     if (targetType === "clan") {
       const clanRef = db.collection("clans").doc(targetId);
       const clanSnap = await tx.get(clanRef);
@@ -772,6 +811,7 @@ export async function handleSubmitFitRPGReport(
         }
         tx.update(clanRef, clanUpdates);
       }
+      tx.update(reporterRef, reporterRateUpdate);
       tx.set(reportRef, {
         app: "fitrpg",
         targetType: "clan",
@@ -822,6 +862,7 @@ export async function handleSubmitFitRPGReport(
       }
       tx.update(targetRef, userUpdates);
     }
+    tx.update(reporterRef, reporterRateUpdate);
     tx.set(reportRef, {
       app: "fitrpg",
       targetType: "player",
@@ -942,18 +983,16 @@ export async function handleCreateFitRPGHero(
   }
   const lower = nameVerdict.value.toLowerCase();
 
-  const [byLower, byExact] = await Promise.all([
-    db.collection("users").where("usernameLower", "==", lower).limit(2).get(),
-    db.collection("users").where("username", "==", nameVerdict.value).limit(2).get(),
-  ]);
-  const taken = [...byLower.docs, ...byExact.docs].some((doc) => doc.id !== uid);
-  if (taken) {
-    throw httpsError("already-exists", "This name is already taken. Please choose another.");
-  }
-
   const userRef = db.collection("users").doc(uid);
+  const lowerQuery = db.collection("users").where("usernameLower", "==", lower).limit(2);
+  const exactQuery = db.collection("users").where("username", "==", nameVerdict.value).limit(2);
+
   const created = await db.runTransaction(async (tx) => {
-    const snap = await tx.get(userRef);
+    const [snap, byLower, byExact] = await Promise.all([
+      tx.get(userRef),
+      tx.get(lowerQuery),
+      tx.get(exactQuery),
+    ]);
     const existing = snap.exists ? (snap.data() as Record<string, unknown>) : {};
     const built = buildFitRPGHeroInitPayload(uid, nameVerdict.value, data.selectedClass, existing);
     if (!built.ok) {
@@ -964,6 +1003,10 @@ export async function handleCreateFitRPGHero(
         throw httpsError("invalid-argument", "Invalid character class.");
       }
       throw httpsError("invalid-argument", "Use 2–18 letters or numbers. No links or slurs.");
+    }
+    const taken = [...byLower.docs, ...byExact.docs].some((doc) => doc.id !== uid);
+    if (taken) {
+      throw httpsError("already-exists", "This name is already taken. Please choose another.");
     }
     const now = admin.firestore.FieldValue.serverTimestamp();
     tx.set(
@@ -1038,7 +1081,12 @@ export async function readAuthDeleteSafe(db: DB, uid: string): Promise<boolean> 
     hasExternalSiblingCollectionData(db, uid),
   ]);
   if (hasExternalSiblingData) return false;
+  // Always inspect subcollections even if users/{uid} is missing (phantom parent docs can still
+  // host sibling subcollections like WorkoutTracker's `workouts`).
+  const subs = (await userRef.listCollections()).map((col) => col.id);
+  if (!snap.exists) {
+    return fitrpgAuthDeleteSafe([], subs, undefined, false, false);
+  }
   const data = snap.data() || {};
-  const subs = snap.exists ? (await userRef.listCollections()).map((col) => col.id) : [];
-  return fitrpgAuthDeleteSafe(Object.keys(data), subs, data.selectedClass, false);
+  return fitrpgAuthDeleteSafe(Object.keys(data), subs, data.selectedClass, false, true);
 }

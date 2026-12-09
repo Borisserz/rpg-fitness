@@ -7,13 +7,38 @@ struct FriendsView: View {
     @EnvironmentObject var firebaseService: FirebaseService
     @EnvironmentObject var multiplayerService: MultiplayerService
 
-    @State private var showTeamLobby = false
+    private enum FriendsSheet: Identifiable {
+        case teamLobby
+        case report(Character)
+
+        var id: String {
+            switch self {
+            case .teamLobby: return "teamLobby"
+            case .report(let player): return "report_\(player.id)"
+            }
+        }
+    }
+
+    private enum FriendsAlert: Identifiable {
+        case removeFriend(Character)
+        case blockPlayer(Character)
+
+        var id: String {
+            switch self {
+            case .removeFriend(let player): return "remove_\(player.id)"
+            case .blockPlayer(let player): return "block_\(player.id)"
+            }
+        }
+    }
+
+    @State private var activeSheet: FriendsSheet? = nil
     @State private var pendingTeamInviteUids: [String] = []
-    @State private var friendToRemove: Character? = nil
-    @State private var playerToReport: Character? = nil
-    @State private var playerToBlock: Character? = nil
+    @State private var isStartingTeamLobby: Bool = false
+    @State private var isStartingDuel: Bool = false
+    @State private var activeAlert: FriendsAlert? = nil
     @State private var ugcToast: String? = nil
     @State private var ugcToastTask: Task<Void, Never>? = nil
+    @State private var inFlightPlayerIds: Set<String> = []
     @FocusState private var searchFocused: Bool
 
     var isEmbedded: Bool = false
@@ -36,7 +61,7 @@ struct FriendsView: View {
                                 .font(.system(.headline, design: .monospaced).weight(.black))
                                 .foregroundStyle(Theme.kingdomGoldBright)
                             if !vm.friendRequests.isEmpty {
-                                Text("\(vm.friendRequests.count) request\(vm.friendRequests.count > 1 ? "s" : "")")
+                                Text("\(vm.friendRequests.count) requests")
                                     .font(.system(size: 11, weight: .bold, design: .monospaced))
                                     .foregroundStyle(Theme.warning)
                             }
@@ -52,7 +77,7 @@ struct FriendsView: View {
                 } else {
                     HStack {
                         if !vm.friendRequests.isEmpty {
-                            Text("\(vm.friendRequests.count) FRIEND REQUEST\(vm.friendRequests.count > 1 ? "S" : "")")
+                            Text("\(vm.friendRequests.count) FRIEND REQUESTS")
                                 .font(.system(size: 11, weight: .black, design: .monospaced))
                                 .foregroundStyle(Theme.warning)
                         } else {
@@ -85,9 +110,11 @@ struct FriendsView: View {
                         Button { vm.searchText = "" } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .foregroundStyle(Theme.textSecondary)
-                                .frame(width: 36, height: 36)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("Clear search")
                     }
                 }
                 .padding(.horizontal, 14)
@@ -121,75 +148,86 @@ struct FriendsView: View {
                         .padding(.horizontal)
                         .padding(.bottom, 120)
                     }
+                    .refreshable {
+                        await vm.refreshAsync()
+                    }
+                    .scrollDismissesKeyboard(.interactively)
                 }
             }
             .readableContainer()
         }
-        .sheet(isPresented: $showTeamLobby) {
-            TeamLobbyView(onBattleStarted: { dismiss() })
-                .environmentObject(multiplayerService)
-                .environmentObject(firebaseService)
+        .onAppear {
+            vm.refresh()
+        }
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .teamLobby:
+                TeamLobbyView(onBattleStarted: { dismiss() })
+                    .environmentObject(multiplayerService)
+                    .environmentObject(firebaseService)
+            case .report(let target):
+                ReportUserSheet(targetUsername: target.username) { reason in
+                    firebaseService.submitUserReport(targetUid: target.id, reason: reason) { ok, err in
+                        if ok {
+                            HapticManager.success()
+                            showUgcToast(AppLanguageManager.shared.localized("Report submitted. Thank you."))
+                        } else {
+                            HapticManager.warning()
+                            showUgcToast(err ?? AppLanguageManager.shared.localized("Could not submit report."))
+                        }
+                    }
+                }
+            }
         }
         .onChange(of: multiplayerService.isSearching) { _, searching in
-            if searching { dismiss() }
+            if searching && !isEmbedded { dismiss() }
         }
         .onChange(of: multiplayerService.activeBattle) { _, battle in
-            if battle != nil { dismiss() }
+            if battle != nil && !isEmbedded { dismiss() }
         }
         .alert(
-            "Remove \(friendToRemove?.username ?? "Friend")?",
+            friendsAlertTitle(for: activeAlert),
             isPresented: Binding(
-                get: { friendToRemove != nil },
-                set: { if !$0 { friendToRemove = nil } }
-            )
-        ) {
-            Button("Remove Friend", role: .destructive) {
-                if let target = friendToRemove {
+                get: { activeAlert != nil },
+                set: { if !$0 { activeAlert = nil } }
+            ),
+            presenting: activeAlert
+        ) { alert in
+            switch alert {
+            case .removeFriend(let target):
+                Button("Remove Friend", role: .destructive) {
                     Task { await firebaseService.removeFriendByUid(target.id) }
                     HapticManager.medium()
+                    activeAlert = nil
                 }
-                friendToRemove = nil
-            }
-            Button("Cancel", role: .cancel) { friendToRemove = nil }
-        } message: {
-            Text("You can always send them a new friend request later.")
-        }
-        .alert(
-            "Block \(playerToBlock?.username ?? "Player")?",
-            isPresented: Binding(
-                get: { playerToBlock != nil },
-                set: { if !$0 { playerToBlock = nil } }
-            )
-        ) {
-            Button("Block Player", role: .destructive) {
-                if let target = playerToBlock {
+                Button("Cancel", role: .cancel) { activeAlert = nil }
+            case .blockPlayer(let target):
+                Button("Block Player", role: .destructive) {
                     firebaseService.blockUser(uid: target.id)
                     HapticManager.warning()
                     showUgcToast(AppLanguageManager.shared.localizedFormat("Blocked %@.", target.username))
+                    activeAlert = nil
                 }
-                playerToBlock = nil
+                Button("Cancel", role: .cancel) { activeAlert = nil }
             }
-            Button("Cancel", role: .cancel) { playerToBlock = nil }
-        } message: {
-            Text("Blocked players are hidden from search, requests, and duels. You can unblock them anytime in Profile.")
+        } message: { alert in
+            switch alert {
+            case .removeFriend:
+                Text("You can always send them a new friend request later.")
+            case .blockPlayer:
+                Text("Blocked players are hidden from search, requests, and duels. You can unblock them anytime in Profile.")
+            }
         }
-        .sheet(item: $playerToReport) { target in
-            ReportUserSheet(targetUsername: target.username) { reason in
-                firebaseService.submitUserReport(targetUid: target.id, reason: reason) { ok, err in
-                    if ok {
-                        HapticManager.success()
-                        showUgcToast(AppLanguageManager.shared.localized("Report submitted. Thank you."))
-                    } else {
-                        HapticManager.warning()
-                        showUgcToast(err ?? AppLanguageManager.shared.localized("Could not submit report."))
-                    }
-                }
+        .onChange(of: firebaseService.lastActionError) { _, err in
+            if let err, !err.isEmpty {
+                showUgcToast(err)
             }
         }
         .overlay(alignment: .top) {
             if let msg = ugcToast {
                 FloatingToastView(message: msg)
                     .padding(.top, 16)
+                    .allowsHitTesting(false)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
@@ -211,25 +249,36 @@ struct FriendsView: View {
         }
     }
 
+    private func friendsAlertTitle(for alert: FriendsAlert?) -> LocalizedStringKey {
+        switch alert {
+        case .removeFriend(let target):
+            return "Remove \(target.username)?"
+        case .blockPlayer(let target):
+            return "Block \(target.username)?"
+        case nil:
+            return ""
+        }
+    }
+
     @ViewBuilder
     private func ugcMoreMenu(for player: Character, includeRemoveFriend: Bool = false) -> some View {
         Menu {
             if includeRemoveFriend {
                 Button(role: .destructive) {
                     HapticManager.warning()
-                    friendToRemove = player
+                    activeAlert = .removeFriend(player)
                 } label: {
                     Label("Remove Friend", systemImage: "person.crop.circle.badge.minus")
                 }
             }
             Button(role: .destructive) {
                 HapticManager.warning()
-                playerToBlock = player
+                activeAlert = .blockPlayer(player)
             } label: {
                 Label("Block Player", systemImage: "nosign")
             }
             Button {
-                playerToReport = player
+                activeSheet = .report(player)
             } label: {
                 Label("Report Player", systemImage: "exclamationmark.bubble")
             }
@@ -237,10 +286,11 @@ struct FriendsView: View {
             Image(systemName: "ellipsis")
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(Theme.textSecondary)
-                .frame(width: 34, height: 40)
+                .frame(minWidth: 44, minHeight: 44)
                 .background(Theme.tavernWoodDark)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.border, lineWidth: 1))
+                .contentShape(Rectangle())
         }
         .accessibilityLabel("More actions for \(player.username)")
     }
@@ -391,6 +441,7 @@ struct FriendsView: View {
                 Text(player.username)
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
                 HStack(spacing: 6) {
                     Text("Lv. \(player.level)")
                         .font(.system(size: 11, weight: .semibold, design: .monospaced))
@@ -404,17 +455,28 @@ struct FriendsView: View {
 
             Spacer()
 
+            let isBusy = inFlightPlayerIds.contains(player.id)
             if incomingReq {
-                Button { vm.acceptRequest(from: player.id) } label: {
+                Button {
+                    guard !isBusy else { return }
+                    inFlightPlayerIds.insert(player.id)
+                    vm.acceptRequest(from: player.id)
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(1.5))
+                        inFlightPlayerIds.remove(player.id)
+                    }
+                } label: {
                     Label("Accept", systemImage: "checkmark")
                         .font(.system(size: 12, weight: .bold, design: .monospaced))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 14)
-                        .frame(minHeight: 40)
+                        .frame(minHeight: 44)
                         .background(Theme.mossBright)
                         .clipShape(Capsule())
                 }
                 .buttonStyle(TactileButtonStyle())
+                .disabled(isBusy)
+                .opacity(isBusy ? 0.6 : 1.0)
             } else if alreadyFriend {
                 Label("Friends", systemImage: "checkmark.seal.fill")
                     .font(.system(size: 12, weight: .bold, design: .monospaced))
@@ -424,16 +486,26 @@ struct FriendsView: View {
                     .font(.system(size: 12, weight: .bold, design: .monospaced))
                     .foregroundStyle(Theme.warning)
             } else {
-                Button { vm.sendFriendRequest(to: player.id) } label: {
+                Button {
+                    guard !isBusy else { return }
+                    inFlightPlayerIds.insert(player.id)
+                    vm.sendFriendRequest(to: player.id)
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(1.5))
+                        inFlightPlayerIds.remove(player.id)
+                    }
+                } label: {
                     Label("Add", systemImage: "person.badge.plus")
                         .font(.system(size: 12, weight: .bold, design: .monospaced))
                         .foregroundStyle(Color(hex: "1B1206"))
                         .padding(.horizontal, 14)
-                        .frame(minHeight: 40)
+                        .frame(minHeight: 44)
                         .background(Theme.kingdomGoldBright)
                         .clipShape(Capsule())
                 }
                 .buttonStyle(TactileButtonStyle())
+                .disabled(isBusy)
+                .opacity(isBusy ? 0.6 : 1.0)
             }
             ugcMoreMenu(for: player)
         }
@@ -444,27 +516,51 @@ struct FriendsView: View {
     private func friendRequestRow(char: Character) -> some View {
         HStack(spacing: 12) {
             ZStack {
-                Circle()
-                    .fill(char.selectedClass.themeColor.opacity(0.18))
-                    .frame(width: 48, height: 48)
-                Image(systemName: char.selectedClass.iconName)
-                    .font(.title3)
-                    .foregroundStyle(char.selectedClass.themeColor)
+                if let av = char.avatarName, let uiImg = loadLocalAvatar(named: av) {
+                    Image(platformImage: uiImg)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 48, height: 48)
+                        .clipShape(Circle())
+                } else {
+                    Circle()
+                        .fill(char.selectedClass.themeColor.opacity(0.18))
+                        .frame(width: 48, height: 48)
+                    Image(systemName: char.selectedClass.iconName)
+                        .font(.title3)
+                        .foregroundStyle(char.selectedClass.themeColor)
+                }
             }
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(char.username)
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(Theme.textPrimary)
-                Text("Lv. \(char.level) • \(char.selectedClass.rawValue)")
-                    .font(.system(size: 11, weight: .medium, design: .monospaced))
-                    .foregroundStyle(char.selectedClass.themeColor)
+                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    Text("Lv. \(char.level)")
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Theme.textSecondary)
+                    Text("•").foregroundStyle(Theme.textMuted)
+                    Text(LocalizedStringKey(char.selectedClass.rawValue))
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .foregroundStyle(char.selectedClass.themeColor)
+                }
             }
 
             Spacer()
 
+            let isBusy = inFlightPlayerIds.contains(char.id)
             HStack(spacing: 10) {
-                Button(action: { vm.acceptRequest(from: char.id) }) {
+                Button(action: {
+                    guard !isBusy else { return }
+                    inFlightPlayerIds.insert(char.id)
+                    vm.acceptRequest(from: char.id)
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(1.5))
+                        inFlightPlayerIds.remove(char.id)
+                    }
+                }) {
                     Image(systemName: "checkmark")
                         .font(.body.bold())
                         .foregroundStyle(.white)
@@ -473,9 +569,19 @@ struct FriendsView: View {
                         .clipShape(Circle())
                 }
                 .buttonStyle(TactileButtonStyle())
+                .disabled(isBusy)
+                .opacity(isBusy ? 0.6 : 1.0)
                 .accessibilityLabel("Accept friend request")
 
-                Button(action: { vm.declineRequest(from: char.id) }) {
+                Button(action: {
+                    guard !isBusy else { return }
+                    inFlightPlayerIds.insert(char.id)
+                    vm.declineRequest(from: char.id)
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(1.5))
+                        inFlightPlayerIds.remove(char.id)
+                    }
+                }) {
                     Image(systemName: "xmark")
                         .font(.body.bold())
                         .foregroundStyle(Theme.textSecondary)
@@ -484,6 +590,8 @@ struct FriendsView: View {
                         .clipShape(Circle())
                 }
                 .buttonStyle(TactileButtonStyle())
+                .disabled(isBusy)
+                .opacity(isBusy ? 0.6 : 1.0)
                 .accessibilityLabel("Decline friend request")
 
                 ugcMoreMenu(for: char)
@@ -521,33 +629,50 @@ struct FriendsView: View {
             }
 
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(char.username)
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(1)
-                    Text(LocalizedStringKey(char.isOnline ? "ONLINE" : "OFFLINE"))
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundStyle(char.isOnline ? Theme.success : Theme.textMuted)
-                }
+                Text(char.username)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 HStack(spacing: 4) {
+                    Text(LocalizedStringKey(char.isOnline ? "ONLINE" : "OFFLINE"))
+                        .font(.system(size: 9, weight: .black, design: .monospaced))
+                        .foregroundStyle(char.isOnline ? Theme.success : Theme.textMuted)
+                    Text("•").foregroundStyle(Theme.textMuted)
                     Text("Lv. \(char.level)")
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
                         .foregroundStyle(Theme.textSecondary)
                     Text("•").foregroundStyle(Theme.textMuted)
                     Text(LocalizedStringKey(char.selectedClass.rawValue))
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
                         .foregroundStyle(char.selectedClass.themeColor)
                 }
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
             }
+            .layoutPriority(1)
 
             Spacer(minLength: 4)
 
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Button {
+                    guard !isStartingDuel else { return }
+                    firebaseService.applyEnergyRegenIfNeeded()
+                    guard (firebaseService.currentCharacter?.energy ?? 0) >= 10 else {
+                        HapticManager.warning()
+                        showUgcToast(AppLanguageManager.shared.localized("Not enough energy for a duel (need 10)."))
+                        return
+                    }
+                    isStartingDuel = true
                     HapticManager.medium()
-                    MultiplayerService.shared.challengeFriend(friendUid: char.id)
-                    dismiss()
+                    MultiplayerService.shared.challengeFriend(friendUid: char.id, friendName: char.username)
+                    if !isEmbedded {
+                        dismiss()
+                    }
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(1200))
+                        isStartingDuel = false
+                    }
                 } label: {
                     VStack(spacing: 2) {
                         Image(systemName: "bolt.fill")
@@ -560,18 +685,24 @@ struct FriendsView: View {
                     .background(Theme.kingdomGoldBright)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
+                .disabled(isStartingDuel)
+                .opacity(isStartingDuel ? 0.65 : 1.0)
                 .buttonStyle(TactileButtonStyle())
                 .accessibilityLabel("Challenge \(char.username) to 1v1")
 
                 Button {
+                    guard !isStartingTeamLobby else { return }
+                    firebaseService.applyEnergyRegenIfNeeded()
                     guard (firebaseService.currentCharacter?.energy ?? 0) >= 10 else {
                         HapticManager.warning()
-                        showUgcToast("Not enough energy! 3v3 requires 10 Energy.")
+                        showUgcToast(AppLanguageManager.shared.localized("Not enough energy! 3v3 requires 10 Energy."))
                         return
                     }
                     HapticManager.medium()
+                    isStartingTeamLobby = true
                     pendingTeamInviteUids = [char.id]
                     Task { @MainActor in
+                        defer { isStartingTeamLobby = false }
                         guard let ticketId = await MultiplayerService.shared.initTeamLobbyAndWait(), !ticketId.isEmpty else {
                             pendingTeamInviteUids.removeAll { $0 == char.id }
                             if let err = MultiplayerService.shared.matchmakingError, !err.isEmpty {
@@ -580,20 +711,25 @@ struct FriendsView: View {
                             return
                         }
                         MultiplayerService.shared.sendTeamInvite(uid: char.id, friendName: char.username)
-                        showTeamLobby = true
+                        activeSheet = .teamLobby
                     }
                 } label: {
                     VStack(spacing: 2) {
-                        Image(systemName: "person.3.fill")
-                            .font(.caption.bold())
-                        Text("3v3")
-                            .font(.system(size: 10, weight: .black, design: .monospaced))
+                        if isStartingTeamLobby {
+                            ProgressView().controlSize(.mini).tint(.white)
+                        } else {
+                            Image(systemName: "person.3.fill")
+                                .font(.caption.bold())
+                            Text("3v3")
+                                .font(.system(size: 10, weight: .black, design: .monospaced))
+                        }
                     }
                     .foregroundStyle(.white)
                     .frame(width: 44, height: 44)
                     .background(Theme.mossBright)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
+                .disabled(isStartingTeamLobby)
                 .buttonStyle(TactileButtonStyle())
                 .accessibilityLabel("Invite \(char.username) to 3v3")
 

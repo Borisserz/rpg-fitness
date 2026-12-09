@@ -24,6 +24,7 @@ struct ConstellationSkillTreeView: View {
     @State private var edgeFlashTrim: CGFloat = 1.0
     @State private var feedbackMessage: String? = nil
     @State private var feedbackIsError: Bool = false
+    @State private var feedbackDismissTask: Task<Void, Never>? = nil
 
     private var character: Character {
         firebaseService.currentCharacter ?? Character(id: "local", username: "Hero", selectedClass: .archer)
@@ -95,7 +96,7 @@ struct ConstellationSkillTreeView: View {
                             .font(.system(size: 14, weight: .black, design: .rounded))
                             .foregroundColor(Theme.kingdomGoldBright)
                             .lineLimit(1)
-                        Text(character.selectedClass.rawValue.uppercased())
+                        Text(character.selectedClass.localizedName.uppercased())
                             .font(.system(size: 10, weight: .bold, design: .monospaced))
                             .foregroundColor(activeClassColor)
                             .tracking(1.4)
@@ -241,7 +242,7 @@ struct ConstellationSkillTreeView: View {
                             .padding(.horizontal, 18)
                         }
                     }
-                    .padding(.bottom, 28)
+                    .padding(.bottom, 96)
                     .readableContainer()
                 }
             }
@@ -291,10 +292,12 @@ struct ConstellationSkillTreeView: View {
                     .font(.system(size: 13, weight: .bold))
                     .foregroundColor(Theme.kingdomGoldBright)
 
-                Text("\(unlockedCount) / \(nodes.count) STARS AWAKENED")
+                Text(AppLanguageManager.shared.localizedFormat("%d / %d STARS AWAKENED", unlockedCount, nodes.count))
                     .font(.system(size: 11, weight: .black, design: .monospaced))
                     .foregroundColor(Theme.kingdomGoldBright)
                     .tracking(0.8)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
 
                 Spacer()
 
@@ -302,6 +305,8 @@ struct ConstellationSkillTreeView: View {
                     Text("MASTERED")
                         .font(.system(size: 9, weight: .black, design: .monospaced))
                         .foregroundColor(.black)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
                         .background(Theme.kingdomGoldBright)
@@ -348,9 +353,11 @@ struct ConstellationSkillTreeView: View {
             Image(systemName: icon)
                 .font(.system(size: 10, weight: .bold))
                 .foregroundColor(active ? accent : Theme.textMuted.opacity(0.55))
-            Text(label)
+            Text(LocalizedStringKey(label))
                 .font(.system(size: 9, weight: .bold, design: .monospaced))
                 .foregroundColor(active ? Theme.textSecondary : Theme.textMuted.opacity(0.55))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
             Spacer(minLength: 2)
             Text(value)
                 .font(.system(size: 10, weight: .black, design: .monospaced))
@@ -524,7 +531,7 @@ struct ConstellationSkillTreeView: View {
                             .foregroundColor(Theme.textPrimary)
                             .textCase(.uppercase)
                     }
-                    Text("STAR SIGN: +1 \(node.stat)")
+                    Text(AppLanguageManager.shared.localizedFormat("STAR SIGN: +1 %@", AppLanguageManager.shared.localized(node.stat)))
                         .font(.system(size: 11, weight: .bold, design: .monospaced))
                         .foregroundColor(Theme.kingdomGold)
                 }
@@ -549,7 +556,7 @@ struct ConstellationSkillTreeView: View {
                     .font(.system(size: 12, weight: .bold))
                     .foregroundColor(unlocked ? Theme.kingdomGoldBright : activeClassColor)
 
-                Text(node.perkSummary)
+                Text(LocalizedStringKey(node.perkSummary))
                     .font(.system(size: 12, weight: .black, design: .monospaced))
                     .foregroundColor(.white)
                     .tracking(0.4)
@@ -590,6 +597,8 @@ struct ConstellationSkillTreeView: View {
                         } else {
                             Image(systemName: prereqMet ? "sparkles" : "lock.fill")
                             Text(LocalizedStringKey(buttonTitle))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
                         }
                     }
                 }
@@ -618,7 +627,7 @@ struct ConstellationSkillTreeView: View {
             Image(systemName: systemIcon)
                 .font(.system(size: 13, weight: .bold))
                 .foregroundColor(color)
-            Text(title)
+            Text(LocalizedStringKey(title))
                 .font(.system(size: 11, weight: .bold, design: .monospaced))
                 .foregroundColor(Theme.textMuted)
             Text("\(value)")
@@ -644,7 +653,10 @@ struct ConstellationSkillTreeView: View {
             feedbackMessage = message
             feedbackIsError = isError
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3.2) {
+        feedbackDismissTask?.cancel()
+        feedbackDismissTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(3.2))
+            guard !Task.isCancelled else { return }
             if feedbackMessage == message {
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
                     feedbackMessage = nil
@@ -659,12 +671,13 @@ struct ConstellationSkillTreeView: View {
                 Text("+1")
                     .font(.system(size: 13, weight: .black, design: .monospaced))
                     .foregroundColor(color)
-                Text(stat)
+                Text(LocalizedStringKey(stat))
                     .font(.system(size: 10, weight: .black, design: .monospaced))
                     .foregroundColor(Theme.textPrimary)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
+            .frame(minHeight: 44)
+            .padding(.vertical, 6)
             .background(color.opacity(0.14))
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(
@@ -683,10 +696,10 @@ struct ConstellationSkillTreeView: View {
             isUpgrading = false
             if ok {
                 HapticManager.success()
-                showFeedback("+1 \(stat) trained!", isError: false)
+                showFeedback(AppLanguageManager.shared.localizedFormat("+1 %@ trained!", AppLanguageManager.shared.localized(stat)), isError: false)
             } else {
                 HapticManager.warning()
-                showFeedback(message ?? "Couldn't allocate stat point.", isError: true)
+                showFeedback(message ?? AppLanguageManager.shared.localized("Couldn't allocate stat point."), isError: true)
             }
         }
     }
@@ -699,7 +712,14 @@ struct ConstellationSkillTreeView: View {
             if ok {
                 HapticManager.success()
                 selectedNode = node
-                showFeedback("\(node.name) awakened · \(node.perkSummary)", isError: false)
+                showFeedback(
+                    AppLanguageManager.shared.localizedFormat(
+                        "%@ awakened · %@",
+                        AppLanguageManager.shared.localized(node.name),
+                        AppLanguageManager.shared.localized(node.perkSummary)
+                    ),
+                    isError: false
+                )
                 if !reduceMotion {
                     unlockedBurstNodeId = node.id
                     edgeFlashTrim = 0.0
@@ -715,7 +735,7 @@ struct ConstellationSkillTreeView: View {
                 }
             } else {
                 HapticManager.warning()
-                showFeedback(message ?? "Couldn't awaken star. Check your connection.", isError: true)
+                showFeedback(message ?? AppLanguageManager.shared.localized("Couldn't awaken star. Check your connection."), isError: true)
             }
         }
     }

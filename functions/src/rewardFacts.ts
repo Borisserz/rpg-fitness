@@ -39,6 +39,10 @@ export const CLAN_BOSS_CHEST_XP = 500;
 export const CLAN_BOSS_CHEST_GOLD = 150;
 export const CLAN_BOSS_CHESTS_PER_DAY = 4;
 export const CLAN_BOSS_MIN_MEMBER_REPS = 10;
+export const REP_LOG_MAX_REPS_PER_CALL = 200;
+export const REP_LOG_MAX_CALLS_PER_HOUR = 20;
+export const REP_LOG_MAX_REPS_PER_HOUR = 1000;
+export const REP_LOG_WINDOW_MS = 60 * 60 * 1000;
 
 const HEALTH_STEPS_PER_CALL = 40000;
 const HEALTH_CALORIES_PER_CALL = 3000;
@@ -201,6 +205,9 @@ export type RewardBudget = {
   clanWarAttacksDayKey?: string;
   clanWarAttacksCount?: number;
   clanBossClaimedByClan?: Record<string, number>;
+  repLogWindowStartMs?: number;
+  repLogCallsInWindow?: number;
+  repLogRepsInWindow?: number;
 };
 
 export function emptyRewardBudget(
@@ -244,12 +251,23 @@ export function readRewardBudget(raw: unknown, todayKey: string): RewardBudget {
   const rawDisband = Number(src.lastClanDisbandAt);
   const lastClanDisbandAt = Number.isFinite(rawDisband) && rawDisband > 0 ? Math.floor(rawDisband) : undefined;
   const sameWarDay = String(src.clanWarAttacksDayKey || "") === todayKey;
+  const rawRepLogStart = Number(src.repLogWindowStartMs);
+  const repLogWindowStartMs = Number.isFinite(rawRepLogStart) && rawRepLogStart > 0
+    ? Math.floor(rawRepLogStart)
+    : undefined;
+  const repLogCallsInWindow = repLogWindowStartMs !== undefined ? nonNeg(src.repLogCallsInWindow) : 0;
+  const repLogRepsInWindow = repLogWindowStartMs !== undefined ? nonNeg(src.repLogRepsInWindow) : 0;
 
   if (src.day !== todayKey) {
     const rolled = emptyRewardBudget(todayKey, perClan, lastClanDisbandAt);
     if (sameWarDay) {
       rolled.clanWarAttacksDayKey = todayKey;
       rolled.clanWarAttacksCount = nonNeg(src.clanWarAttacksCount);
+    }
+    if (repLogWindowStartMs !== undefined) {
+      rolled.repLogWindowStartMs = repLogWindowStartMs;
+      rolled.repLogCallsInWindow = repLogCallsInWindow;
+      rolled.repLogRepsInWindow = repLogRepsInWindow;
     }
     return rolled;
   }
@@ -269,7 +287,23 @@ export function readRewardBudget(raw: unknown, todayKey: string): RewardBudget {
     budget.clanWarAttacksDayKey = todayKey;
     budget.clanWarAttacksCount = nonNeg(src.clanWarAttacksCount);
   }
+  if (repLogWindowStartMs !== undefined) {
+    budget.repLogWindowStartMs = repLogWindowStartMs;
+    budget.repLogCallsInWindow = repLogCallsInWindow;
+    budget.repLogRepsInWindow = repLogRepsInWindow;
+  }
   return budget;
+}
+
+export function hasDailyClanWarAttacksRemaining(
+  rawBudget: unknown,
+  todayKey: string,
+  maxDaily: number = MAX_DAILY_CLAN_WAR_ATTACKS
+): boolean {
+  const budget = readRewardBudget(rawBudget, todayKey);
+  const sameWarDay = budget.clanWarAttacksDayKey === todayKey;
+  const used = sameWarDay ? nonNeg(budget.clanWarAttacksCount) : 0;
+  return used < maxDaily;
 }
 
 export function checkAndIncrementDailyClanWarAttacks(
@@ -314,9 +348,46 @@ function workoutRaw(reps: number): { xp: number; gold: number } {
   return clampActivityRewards(10 + reps * 6, 3 + Math.floor(reps * 1.5));
 }
 
+export function normalizeRepLogExercise(
+  raw: unknown
+): "Archer" | "Mage" | "Swordsman" | "Healer" | null {
+  if (typeof raw !== "string") return null;
+  const key = raw.trim().toLowerCase();
+  switch (key) {
+    case "squat":
+    case "squats":
+    case "archer":
+      return "Archer";
+    case "pushup":
+    case "pushups":
+    case "push-up":
+    case "push-ups":
+    case "push_up":
+    case "push_ups":
+    case "mage":
+      return "Mage";
+    case "pullup":
+    case "pullups":
+    case "pull-up":
+    case "pull-ups":
+    case "pull_up":
+    case "pull_ups":
+    case "swordsman":
+      return "Swordsman";
+    case "dip":
+    case "dips":
+    case "healer":
+      return "Healer";
+    default:
+      return null;
+  }
+}
+
 export type ActivityFactInput = {
   reason: string;
   reps?: unknown;
+  exercise?: unknown;
+  nowMs?: number;
   questId?: unknown;
   stage?: unknown;
   currentStoryStage?: unknown;
@@ -340,6 +411,7 @@ export type ActivityFactResult =
     advanceStoryTo?: number;
     questId?: string;
     creditedReps?: number;
+    targetClass?: "Archer" | "Mage" | "Swordsman" | "Healer";
   }
   | { ok: false; reason: string };
 
@@ -349,6 +421,42 @@ export function activityRewardFromFacts(input: ActivityFactInput): ActivityFactR
   // Client sums are never an input. The unused fields keep call sites honest.
   void input.clientXp;
   void input.clientGold;
+
+  if (reason === "rep_log") {
+    const targetClass = normalizeRepLogExercise(input.exercise);
+    if (!targetClass) return { ok: false, reason: "invalid_exercise" };
+    const rawReps = Math.floor(Number(input.reps));
+    if (!Number.isFinite(rawReps) || rawReps <= 0) {
+      return { ok: false, reason: "invalid_reps" };
+    }
+    const clampedReps = Math.min(REP_LOG_MAX_REPS_PER_CALL, rawReps);
+    const nowMs = typeof input.nowMs === "number" && Number.isFinite(input.nowMs) && input.nowMs > 0
+      ? Math.floor(input.nowMs)
+      : Date.now();
+    const winStart = budget.repLogWindowStartMs;
+    const inWindow = winStart !== undefined && nowMs >= winStart && (nowMs - winStart) < REP_LOG_WINDOW_MS;
+    const usedCalls = inWindow ? nonNeg(budget.repLogCallsInWindow) : 0;
+    const usedReps = inWindow ? nonNeg(budget.repLogRepsInWindow) : 0;
+    if (usedCalls >= REP_LOG_MAX_CALLS_PER_HOUR || usedReps >= REP_LOG_MAX_REPS_PER_HOUR) {
+      return { ok: false, reason: "rep_log_rate_limit" };
+    }
+    const repsRemaining = REP_LOG_MAX_REPS_PER_HOUR - usedReps;
+    const creditedReps = Math.min(clampedReps, repsRemaining);
+    if (creditedReps <= 0) {
+      return { ok: false, reason: "rep_log_rate_limit" };
+    }
+    budget.repLogWindowStartMs = inWindow ? winStart : nowMs;
+    budget.repLogCallsInWindow = usedCalls + 1;
+    budget.repLogRepsInWindow = usedReps + creditedReps;
+    return {
+      ok: true,
+      xp: 0,
+      gold: 0,
+      budget,
+      creditedReps,
+      targetClass,
+    };
+  }
 
   if (reason === "workout" || reason === "free_training" || reason === "training" || reason === "practice") {
     const requested = nonNeg(input.reps);
@@ -524,6 +632,25 @@ export function isWithinWorldBossGraceWindow(
   if (!Number.isFinite(defeatedAtMs) || defeatedAtMs <= 0) return false;
   const elapsed = nowMs - defeatedAtMs;
   return elapsed >= 0 && elapsed <= graceMs;
+}
+
+/**
+ * Prevents repeated consolation-loot farming and post-death rank sniping during
+ * the 65-second world boss grace window: at most one grace attack per user per boss cycle.
+ */
+export function canClaimWorldBossGraceAttack(
+  attackerData: {
+    bossStartedAtMs?: unknown;
+    graceAttackClaimed?: unknown;
+  } | null | undefined,
+  bossStartedAtMs: number
+): boolean {
+  if (!attackerData) return true;
+  const sameCycle = Number(attackerData.bossStartedAtMs || 0) === bossStartedAtMs;
+  if (sameCycle && attackerData.graceAttackClaimed === true) {
+    return false;
+  }
+  return true;
 }
 
 /**

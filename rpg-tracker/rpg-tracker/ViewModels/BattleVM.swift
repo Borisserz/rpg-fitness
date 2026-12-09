@@ -11,7 +11,6 @@ class BattleVM: ObservableObject {
     @Published var showCameraTracker: Bool = false
     // PvP selector additions
     @Published var selectedPvPType: BattleType = .duel1v1
-    @Published var invitedFriends: [String] = []
     
     private let firebaseService = FirebaseService.shared
     private var cancellables = Set<AnyCancellable>()
@@ -20,44 +19,6 @@ class BattleVM: ObservableObject {
     nonisolated deinit {}
     
     init() {
-        // Bind to BattleEngine activeBattle state for Boss Raids
-        BattleEngine.shared.$activeBattle
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] battle in
-                guard let self = self else { return }
-                if battle == nil {
-                    if self.activeBattle?.type == .bossRaid {
-                        self.activeBattle = nil
-                        self.duelFinished = false
-                        self.showCameraTracker = false
-                    }
-                    return
-                }
-                // Only process if it's a bossRaid
-                if battle?.type == .bossRaid {
-                    let oldBattle = self.activeBattle
-                    self.activeBattle = battle
-                    
-                    if oldBattle == nil && battle != nil && battle?.status == .active {
-                        self.showCameraTracker = true
-                    }
-                    
-                    if let battle = battle, battle.status == .completed {
-                        self.duelFinished = true
-                        if let winnerId = battle.winnerId {
-                            if winnerId == self.firebaseService.currentCharacter?.id {
-                                self.winnerName = "VICTORY!"
-                            } else {
-                                self.winnerName = "DEFEAT!"
-                            }
-                        } else {
-                            self.winnerName = "DRAW!"
-                        }
-                    }
-                }
-            }
-            .store(in: &cancellables)
-            
         // Bind to MultiplayerService activeBattle state for real 1v1, team3v3, clanWar PvP
         MultiplayerService.shared.$activeBattle
             .receive(on: DispatchQueue.main)
@@ -69,12 +30,9 @@ class BattleVM: ObservableObject {
                 // would never be cleared → battle screen would stay visible forever.
                 // Handle nil explicitly first.
                 if battle == nil {
-                    // Never clobber a solo Boss Raid driven by BattleEngine.shared.
-                    if self.activeBattle?.type != .bossRaid {
-                        self.activeBattle = nil
-                        self.duelFinished = false
-                        self.showCameraTracker = false
-                    }
+                    self.activeBattle = nil
+                    self.duelFinished = false
+                    self.showCameraTracker = false
                     return
                 }
                 
@@ -178,12 +136,7 @@ class BattleVM: ObservableObject {
     
     func startQueue(type: BattleType? = nil) {
         let queueType = type ?? selectedPvPType
-        if queueType == .bossRaid {
-            // Boss raids usually start their own queue through BossRaidView
-            MultiplayerService.shared.startMatchmaking(for: currentClass, type: queueType, invitedFriends: invitedFriends)
-        } else {
-            MultiplayerService.shared.startMatchmaking(for: currentClass, type: queueType, invitedFriends: invitedFriends)
-        }
+        MultiplayerService.shared.startMatchmaking(for: currentClass, type: queueType)
     }
     
     func cancelQueue() {
@@ -192,24 +145,8 @@ class BattleVM: ObservableObject {
     }
     
     func endMatch() {
-        BattleEngine.shared.endBattle()
         MultiplayerService.shared.leaveMatch()
         duelFinished = false
         showCameraTracker = false
-        invitedFriends.removeAll() // Clear invited friends after match
-    }
-    
-    // Friend slot manager
-    func inviteFriend(_ name: String) {
-        guard invitedFriends.count < 2 else { return }
-        if !invitedFriends.contains(name) {
-            invitedFriends.append(name)
-        }
-    }
-    
-    func removeFriend(_ name: String) {
-        if let idx = invitedFriends.firstIndex(of: name) {
-            invitedFriends.remove(at: idx)
-        }
     }
 }

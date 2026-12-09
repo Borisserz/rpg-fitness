@@ -5,10 +5,27 @@ struct WorldBossDashboardView: View {
     @Binding var currentTab: Int
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var showingBattleArena = false
+    private struct WorldBossLaunchSnapshot: Identifiable {
+        let id = UUID()
+        let boss: WorldBoss
+        let template: Boss
+    }
+
+    private enum WorldBossAlert: Identifiable {
+        case lowEnergy
+        case rateLimit
+
+        var id: String {
+            switch self {
+            case .lowEnergy: return "lowEnergy"
+            case .rateLimit: return "rateLimit"
+            }
+        }
+    }
+
+    @State private var activeBossLaunch: WorldBossLaunchSnapshot? = nil
     @State private var timedOutLoadingBoss = false
-    @State private var showLowEnergyAlert = false
-    @State private var showRateLimitAlert = false
+    @State private var activeAlert: WorldBossAlert? = nil
     @State private var loadTimeoutTask: Task<Void, Never>? = nil
 
     // Next Weekly World Boss Herald + 30-second Taunt Speech Bubble + 18-Boss Bestiary Sheet
@@ -196,7 +213,7 @@ struct WorldBossDashboardView: View {
                         .onAppear { scheduleBossLoadTimeout() }
                     }
                 }
-                .padding(.bottom, 115)
+                .padding(.bottom, 160)
                 .readableContainer()
             }
         }
@@ -225,25 +242,34 @@ struct WorldBossDashboardView: View {
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
         }
-        .fullScreenCover(isPresented: $showingBattleArena) {
-            if let boss = firebaseService.activeWorldBoss {
-                let template = Boss.templates.first(where: { $0.id == boss.bossTemplateId })
-                    ?? WorldBossCatalog.entry(for: boss.bossTemplateId).toBossTemplate()
-                WorldBossBattleView(worldBoss: boss, template: template)
-            }
+        .fullScreenCover(item: $activeBossLaunch) { launch in
+            WorldBossBattleView(worldBoss: launch.boss, template: launch.template)
         }
-        .alert("Not Enough Energy", isPresented: $showLowEnergyAlert) {
-            Button("Go to Training") {
-                currentTab = 1
+        .alert(
+            activeAlert == .rateLimit ? "Hourly Raid Limit Reached" : "Not Enough Energy",
+            isPresented: Binding(
+                get: { activeAlert != nil },
+                set: { if !$0 { activeAlert = nil } }
+            ),
+            presenting: activeAlert
+        ) { alert in
+            switch alert {
+            case .lowEnergy:
+                Button("Go to Training") {
+                    activeAlert = nil
+                    currentTab = 1
+                }
+                Button("Cancel", role: .cancel) { activeAlert = nil }
+            case .rateLimit:
+                Button("OK", role: .cancel) { activeAlert = nil }
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("World Boss Raids cost \(raidEnergyCost) Energy. Complete reps in Training or wait for passive regen to recharge.")
-        }
-        .alert("Hourly Raid Limit Reached", isPresented: $showRateLimitAlert) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("You have reached the hourly limit of \(Character.worldBossAttacksPerHour) World Boss raids. Come back soon for the next window.")
+        } message: { alert in
+            switch alert {
+            case .lowEnergy:
+                Text("World Boss Raids cost \(raidEnergyCost) Energy. Complete reps in Training or wait for passive regen to recharge.")
+            case .rateLimit:
+                Text("You have reached the hourly limit of \(Character.worldBossAttacksPerHour) World Boss raids. Come back soon for the next window.")
+            }
         }
     }
 
@@ -383,6 +409,8 @@ struct WorldBossDashboardView: View {
                             .font(.system(size: 11, weight: .bold, design: .monospaced))
                             .foregroundStyle(Theme.textPrimary)
                             .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.72)
                             .contentTransition(.numericText())
                     }
 
@@ -396,36 +424,52 @@ struct WorldBossDashboardView: View {
 
                 let remainingAttacks = firebaseService.currentCharacter?.worldBossAttacksRemaining() ?? Character.worldBossAttacksPerHour
 
-                HStack(spacing: 6) {
-                    Image(systemName: "clock.badge.checkmark")
-                        .font(.system(size: 11, weight: .bold))
-                    Text(
-                        String(
-                            format: AppLanguageManager.shared.localized("HOURLY STRIKES: %d/%d"),
-                            remainingAttacks,
-                            Character.worldBossAttacksPerHour
+                HStack(spacing: 12) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "clock.badge.checkmark")
+                            .font(.system(size: 11, weight: .bold))
+                        Text(
+                            String(
+                                format: AppLanguageManager.shared.localized("HOURLY STRIKES: %d/%d"),
+                                remainingAttacks,
+                                Character.worldBossAttacksPerHour
+                            )
                         )
-                    )
-                    .font(.system(size: 10, weight: .black, design: .monospaced))
+                        .font(.system(size: 10, weight: .black, design: .monospaced))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    }
+                    .foregroundStyle(remainingAttacks > 0 ? Theme.textSecondary : Theme.warning)
+
+                    HStack(spacing: 4) {
+                        Image(systemName: "bolt.fill")
+                            .font(.system(size: 11, weight: .bold))
+                        Text("\(currentEnergy)/\(raidEnergyCost) EN")
+                            .font(.system(size: 10, weight: .black, design: .monospaced))
+                            .monospacedDigit()
+                    }
+                    .foregroundStyle(currentEnergy >= raidEnergyCost ? Theme.kingdomGoldBright : Theme.danger)
                 }
-                .foregroundStyle(remainingAttacks > 0 ? Theme.textSecondary : Theme.warning)
 
                 Button(action: {
+                    guard activeBossLaunch == nil else { return }
                     if remainingAttacks <= 0 {
                         HapticManager.warning()
-                        showRateLimitAlert = true
+                        activeAlert = .rateLimit
                     } else if currentEnergy >= raidEnergyCost {
                         HapticManager.heavy()
-                        showingBattleArena = true
+                        let resolvedTemplate = Boss.templates.first(where: { $0.id == boss.bossTemplateId }) ?? entry.toBossTemplate()
+                        activeBossLaunch = WorldBossLaunchSnapshot(boss: boss, template: resolvedTemplate)
                     } else {
                         HapticManager.warning()
-                        showLowEnergyAlert = true
+                        activeAlert = .lowEnergy
                     }
                 }) {
                     HStack(spacing: 8) {
                         Image(systemName: "bolt.fill")
                         Text("ENTER BOSS RAID · \(raidEnergyCost) EN")
                             .lineLimit(1)
+                            .minimumScaleFactor(0.72)
                     }
                 }
                 .buttonStyle(KingdomGoldButtonStyle())
@@ -453,7 +497,7 @@ struct WorldBossDashboardView: View {
                     .font(.system(size: 52))
                     .foregroundStyle(Theme.kingdomGoldBright)
 
-                Text("\(entry.name.uppercased()) SLAIN!")
+                Text("\(AppLanguageManager.shared.localized(entry.name).uppercased()) SLAIN!")
                     .font(.system(.title2, design: .rounded).weight(.black))
                     .foregroundStyle(Theme.textPrimary)
                     .multilineTextAlignment(.center)
@@ -491,14 +535,14 @@ struct WorldBossDashboardView: View {
             .padding(.horizontal, 20)
 
             let _ = firebaseService.blockedUsersRevision
-            let sortedAttackers = Array(
-                boss.topAttackers
-                    .filter { !BlockedUsersStore.isBlocked($0.key) }
-                    .sorted { $0.value > $1.value }
-                    .prefix(10)
-            )
+            let allSortedAttackers = boss.topAttackers
+                .filter { !BlockedUsersStore.isBlocked($0.key) }
+                .sorted { $0.value > $1.value }
+            let topTenAttackers = Array(allSortedAttackers.prefix(10))
+            let myUid = firebaseService.currentCharacter?.id
+            let myRankIndex = myUid.flatMap { uid in allSortedAttackers.firstIndex(where: { $0.key == uid }) }
 
-            if sortedAttackers.isEmpty {
+            if topTenAttackers.isEmpty {
                 VStack(spacing: 8) {
                     Text("No strikes recorded yet")
                         .font(.system(.subheadline, design: .rounded).weight(.bold))
@@ -513,76 +557,120 @@ struct WorldBossDashboardView: View {
             } else {
                 let globalChars = firebaseService.leaderboards.values.flatMap { $0 }
                 VStack(spacing: 10) {
-                    ForEach(Array(sortedAttackers.enumerated()), id: \.element.key) { index, attacker in
-                        let resolved = firebaseService.worldBossAttackers[attacker.key]
-                            ?? globalChars.first(where: { $0.id == attacker.key })
-                        let displayName = resolved?.username ?? "Hero #\(attacker.key.prefix(4).uppercased())"
-                        let rankColor: Color = index == 0 ? Theme.kingdomGoldBright : (index == 1 ? Theme.cyan : (index == 2 ? Color(hex: "FB923C") : Theme.textSecondary))
-
-                        HStack(spacing: 12) {
-                            Text("#\(index + 1)")
-                                .font(.system(size: 14, weight: .black, design: .monospaced))
-                                .foregroundStyle(rankColor)
-                                .frame(width: 34, alignment: .leading)
-
-                            ZStack {
-                                if let avatarName = resolved?.avatarName, let uiImg = loadLocalAvatar(named: avatarName) {
-                                    Image(platformImage: uiImg)
-                                        .resizable()
-                                        .scaledToFill()
-                                        .frame(width: 34, height: 34)
-                                        .clipShape(Circle())
-                                } else {
-                                    Circle()
-                                        .fill((resolved?.selectedClass.themeColor ?? Theme.danger).opacity(0.2))
-                                        .frame(width: 34, height: 34)
-                                    CharacterClassGlyph(charClass: resolved?.selectedClass ?? .swordsman, size: 14)
-                                }
-                            }
-                            .overlay(Circle().stroke(rankColor.opacity(index < 3 ? 0.7 : 0.2), lineWidth: 1.5))
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(displayName)
-                                    .font(.system(size: 14, weight: .bold, design: .rounded))
-                                    .foregroundStyle(Theme.textPrimary)
-                                    .lineLimit(1)
-
-                                if let cls = resolved {
-                                    Text("LVL \(cls.level) · \(cls.selectedClass.rawValue)")
-                                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                                        .foregroundStyle(cls.selectedClass.themeColor)
-                                }
-                            }
-
-                            Spacer()
-
-                            HStack(spacing: 4) {
-                                Image(systemName: "flame.fill")
-                                    .font(.system(size: 10))
-                                Text("\(attacker.value)")
-                                    .font(.system(size: 13, weight: .black, design: .monospaced))
-                                    .monospacedDigit()
-                            }
-                            .foregroundStyle(Theme.danger)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(Theme.danger.opacity(0.14))
-                            .clipShape(Capsule())
-
-                            PlayerSafetyMenu(
-                                targetUid: attacker.key,
-                                displayName: displayName,
-                                contextLabel: "Player"
-                            )
-                        }
-                        .tavernCard(cornerRadius: 16, padding: 12, accentColor: index == 0 ? Theme.kingdomGold : nil, showMoss: false)
-                        .padding(.horizontal, 20)
+                    ForEach(Array(topTenAttackers.enumerated()), id: \.element.key) { index, attacker in
+                        worldBossAttackerRow(
+                            rank: index + 1,
+                            uid: attacker.key,
+                            damage: attacker.value,
+                            globalChars: globalChars
+                        )
                         .uberEntrance(index: min(index + 2, 7))
                         .uberScrollDepth()
+                    }
+
+                    // If current hero dealt damage and is ranked #11+, show their own rank card below Top 10
+                    if let idx = myRankIndex, idx >= 10, let uid = myUid {
+                        let myDamage = allSortedAttackers[idx].value
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("YOUR RANKING")
+                                .font(.system(size: 10, weight: .black, design: .monospaced))
+                                .foregroundStyle(Theme.textSecondary)
+                                .tracking(1.4)
+                                .padding(.horizontal, 24)
+                                .padding(.top, 4)
+
+                            worldBossAttackerRow(
+                                rank: idx + 1,
+                                uid: uid,
+                                damage: myDamage,
+                                globalChars: globalChars
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private func worldBossAttackerRow(rank: Int, uid: String, damage: Int, globalChars: [Character]) -> some View {
+        let isMe = uid == firebaseService.currentCharacter?.id
+        let resolved: Character? = isMe
+            ? firebaseService.currentCharacter
+            : (firebaseService.worldBossAttackers[uid] ?? globalChars.first(where: { $0.id == uid }))
+        let displayName = resolved?.username ?? AppLanguageManager.shared.localizedFormat("Hero #%@", String(uid.prefix(4)).uppercased())
+        let rankColor: Color = rank == 1 ? Theme.kingdomGoldBright : (rank == 2 ? Theme.cyan : (rank == 3 ? Color(hex: "FB923C") : Theme.textSecondary))
+
+        HStack(spacing: 11) {
+            Text("#\(rank)")
+                .font(.system(size: 13, weight: .black, design: .monospaced))
+                .foregroundStyle(isMe ? Theme.kingdomGoldBright : rankColor)
+                .frame(width: 34, alignment: .leading)
+                .monospacedDigit()
+
+            LeaderboardPlayerAvatar(
+                avatarName: resolved?.avatarName,
+                characterClass: resolved?.selectedClass ?? .swordsman,
+                rank: rank,
+                isMe: isMe,
+                size: 36
+            )
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 5) {
+                    Text(displayName)
+                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                        .foregroundStyle(isMe ? Theme.kingdomGoldBright : Theme.textPrimary)
+                        .lineLimit(1)
+                    if isMe {
+                        Text("YOU")
+                            .font(.system(size: 8, weight: .black, design: .monospaced))
+                            .foregroundStyle(Color(hex: "1B1206"))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(Theme.kingdomGoldBright)
+                            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    }
+                }
+
+                if let cls = resolved {
+                    Text("\(AppLanguageManager.shared.localized("LVL")) \(cls.level) · \(cls.selectedClass.localizedName)")
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(cls.selectedClass.themeColor)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer(minLength: 6)
+
+            HStack(spacing: 4) {
+                Image(systemName: "flame.fill")
+                    .font(.system(size: 10))
+                Text("\(damage)")
+                    .font(.system(size: 13, weight: .black, design: .monospaced))
+                    .monospacedDigit()
+            }
+            .foregroundStyle(Theme.danger)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Theme.danger.opacity(0.14))
+            .clipShape(Capsule())
+
+            if !isMe {
+                PlayerSafetyMenu(
+                    targetUid: uid,
+                    displayName: displayName,
+                    contextLabel: "Player"
+                )
+            }
+        }
+        .tavernCard(
+            cornerRadius: 16,
+            padding: 12,
+            accentColor: isMe ? Theme.kingdomGoldBright : (rank == 1 ? Theme.kingdomGold : nil),
+            showMoss: false
+        )
+        .padding(.horizontal, 20)
     }
 }
 

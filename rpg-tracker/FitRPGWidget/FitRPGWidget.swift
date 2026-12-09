@@ -150,6 +150,7 @@ struct CharacterProgressWidgetEntryView: View {
                             .font(.system(size: 12, weight: .black, design: .monospaced))
                             .foregroundStyle(kingdomGold)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.7)
 
                         Spacer()
 
@@ -338,7 +339,8 @@ struct FitRPGLiveActivity: Widget {
                         Image(systemName: "heart.fill")
                             .foregroundStyle(.red)
                             .font(.system(size: 10))
-                        let hpPercent = Int((Double(context.state.bossCurrentHP) / Double(context.state.bossMaxHP)) * 100)
+                        let rawPercent = Int((Double(context.state.bossCurrentHP) / Double(context.state.bossMaxHP)) * 100)
+                        let hpPercent = max(0, min(100, rawPercent))
                         Text("\(hpPercent)%")
                             .font(.system(size: 11, weight: .bold, design: .monospaced))
                             .foregroundStyle(.red)
@@ -415,6 +417,8 @@ struct LiveActivityLockScreenView: View {
                         Text(isRussian ? "СВОБОДНЫЙ РЕЖИМ" : "FREE MODE")
                             .font(.system(size: 18, weight: .black, design: .monospaced))
                             .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                     }
                 }
             }
@@ -424,6 +428,19 @@ struct LiveActivityLockScreenView: View {
                 ProgressView(value: max(0, min(1, hpProgress)))
                     .tint(.red)
                     .background(Color.red.opacity(0.15))
+            }
+
+            if (context.attributes.bossName != nil || context.state.bossMaxHP > 0) && context.state.endDate > Date() {
+                HStack(spacing: 6) {
+                    Image(systemName: "timer")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.orange)
+                    Text(timerInterval: Date()...context.state.endDate, countsDown: true)
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .multilineTextAlignment(.leading)
+                    Spacer()
+                }
             }
         }
         .padding(16)

@@ -11,12 +11,16 @@
         "*.local"
       ],
       "predeploy": [
+        "node scripts/check-safe-deploy.js",
         "npm --prefix \"$RESOURCE_DIR\" run build"
       ]
     }
   ],
   "firestore": {
     "rules": "firestore.rules",
-    "indexes": "firestore.indexes.json"
+    "indexes": "firestore.indexes.json",
+    "predeploy": [
+      "node scripts/check-safe-deploy.js"
+    ]
   }
 }

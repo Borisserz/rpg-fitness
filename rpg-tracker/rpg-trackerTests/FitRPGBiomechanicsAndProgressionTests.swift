@@ -627,4 +627,387 @@ final class FitRPGBiomechanicsAndProgressionTests: XCTestCase {
         store.stopAllAudio()
         XCTAssertTrue(store.cachedFrames(for: .swordsmanArcSlash).isEmpty)
     }
+
+    // MARK: - Front-Facing Camera Geometry (All 4 Exercises)
+
+    func testFrontFacingSquatFullBodyCountsRep() {
+        // User stands facing straight at camera: knees move forward along Z-axis, so 2D hip-knee-ankle angle stays ~170-180°
+        // while hips drop vertically toward knee height.
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .archer))
+        let aspect = 720.0 / 1280.0
+        func frontSquat(depth: Double) -> [AgnosticJointName: CGPoint] {
+            // depth: 0.0 = standing, 1.0 = parallel squat
+            let hipY = 0.50 + 0.17 * depth
+            let shoulderY = 0.25 + 0.17 * depth
+            let kneeX = 0.45 - 0.015 * depth
+            return [
+                .shoulder: CGPoint(x: 0.45, y: shoulderY),
+                .hip: CGPoint(x: 0.45, y: hipY),
+                .knee: CGPoint(x: kneeX, y: 0.70),
+                .ankle: CGPoint(x: 0.45, y: 0.90),
+            ]
+        }
+        let depths: [Double] = [0.0, 0.0, 0.3, 0.7, 1.0, 1.0, 0.6, 0.2, 0.0, 0.0]
+        var t: TimeInterval = 10.0
+        for d in depths {
+            t += 0.15
+            _ = tracker.process(joints: frontSquat(depth: d), timestamp: t, aspectRatio: aspect)
+        }
+        XCTAssertEqual(tracker.state.repsCount, 1, "Front-facing full-body squat must count 1 rep even when 2D knee angle stays ~170°")
+    }
+
+    func testFrontFacingSquatAnkleCroppedCountsRep() {
+        // Front-facing squat with ankles below bottom of frame (secondary fallback active).
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .archer))
+        let aspect = 720.0 / 1280.0
+        func frontSquatNoAnkle(depth: Double) -> [AgnosticJointName: CGPoint] {
+            let hipY = 0.52 + 0.17 * depth
+            let shoulderY = 0.27 + 0.17 * depth
+            return [
+                .shoulder: CGPoint(x: 0.45, y: shoulderY),
+                .hip: CGPoint(x: 0.45, y: hipY),
+                .knee: CGPoint(x: 0.44, y: 0.72),
+            ]
+        }
+        // 6 standing frames to enter secondary fallback, then full squat cycle
+        let depths: [Double] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.4, 0.85, 1.0, 1.0, 0.5, 0.0, 0.0]
+        var t: TimeInterval = 20.0
+        for d in depths {
+            t += 0.15
+            _ = tracker.process(joints: frontSquatNoAnkle(depth: d), timestamp: t, aspectRatio: aspect)
+        }
+        XCTAssertEqual(tracker.state.repsCount, 1, "Front-facing ankle-cropped squat must count 1 rep")
+    }
+
+    func testFrontFacingDipCountsRep() {
+        // Facing straight at camera on parallel bars: wrists stay anchored on bars while shoulders & hips drop straight down,
+        // elbows go back along Z-axis so 2D elbow stays slightly below shoulder (~145° 2D angle).
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .healer))
+        let aspect = 720.0 / 1280.0
+        func frontDip(depth: Double) -> [AgnosticJointName: CGPoint] {
+            let shY = 0.30 + 0.16 * depth
+            let hipY = shY + 0.28
+            let elbowY = 0.44 + 0.05 * depth
+            return [
+                .shoulder: CGPoint(x: 0.38, y: shY),
+                .hip: CGPoint(x: 0.41, y: hipY),
+                .elbow: CGPoint(x: 0.36, y: elbowY),
+                .wrist: CGPoint(x: 0.37, y: 0.58),
+            ]
+        }
+        let depths: [Double] = [0.0, 0.0, 0.35, 0.75, 1.0, 1.0, 0.6, 0.2, 0.0, 0.0]
+        var t: TimeInterval = 30.0
+        for d in depths {
+            t += 0.15
+            _ = tracker.process(joints: frontDip(depth: d), timestamp: t, aspectRatio: aspect)
+        }
+        XCTAssertEqual(tracker.state.repsCount, 1, "Front-facing parallel-bar dip must count 1 rep")
+    }
+
+    func testFrontFacingPushupTuckedElbowsCountsRep() {
+        // Head-on push-up with elbows tucked straight back along Z-axis (2D elbow stays between shoulder and wrist).
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .mage))
+        let aspect = 720.0 / 1280.0
+        func frontPushup(depth: Double) -> [AgnosticJointName: CGPoint] {
+            let shY = 0.36 + 0.16 * depth
+            let elbowY = 0.50 + 0.06 * depth
+            return [
+                .shoulder: CGPoint(x: 0.40, y: shY),
+                .hip: CGPoint(x: 0.42, y: 0.32 + 0.06 * depth), // Head-on plank: hip near/above shoulder
+                .elbow: CGPoint(x: 0.38, y: elbowY),
+                .wrist: CGPoint(x: 0.39, y: 0.66),
+            ]
+        }
+        let depths: [Double] = [0.0, 0.0, 0.35, 0.75, 1.0, 1.0, 0.6, 0.2, 0.0, 0.0]
+        var t: TimeInterval = 40.0
+        for d in depths {
+            t += 0.15
+            _ = tracker.process(joints: frontPushup(depth: d), timestamp: t, aspectRatio: aspect)
+        }
+        XCTAssertEqual(tracker.state.repsCount, 1, "Front-facing push-up with tucked elbows must count 1 rep")
+    }
+
+    // MARK: - Wave 1B Vision & Camera Tracking TDD Tests
+
+    func testElevatedPhoneFrontFacingSquatDoesNotLockInUnknownAndCountsRep() {
+        // Elevated/tilted camera: standing thighRatio = 0.60 (0.15 / 0.25) with 2D knee angle ~175°,
+        // dropping to thighRatio = 0.28 (0.07 / 0.25) at bottom with clear hip descent.
+        // Previously locked permanently in `.unknown` because 65 + 0.60 * 125 = 140° < 150° relaxed threshold.
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .archer))
+        let aspect = 720.0 / 1280.0
+        func elevatedSquat(depth: Double) -> [AgnosticJointName: CGPoint] {
+            let hipY = 0.50 + 0.08 * depth
+            let shoulderY = 0.25 + 0.08 * depth
+            let kneeX = 0.45 - 0.01 * depth
+            return [
+                .shoulder: CGPoint(x: 0.45, y: shoulderY),
+                .hip: CGPoint(x: 0.45, y: hipY),
+                .knee: CGPoint(x: kneeX, y: 0.65),
+                .ankle: CGPoint(x: 0.45, y: 0.85),
+            ]
+        }
+        let depths: [Double] = [0.0, 0.0, 0.35, 0.75, 1.0, 1.0, 0.6, 0.2, 0.0, 0.0]
+        var t: TimeInterval = 50.0
+        for d in depths {
+            t += 0.15
+            _ = tracker.process(joints: elevatedSquat(depth: d), timestamp: t, aspectRatio: aspect)
+        }
+        XCTAssertNotEqual(tracker.state.phase, .unknown, "Elevated-phone front-facing squat must not stay locked in .unknown")
+        XCTAssertEqual(tracker.state.repsCount, 1, "Elevated-phone front-facing squat (0.60 -> 0.28 thighRatio) must count 1 rep")
+    }
+
+    func testDeepHipCroppedDipWithinToleranceCountsRep() {
+        // Hip cropped out of frame; at deep dip bottom shoulder dips slightly below wrist (by 0.02, within 0.04 tolerance)
+        // while elbow stays behind/near wrist (not an upward bicep curl).
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .healer))
+        func deepCroppedDip(depth: Double) -> [AgnosticJointName: CGPoint] {
+            // depth 0: straight arm (170°), sh.y = 0.24, elbow.y = 0.42, wrist.y = 0.60
+            // depth 1: deep bottom (~88°), sh.y = 0.58, elbow.y = 0.56, wrist.y = 0.56 (wrist.y == sh.y - 0.02)
+            let sh = CGPoint(x: 0.50, y: 0.24 + 0.34 * depth)
+            let elbow = CGPoint(x: 0.50 - 0.16 * depth, y: 0.42 + 0.14 * depth)
+            let wrist = CGPoint(x: 0.50, y: 0.60 - 0.04 * depth)
+            return [
+                .shoulder: sh,
+                .elbow: elbow,
+                .wrist: wrist,
+            ]
+        }
+        let depths: [Double] = [0.0, 0.0, 0.4, 0.8, 1.0, 1.0, 0.6, 0.2, 0.0, 0.0]
+        var t: TimeInterval = 60.0
+        for d in depths {
+            t += 0.15
+            _ = tracker.process(joints: deepCroppedDip(depth: d), timestamp: t)
+        }
+        XCTAssertEqual(tracker.state.repsCount, 1, "Deep hip-cropped dip with shoulder slightly below wrist (within 0.04) must count 1 rep")
+    }
+
+    func testFrontFacingPushupWithMinorWristJitterCountsRep() {
+        // Head-on tucked-elbow push-up (topSpan = 0.30) with minor floor wrist jitter of 0.085
+        // (previously rejected by 0.25 * 0.30 = 0.075 cap; must pass under 0.32 * 0.30 = 0.096 cap).
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .mage))
+        let aspect = 720.0 / 1280.0
+        func jitteredPushup(depth: Double) -> [AgnosticJointName: CGPoint] {
+            let shY = 0.36 + 0.18 * depth
+            let wristY = 0.66 - 0.085 * depth // 0.085 wrist jitter at bottom
+            let elbowY = (shY + wristY) * 0.5
+            return [
+                .shoulder: CGPoint(x: 0.40, y: shY),
+                .hip: CGPoint(x: 0.42, y: 0.32 + 0.06 * depth),
+                .elbow: CGPoint(x: 0.39, y: elbowY),
+                .wrist: CGPoint(x: 0.40, y: wristY),
+            ]
+        }
+        let depths: [Double] = [0.0, 0.0, 0.35, 0.75, 1.0, 1.0, 0.6, 0.2, 0.0, 0.0]
+        var t: TimeInterval = 70.0
+        for d in depths {
+            t += 0.15
+            _ = tracker.process(joints: jitteredPushup(depth: d), timestamp: t, aspectRatio: aspect)
+        }
+        XCTAssertEqual(tracker.state.repsCount, 1, "Front-facing push-up with minor 0.085 wrist jitter must still count 1 rep")
+    }
+
+    func testCameraThermalPolicyNeverDropsBelowSevenPointFiveFPS() {
+        let states: [ProcessInfo.ThermalState] = [.nominal, .fair, .serious, .critical]
+        for state in states {
+            let cfg = CameraManager.captureConfiguration(for: state)
+            let effectiveFps = cfg.sensorFps / Double(max(1, cfg.visionStride))
+            XCTAssertGreaterThanOrEqual(
+                effectiveFps,
+                7.5,
+                "Thermal state \(state.rawValue) must maintain >= 7.5 effective Vision FPS (got \(effectiveFps))"
+            )
+        }
+    }
+
+    // MARK: - Wave 3A & 3B Vision, Camera & HealthKit Tests
+
+    func testSingleFramePullupWristGlitchDoesNotFailValidRep() {
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .swordsman))
+        var t: TimeInterval = 100.0
+        // Establish dead hang
+        for factor in [1.1, 1.1, 1.1, 0.7] {
+            t += 0.15
+            _ = tracker.process(joints: pullupJoints(wristOffsetFactor: factor), timestamp: t)
+        }
+        // Single-frame Vision wrist glitch at top (wrist.y jumps +0.40 = 1.6x torso, well above 0.35 cap)
+        t += 0.15
+        var glitched = pullupJoints(wristOffsetFactor: 0.2)
+        glitched[.wrist] = CGPoint(x: 0.5, y: 0.55)
+        _ = tracker.process(joints: glitched, timestamp: t)
+
+        // Continue normal pull-up to top and back to dead hang
+        for factor in [0.2, 0.2, 0.2, 0.7, 1.1, 1.1, 1.1] {
+            t += 0.15
+            _ = tracker.process(joints: pullupJoints(wristOffsetFactor: factor), timestamp: t)
+        }
+        XCTAssertEqual(tracker.state.repsCount, 1, "Single-frame Vision wrist glitch must be filtered out and not fail a valid pull-up")
+    }
+
+    func testSingleFrameSquatStandingHipGlitchDoesNotCorruptAnchorBaseline() {
+        var tracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .archer))
+        var t: TimeInterval = 110.0
+        // Stand relaxed (hip.y ~ 0.503)
+        for _ in 0..<3 {
+            t += 0.15
+            _ = tracker.process(joints: squatJoints(kneeAngleDeg: 170.0), timestamp: t)
+        }
+        // Single-frame hip ceiling glitch (hip.y jumps way up to 0.15 while standing)
+        t += 0.15
+        var glitched = squatJoints(kneeAngleDeg: 170.0)
+        glitched[.hip] = CGPoint(x: 0.5, y: 0.15)
+        _ = tracker.process(joints: glitched, timestamp: t)
+
+        // Now perform a standing butt-kick (flat hip at 0.50, knee bends to 85°) — must STILL be rejected
+        // because standingHipY was NOT corrupted to 0.15 by the 1-frame glitch.
+        func buttKickJoints(kneeAngleDeg: Double) -> [AgnosticJointName: CGPoint] {
+            let rad = kneeAngleDeg * .pi / 180.0
+            let knee = CGPoint(x: 0.5, y: 0.70)
+            return [
+                .shoulder: CGPoint(x: 0.5, y: 0.25),
+                .hip: CGPoint(x: 0.5, y: 0.50),
+                .knee: knee,
+                .ankle: CGPoint(x: knee.x + 0.20 * sin(rad), y: knee.y - 0.20 * cos(rad)),
+            ]
+        }
+        for deg in [170.0, 140.0, 110.0, 85.0, 85.0, 115.0, 145.0, 170.0, 170.0] {
+            t += 0.15
+            _ = tracker.process(joints: buttKickJoints(kneeAngleDeg: deg), timestamp: t)
+        }
+        XCTAssertEqual(tracker.state.repsCount, 0, "Single-frame standing hip glitch must not corrupt standingHipY and allow butt-kicks")
+    }
+
+    func testResetCurrentRepPreservesRepsCountAndClearsInProgressPhase() {
+        let engine = AITrackerEngine()
+        engine.setExercise(.archer)
+
+        func feedSquat(deg: Double, t: TimeInterval) {
+            let j = squatJoints(kneeAngleDeg: deg)
+            engine.processFrame(
+                joints: [
+                    .leftAnkle: j[.ankle]!,
+                    .leftKnee: j[.knee]!,
+                    .leftHip: j[.hip]!,
+                    .leftShoulder: j[.shoulder]!,
+                ],
+                timestamp: t
+            )
+        }
+
+        var t: TimeInterval = 200.0
+        // Complete 1 valid squat
+        for deg in [170.0, 170.0, 140.0, 115.0, 85.0, 85.0, 115.0, 145.0, 170.0, 170.0] {
+            t += 0.15
+            feedSquat(deg: deg, t: t)
+        }
+        XCTAssertEqual(engine.repsCount, 1)
+
+        // Descend halfway/bottom of rep 2 (enter .contracted)
+        for deg in [140.0, 110.0, 85.0, 85.0] {
+            t += 0.15
+            feedSquat(deg: deg, t: t)
+        }
+        XCTAssertEqual(engine.currentPhase, .contracted)
+
+        // Simulate camera switch mid-rep
+        engine.resetCurrentRep()
+        XCTAssertEqual(engine.repsCount, 1, "resetCurrentRep must preserve completed repsCount")
+        XCTAssertEqual(engine.currentPhase, .unknown, "resetCurrentRep must reset phase to .unknown")
+        XCTAssertEqual(engine.movementAmplitude, 0.0, accuracy: 0.001)
+
+        // Standing back up immediately after camera switch must NOT complete a phantom rep 2
+        for deg in [130.0, 160.0, 170.0, 170.0] {
+            t += 0.15
+            feedSquat(deg: deg, t: t)
+        }
+        XCTAssertEqual(engine.repsCount, 1, "Standing up after resetCurrentRep must not count a phantom rep")
+    }
+
+    func testFrontFacingPushupAndDipTransientWristShiftAtBottomDoesNotFalselyCompleteRep() {
+        let aspect = 720.0 / 1280.0
+
+        // Front-facing push-up: reach bottom (.contracted), inject 2 consecutive transient wrist-shift frames
+        // exceeding threshold while chest stays at bottom — must NOT snap to rawAngle and complete rep early.
+        var pushupTracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .mage))
+        func frontPushup(depth: Double, wristOffsetY: Double = 0.0) -> [AgnosticJointName: CGPoint] {
+            let shY = 0.36 + 0.16 * depth
+            let wristY = 0.66 + wristOffsetY
+            let elbowY = (shY + 0.66) * 0.5
+            return [
+                .shoulder: CGPoint(x: 0.40, y: shY),
+                .hip: CGPoint(x: 0.42, y: 0.32 + 0.06 * depth),
+                .elbow: CGPoint(x: 0.39, y: elbowY),
+                .wrist: CGPoint(x: 0.40, y: wristY),
+            ]
+        }
+        var t: TimeInterval = 300.0
+        for d in [0.0, 0.0, 0.35, 0.75, 1.0, 1.0, 1.0] {
+            t += 0.15
+            _ = pushupTracker.process(joints: frontPushup(depth: d), timestamp: t, aspectRatio: aspect)
+        }
+        XCTAssertEqual(pushupTracker.state.phase, .contracted)
+
+        // 2 transient frames where wrist.y shifts by +0.18 (well over 0.096 cap) while still at bottom
+        for _ in 0..<2 {
+            t += 0.15
+            _ = pushupTracker.process(joints: frontPushup(depth: 1.0, wristOffsetY: 0.18), timestamp: t, aspectRatio: aspect)
+        }
+        XCTAssertEqual(pushupTracker.state.repsCount, 0, "2-frame transient wrist shift at bottom must not falsely complete push-up rep")
+
+        // Now press back up cleanly -> completes exactly 1 rep
+        for d in [1.0, 0.6, 0.2, 0.0, 0.0, 0.0] {
+            t += 0.15
+            _ = pushupTracker.process(joints: frontPushup(depth: d), timestamp: t, aspectRatio: aspect)
+        }
+        XCTAssertEqual(pushupTracker.state.repsCount, 1, "Push-up must complete cleanly once user presses back up")
+
+        // Front-facing dip: same 2-frame transient wrist-shift stability check at bottom
+        var dipTracker = RepetitionTracker(profile: RPGExerciseRegistry.profile(for: .healer))
+        func frontDip(depth: Double, wristOffsetY: Double = 0.0) -> [AgnosticJointName: CGPoint] {
+            let shY = 0.30 + 0.16 * depth
+            let hipY = shY + 0.28
+            let elbowY = 0.44 + 0.05 * depth
+            return [
+                .shoulder: CGPoint(x: 0.38, y: shY),
+                .hip: CGPoint(x: 0.41, y: hipY),
+                .elbow: CGPoint(x: 0.36, y: elbowY),
+                .wrist: CGPoint(x: 0.37, y: 0.58 + wristOffsetY),
+            ]
+        }
+        var tDip: TimeInterval = 400.0
+        for d in [0.0, 0.0, 0.35, 0.75, 1.0, 1.0, 1.0] {
+            tDip += 0.15
+            _ = dipTracker.process(joints: frontDip(depth: d), timestamp: tDip, aspectRatio: aspect)
+        }
+        XCTAssertEqual(dipTracker.state.phase, .contracted)
+        for _ in 0..<2 {
+            tDip += 0.15
+            _ = dipTracker.process(joints: frontDip(depth: 1.0, wristOffsetY: 0.18), timestamp: tDip, aspectRatio: aspect)
+        }
+        XCTAssertEqual(dipTracker.state.repsCount, 0, "2-frame transient wrist shift at bottom must not falsely complete dip rep")
+        for d in [1.0, 0.6, 0.2, 0.0, 0.0, 0.0] {
+            tDip += 0.15
+            _ = dipTracker.process(joints: frontDip(depth: d), timestamp: tDip, aspectRatio: aspect)
+        }
+        XCTAssertEqual(dipTracker.state.repsCount, 1, "Dip must complete cleanly once user presses back up")
+    }
+
+    func testHealthKitCreditedIntervalDeduplicationSubtractsOverlap() {
+        let base = Date(timeIntervalSince1970: 1_785_000_000)
+        // Apple Watch credited 10:00..10:30 (30 min)
+        let credited = [
+            HealthKitService.CreditedWorkoutInterval(start: base, end: base.addingTimeInterval(30 * 60))
+        ]
+        // Strava imports overlapping 10:00..10:45 (45 min) -> only 15 uncredited minutes
+        let strava = [
+            HealthKitService.CreditedWorkoutInterval(start: base, end: base.addingTimeInterval(45 * 60))
+        ]
+        let uncredited = HealthKitService.uncreditedDurationSeconds(newIntervals: strava, creditedIntervals: credited)
+        XCTAssertEqual(uncredited, 15 * 60, accuracy: 0.01, "Overlapping Strava workout must subtract already-credited Apple Watch time")
+
+        // Completely duplicated interval -> 0 uncredited seconds
+        let duplicate = [
+            HealthKitService.CreditedWorkoutInterval(start: base.addingTimeInterval(5 * 60), end: base.addingTimeInterval(25 * 60))
+        ]
+        XCTAssertEqual(HealthKitService.uncreditedDurationSeconds(newIntervals: duplicate, creditedIntervals: credited), 0, accuracy: 0.01)
+    }
 }

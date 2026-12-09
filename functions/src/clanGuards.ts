@@ -21,10 +21,11 @@ export type ClanMembership = {
 };
 
 export const CLAN_REP_INCREMENT_MAX = 50;
+export const MAX_CLAN_MEMBERS_CAP = 50;
 
 export function maxClanMembers(level: unknown): number {
   const lv = Math.max(1, Math.floor(Number(level) || 1));
-  return 10 + (lv - 1) * 5;
+  return Math.min(MAX_CLAN_MEMBERS_CAP, 10 + (lv - 1) * 5);
 }
 
 function ids(members: ClanMemberRecord[]): string[] {

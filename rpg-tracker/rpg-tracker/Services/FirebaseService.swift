@@ -481,11 +481,15 @@ class FirebaseService: ObservableObject {
 
     /// Atomic server-authoritative class switch via `switchFitRPGClass` CF.
     /// Prevents cross-class gear exploits and client equip races.
+    private var classSwitchGeneration: Int = 0
+
     func switchPrimaryClass(_ newClass: CharacterClass, completion: ((Bool, String?) -> Void)? = nil) {
         guard var char = currentCharacter else {
             completion?(false, nil)
             return
         }
+        classSwitchGeneration += 1
+        let myGeneration = classSwitchGeneration
         let previous = char
         let previousWeaponFits = char.equippedWeapon?.classRestriction == newClass || char.equippedWeapon?.classRestriction == nil
         let previousArmorFits = char.equippedArmor?.classRestriction == newClass || char.equippedArmor?.classRestriction == nil
@@ -508,6 +512,10 @@ class FirebaseService: ObservableObject {
                 let res = try await Functions.functions().httpsCallable("switchFitRPGClass").call([
                     "selectedClass": newClass.rawValue
                 ])
+                guard self.classSwitchGeneration == myGeneration else {
+                    completion?(true, nil)
+                    return
+                }
                 let dict = res.data as? [String: Any]
                 if var live = self.currentCharacter {
                     live.selectedClass = newClass
@@ -523,6 +531,10 @@ class FirebaseService: ObservableObject {
                 TrackingManager.shared.track(.classSwitched(toClass: newClass.rawValue))
                 completion?(true, nil)
             } catch {
+                guard self.classSwitchGeneration == myGeneration else {
+                    completion?(true, nil)
+                    return
+                }
                 if self.currentCharacter?.id == previous.id {
                     self.currentCharacter = previous
                     self.writeWidgetSnapshot(from: previous)

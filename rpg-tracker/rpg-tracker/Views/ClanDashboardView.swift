@@ -217,9 +217,16 @@ struct NoClanView: View {
 
                         HStack(spacing: 16) {
                             Label("\(clan.members.count)/\(clan.maxMembers) members", systemImage: "person.3.fill")
-                            Spacer()
-                            Label("\(clan.trophies)", systemImage: "trophy.fill")
-                                .foregroundStyle(Theme.kingdomGoldBright)
+                                .lineLimit(1)
+                            Spacer(minLength: 8)
+                            HStack(spacing: 4) {
+                                Image(systemName: "trophy.fill")
+                                Text("\(clan.trophies)")
+                                    .monospacedDigit()
+                            }
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .foregroundStyle(Theme.kingdomGoldBright)
                         }
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(Theme.textSecondary)
@@ -465,10 +472,14 @@ struct ActiveClanView: View {
                             .font(.system(.title3, design: .rounded).weight(.black))
                             .foregroundStyle(Theme.kingdomGoldBright)
                             .tracking(0.8)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.8)
 
                         Text("ID: \(clan.id)")
                             .font(.system(size: 11, design: .monospaced))
                             .foregroundStyle(Theme.textMuted)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
 
                         HStack(spacing: 8) {
                             Text("\(AppLanguageManager.shared.localized("LVL")) \(clan.level)")
@@ -485,8 +496,7 @@ struct ActiveClanView: View {
                                 .foregroundStyle(Theme.textSecondary)
                                 .monospacedDigit()
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.8)
-                                .fixedSize(horizontal: true, vertical: false)
+                                .minimumScaleFactor(0.75)
                         }
 
                         RPGAnimatedProgressBar(
@@ -497,12 +507,19 @@ struct ActiveClanView: View {
                         .frame(maxWidth: 165)
                     }
 
-                    Spacer()
+                    Spacer(minLength: 6)
 
-                    Label("\(clan.trophies)", systemImage: "trophy.fill")
-                        .font(.system(.headline, design: .monospaced).weight(.black))
-                        .foregroundStyle(Theme.kingdomGoldBright)
-                        .monospacedDigit()
+                    HStack(spacing: 4) {
+                        Image(systemName: "trophy.fill")
+                            .font(.system(size: 14, weight: .bold))
+                        Text("\(clan.trophies)")
+                            .font(.system(.headline, design: .monospaced).weight(.black))
+                            .monospacedDigit()
+                    }
+                    .foregroundStyle(Theme.kingdomGoldBright)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .layoutPriority(1)
                 }
 
                 if isEditingDescription {
@@ -1090,10 +1107,15 @@ struct LeaderboardListView: View {
                                         .foregroundStyle(Theme.textPrimary)
                                         .monospacedDigit()
 
-                                    Label("\(clan.trophies)", systemImage: "trophy.fill")
-                                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                        .foregroundStyle(Theme.kingdomGoldBright)
-                                        .monospacedDigit()
+                                    HStack(spacing: 3) {
+                                        Image(systemName: "trophy.fill")
+                                        Text("\(clan.trophies)")
+                                            .monospacedDigit()
+                                    }
+                                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(Theme.kingdomGoldBright)
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
                                 }
 
                                 if !isMyClan {

@@ -1881,7 +1881,6 @@ struct ClassSwitcherPanel: View {
     @Binding var toastMessage: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var toastDismissTask: Task<Void, Never>? = nil
-    @State private var isSwitchingClass: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -1890,12 +1889,6 @@ struct ClassSwitcherPanel: View {
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
                     .foregroundStyle(Theme.textSecondary)
                     .tracking(1.4)
-
-                if isSwitchingClass {
-                    ProgressView()
-                        .scaleEffect(0.7)
-                        .tint(Theme.kingdomGoldBright)
-                }
             }
             .padding(.horizontal)
 
@@ -1906,29 +1899,35 @@ struct ClassSwitcherPanel: View {
                     let lvl = prog?.level ?? 1
 
                     Button(action: {
-                        guard !isSwitchingClass,
-                              let char = firebaseService.currentCharacter,
+                        guard let char = firebaseService.currentCharacter,
                               char.selectedClass != charClass else { return }
-                        HapticManager.selection()
-                        isSwitchingClass = true
-                        firebaseService.switchPrimaryClass(charClass) { ok, err in
-                            isSwitchingClass = false
-                            let msg = ok
-                                ? AppLanguageManager.shared.localizedFormat("Switched to %@!", charClass.localizedName)
-                                : (err ?? AppLanguageManager.shared.localized("Couldn't switch class. Try again."))
-                            if ok {
-                                HapticManager.success()
-                            } else {
-                                HapticManager.warning()
+                        HapticManager.success()
+                        let successMsg = AppLanguageManager.shared.localizedFormat("Switched to %@!", charClass.localizedName)
+                        withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
+                            toastMessage = successMsg
+                        }
+                        toastDismissTask?.cancel()
+                        toastDismissTask = Task { @MainActor in
+                            try? await Task.sleep(for: .seconds(1.6))
+                            guard !Task.isCancelled else { return }
+                            if toastMessage == successMsg {
+                                withAnimation(reduceMotion ? nil : Theme.Motion.easeOut) {
+                                    toastMessage = nil
+                                }
                             }
+                        }
+                        firebaseService.switchPrimaryClass(charClass) { ok, err in
+                            guard !ok else { return }
+                            HapticManager.warning()
+                            let errMsg = err ?? AppLanguageManager.shared.localized("Couldn't switch class. Try again.")
                             withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
-                                toastMessage = msg
+                                toastMessage = errMsg
                             }
                             toastDismissTask?.cancel()
                             toastDismissTask = Task { @MainActor in
-                                try? await Task.sleep(for: .seconds(1.8))
+                                try? await Task.sleep(for: .seconds(2.2))
                                 guard !Task.isCancelled else { return }
-                                if toastMessage == msg {
+                                if toastMessage == errMsg {
                                     withAnimation(reduceMotion ? nil : Theme.Motion.easeOut) {
                                         toastMessage = nil
                                     }
@@ -1968,8 +1967,6 @@ struct ClassSwitcherPanel: View {
                         .scaleEffect(isSelected ? 1.02 : 0.98)
                     }
                     .buttonStyle(TactileButtonStyle(shedMossOnPress: true))
-                    .disabled(isSwitchingClass)
-                    .opacity(isSwitchingClass ? 0.65 : 1.0)
                 }
             }
             .padding(.horizontal)

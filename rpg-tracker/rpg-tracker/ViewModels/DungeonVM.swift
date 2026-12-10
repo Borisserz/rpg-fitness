@@ -135,6 +135,8 @@ class DungeonVM: ObservableObject {
     @Published var activeSessionId: String? = nil
     @Published var isStartingSession: Bool = false
     @Published var startError: String? = nil
+    private var startSessionTask: Task<String?, Never>? = nil
+    private var startSessionGeneration: Int = 0
     @Published var lastHitWasCrit: Bool = false
     @Published var lastDamageDealt: Int = 0
     @Published var lastHitWasWeakness: Bool = false
@@ -182,20 +184,51 @@ class DungeonVM: ObservableObject {
 
     func startDungeonSession(completion: ((Bool, String?) -> Void)? = nil) {
         guard !isStartingSession else { return }
-        isStartingSession = true
         startError = nil
+        if let char = FirebaseService.shared.currentCharacter, char.energy < 10 {
+            let msg = AppLanguageManager.shared.localized("Not enough energy (need 10 EN).")
+            startError = msg
+            completion?(false, msg)
+            return
+        }
+
+        // Enter combat immediately (0ms perceived latency) while stamping the server session in parallel.
+        startSessionGeneration += 1
+        let myGen = startSessionGeneration
+        startSessionTask?.cancel()
+        activeSessionId = nil
+
         let cls = FirebaseService.shared.currentCharacter?.selectedClass
-        FirebaseService.shared.startPvEBattle(mode: "dungeon", bossId: "dungeon", exerciseClass: cls) { [weak self] result in
-            guard let self else { return }
-            self.isStartingSession = false
+        let previousEnergy = FirebaseService.shared.currentCharacter?.energy
+        if var live = FirebaseService.shared.currentCharacter {
+            live.energy = max(0, live.energy - 10)
+            FirebaseService.shared.currentCharacter = live
+        }
+
+        startDungeon()
+        completion?(true, nil)
+
+        startSessionTask = Task { @MainActor [weak self] in
+            guard let self else { return nil }
+            let result: Result<String, Error> = await withCheckedContinuation { cont in
+                FirebaseService.shared.startPvEBattle(mode: "dungeon", bossId: "dungeon", exerciseClass: cls) { res in
+                    cont.resume(returning: res)
+                }
+            }
+            guard !Task.isCancelled, self.startSessionGeneration == myGen else { return nil }
             switch result {
             case .success(let sessionId):
                 self.activeSessionId = sessionId
-                self.startDungeon()
-                completion?(true, nil)
+                return sessionId
             case .failure(let error):
+                if let previousEnergy, var live = FirebaseService.shared.currentCharacter {
+                    live.energy = previousEnergy
+                    FirebaseService.shared.currentCharacter = live
+                }
+                self.stopTimers()
                 self.startError = error.localizedDescription
-                completion?(false, error.localizedDescription)
+                self.phase = .intro
+                return nil
             }
         }
     }
@@ -229,6 +262,9 @@ class DungeonVM: ObservableObject {
     }
 
     func exitDungeon() {
+        startSessionGeneration += 1
+        startSessionTask?.cancel()
+        startSessionTask = nil
         stopTimers()
         recordSessionRepsIfNeeded(syncStatsLocally: Self.shouldSyncLifetimeStatsLocally(forServerSettledVictory: false))
     }
@@ -397,38 +433,45 @@ class DungeonVM: ObservableObject {
         recordSessionRepsIfNeeded(syncStatsLocally: Self.shouldSyncLifetimeStatsLocally(forServerSettledVictory: true))
         let cls = FirebaseService.shared.currentCharacter?.selectedClass
         let reps = totalSessionReps
-        let sessionId = activeSessionId
-        FirebaseService.shared.resolvePvEBattle(
-            won: true,
-            bossId: "dungeon",
-            sessionId: sessionId,
-            reps: reps,
-            exerciseClass: cls
-        ) { [weak self] result in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                guard result.success else {
-                    // Keep the cleared run recoverable via Retry instead of discarding all 3 waves to `.intro`.
-                    self.xpEarned = 0
-                    self.goldEarned = 0
-                    self.droppedLoot = nil
-                    let msg = FirebaseService.shared.lastActionError ?? "Couldn't save dungeon rewards. Check your connection and retry."
-                    self.phase = .settlementFailed(message: msg)
-                    return
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            var sessionId = self.activeSessionId
+            if sessionId == nil, let pending = self.startSessionTask {
+                sessionId = await pending.value
+            }
+            FirebaseService.shared.resolvePvEBattle(
+                won: true,
+                bossId: "dungeon",
+                sessionId: sessionId,
+                reps: reps,
+                exerciseClass: cls
+            ) { [weak self] result in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    guard result.success else {
+                        // Keep the cleared run recoverable via Retry instead of discarding all 3 waves to `.intro`.
+                        self.xpEarned = 0
+                        self.goldEarned = 0
+                        self.droppedLoot = nil
+                        let msg = FirebaseService.shared.lastActionError ?? "Couldn't save dungeon rewards. Check your connection and retry."
+                        self.phase = .settlementFailed(message: msg)
+                        return
+                    }
+                    self.activeSessionId = nil
+                    self.startSessionTask = nil
+                    self.xpEarned = result.xp
+                    self.goldEarned = result.gold
+                    if let id = result.droppedItemId,
+                       let item = EquipmentItem.findItem(by: id) {
+                        self.droppedLoot = item
+                    }
+                    DailyQuestProgressStore.record(.dungeonRun)
+                    if result.gold > 0 {
+                        DailyQuestProgressStore.record(.goldEarned, amount: result.gold)
+                    }
+                    TrackingManager.shared.track(.pveBattleCompleted(mode: "dungeon", bossId: "dungeon", won: true))
+                    self.phase = .victory
                 }
-                self.activeSessionId = nil
-                self.xpEarned = result.xp
-                self.goldEarned = result.gold
-                if let id = result.droppedItemId,
-                   let item = EquipmentItem.findItem(by: id) {
-                    self.droppedLoot = item
-                }
-                DailyQuestProgressStore.record(.dungeonRun)
-                if result.gold > 0 {
-                    DailyQuestProgressStore.record(.goldEarned, amount: result.gold)
-                }
-                TrackingManager.shared.track(.pveBattleCompleted(mode: "dungeon", bossId: "dungeon", won: true))
-                self.phase = .victory
             }
         }
     }

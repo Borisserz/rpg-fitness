@@ -143,8 +143,9 @@ struct BossBattleStageView: View {
             let shakeY = reduceMotion ? 0.0 : CGFloat(9.0 * shakeMag * sin(t * 73.0))
             let shakeRot = reduceMotion ? 0.0 : (3.2 * shakeMag * sin(t * 42.0))
 
-            ZStack {
-                // 1. Deep atmospheric elemental aura backdrop (full-width, frameless!)
+            VStack(spacing: 4) {
+                ZStack {
+                    // 1. Deep atmospheric elemental aura backdrop (full-width, frameless!)
                 RadialGradient(
                     colors: [
                         (bossAttackTelegraph ? Theme.danger : elementColor).opacity(bossAttackTelegraph ? 0.44 : 0.28),
@@ -256,7 +257,7 @@ struct BossBattleStageView: View {
                 }
                 .scaleEffect(x: scaleX * breathScale * lungeScale, y: scaleY * breathScale * lungeScale)
                 .rotationEffect(.degrees(recoilTilt + shakeRot))
-                .offset(x: shakeX, y: floatY + recoilOffsetY + lungeOffsetY + shakeY)
+                .offset(x: shakeX, y: -5 + floatY + recoilOffsetY + lungeOffsetY + shakeY)
                 .shadow(color: (bossAttackTelegraph ? Theme.danger : elementColor).opacity(0.42), radius: 22, y: 8)
 
                 // 5. Multi-Style Exercise Attack Impact VFX Layer (Slashes, Arcane Novas, Arrow Volleys, Solar Beams + Floating Kinetic Numbers!)
@@ -318,31 +319,26 @@ struct BossBattleStageView: View {
                     .transition(.scale.combined(with: .opacity))
                 }
 
-                // 8. Passive Boss Effect Chip (bottom-left atmospheric tag)
-                if let passiveBadgeText, !passiveBadgeText.isEmpty, !bossAttackTelegraph {
-                    VStack {
-                        Spacer()
-                        HStack {
-                            HStack(spacing: 4) {
-                                Circle().fill(elementColor).frame(width: 6, height: 6)
-                                Text(passiveBadgeText.uppercased())
-                                    .font(.system(size: 9, weight: .black, design: .monospaced))
-                                    .foregroundStyle(.white.opacity(0.9))
-                                    .lineLimit(1)
-                            }
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .background(Capsule().fill(Color.black.opacity(0.62)))
-                            .overlay(Capsule().stroke(elementColor.opacity(0.5), lineWidth: 1))
-                            Spacer()
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.bottom, 4)
-                    }
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: bossHeight)
+
+                // 8. Centered Passive Boss Effect Pill (cleanly positioned above BOSS HP, no dot, zero overlap)
+                if let passiveBadgeText, !passiveBadgeText.isEmpty {
+                    Text(passiveBadgeText.uppercased())
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .tracking(0.8)
+                        .foregroundStyle(.white.opacity(0.92))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.72)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(Color.black.opacity(0.55)))
+                        .overlay(Capsule().stroke(elementColor.opacity(0.42), lineWidth: 1))
+                        .padding(.horizontal, 16)
+                        .opacity(bossAttackTelegraph ? 0.35 : 1.0)
                 }
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: bossHeight)
         }
         .onChange(of: hitTrigger) { _, _ in
             triggerPlayerHitFeedback()

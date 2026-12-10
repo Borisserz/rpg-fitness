@@ -1021,6 +1021,7 @@ struct RPGTacticalCameraSurface: View {
     var movementAmplitude: Double = 0.0
     var comboMultiplier: Double = 1.0
     var showSwitchCameraButton: Bool = true
+    var showReticle: Bool = true
     var showReticleStatusPill: Bool = true
     var isSessionPausedForOverlay: Bool = false
 
@@ -1123,15 +1124,17 @@ struct RPGTacticalCameraSurface: View {
                     videoAspect: cameraManager.videoAspectRatio
                 )
 
-                RPGTacticalReticleOverlay(
-                    characterClass: characterClass,
-                    isPersonDetected: isPersonDetected,
-                    isCorrectForm: isCorrectForm,
-                    repTrigger: repCount,
-                    movementAmplitude: movementAmplitude,
-                    comboMultiplier: comboMultiplier,
-                    showStatusPill: showReticleStatusPill
-                )
+                if showReticle {
+                    RPGTacticalReticleOverlay(
+                        characterClass: characterClass,
+                        isPersonDetected: isPersonDetected,
+                        isCorrectForm: isCorrectForm,
+                        repTrigger: repCount,
+                        movementAmplitude: movementAmplitude,
+                        comboMultiplier: comboMultiplier,
+                        showStatusPill: showReticleStatusPill
+                    )
+                }
             }
 
             if cameraManager.isInterrupted {

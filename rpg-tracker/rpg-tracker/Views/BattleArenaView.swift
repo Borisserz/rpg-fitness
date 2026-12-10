@@ -1291,8 +1291,9 @@ struct CombatArenaView: View {
 
                             VStack(spacing: 4) {
                                 HStack {
-                                    Text(LocalizedStringKey(opponent.characterClass.rawValue.uppercased()))
-                                        .font(.system(size: 10, weight: .black, design: .monospaced))
+                                    Text(LocalizedStringKey(opponent.characterClass.rawValue))
+                                        .textCase(.uppercase)
+                                        .font(.system(size: 9.5, weight: .black, design: .monospaced))
                                         .foregroundStyle(opponent.characterClass.themeColor)
                                     Spacer()
                                     Text("\(max(0, opponent.health)) / \(opponent.maxHealth)")
@@ -1304,7 +1305,7 @@ struct CombatArenaView: View {
                                     currentHP: max(0, opponent.health),
                                     maxHP: max(1, opponent.maxHealth),
                                     accentColor: opponent.characterClass.themeColor,
-                                    height: 11
+                                    height: 9
                                 )
                             }
                             .padding(.horizontal, 22)
@@ -1361,56 +1362,59 @@ struct CombatArenaView: View {
                 repCount: cameraVM.repCount,
                 movementAmplitude: cameraVM.repAmplitude,
                 comboMultiplier: cameraVM.activeCombo,
+                showReticle: false,
                 showReticleStatusPill: false,
                 isSessionPausedForOverlay: viewModel.duelFinished || showForfeitConfirm
             )
 
-            VStack(spacing: 6) {
-                Spacer()
-
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(cameraVM.isPersonDetected ? (cameraVM.isCorrectForm ? Theme.success : .white) : Theme.warning)
-                        .frame(width: 9, height: 9)
-                    Text(LocalizedStringKey(cameraVM.feedbackMessage))
-                        .font(.system(size: 14, weight: .bold, design: .rounded))
+            VStack(spacing: 0) {
+                HStack(spacing: 6) {
+                    Image(systemName: "bolt.fill")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(cameraVM.selectedClass.themeColor)
+                    Text(AppLanguageManager.shared.localizedFormat("%@ = ATTACK", AppLanguageManager.shared.localized(cameraVM.selectedClass.primaryExercise).uppercased()))
+                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                        .tracking(0.6)
                         .foregroundStyle(.white)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.8)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                 }
                 .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(Capsule().fill(cameraVM.isCorrectForm ? Color.black.opacity(0.72) : Theme.danger.opacity(0.88)))
-                .padding(.horizontal, 16)
+                .padding(.vertical, 7)
+                .background(.ultraThinMaterial.opacity(0.85))
+                .background(Color.black.opacity(0.45))
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(cameraVM.selectedClass.themeColor.opacity(0.55), lineWidth: 1))
+                .shadow(color: .black.opacity(0.45), radius: 8, y: 3)
+                .padding(.horizontal, 68)
+                .padding(.top, 14)
+
+                Spacer()
 
                 HStack(alignment: .lastTextBaseline, spacing: 6) {
                     Text("\(cameraVM.repCount)")
-                        .font(.system(size: 62, weight: .black, design: .rounded))
+                        .font(.system(size: 68, weight: .black, design: .rounded))
                         .foregroundStyle(.white)
                         .monospacedDigit()
-                        .shadow(color: .black.opacity(0.85), radius: 6, y: 2)
+                        .shadow(color: .black.opacity(0.85), radius: 10, y: 3)
                         .contentTransition(.numericText())
                     Text("REPS")
-                        .font(.system(size: 14, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.85))
-                        .shadow(color: .black.opacity(0.8), radius: 4, y: 1)
+                        .font(.system(size: 15, weight: .black, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.88))
+                        .shadow(color: .black.opacity(0.85), radius: 6, y: 2)
                 }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 6)
-                .background(Color.black.opacity(0.48))
-                .clipShape(Capsule())
 
                 Spacer()
 
                 VStack(spacing: 5) {
                     HStack {
                         Text("YOUR HP")
-                            .font(.system(size: 12, weight: .bold, design: .monospaced))
-                            .foregroundStyle(localHPPercent < 0.25 ? Theme.danger : .white.opacity(0.85))
+                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                            .foregroundStyle(localHPPercent < 0.25 ? Theme.danger : .white.opacity(0.88))
                         Spacer()
                         if let p = localPlayer {
                             Text("\(max(0, p.health)) / \(p.maxHealth)")
-                                .font(.system(size: 14, weight: .black, design: .monospaced))
+                                .font(.system(size: 13, weight: .black, design: .monospaced))
                                 .foregroundStyle(.white)
                                 .monospacedDigit()
                         }
@@ -1422,12 +1426,12 @@ struct CombatArenaView: View {
                         colors: localHPPercent < 0.25
                             ? [Theme.danger, Theme.warning]
                             : [cameraVM.selectedClass.themeColor, Theme.mossBright],
-                        height: 15,
+                        height: 11,
                         showCriticalPulse: localHPPercent < 0.25
                     )
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 8)
+                .padding(.top, 14)
                 .padding(.bottom, max(geo.safeAreaInsets.bottom + 8, 14))
                 .background(
                     LinearGradient(

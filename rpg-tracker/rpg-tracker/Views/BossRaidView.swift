@@ -1344,9 +1344,12 @@ struct BossRaidCameraView: View {
                 .padding(.trailing, 16)
                 .padding(.top, max(safeInsets.top + 8, 18))
 
-                Spacer(minLength: 6)
+                Spacer(minLength: 2)
 
-                let stageHeight = min(geo.size.height, geo.size.width) * (isLandscape ? 0.44 : 0.48)
+                let isRu = AppLanguageManager.shared.selectedOption.languageCode == "ru"
+                let weakLabel = isRu ? "СЛАБ" : "WEAK"
+                let weakExercise = AppLanguageManager.shared.localized(boss.weaknessClass.primaryExercise)
+                let stageHeight = min(geo.size.height, geo.size.width) * (isLandscape ? 0.42 : 0.48)
                 BossBattleStageView(
                     bossImageName: boss.imageName,
                     bossName: boss.name,
@@ -1362,15 +1365,17 @@ struct BossRaidCameraView: View {
                     isWeaknessHit: !isWorldBoss && characterClass == boss.weaknessClass,
                     bossAttackTelegraph: bossAttackTelegraph,
                     bossAttackTrigger: bossAttackTrigger,
-                    passiveBadgeText: isWorldBoss ? "GLOBAL TITAN · \(boss.effectName)" : "\(boss.effectName) · WEAK: \(boss.weaknessClass.primaryExercise)",
-                    bossHeight: max(155, min(228, stageHeight))
+                    passiveBadgeText: isWorldBoss ? "GLOBAL TITAN · \(boss.effectName)" : "\(boss.effectName) · \(weakLabel): \(weakExercise)",
+                    bossHeight: max(145, min(204, stageHeight))
                 )
 
-                VStack(spacing: 8) {
+                Spacer(minLength: 4)
+
+                VStack(spacing: 5) {
                     HStack(spacing: 8) {
                         Text(LocalizedStringKey(boss.name))
-                    .textCase(.uppercase)
-                            .font(.system(size: 16, weight: .black, design: .monospaced))
+                            .textCase(.uppercase)
+                            .font(.system(size: 14, weight: .black, design: .monospaced))
                             .foregroundStyle(.white)
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
@@ -1381,14 +1386,14 @@ struct BossRaidCameraView: View {
                         }
                     }
 
-                    VStack(spacing: 5) {
+                    VStack(spacing: 4) {
                         HStack {
                             Text("BOSS HP")
-                                .font(.system(size: 12, weight: .bold, design: .monospaced))
+                                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                                 .foregroundStyle(vm.hpBarBurn ? Theme.kingdomGoldBright : boss.displayColor)
                             Spacer()
                             Text("\(vm.bossCurrentHP) / \(vm.bossMaxHP)")
-                                .font(.system(size: 14, weight: .black, design: .monospaced))
+                                .font(.system(size: 11, weight: .black, design: .monospaced))
                                 .foregroundStyle(.white)
                                 .monospacedDigit()
                         }
@@ -1397,15 +1402,15 @@ struct BossRaidCameraView: View {
                             currentHP: vm.bossCurrentHP,
                             maxHP: max(1, vm.bossMaxHP),
                             accentColor: vm.hpBarBurn ? Theme.danger : boss.displayColor,
-                            height: 13
+                            height: 9
                         )
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
-                    .tavernCard(cornerRadius: 14, padding: 0, accentColor: boss.displayColor, showMoss: false)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .tavernCard(cornerRadius: 11, padding: 0, accentColor: boss.displayColor, showMoss: false)
                 }
                 .padding(.horizontal, 20)
-                .padding(.bottom, isLandscape ? max(safeInsets.bottom + 12, 18) : 12)
+                .padding(.bottom, isLandscape ? max(safeInsets.bottom + 10, 14) : 10)
             }
         }
     }
@@ -1422,6 +1427,7 @@ struct BossRaidCameraView: View {
                 repCount: vm.repCount,
                 movementAmplitude: vm.repAmplitude,
                 comboMultiplier: vm.activeCombo,
+                showReticle: false,
                 showReticleStatusPill: false,
                 isSessionPausedForOverlay: bossDefeated || playerDefeated
             )
@@ -1432,40 +1438,42 @@ struct BossRaidCameraView: View {
                     .transition(.opacity)
             }
 
-            VStack(spacing: 6) {
-                Spacer()
-
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(vm.isPersonDetected ? (vm.isCorrectForm ? Theme.success : .white) : Theme.warning)
-                        .frame(width: 9, height: 9)
-                    Text(LocalizedStringKey(vm.feedbackMessage))
-                        .font(.system(size: 14, weight: .bold, design: .rounded))
+            VStack(spacing: 0) {
+                HStack(spacing: 6) {
+                    Image(systemName: "bolt.fill")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(characterClass.themeColor)
+                    Text(AppLanguageManager.shared.localizedFormat("%@ = ATTACK", AppLanguageManager.shared.localized(characterClass.primaryExercise).uppercased()))
+                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                        .tracking(0.6)
                         .foregroundStyle(.white)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.8)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                 }
                 .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(Capsule().fill(vm.isCorrectForm ? Color.black.opacity(0.72) : Theme.danger.opacity(0.88)))
-                .padding(.horizontal, 16)
+                .padding(.vertical, 7)
+                .background(.ultraThinMaterial.opacity(0.85))
+                .background(Color.black.opacity(0.45))
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(characterClass.themeColor.opacity(0.55), lineWidth: 1))
+                .shadow(color: .black.opacity(0.45), radius: 8, y: 3)
+                .padding(.horizontal, 68)
+                .padding(.top, 14)
+
+                Spacer()
 
                 HStack(alignment: .lastTextBaseline, spacing: 6) {
                     Text("\(vm.repCount)")
-                        .font(.system(size: 62, weight: .black, design: .rounded))
+                        .font(.system(size: 68, weight: .black, design: .rounded))
                         .foregroundStyle(.white)
                         .monospacedDigit()
-                        .shadow(color: .black.opacity(0.85), radius: 6, y: 2)
+                        .shadow(color: .black.opacity(0.85), radius: 10, y: 3)
                         .contentTransition(.numericText())
                     Text("REPS")
-                        .font(.system(size: 14, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.85))
-                        .shadow(color: .black.opacity(0.8), radius: 4, y: 1)
+                        .font(.system(size: 15, weight: .black, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.88))
+                        .shadow(color: .black.opacity(0.85), radius: 6, y: 2)
                 }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 6)
-                .background(Color.black.opacity(0.45))
-                .clipShape(Capsule())
                 .overlay(alignment: .top) {
                     if showDamageFlash {
                         Text(damageFlashText)
@@ -1483,11 +1491,11 @@ struct BossRaidCameraView: View {
                 VStack(spacing: 5) {
                     HStack {
                         Text("YOUR HP")
-                            .font(.system(size: 12, weight: .bold, design: .monospaced))
-                            .foregroundStyle(playerHPFraction < 0.25 ? Theme.danger : .white.opacity(0.85))
+                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                            .foregroundStyle(playerHPFraction < 0.25 ? Theme.danger : .white.opacity(0.88))
                         Spacer()
                         Text("\(max(0, playerHP)) / \(playerMaxHP)")
-                            .font(.system(size: 14, weight: .black, design: .monospaced))
+                            .font(.system(size: 13, weight: .black, design: .monospaced))
                             .foregroundStyle(.white)
                             .monospacedDigit()
                     }
@@ -1498,14 +1506,14 @@ struct BossRaidCameraView: View {
                         colors: playerHPFraction < 0.25
                             ? [Theme.danger, Theme.warning]
                             : [characterClass.themeColor, Theme.mossBright],
-                        height: 14,
+                        height: 11,
                         showCriticalPulse: playerHPFraction < 0.25
                     )
                 }
                 .padding(.leading, 16)
                 .padding(.trailing, max(safeInsets.trailing + 8, 16))
-                .padding(.top, 8)
-                .padding(.bottom, max(safeInsets.bottom + 10, 16))
+                .padding(.top, 14)
+                .padding(.bottom, max(safeInsets.bottom + 8, 16))
                 .background(
                     LinearGradient(
                         colors: [.clear, Color.black.opacity(0.88)],

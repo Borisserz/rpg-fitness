@@ -362,7 +362,7 @@ struct RaidBoss: Identifiable {
             attackPower: 26,
             attackInterval: 4.5,
             element: .nature,
-            xpReward: 520,
+            xpReward: FitRPGEconomyCaps.pveXP,
             goldReward: 240,
             description: "A multi-headed swamp monstrosity dripping luminous acid.",
             effectName: "Toxic Regeneration",
@@ -379,8 +379,8 @@ struct RaidBoss: Identifiable {
             attackPower: 28,
             attackInterval: 4.1,
             element: .dark,
-            xpReward: 540,
-            goldReward: 260,
+            xpReward: FitRPGEconomyCaps.pveXP,
+            goldReward: FitRPGEconomyCaps.pveGold,
             description: "Aristocratic horned vampire sovereign wrapped in swirling blood-crimson energy.",
             effectName: "Crimson Siphon",
             effectDetail: "Fast nocturnal lunges punish pauses; solar Dips shatter his crimson wards.",
@@ -396,8 +396,8 @@ struct RaidBoss: Identifiable {
             attackPower: 30,
             attackInterval: 4.0,
             element: .dark,
-            xpReward: 550,
-            goldReward: 265,
+            xpReward: FitRPGEconomyCaps.pveXP,
+            goldReward: FitRPGEconomyCaps.pveGold,
             description: "Master of the Crimson Crypt whose twin blades hunger for high-combo fighters.",
             effectName: "Blood Frenzy",
             effectDetail: "Attack speed accelerates every 10 seconds; Push-ups break his focus.",
@@ -413,8 +413,8 @@ struct RaidBoss: Identifiable {
             attackPower: 31,
             attackInterval: 4.3,
             element: .shadow,
-            xpReward: 560,
-            goldReward: 270,
+            xpReward: FitRPGEconomyCaps.pveXP,
+            goldReward: FitRPGEconomyCaps.pveGold,
             description: "A crowned skeletal overlord commanding swirling teal soul-fire.",
             effectName: "Soul Chains",
             effectDetail: "Hexes weak tempo with necrotic bursts; explosive Squats snap his chains.",
@@ -430,8 +430,8 @@ struct RaidBoss: Identifiable {
             attackPower: 33,
             attackInterval: 3.9,
             element: .ice,
-            xpReward: 580,
-            goldReward: 280,
+            xpReward: FitRPGEconomyCaps.pveXP,
+            goldReward: FitRPGEconomyCaps.pveGold,
             description: "Colossal ocean-storm dragon crackling with cyan lightning horns.",
             effectName: "Chain Lightning",
             effectDetail: "Electrifies the arena with sudden arcs; Pull-ups ground his surge.",
@@ -447,8 +447,8 @@ struct RaidBoss: Identifiable {
             attackPower: 35,
             attackInterval: 3.8,
             element: .ice,
-            xpReward: 590,
-            goldReward: 285,
+            xpReward: FitRPGEconomyCaps.pveXP,
+            goldReward: FitRPGEconomyCaps.pveGold,
             description: "A winged thunder titan diving out of storm-black clouds.",
             effectName: "Static Overload",
             effectDetail: "Builds charge into mega-bolts; high-cadence Squats disrupt his storm.",
@@ -464,8 +464,8 @@ struct RaidBoss: Identifiable {
             attackPower: 36,
             attackInterval: 4.4,
             element: .volcanic,
-            xpReward: 600,
-            goldReward: 295,
+            xpReward: FitRPGEconomyCaps.pveXP,
+            goldReward: FitRPGEconomyCaps.pveGold,
             description: "Massive obsidian-and-iron furnace golem burning with molten magma cracks.",
             effectName: "Furnace Overheat",
             effectDetail: "Heavy molten slams shake the floor; rapid Push-ups crack his core.",
@@ -481,8 +481,8 @@ struct RaidBoss: Identifiable {
             attackPower: 38,
             attackInterval: 4.0,
             element: .dark,
-            xpReward: 600,
-            goldReward: 300,
+            xpReward: FitRPGEconomyCaps.pveXP,
+            goldReward: FitRPGEconomyCaps.pveGold,
             description: "Emperor of the abyss. His power warps reality itself.",
             effectName: "Eclipse Pressure",
             effectDetail: "Crushing void slams test endurance; crisp Dips pierce his shadow cloak.",
@@ -498,8 +498,8 @@ struct RaidBoss: Identifiable {
             attackPower: 40,
             attackInterval: 3.9,
             element: .ice,
-            xpReward: 620,
-            goldReward: 310,
+            xpReward: FitRPGEconomyCaps.pveXP,
+            goldReward: FitRPGEconomyCaps.pveGold,
             description: "An apex frost wyrm whose roar freezes molten steel mid-air.",
             effectName: "Deep Freeze",
             effectDetail: "Punishes broken combos with shatter blasts; Pull-ups melt his guard.",
@@ -515,8 +515,8 @@ struct RaidBoss: Identifiable {
             attackPower: 44,
             attackInterval: 3.7,
             element: .shadow,
-            xpReward: 640,
-            goldReward: 320,
+            xpReward: FitRPGEconomyCaps.pveXP,
+            goldReward: FitRPGEconomyCaps.pveGold,
             description: "Eldritch cosmic weaver surrounded by orbiting violet-indigo galaxy rings.",
             effectName: "Gravity Collapse",
             effectDetail: "Twists time between attacks; explosive Push-ups shatter his astral rings.",
@@ -532,8 +532,8 @@ struct RaidBoss: Identifiable {
             attackPower: 48,
             attackInterval: 3.8,
             element: .volcanic,
-            xpReward: 660,
-            goldReward: 340,
+            xpReward: FitRPGEconomyCaps.pveXP,
+            goldReward: FitRPGEconomyCaps.pveGold,
             description: "Towering siege titan forged from volcanic iron and shattered crowns.",
             effectName: "Seismic Anvil",
             effectDetail: "Earth-shaking heavy blows; deep Squats break his armored kneecaps.",
@@ -549,8 +549,8 @@ struct RaidBoss: Identifiable {
             attackPower: 54,
             attackInterval: 3.4,
             element: .dark,
-            xpReward: 750,
-            goldReward: 400,
+            xpReward: FitRPGEconomyCaps.pveXP,
+            goldReward: FitRPGEconomyCaps.pveGold,
             description: "The ultimate dungeon calamity uniting flame, void, and lightning fury.",
             effectName: "Ragnarok Surge",
             effectDetail: "Escalating omni-strikes below 40% HP; master-level Pull-ups claim victory.",
@@ -690,7 +690,8 @@ struct BossSelectionScreen: View {
                                 .foregroundStyle(Theme.mossBright)
                             HStack(spacing: 4) {
                                 CharacterClassGlyph(charClass: selectedBoss.weaknessClass, size: 12)
-                                Text(LocalizedStringKey(selectedBoss.weaknessClass.primaryExercise.uppercased()))
+                                Text(LocalizedStringKey(selectedBoss.weaknessClass.primaryExercise))
+                                    .textCase(.uppercase)
                                     .font(.system(size: 11, weight: .black, design: .rounded))
                                     .foregroundStyle(selectedBoss.weaknessClass.themeColor)
                             }
@@ -928,7 +929,6 @@ struct BossRaidCameraView: View {
     @State private var bossDefeated: Bool = false
     @State private var playerDefeated: Bool = false
     @State private var bossAttackFlash: Bool = false
-    @State private var floatingHits: [BossHitNumber] = []
     @State private var bossHitTrigger: Int = 0
     @State private var bossAttackTrigger: Int = 0
     @State private var lastHitDamage: Int = 0
@@ -1248,8 +1248,6 @@ struct BossRaidCameraView: View {
 
     @ViewBuilder
     private func bossArenaHalf(geo: GeometryProxy, safeInsets: EdgeInsets, isLandscape: Bool) -> some View {
-        let bossArtHeight = min(geo.size.height, geo.size.width) * (isLandscape ? 0.34 : 0.24)
-        let telegraphSize = min(geo.size.height, geo.size.width) * (isLandscape ? 0.38 : 0.27)
         ZStack {
             LinearGradient(
                 colors: [
@@ -1367,26 +1365,6 @@ struct BossRaidCameraView: View {
                     passiveBadgeText: isWorldBoss ? "GLOBAL TITAN · \(boss.effectName)" : "\(boss.effectName) · WEAK: \(boss.weaknessClass.primaryExercise)",
                     bossHeight: max(155, min(228, stageHeight))
                 )
-                .overlay(alignment: .bottom) {
-                    if bossAttackTelegraph {
-                        HStack(spacing: 6) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.system(size: 13, weight: .bold))
-                            Text("INCOMING STRIKE")
-                                .font(.system(size: 14, weight: .black, design: .monospaced))
-                                .tracking(1.1)
-                        }
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
-                        .background(Theme.danger.opacity(0.92))
-                        .clipShape(Capsule())
-                        .overlay(Capsule().stroke(Theme.warning.opacity(0.7), lineWidth: 1.2))
-                        .shadow(color: Theme.danger.opacity(0.75), radius: 8)
-                        .allowsHitTesting(false)
-                        .transition(.opacity)
-                    }
-                }
 
                 VStack(spacing: 8) {
                     HStack(spacing: 8) {
@@ -1551,35 +1529,13 @@ struct BossRaidCameraView: View {
             actualDmg = max(1, Int(Double(max(1, Int(Double(power) * 0.15))) * starMult))
         } else {
             let clanDmgMult = FirebaseService.shared.userClan?.damageMultiplier ?? 1.0
-            let baseDmg = max(10, Int(Double(power) * 0.18 * clanDmgMult * starMult))
+            let weaknessMult = (characterClass == boss.weaknessClass) ? 1.25 : 1.0
+            let baseDmg = max(10, Int(Double(power) * 0.18 * clanDmgMult * starMult * weaknessMult))
             actualDmg = max(1, Int(Double(baseDmg) * vm.activeCombo))
         }
         let isCrit = !isWorldBoss && ((vm.repCount % 5) == 0 || vm.activeCombo >= 1.5)
         lastHitDamage = actualDmg
         lastHitWasCrit = isCrit
-        let xOff = CGFloat(((vm.repCount * 37) % 90) - 45)
-        let hit = BossHitNumber(
-            value: actualDmg,
-            isCrit: isCrit,
-            xOffset: xOff,
-            yOffset: 0,
-            opacity: 1.0,
-            scale: isCrit ? 1.35 : 1.0
-        )
-        floatingHits.append(hit)
-        let id = hit.id
-        withAnimation(.easeOut(duration: 0.95)) {
-            if let idx = floatingHits.firstIndex(where: { $0.id == id }) {
-                floatingHits[idx].yOffset = -72
-                floatingHits[idx].xOffset = xOff * 1.45
-                floatingHits[idx].scale = isCrit ? 1.0 : 0.92
-                floatingHits[idx].opacity = 0
-            }
-        }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(1000))
-            floatingHits.removeAll { $0.id == id }
-        }
     }
 
     private func startBossAttackTimer() {}
@@ -1963,14 +1919,4 @@ struct ResultStatCard: View {
         .frame(maxWidth: .infinity)
         .tavernCard(cornerRadius: 16, padding: 14, accentColor: color, showMoss: false)
     }
-}
-
-struct BossHitNumber: Identifiable {
-    let id = UUID()
-    let value: Int
-    let isCrit: Bool
-    var xOffset: CGFloat
-    var yOffset: CGFloat
-    var opacity: Double
-    var scale: CGFloat = 1.0
 }

@@ -474,7 +474,7 @@ struct PvPModeSelectorView: View {
                     )
                     ArenaHeroCard(
                         title: "BOSS\nRAID",
-                        subtitle: "23 Bosses · Direct Damage",
+                        subtitle: AppLanguageManager.shared.localized("23 Bosses · Direct Damage"),
                         detail: "SOLO BOSS RAID",
                         emblemMode: .bossRaid,
                         accentColor: Theme.kingdomGoldBright,
@@ -1285,7 +1285,7 @@ struct CombatArenaView: View {
                                 isWeaknessHit: false,
                                 bossAttackTelegraph: false,
                                 bossAttackTrigger: 0,
-                                passiveBadgeText: "\(opponent.characterClass.rawValue.uppercased()) DUEL",
+                                passiveBadgeText: "\(opponent.characterClass.localizedName.uppercased()) \(AppLanguageManager.shared.localized("DUEL"))",
                                 bossHeight: stageH
                             )
 

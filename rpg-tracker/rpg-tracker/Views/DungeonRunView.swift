@@ -465,7 +465,6 @@ private struct DungeonCombatView: View {
 
     @ViewBuilder
     private func dungeonBossArenaPanel(geo: GeometryProxy, isLandscape: Bool) -> some View {
-        let bossArtHeight = min(geo.size.height, geo.size.width) * (isLandscape ? 0.34 : 0.25)
         ZStack {
             let bossColor = vm.boss?.color ?? Theme.danger
             LinearGradient(
@@ -557,25 +556,6 @@ private struct DungeonCombatView: View {
                         BossDebuffOverlay(debuff: activeDebuff)
                             .frame(width: clampedHeight, height: clampedHeight)
                             .allowsHitTesting(false)
-                    }
-                    .overlay(alignment: .bottom) {
-                        if vm.idleWarning {
-                            HStack(spacing: 6) {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .font(.system(size: 14, weight: .bold))
-                                Text("MOVE!")
-                                    .font(.system(size: 16, weight: .black, design: .monospaced))
-                            }
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 7)
-                            .background(Theme.danger.opacity(0.92))
-                            .clipShape(Capsule())
-                            .overlay(Capsule().stroke(Color.white.opacity(0.45), lineWidth: 1.2))
-                            .shadow(color: Theme.danger.opacity(0.75), radius: 8)
-                            .allowsHitTesting(false)
-                            .transition(.opacity)
-                        }
                     }
                 }
 

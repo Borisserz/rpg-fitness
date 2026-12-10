@@ -253,6 +253,8 @@ struct TrainingSelectionView: View {
                                                 lineWidth: 1
                                             )
                                         )
+                                        .frame(minHeight: 44)
+                                        .contentShape(Capsule())
                                     }
                                     .buttonStyle(.plain)
                                 }

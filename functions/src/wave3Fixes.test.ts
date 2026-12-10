@@ -12,6 +12,11 @@ import {
   isMatchmakingPushAllowed,
   MATCHMAKING_PUSH_COOLDOWN_MS,
 } from "./matchmakingHelpers";
+import {
+  nextWorldBossTemplateId,
+  pveBossReward,
+  WORLD_BOSS_ROTATION,
+} from "./rewardFacts";
 
 function assert(cond: boolean, msg: string) {
   if (!cond) throw new Error(msg);
@@ -194,6 +199,114 @@ function assert(cond: boolean, msg: string) {
   assert(
     lbSlice.includes('orderBy("pvpTrophies", "desc")') && lbSlice.includes("mergeLeaderboardPlayers"),
     "getLeaderboards must fetch pvpTrophies scan and merge with currentLevel scan"
+  );
+
+  const wbIdx = indexSrc.indexOf("export const processWorldBossCycle");
+  const wbSlice = indexSrc.slice(wbIdx, wbIdx + 12000);
+  assert(
+    wbSlice.includes("nextWorldBossTemplateId(") && !wbSlice.includes("WORLD_BOSS_ROTATION[Math.floor(Math.random()"),
+    "processWorldBossCycle must use deterministic nextWorldBossTemplateId instead of Math.random()"
+  );
+}
+
+// ============================================================================
+// Deterministic 18-boss World Boss rotation (nextWorldBossTemplateId)
+// ============================================================================
+{
+  assert(
+    WORLD_BOSS_ROTATION.length === 18,
+    `expected 18 bosses in WORLD_BOSS_ROTATION, got ${WORLD_BOSS_ROTATION.length}`
+  );
+  assert(
+    nextWorldBossTemplateId(undefined) === WORLD_BOSS_ROTATION[0],
+    "undefined currentTemplateId defaults to WORLD_BOSS_ROTATION[0]"
+  );
+  assert(
+    nextWorldBossTemplateId(null) === WORLD_BOSS_ROTATION[0],
+    "null currentTemplateId defaults to WORLD_BOSS_ROTATION[0]"
+  );
+  assert(
+    nextWorldBossTemplateId("") === WORLD_BOSS_ROTATION[0],
+    "empty currentTemplateId defaults to WORLD_BOSS_ROTATION[0]"
+  );
+  assert(
+    nextWorldBossTemplateId("unknown_boss_id") === WORLD_BOSS_ROTATION[0],
+    "unknown currentTemplateId defaults to WORLD_BOSS_ROTATION[0]"
+  );
+
+  let current: string = WORLD_BOSS_ROTATION[0];
+  const visited: string[] = [current];
+  for (let i = 0; i < WORLD_BOSS_ROTATION.length - 1; i += 1) {
+    const next = nextWorldBossTemplateId(current);
+    assert(
+      next === WORLD_BOSS_ROTATION[i + 1],
+      `expected rotation[${i + 1}] (${WORLD_BOSS_ROTATION[i + 1]}) after ${current}, got ${next}`
+    );
+    visited.push(next);
+    current = next;
+  }
+  assert(
+    visited.length === 18 && new Set(visited).size === 18,
+    "rotation must visit all 18 unique World Bosses sequentially"
+  );
+  assert(
+    current === WORLD_BOSS_ROTATION[17],
+    `expected final boss before wrap to be index 17 (${WORLD_BOSS_ROTATION[17]}), got ${current}`
+  );
+  assert(
+    nextWorldBossTemplateId(current) === WORLD_BOSS_ROTATION[0],
+    `expected index 17 (${current}) to wrap back to index 0 (${WORLD_BOSS_ROTATION[0]})`
+  );
+}
+
+// ============================================================================
+// All 23 Raid Bosses in PVE_BOSSES resolve cleanly through pveBossReward
+// ============================================================================
+{
+  const raidBossIds = [
+    "goblin_brute",
+    "gorgon_behemoth",
+    "ice_colossus",
+    "volcanic_peak",
+    "shadow_reaper",
+    "ancient_dragon",
+    "dark_lord",
+    "crimson_vampire",
+    "storm_leviathan",
+    "iron_juggernaut",
+    "cinder_hound",
+    "frost_valkyrie",
+    "venom_hydra",
+    "bone_sovereign",
+    "ember_warden",
+    "void_architect",
+    "obsidian_sentinel",
+    "blight_colossus",
+    "thunder_drake",
+    "blood_baron",
+    "glacier_wyrm",
+    "forge_colossus",
+    "abyssal_emperor",
+  ] as const;
+  assert(raidBossIds.length === 23, `expected 23 raid bosses, got ${raidBossIds.length}`);
+
+  for (const bossId of raidBossIds) {
+    const winRes = pveBossReward(bossId, true);
+    assert(
+      winRes.ok === true && winRes.xp > 0 && winRes.gold > 0 && winRes.lootChance > 0 && winRes.lootChance <= 0.35,
+      `expected positive bounded reward for raid boss ${bossId}, got ${JSON.stringify(winRes)}`
+    );
+    const lossRes = pveBossReward(bossId, false);
+    assert(
+      lossRes.ok === true && lossRes.xp === 0 && lossRes.gold === 0 && lossRes.lootChance === 0,
+      `expected zero reward on loss for raid boss ${bossId}, got ${JSON.stringify(lossRes)}`
+    );
+  }
+
+  const unknownRes = pveBossReward("nonexistent_raid_boss", true);
+  assert(
+    unknownRes.ok === false && unknownRes.reason === "unknown_boss",
+    `expected unknown_boss for nonexistent raid boss, got ${JSON.stringify(unknownRes)}`
   );
 }
 

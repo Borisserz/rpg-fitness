@@ -57,7 +57,7 @@ struct WorldBossDashboardView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack(spacing: 6) {
                                     UbernaturalPulseBeacon(color: activeEntry.accentColor, size: 7)
-                                    Text("WEEKLY GLOBAL TITAN · \(activeEntry.weekSlot)/18")
+                                    Text(isRussian ? "ЕЖЕНЕДЕЛЬНЫЙ ТИТАН · \(activeEntry.weekSlot)/18" : "WEEKLY GLOBAL TITAN · \(activeEntry.weekSlot)/18")
                                         .font(.system(size: 10.5, weight: .black, design: .monospaced))
                                         .foregroundStyle(activeEntry.accentColor)
                                         .tracking(1.2)
@@ -68,7 +68,7 @@ struct WorldBossDashboardView: View {
                                     .font(.system(size: 27, weight: .black, design: .rounded))
                                     .foregroundStyle(Theme.textPrimary)
 
-                                Text("New colossal Titan every week · Unite to slay")
+                                Text(isRussian ? "Новый колоссальный титан каждую неделю · Сражайтесь вместе" : "New colossal Titan every week · Unite to slay")
                                     .font(.system(.caption, design: .rounded))
                                     .foregroundStyle(Theme.textSecondary)
                                     .lineLimit(1)
@@ -369,7 +369,7 @@ struct WorldBossDashboardView: View {
                 // World Boss Stats Strip (Colossal HP / Raid DMG / Counter Exercise)
                 HStack(spacing: 8) {
                     VStack(spacing: 2) {
-                        Text("RAID DMG")
+                        Text(isRussian ? "УРОН РЕЙДА" : "RAID DMG")
                             .font(.system(size: 8.5, weight: .black, design: .monospaced))
                             .foregroundStyle(Theme.textMuted)
                         Text(entry.formattedDamage)
@@ -383,12 +383,13 @@ struct WorldBossDashboardView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
                     VStack(spacing: 2) {
-                        Text("WEAKNESS")
+                        Text(isRussian ? "УЯЗВИМОСТЬ" : "WEAKNESS")
                             .font(.system(size: 8.5, weight: .black, design: .monospaced))
                             .foregroundStyle(Theme.textMuted)
                         HStack(spacing: 4) {
                             CharacterClassGlyph(charClass: entry.weaknessClass, size: 11)
-                            Text(LocalizedStringKey(entry.weaknessClass.primaryExercise.uppercased()))
+                            Text(LocalizedStringKey(entry.weaknessClass.primaryExercise))
+                                .textCase(.uppercase)
                                 .font(.system(size: 11, weight: .black, design: .monospaced))
                                 .foregroundStyle(entry.weaknessClass.themeColor)
                         }
@@ -458,7 +459,7 @@ struct WorldBossDashboardView: View {
                         activeAlert = .rateLimit
                     } else if currentEnergy >= raidEnergyCost {
                         HapticManager.heavy()
-                        let resolvedTemplate = Boss.templates.first(where: { $0.id == boss.bossTemplateId }) ?? entry.toBossTemplate()
+                        let resolvedTemplate = entry.toBossTemplate()
                         activeBossLaunch = WorldBossLaunchSnapshot(boss: boss, template: resolvedTemplate)
                     } else {
                         HapticManager.warning()
@@ -497,12 +498,16 @@ struct WorldBossDashboardView: View {
                     .font(.system(size: 52))
                     .foregroundStyle(Theme.kingdomGoldBright)
 
-                Text("\(AppLanguageManager.shared.localized(entry.name).uppercased()) SLAIN!")
+                Text(isRussian
+                     ? "\(AppLanguageManager.shared.localized(entry.name).uppercased()) ПОВЕРЖЕН!"
+                     : "\(AppLanguageManager.shared.localized(entry.name).uppercased()) SLAIN!")
                     .font(.system(.title2, design: .rounded).weight(.black))
                     .foregroundStyle(Theme.textPrimary)
                     .multilineTextAlignment(.center)
 
-                Text("The weekly global threat has fallen. Rewards have been distributed — \(nextUpcomingBoss.name) approaches next!")
+                Text(isRussian
+                     ? "Еженедельная глобальная угроза повержена. Награды распределены — следующим идёт \(nextUpcomingBoss.name)!"
+                     : "The weekly global threat has fallen. Rewards have been distributed — \(nextUpcomingBoss.name) approaches next!")
                     .font(.system(.subheadline, design: .rounded))
                     .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
@@ -790,6 +795,8 @@ struct WorldBossBestiarySheet: View {
                                 .foregroundStyle(.white)
                                 .frame(width: 36, height: 36)
                                 .background(Circle().fill(Color.white.opacity(0.10)))
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         }
                     }
                     .padding(.horizontal, 20)
@@ -823,7 +830,7 @@ struct WorldBossBestiarySheet: View {
 
                                         VStack(alignment: .leading, spacing: 4) {
                                             HStack(spacing: 6) {
-                                                Text("W\(boss.weekSlot)")
+                                                Text(isRussian ? "Н\(boss.weekSlot)" : "W\(boss.weekSlot)")
                                                     .font(.system(size: 9, weight: .black, design: .monospaced))
                                                     .foregroundStyle(.black)
                                                     .padding(.horizontal, 6)
@@ -935,9 +942,11 @@ private struct WorldBossDossierDetailView: View {
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .background(Capsule().fill(Color.white.opacity(0.10)))
+                        .frame(minHeight: 44)
+                        .contentShape(Capsule())
                     }
                     Spacer()
-                    Text(isActive ? (isRussian ? "АКТИВЕН" : "ACTIVE NOW") : (isNext ? (isRussian ? "НА СЛЕД. НЕДЕЛЕ" : "NEXT WEEK") : "WEEK \(boss.weekSlot) / 18"))
+                    Text(isActive ? (isRussian ? "АКТИВЕН" : "ACTIVE NOW") : (isNext ? (isRussian ? "НА СЛЕД. НЕДЕЛЕ" : "NEXT WEEK") : (isRussian ? "НЕДЕЛЯ \(boss.weekSlot) / 18" : "WEEK \(boss.weekSlot) / 18")))
                         .font(.system(size: 10, weight: .black, design: .monospaced))
                         .foregroundStyle(isActive ? .white : (isNext ? Color(hex: "1B1206") : boss.accentColor))
                         .padding(.horizontal, 10)
@@ -1066,7 +1075,8 @@ private struct WorldBossDossierDetailView: View {
                                 .foregroundStyle(Theme.textMuted)
                             HStack(spacing: 6) {
                                 CharacterClassGlyph(charClass: boss.weaknessClass, size: 15)
-                                Text(LocalizedStringKey(boss.weaknessClass.primaryExercise.uppercased()))
+                                Text(LocalizedStringKey(boss.weaknessClass.primaryExercise))
+                                    .textCase(.uppercase)
                                     .font(.system(size: 14, weight: .black, design: .rounded))
                                     .foregroundStyle(boss.weaknessClass.themeColor)
                             }
@@ -1075,10 +1085,10 @@ private struct WorldBossDossierDetailView: View {
                         Spacer()
 
                         VStack(alignment: .trailing, spacing: 3) {
-                            Text(isRussian ? "НАГРАДА РЕЙДА" : "RAID BOUNTY")
+                            Text(isRussian ? "НАГРАДА #1" : "RANK #1 BOUNTY")
                                 .font(.system(size: 9, weight: .black, design: .monospaced))
                                 .foregroundStyle(Theme.textMuted)
-                            Text("+\(boss.xpReward) XP · +\(boss.goldReward) G")
+                            Text(isRussian ? "10,000 XP · 5,000 з" : "10,000 XP · 5,000 G")
                                 .font(.system(size: 12, weight: .black, design: .monospaced))
                                 .foregroundStyle(Theme.kingdomGoldBright)
                                 .monospacedDigit()

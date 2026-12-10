@@ -302,7 +302,7 @@ struct BossBattleStageView: View {
                         HStack(spacing: 6) {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .font(.system(size: 11, weight: .black))
-                            Text("INCOMING BOSS STRIKE!")
+                            Text(AppLanguageManager.shared.localized("INCOMING BOSS STRIKE!"))
                                 .font(.system(size: 10, weight: .black, design: .monospaced))
                                 .tracking(1.1)
                         }
@@ -586,7 +586,7 @@ private struct BossStrikeImpactLayer: View {
 
             VStack(spacing: 1) {
                 if burst.isCrit || burst.isWeaknessHit {
-                    Text(burst.isCrit ? "CRIT!" : "WEAKNESS +25%")
+                    Text(burst.isCrit ? "\(AppLanguageManager.shared.localized("CRIT"))!" : AppLanguageManager.shared.localized("WEAKNESS +25%"))
                         .font(.system(size: 10, weight: .black, design: .monospaced))
                         .foregroundStyle(burst.isCrit ? Theme.kingdomGoldBright : Theme.mossBright)
                         .shadow(color: .black, radius: 3)

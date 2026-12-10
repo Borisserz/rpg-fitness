@@ -1628,6 +1628,23 @@
         }
       }
     },
+    "23 Bosses · Direct Damage": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "23 Bosses · Direct Damage"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "23 босса · Прямой урон"
+          }
+        }
+      }
+    },
     "3 WAVES AWAIT": {
       "localizations": {
         "ru": {
@@ -2257,6 +2274,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "ИИ-ТРЕКИНГ ДВИЖЕНИЙ"
+          }
+        }
+      }
+    },
+    "ALL 18 TITANS": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ALL 18 TITANS"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ВСЕ 18 ТИТАНОВ"
           }
         }
       }
@@ -7036,6 +7070,23 @@
         }
       }
     },
+    "DUEL": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DUEL"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ДУЭЛЬ"
+          }
+        }
+      }
+    },
     "DUEL CHALLENGE": {
       "localizations": {
         "ru": {
@@ -9495,6 +9546,23 @@
         }
       }
     },
+    "GUILD TAVERN HALL": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GUILD TAVERN HALL"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ЗАЛ ТАВЕРНЫ ГИЛЬДИИ"
+          }
+        }
+      }
+    },
     "Gear Up": {
       "extractionState": "stale",
       "localizations": {
@@ -10505,6 +10573,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "ID: %@"
+          }
+        }
+      }
+    },
+    "INCOMING BOSS STRIKE!": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "INCOMING BOSS STRIKE!"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "УДАР БОССА!"
           }
         }
       }
@@ -13542,6 +13627,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "РЕЙД: %@"
+          }
+        }
+      }
+    },
+    "RAID DMG": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RAID DMG"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "УРОН РЕЙДА"
           }
         }
       }
@@ -17938,6 +18040,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "ВОЛНА 3 · ФИНАЛЬНЫЙ БОСС"
+          }
+        }
+      }
+    },
+    "WEAKNESS": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WEAKNESS"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "СЛАБОСТЬ"
+          }
+        }
+      }
+    },
+    "WEAKNESS +25%": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WEAKNESS +25%"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "СЛАБОСТЬ +25%"
           }
         }
       }

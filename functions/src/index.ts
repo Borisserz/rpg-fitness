@@ -124,12 +124,12 @@ import {
     computeWorldBossMaxHP,
     hasDailyClanWarAttacksRemaining,
     isWithinWorldBossGraceWindow,
+    nextWorldBossTemplateId,
     pveBossReward,
     readClanBossClaimedCycles,
     readRewardBudget,
     resolveActivityTargetClass,
     WORLD_BOSS_GRACE_WINDOW_MS,
-    WORLD_BOSS_ROTATION,
     worldBossDamageFromReps,
 } from "./rewardFacts";
 import {
@@ -1474,17 +1474,18 @@ export const processWorldBossCycle = functions.runWith({ timeoutSeconds: 300, me
                 action: "reward" as const,
                 topAttackers: bossData.topAttackers || {},
                 bossStartedAtMs: startedAt,
+                bossTemplateId: bossData.bossTemplateId as string | undefined,
             };
         }
 
         // Spawn replacement (defeated+settled, expired, or inactive) with dynamic HP scaling
         const priorAttackers = Object.keys(bossData.topAttackers || {}).length;
-        const randomTemplateId = WORLD_BOSS_ROTATION[Math.floor(Math.random() * WORLD_BOSS_ROTATION.length)];
+        const nextTemplateId = nextWorldBossTemplateId(bossData.bossTemplateId);
         const dynamicHealth = computeWorldBossMaxHP(priorAttackers);
         const spawnedAt = admin.firestore.Timestamp.now();
         transaction.set(bossRef, {
             id: "current",
-            bossTemplateId: randomTemplateId,
+            bossTemplateId: nextTemplateId,
             maxHealth: dynamicHealth,
             currentHealth: dynamicHealth,
             isActive: true,
@@ -1494,7 +1495,7 @@ export const processWorldBossCycle = functions.runWith({ timeoutSeconds: 300, me
         });
         return {
             action: "spawned" as const,
-            templateId: randomTemplateId,
+            templateId: nextTemplateId,
             newBossStartedAtMs: spawnedAt.toMillis(),
         };
     });
@@ -1655,7 +1656,7 @@ export const processWorldBossCycle = functions.runWith({ timeoutSeconds: 300, me
 
         // ONLY mark rewardsSettled & spawn next boss AFTER all attacker payouts succeed!
         // Wrap spawn in a transaction so duplicate Pub/Sub deliveries cannot overwrite a freshly spawned boss.
-        const randomTemplateId = WORLD_BOSS_ROTATION[Math.floor(Math.random() * WORLD_BOSS_ROTATION.length)];
+        const nextTemplateId = nextWorldBossTemplateId(settlement.bossTemplateId);
         const dynamicHealth = computeWorldBossMaxHP(sortedAttackers.length);
         const nextStartedAt = admin.firestore.Timestamp.now();
         const didSpawn = await db.runTransaction(async (tx) => {
@@ -1670,7 +1671,7 @@ export const processWorldBossCycle = functions.runWith({ timeoutSeconds: 300, me
             }
             tx.set(bossRef, {
                 id: "current",
-                bossTemplateId: randomTemplateId,
+                bossTemplateId: nextTemplateId,
                 maxHealth: dynamicHealth,
                 currentHealth: dynamicHealth,
                 isActive: true,
@@ -1682,7 +1683,7 @@ export const processWorldBossCycle = functions.runWith({ timeoutSeconds: 300, me
         });
         if (didSpawn) {
             await pruneStaleWorldBossAttackers(nextStartedAt.toMillis());
-            console.log(`Spawned new world boss: ${randomTemplateId} (${dynamicHealth} HP)`);
+            console.log(`Spawned new world boss: ${nextTemplateId} (${dynamicHealth} HP)`);
         } else {
             console.log("Skipped duplicate world boss spawn (already settled by concurrent execution).");
         }

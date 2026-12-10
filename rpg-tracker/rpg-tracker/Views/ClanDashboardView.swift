@@ -1894,7 +1894,7 @@ struct ClanTavernSceneCard: View {
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(Color(hex: "FB923C"))
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("GUILD TAVERN HALL")
+                        Text(AppLanguageManager.shared.localized("GUILD TAVERN HALL"))
                             .font(.system(size: 11, weight: .black, design: .monospaced))
                             .foregroundStyle(Theme.kingdomGoldBright)
                             .tracking(1.3)
@@ -2023,6 +2023,8 @@ struct ClanTavernSceneCard: View {
                                 )
                                 .rotationEffect(.degrees(swayDeg))
                                 .offset(y: bobY)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Circle())
                             }
                             .buttonStyle(.plain)
                             .position(x: w * seat.x, y: h * seat.y)

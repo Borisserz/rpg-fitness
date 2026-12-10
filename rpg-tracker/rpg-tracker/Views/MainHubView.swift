@@ -1108,10 +1108,12 @@ struct HeroCard: View {
 
                     // Single-line horizontal Streak & Skill Points row placed cleanly below Combat Power (NEVER wraps vertically!)
                     HStack(spacing: 8) {
+                        let isRussian = AppLanguageManager.shared.selectedOption.languageCode == "ru"
+                        let streak = max(0, char.unwrappedStreak)
                         HStack(spacing: 5) {
                             Image(systemName: "flame.fill")
                                 .font(.system(size: 11, weight: .bold))
-                            Text(char.unwrappedStreak > 0 ? "\(char.unwrappedStreak)d STREAK" : "0d STREAK")
+                            Text(isRussian ? "\(streak)д СТРИК" : "\(streak)d STREAK")
                                 .font(.system(size: 11, weight: .black, design: .monospaced))
                                 .monospacedDigit()
                                 .lineLimit(1)
@@ -1143,6 +1145,8 @@ struct HeroCard: View {
                                 .padding(.vertical, 5)
                                 .background(Theme.kingdomGoldBright)
                                 .clipShape(Capsule())
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(TactileButtonStyle())
                             .accessibilityLabel("Spend \(char.statPoints) skill points")

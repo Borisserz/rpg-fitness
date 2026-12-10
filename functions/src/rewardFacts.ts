@@ -32,6 +32,18 @@ export const WORLD_BOSS_ROTATION = [
   "wb_eclipse_reaper",
   "wb_omega_world_eater",
 ] as const;
+
+/**
+ * Deterministic 18-boss World Boss rotation matching iOS `WorldBossCatalog.nextBoss(after:)`.
+ * Advances sequentially (index 0 -> 1 -> ... -> 17 -> 0); defaults to `WORLD_BOSS_ROTATION[0]`
+ * when `currentTemplateId` is missing or unknown.
+ */
+export function nextWorldBossTemplateId(currentTemplateId?: string | null): string {
+  if (!currentTemplateId) return WORLD_BOSS_ROTATION[0];
+  const idx = (WORLD_BOSS_ROTATION as readonly string[]).indexOf(currentTemplateId);
+  if (idx < 0) return WORLD_BOSS_ROTATION[0];
+  return WORLD_BOSS_ROTATION[(idx + 1) % WORLD_BOSS_ROTATION.length];
+}
 export const MAX_DAILY_STORY_STAGES = 5;
 export const MAX_DAILY_CLAN_WAR_ATTACKS = 3;
 export const CLAN_BOSS_CYCLE_REPS = 500;

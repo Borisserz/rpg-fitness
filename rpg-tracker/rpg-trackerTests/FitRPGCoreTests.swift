@@ -631,12 +631,20 @@ final class FitRPGCoreTests: XCTestCase {
         XCTAssertTrue(FirebaseService.shouldDeferServerAuthDelete(appleAuthCode: "c12345.apple.code"))
     }
 
-    func testInfoPlistDeclaresRemoteNotificationAndOmitsUnusedHealthWriteKey() {
+    func testInfoPlistDeclaresRemoteNotificationAndOmitsUnusedHealthWriteKey() throws {
         let info = Bundle.main.infoDictionary ?? [:]
         let modes = info["UIBackgroundModes"] as? [String] ?? []
         XCTAssertTrue(modes.contains("remote-notification"), "FCM requires remote-notification background mode")
         XCTAssertNotNil(info["NSHealthShareUsageDescription"], "Read-only HealthKit requires NSHealthShareUsageDescription")
-        XCTAssertNil(info["NSHealthUpdateUsageDescription"], "Read-only HealthKit app must not declare unused write usage description")
+        let updateDescription = try XCTUnwrap(
+            info["NSHealthUpdateUsageDescription"] as? String,
+            "Apple App Store Connect static validation requires NSHealthUpdateUsageDescription when HealthKit entitlement is enabled"
+        )
+        let lower = updateDescription.lowercased()
+        XCTAssertTrue(
+            lower.contains("does not write") || lower.contains("read-only") || lower.contains("solely to read") || lower.contains("не записывает"),
+            "NSHealthUpdateUsageDescription must explicitly state read-only / does not write to Apple Health, got: \(updateDescription)"
+        )
     }
 
     func testConstellationCatalogParityAndCaps() {

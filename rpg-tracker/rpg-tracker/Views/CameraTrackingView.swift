@@ -470,6 +470,7 @@ struct CameraTrackingView: View {
                 repCount: viewModel.repCount,
                 movementAmplitude: viewModel.repAmplitude,
                 comboMultiplier: viewModel.activeCombo,
+                showReticle: false,
                 showReticleStatusPill: false,
                 isSessionPausedForOverlay: workoutCompletionRewards != nil || workoutSaveError != nil || isSubmittingWorkout || showExitConfirm
             )
@@ -479,15 +480,47 @@ struct CameraTrackingView: View {
                 startPoint: .top,
                 endPoint: .bottom
             )
-            .frame(height: 190)
+            .frame(height: 170)
             .allowsHitTesting(false)
 
-            VStack {
+            VStack(spacing: 0) {
+                HStack(spacing: 6) {
+                    Image(systemName: "bolt.fill")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(viewModel.selectedClass.themeColor)
+                    Text(AppLanguageManager.shared.localizedFormat("%@ = ATTACK", AppLanguageManager.shared.localized(viewModel.selectedClass.primaryExercise).uppercased()))
+                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                        .tracking(0.6)
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(.ultraThinMaterial.opacity(0.85))
+                .background(Color.black.opacity(0.45))
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(viewModel.selectedClass.themeColor.opacity(0.55), lineWidth: 1))
+                .shadow(color: .black.opacity(0.45), radius: 8, y: 3)
+                .padding(.horizontal, 68)
+                .padding(.top, 14)
+
                 Spacer()
-                liveFeedbackPrompt
-                    .padding(.bottom, 6)
-                repsDisplay
-                    .padding(.bottom, 16)
+
+                HStack(alignment: .lastTextBaseline, spacing: 6) {
+                    Text("\(viewModel.repCount)")
+                        .font(.system(size: 68, weight: .black, design: .rounded))
+                        .foregroundStyle(.white)
+                        .monospacedDigit()
+                        .shadow(color: .black.opacity(0.85), radius: 10, y: 3)
+                        .contentTransition(.numericText())
+                    Text("REPS")
+                        .font(.system(size: 15, weight: .black, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.88))
+                        .shadow(color: .black.opacity(0.85), radius: 6, y: 2)
+                }
+
+                Spacer()
             }
             .allowsHitTesting(false)
         }
@@ -507,6 +540,7 @@ struct CameraTrackingView: View {
                 movementAmplitude: viewModel.repAmplitude,
                 comboMultiplier: viewModel.activeCombo,
                 showSwitchCameraButton: false,
+                showReticle: false,
                 showReticleStatusPill: false,
                 isSessionPausedForOverlay: workoutCompletionRewards != nil || workoutSaveError != nil || isSubmittingWorkout || showExitConfirm
             )
@@ -616,7 +650,8 @@ struct CameraTrackingView: View {
                                 .font(.system(size: 11, weight: .bold, design: .monospaced))
                                 .foregroundStyle(Theme.textSecondary)
 
-                            Text(LocalizedStringKey(viewModel.selectedClass.primaryExercise.uppercased()))
+                            Text(LocalizedStringKey(viewModel.selectedClass.primaryExercise))
+                                .textCase(.uppercase)
                                 .font(.system(size: 28, weight: .black, design: .rounded))
                                 .foregroundStyle(viewModel.selectedClass.themeColor)
                                 .lineLimit(1)
@@ -625,7 +660,7 @@ struct CameraTrackingView: View {
 
                         Spacer()
 
-                        HStack(alignment: .lastTextBaseline, spacing: 4) {
+                        HStack(alignment: .lastTextBaseline, spacing: 5) {
                             Text("\(viewModel.repCount)")
                                 .font(.system(size: 72, weight: .black, design: .rounded))
                                 .foregroundStyle(
@@ -639,9 +674,10 @@ struct CameraTrackingView: View {
 
                             if let target = viewModel.targetReps {
                                 Text("/ \(target)")
-                                    .font(.system(size: 20, weight: .black, design: .monospaced))
-                                    .foregroundStyle(viewModel.repCount >= target ? Theme.success : Theme.kingdomGoldBright.opacity(0.85))
+                                    .font(.system(size: 28, weight: .black, design: .rounded))
+                                    .foregroundStyle(viewModel.repCount >= target ? Theme.success : Theme.kingdomGoldBright.opacity(0.95))
                                     .monospacedDigit()
+                                    .shadow(color: .black.opacity(0.65), radius: 6, y: 2)
                             }
                         }
                     }
@@ -660,7 +696,6 @@ struct CameraTrackingView: View {
                 Spacer()
 
                 VStack(spacing: 14) {
-                    liveFeedbackPrompt
                     finishWorkoutCTA
                     guidanceStateInfo
                 }

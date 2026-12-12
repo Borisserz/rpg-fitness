@@ -1307,9 +1307,9 @@ struct BossRaidCameraView: View {
                                 .foregroundStyle(worldBossSecondsRemaining <= 10 ? Theme.danger : Theme.kingdomGoldBright)
                                 .monospacedDigit()
                         } else {
-                            Text(LocalizedStringKey(hasLockedPlayerOnce ? "BOSS RAID" : "POSITION IN RETICLE"))
+                            Text("BOSS RAID")
                                 .font(.system(size: 10, weight: .black, design: .monospaced))
-                                .foregroundStyle(hasLockedPlayerOnce ? .white.opacity(0.78) : Theme.warning)
+                                .foregroundStyle(.white.opacity(0.78))
                                 .tracking(1.2)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.72)

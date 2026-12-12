@@ -1021,8 +1021,8 @@ struct RPGTacticalCameraSurface: View {
     var movementAmplitude: Double = 0.0
     var comboMultiplier: Double = 1.0
     var showSwitchCameraButton: Bool = true
-    var showReticle: Bool = true
-    var showReticleStatusPill: Bool = true
+    var showReticle: Bool = false
+    var showReticleStatusPill: Bool = false
     var isSessionPausedForOverlay: Bool = false
 
     @Environment(\.openURL) private var openURL

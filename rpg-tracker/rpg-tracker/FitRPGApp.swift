@@ -282,7 +282,7 @@ private struct DebugRoutePreviewHost: View {
     @State private var seededPreviewHero: Bool = false
 
     private static func makePreviewCharacter() -> Character {
-        Character(
+        var c = Character(
             id: "preview_hero",
             username: "FitWarrior",
             selectedClass: .swordsman,
@@ -308,6 +308,69 @@ private struct DebugRoutePreviewHost: View {
             lastActive: Date(),
             avatarName: "avatar_knight"
         )
+        c.clanId = "clan_iron_vanguard"
+        c.currentStreak = 14
+        c.bestStreak = 21
+        return c
+    }
+
+    private static func makePreviewClan() -> Clan {
+        let members: [ClanMember] = [
+            ClanMember(id: "preview_hero", username: "FitWarrior", level: 25, characterClass: .swordsman, role: .leader, repsContributed: 145, warAttacksUsed: 2, warScoreContributed: 420),
+            ClanMember(id: "m_archer", username: "SylvanBow", level: 22, characterClass: .archer, role: .officer, repsContributed: 112, warAttacksUsed: 2, warScoreContributed: 360),
+            ClanMember(id: "m_mage", username: "ArcaneNova", level: 21, characterClass: .mage, role: .officer, repsContributed: 98, warAttacksUsed: 1, warScoreContributed: 290),
+            ClanMember(id: "m_healer", username: "Solaris", level: 19, characterClass: .healer, role: .member, repsContributed: 74, warAttacksUsed: 1, warScoreContributed: 215),
+            ClanMember(id: "m_knight2", username: "IronValkyrie", level: 24, characterClass: .swordsman, role: .member, repsContributed: 88, warAttacksUsed: 2, warScoreContributed: 310),
+            ClanMember(id: "m_archer2", username: "FrostHawk", level: 18, characterClass: .archer, role: .member, repsContributed: 63, warAttacksUsed: 1, warScoreContributed: 185),
+        ]
+        return Clan(
+            id: "clan_iron_vanguard",
+            name: "Iron Vanguard",
+            description: "Daily reps, boss raids & Clan Wars. No excuses!",
+            emblem: "crown.fill",
+            leaderId: "preview_hero",
+            members: members,
+            memberIds: members.map(\.id),
+            trophies: 2480,
+            totalReps: 380,
+            level: 8,
+            xp: 14200,
+            activeWar: ClanWar(
+                phase: .active,
+                phaseEndsAt: Date().addingTimeInterval(6 * 3600),
+                opponentClanId: "clan_shadow_legion",
+                opponentClanName: "Shadow Legion",
+                myClanScore: 1780,
+                opponentClanScore: 1520
+            ),
+            treasuryGold: 4600
+        )
+    }
+
+    private static func makePreviewWorldBoss() -> WorldBoss {
+        WorldBoss(
+            id: "current",
+            bossTemplateId: "boss_dragon",
+            maxHealth: 30_000_000,
+            currentHealth: 24_680_420,
+            isActive: true,
+            startedAt: Date().addingTimeInterval(-36 * 3600),
+            topAttackers: [
+                "preview_hero": 18450,
+                "m_archer": 14920,
+                "m_mage": 12380,
+            ]
+        )
+    }
+
+    init(route: String) {
+        self.route = route
+        let fs = FirebaseService.shared
+        fs.currentCharacter = Self.makePreviewCharacter()
+        fs.userClan = Self.makePreviewClan()
+        fs.activeWorldBoss = Self.makePreviewWorldBoss()
+        fs.worldBossStatus = .ready
+        fs.isLoadingCharacter = false
     }
 
     var body: some View {
@@ -464,14 +527,19 @@ private struct DebugRoutePreviewHost: View {
         .onAppear {
             guard !seededPreviewHero else { return }
             seededPreviewHero = true
-            if firebaseService.currentCharacter?.id != "preview_hero" {
-                firebaseService.currentCharacter = Self.makePreviewCharacter()
-            }
+            firebaseService.currentCharacter = Self.makePreviewCharacter()
+            firebaseService.userClan = Self.makePreviewClan()
+            firebaseService.activeWorldBoss = Self.makePreviewWorldBoss()
+            firebaseService.worldBossStatus = .ready
+            firebaseService.isLoadingCharacter = false
         }
         .onChange(of: firebaseService.currentCharacter == nil) { _, isNil in
             guard isNil, seededPreviewHero else { return }
             Task { @MainActor in
                 firebaseService.currentCharacter = Self.makePreviewCharacter()
+                firebaseService.userClan = Self.makePreviewClan()
+                firebaseService.activeWorldBoss = Self.makePreviewWorldBoss()
+                firebaseService.worldBossStatus = .ready
             }
         }
     }

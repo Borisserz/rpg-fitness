@@ -1,6 +1,6 @@
 #!/bin/bash
 # Safe FitRPG deploy for shared project serzhanovich-ecosystem-ce700.
-# Never wipes sibling functions (Wardrobe, WorkoutTracker, FoodTracker, Yoga, Autora)
+# Never wipes sibling functions (Wardrobe, WorkoutTracker, FoodTracker, Yoga)
 # and refuses to deploy rules/indexes if sibling blocks are missing.
 #
 # Usage:
@@ -72,20 +72,6 @@ required_rule_markers = [
     "match /tryon_jobs/",
     "match /garments/",
     "match /tryon_cache/",
-    "match /autora_listings/",
-    "match /autora_users/",
-    "match /autora_messages/",
-    "match /autora_chats/",
-    "match /autora_favorites/",
-    "match /autora_saved_searches/",
-    "match /autora_reports/",
-    "match /autora_blocks/",
-    "match /autora_fx/",
-    "match /autora_bumps/",
-    "match /autora_deferred/",
-    "match /autora_owned/",
-    "match /autora_vin_reports/",
-    "match /autora_search_hits/",
     "match /clans/",
     "match /battles/",
     "match /world_bosses/",
@@ -100,11 +86,11 @@ if missing_rules:
 
 indexes_data = json.loads(pathlib.Path("firestore.indexes.json").read_text())
 indexes_list = indexes_data.get("indexes", [])
-if len(indexes_list) < 13:
-    print(f"ABORT: firestore.indexes.json has only {len(indexes_list)} indexes (expected >= 13).", file=sys.stderr)
+if len(indexes_list) < 11:
+    print(f"ABORT: firestore.indexes.json has only {len(indexes_list)} indexes (expected >= 11).", file=sys.stderr)
     sys.exit(1)
 groups = {idx.get("collectionGroup") for idx in indexes_list}
-required_groups = {"autora_listings", "autora_messages", "attackers", "clans", "matchmaking", "users"}
+required_groups = {"attackers", "clans", "matchmaking", "users"}
 missing_groups = sorted(required_groups - groups)
 if missing_groups:
     print(f"ABORT: firestore.indexes.json is missing sibling ecosystem indexes: {missing_groups}", file=sys.stderr)

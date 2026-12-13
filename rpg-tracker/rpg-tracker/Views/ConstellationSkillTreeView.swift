@@ -696,9 +696,11 @@ struct ConstellationSkillTreeView: View {
             isUpgrading = false
             if ok {
                 HapticManager.success()
+                FitRPGAudioEngine.shared.play(.uiQuestClaim)
                 showFeedback(AppLanguageManager.shared.localizedFormat("+1 %@ trained!", AppLanguageManager.shared.localized(stat)), isError: false)
             } else {
                 HapticManager.warning()
+                FitRPGAudioEngine.shared.play(.uiErrorSoft)
                 showFeedback(message ?? AppLanguageManager.shared.localized("Couldn't allocate stat point."), isError: true)
             }
         }
@@ -711,6 +713,10 @@ struct ConstellationSkillTreeView: View {
             isUpgrading = false
             if ok {
                 HapticManager.success()
+                FitRPGAudioEngine.shared.play(
+                    .uiConstellationStar,
+                    pitchCentsOffset: Float(min(unlockedCount, 12)) * 85.0
+                )
                 selectedNode = node
                 showFeedback(
                     AppLanguageManager.shared.localizedFormat(
@@ -735,6 +741,7 @@ struct ConstellationSkillTreeView: View {
                 }
             } else {
                 HapticManager.warning()
+                FitRPGAudioEngine.shared.play(.uiErrorSoft)
                 showFeedback(message ?? AppLanguageManager.shared.localized("Couldn't awaken star. Check your connection."), isError: true)
             }
         }

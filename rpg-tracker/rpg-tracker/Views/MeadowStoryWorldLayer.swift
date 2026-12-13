@@ -259,6 +259,11 @@ struct MeadowLivingMobsLayer: View {
                     .contentShape(Circle())
                     .onTapGesture {
                         HapticManager.light()
+                        FitRPGAudioEngine.shared.play(
+                            .companionFrostSlime,
+                            volumeMultiplier: 0.65,
+                            pitchCentsOffset: Float.random(in: -180...180)
+                        )
                         phraseCounters[mob.id] = (phraseCounters[mob.id] ?? 0) + 1
                         tappedMobId = mob.id
                         tappedUntil = Date().addingTimeInterval(4.0)

@@ -68,6 +68,7 @@ struct TeamLobbyView: View {
                     VStack(spacing: 12) {
                         Button {
                             HapticManager.heavy()
+                            FitRPGAudioEngine.shared.play(.duelChallengeHorn)
                             startBattle()
                         } label: {
                             HStack(spacing: 10) {

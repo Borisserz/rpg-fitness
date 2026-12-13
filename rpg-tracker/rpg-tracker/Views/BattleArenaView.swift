@@ -448,7 +448,7 @@ struct PvPModeSelectorView: View {
                         badge: "SOLO",
                         badgeColor: Theme.mossBright,
                         useRoyal: false,
-                        action: { HapticManager.medium(); selectStory() }
+                        action: { HapticManager.medium(); FitRPGAudioEngine.shared.play(.uiTap); selectStory() }
                     )
                     ArenaHeroCard(
                         title: "1V1\nSPEED DUEL",
@@ -459,7 +459,7 @@ struct PvPModeSelectorView: View {
                         badge: "PVP",
                         badgeColor: Theme.danger,
                         useRoyal: true,
-                        action: { HapticManager.medium(); select1v1() }
+                        action: { HapticManager.medium(); FitRPGAudioEngine.shared.play(.uiEquipClank); select1v1() }
                     )
                     ArenaHeroCard(
                         title: "3V3\nCO-OP",
@@ -470,7 +470,7 @@ struct PvPModeSelectorView: View {
                         badge: "TEAM",
                         badgeColor: Theme.info,
                         useRoyal: false,
-                        action: { HapticManager.medium(); select3v3() }
+                        action: { HapticManager.medium(); FitRPGAudioEngine.shared.play(.uiEquipClank); select3v3() }
                     )
                     ArenaHeroCard(
                         title: "BOSS\nRAID",
@@ -481,7 +481,7 @@ struct PvPModeSelectorView: View {
                         badge: "RAID",
                         badgeColor: Theme.kingdomGoldBright,
                         useRoyal: true,
-                        action: { HapticManager.medium(); selectBossRaid() }
+                        action: { HapticManager.medium(); FitRPGAudioEngine.shared.play(.uiEquipClank); selectBossRaid() }
                     )
                 }
                 .padding(.horizontal, 16)
@@ -1004,12 +1004,23 @@ struct CombatArenaView: View {
             if let lastEvent = battle.combatLog.last {
                 if lastEvent.actionType == .heal {
                     let isLocalTeamTarget = battle.localTeam.contains { $0.name == lastEvent.targetName }
+                    let localName = FirebaseService.shared.currentCharacter?.username
+                    let isActorLocal = battle.localTeam.contains { $0.name == lastEvent.actorName } || lastEvent.actorName == localName
                     spawnDamageNumber(
                         amount: lastEvent.value,
                         isCritical: false,
                         isPlayerTarget: isLocalTeamTarget,
                         isHeal: true
                     )
+                    FitRPGAudioEngine.shared.play(.combatHealChime)
+                    vfxFeed.fire(ORFXCombatStrike(
+                        effectCode: .healerPurifyWave,
+                        actorClass: .healer,
+                        startUnit: isActorLocal ? UnitPoint(x: 0.5, y: 0.74) : UnitPoint(x: 0.5, y: 0.21),
+                        endUnit: isLocalTeamTarget ? UnitPoint(x: 0.5, y: 0.74) : UnitPoint(x: 0.5, y: 0.21),
+                        isCritical: false,
+                        isIncomingToPlayer: isLocalTeamTarget
+                    ))
                     return
                 }
                 if lastEvent.actionType == .skill {
@@ -1019,6 +1030,15 @@ struct CombatArenaView: View {
                 let isPlayerTarget = lastEvent.targetName == localName
                 let isCrit = (lastEvent.isCritical ?? false) || lastEvent.actionType == .skill
                 spawnDamageNumber(amount: lastEvent.value, isCritical: isCrit, isPlayerTarget: isPlayerTarget)
+                if isCrit {
+                    FitRPGAudioEngine.shared.play(.combatCritLayer, volumeMultiplier: 0.85)
+                }
+                if isPlayerTarget {
+                    FitRPGAudioEngine.shared.play(.combatPlayerHit, volumeMultiplier: 0.85)
+                    if localHPPercent < 0.25 {
+                        FitRPGAudioEngine.shared.play(.combatLowHPPulse)
+                    }
+                }
 
                 let actorPlayer = (battle.localTeam + battle.opponentTeam).first { $0.name == lastEvent.actorName }
                 let isActorLocalTeam = battle.localTeam.contains { $0.name == lastEvent.actorName } || lastEvent.actorName == localName
@@ -1464,6 +1484,7 @@ struct CombatArenaView: View {
                     countdownRingOpacity = 0.0
                 }
                 HapticManager.medium()
+                FitRPGAudioEngine.shared.play(.countdownTick)
                 try? await Task.sleep(for: .milliseconds(720))
                 guard !Task.isCancelled else { return }
                 withAnimation(.easeOut(duration: 0.2)) {
@@ -1487,6 +1508,7 @@ struct CombatArenaView: View {
                 countdownRingOpacity = 0.0
             }
             HapticManager.heavy()
+            FitRPGAudioEngine.shared.play(.countdownFight)
             try? await Task.sleep(for: .milliseconds(650))
             guard !Task.isCancelled else { return }
 
@@ -2066,6 +2088,16 @@ struct DuelResultOverlay: View {
                 .readableContainer(maxWidth: 480)
             }
             .scrollBounceBehavior(.basedOnSize)
+        }
+        .onAppear {
+            switch winnerTitle {
+            case "VICTORY!":
+                FitRPGAudioEngine.shared.play(.victoryFanfare)
+            case "DRAW!":
+                FitRPGAudioEngine.shared.play(.dungeonWaveGong)
+            default:
+                FitRPGAudioEngine.shared.play(.combatDefeatToll)
+            }
         }
         .sheet(item: $sharePayload) { payload in
             RPGShareReceiptSheet(payload: payload)
@@ -2928,6 +2960,9 @@ struct StoryWinOverlay: View {
                 .readableContainer(maxWidth: 480)
             }
             .scrollBounceBehavior(.basedOnSize)
+        }
+        .onAppear {
+            FitRPGAudioEngine.shared.play(.victoryFanfare)
         }
         .sheet(item: $sharePayload) { payload in
             RPGShareReceiptSheet(payload: payload)

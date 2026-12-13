@@ -1,0 +1,1274 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>FitRPG Cinematic Soundboard (67 SFX)</title>
+  <style>
+    :root {
+      --bg: #080b11;
+      --card: #121826;
+      --border: #263147;
+      --gold: #e6b84f;
+      --gold-bright: #fff0b5;
+      --moss: #6bae52;
+      --crimson: #ef4444;
+      --cyan: #38bdf8;
+      --text: #f3f4f6;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      background: radial-gradient(circle at top, #171226 0%, var(--bg) 55%);
+      color: var(--text);
+      font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Rounded", sans-serif;
+    }
+    header {
+      max-width: 1200px;
+      margin: 0 auto 24px auto;
+      padding: 20px 24px;
+      background: rgba(18, 24, 38, 0.9);
+      border: 1px solid rgba(230, 184, 79, 0.35);
+      border-radius: 18px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    h1 {
+      margin: 0 0 4px 0;
+      font-size: 22px;
+      letter-spacing: 0.04em;
+      color: var(--gold-bright);
+    }
+    .sub {
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+    }
+    button {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 14px;
+      font-weight: 700;
+      font-size: 12px;
+      color: var(--text);
+      background: #1b2436;
+      transition: transform 0.08s ease, border-color 0.15s ease;
+    }
+    button:active { transform: scale(0.96); }
+    .btn-gold {
+      background: linear-gradient(135deg, #b88424, #e6b84f);
+      color: #0b0e14;
+      border-color: var(--gold-bright);
+    }
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.18);
+      border-color: rgba(239, 68, 68, 0.45);
+      color: #fecaca;
+    }
+    .section {
+      max-width: 1200px;
+      margin: 0 auto 28px auto;
+    }
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    h2 {
+      margin: 0;
+      font-size: 15px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--gold);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 12px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .card.playing {
+      border-color: var(--gold-bright);
+      box-shadow: 0 0 18px rgba(230, 184, 79, 0.28);
+    }
+    .card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: ui-monospace, Menlo, monospace;
+      font-size: 10px;
+    }
+    .badge {
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-weight: 800;
+    }
+    .badge-ai { background: rgba(230, 184, 79, 0.2); color: var(--gold-bright); border: 1px solid rgba(230, 184, 79, 0.5); }
+    .badge-drv { background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); }
+    .badge-dsp { background: rgba(56, 189, 248, 0.16); color: var(--cyan); border: 1px solid rgba(56, 189, 248, 0.4); }
+    .size { color: var(--muted); }
+    .label { font-weight: 700; font-size: 13px; line-height: 1.25; }
+    .cue-id { font-family: ui-monospace, Menlo, monospace; font-size: 10px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+    .actions { display: flex; gap: 6px; margin-top: 4px; }
+    .btn-play { flex: 1; }
+    .btn-stop { width: 38px; }
+    .vol-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-family: ui-monospace, Menlo, monospace;
+      color: var(--muted);
+    }
+    input[type="range"] { accent-color: var(--gold); }
+    #nowPlaying {
+      font-family: ui-monospace, Menlo, monospace;
+      font-size: 12px;
+      color: var(--moss);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>FitRPG Cinematic Audio Soundboard</h1>
+      <div class="sub">67 mastered AAC (.m4a) cues · ElevenLabs AI + Derived Enrage + DSP</div>
+      <div id="nowPlaying">Ready — click any sound or run a showcase.</div>
+    </div>
+    <div class="controls">
+      <div class="vol-wrap">
+        <span>VOL</span>
+        <input id="masterVol" type="range" min="0" max="1" step="0.01" value="0.85" oninput="updateVolumes()" />
+        <span id="volPct">85%</span>
+      </div>
+      <button class="btn-gold" onclick="playAIHighlights()">▶ Play AI Highlights</button>
+      <button class="btn-danger" onclick="stopAll()">■ Stop All</button>
+    </div>
+  </header>
+
+  
+            <section class="section">
+              <div class="section-head">
+                <h2>Boss Voices (6 Archetypes x 4 Cues)</h2>
+                
+              </div>
+              <div class="grid">
+                <div class="card" data-cue="boss_dragon_intro" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">24.1 KB</span>
+                  </div>
+                  <div class="label">Dragon · Intro Roar</div>
+                  <div class="cue-id">boss_dragon_intro.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('boss_dragon_intro', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('boss_dragon_intro')">■</button>
+                  </div>
+                  <audio id="audio-boss_dragon_intro" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/boss_dragon_intro.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="boss_dragon_telegraph" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">14.1 KB</span>
+                  </div>
+                  <div class="label">Dragon · Telegraph Snarl</div>
+                  <div class="cue-id">boss_dragon_telegraph.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('boss_dragon_telegraph', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('boss_dragon_telegraph')">■</button>
+                  </div>
+                  <audio id="audio-boss_dragon_telegraph" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/boss_dragon_telegraph.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="boss_dragon_enrage" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-drv">AI-DRV</span>
+                    <span class="size">23.3 KB</span>
+                  </div>
+                  <div class="label">Dragon · Enrage (&lt;40% HP)</div>
+                  <div class="cue-id">boss_dragon_enrage.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('boss_dragon_enrage', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('boss_dragon_enrage')">■</button>
+                  </div>
+                  <audio id="audio-boss_dragon_enrage" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/boss_dragon_enrage.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="boss_dragon_death" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">30.3 KB</span>
+                  </div>
+                  <div class="label">Dragon · Death</div>
+                  <div class="cue-id">boss_dragon_death.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('boss_dragon_death', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('boss_dragon_death')">■</button>
+                  </div>
+                  <audio id="audio-boss_dragon_death" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/boss_dragon_death.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="boss_colossus_intro" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">29.9 KB</span>
+                  </div>
+                  <div class="label">Colossus · Intro Rumble</div>
+                  <div class="cue-id">boss_colossus_intro.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('boss_colossus_intro', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('boss_colossus_intro')">■</button>
+                  </div>
+                  <audio id="audio-boss_colossus_intro" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/boss_colossus_intro.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="boss_colossus_telegraph" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">14.2 KB</span>
+                  </div>
+                  <div class="label">Colossus · Telegraph Slam</div>
+                  <div class="cue-id">boss_colossus_telegraph.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('boss_colossus_telegraph', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('boss_colossus_telegraph')">■</button>
+                  </div>
+                  <audio id="audio-boss_colossus_telegraph" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/boss_colossus_telegraph.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="boss_colossus_enrage" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-drv">AI-DRV</span>
+                    <span class="size">28.2 KB</span>
+                  </div>
+                  <div class="label">Colossus · Enrage (&lt;40% HP)</div>
+                  <div class="cue-id">boss_colossus_enrage.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('boss_colossus_enrage', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('boss_colossus_enrage')">■</button>
+                  </div>
+                  <audio id="audio-boss_colossus_enrage" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/boss_colossus_enrage.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="boss_colossus_death" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">24.5 KB</span>
+                  </div>
+                  <div class="label">Colossus · Death Shatter</div>
+                  <div class="cue-id">boss_colossus_death.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('boss_colossus_death', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('boss_colossus_death')">■</button>
+                  </div>
+                  <audio id="audio-boss_colossus_death" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/boss_colossus_death.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="boss_brute_intro" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">27.0 KB</span>
+                  </div>
+                  <div class="label">Brute · Intro Bellow</div>
+                  <div class="cue-id">boss_brute_intro.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('boss_brute_intro', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('boss_brute_intro')">■</button>
+                  </div>
+                  <audio id="audio-boss_brute_intro" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/boss_brute_intro.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="boss_brute_telegraph" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">5.5 KB</span>
+                  </div>
+                  <div class="label">Brute · Telegraph Grunt</div>
+                  <div class="cue-id">boss_brute_telegraph.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('boss_brute_telegraph', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('boss_brute_telegraph')">■</button>
+                  </div>
+                  <audio id="audio-boss_brute_telegraph" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/boss_brute_telegraph.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="boss_brute_enrage" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-drv">AI-DRV</span>
+                    <span class="size">25.3 KB</span>
+                  </div>
+                  <div class="label">Brute · Enrage (&lt;40% HP)</div>
+                  <div class="cue-id">boss_brute_enrage.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('boss_brute_enrage', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('boss_brute_enrage')">■</button>
+                  </div>
+                  <audio id="audio-boss_brute_enrage" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/boss_brute_enrage.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="boss_brute_death" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">27.6 KB</span>
+                  </div>
+                  <div class="label">Brute · Death Collapse</div>
+                  <div class="cue-id">boss_brute_death.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('boss_brute_death', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('boss_brute_death')">■</button>
+                  </div>
+                  <audio id="audio-boss_brute_death" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/boss_brute_death.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="boss_vampire_undead_intro" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">28.5 KB</span>
+                  </div>
+                  <div class="label">Vampire/Undead · Intro Shriek</div>
+                  <div class="cue-id">boss_vampire_undead_intro.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('boss_vampire_undead_intro', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('boss_vampire_undead_intro')">■</button>
+                  </div>
+                  <audio id="audio-boss_vampire_undead_intro" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/boss_vampire_undead_intro.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="boss_vampire_undead_telegraph" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">12.7 KB</span>
+                  </div>
+                  <div class="label">Vampire/Undead · Telegraph Hiss</div>
+                  <div class="cue-id">boss_vampire_undead_telegraph.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('boss_vampire_undead_telegraph', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('boss_vampire_undead_telegraph')">■</button>
+                  </div>
+                  <audio id="audio-boss_vampire_undead_telegraph" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/boss_vampire_undead_telegraph.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="boss_vampire_undead_enrage" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-drv">AI-DRV</span>
+                    <span class="size">26.6 KB</span>
+                  </div>
+                  <div class="label">Vampire/Undead · Enrage (&lt;40% HP)</div>
+                  <div class="cue-id">boss_vampire_undead_enrage.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('boss_vampire_undead_enrage', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('boss_vampire_undead_enrage')">■</button>
+                  </div>
+                  <audio id="audio-boss_vampire_undead_enrage" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/boss_vampire_undead_enrage.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="boss_vampire_undead_death" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">27.0 KB</span>
+                  </div>
+                  <div class="label">Vampire/Undead · Death Dissolve</div>
+                  <div class="cue-id">boss_vampire_undead_death.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('boss_vampire_undead_death', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('boss_vampire_undead_death')">■</button>
+                  </div>
+                  <audio id="audio-boss_vampire_undead_death" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/boss_vampire_undead_death.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="boss_abyssal_void_intro" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">30.3 KB</span>
+                  </div>
+                  <div class="label">Abyssal Void · Intro Tear</div>
+                  <div class="cue-id">boss_abyssal_void_intro.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('boss_abyssal_void_intro', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('boss_abyssal_void_intro')">■</button>
+                  </div>
+                  <audio id="audio-boss_abyssal_void_intro" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/boss_abyssal_void_intro.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="boss_abyssal_void_telegraph" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">13.8 KB</span>
+                  </div>
+                  <div class="label">Abyssal Void · Telegraph Pulse</div>
+                  <div class="cue-id">boss_abyssal_void_telegraph.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('boss_abyssal_void_telegraph', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('boss_abyssal_void_telegraph')">■</button>
+                  </div>
+                  <audio id="audio-boss_abyssal_void_telegraph" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/boss_abyssal_void_telegraph.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="boss_abyssal_void_enrage" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-drv">AI-DRV</span>
+                    <span class="size">28.3 KB</span>
+                  </div>
+                  <div class="label">Abyssal Void · Enrage (&lt;40% HP)</div>
+                  <div class="cue-id">boss_abyssal_void_enrage.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('boss_abyssal_void_enrage', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('boss_abyssal_void_enrage')">■</button>
+                  </div>
+                  <audio id="audio-boss_abyssal_void_enrage" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/boss_abyssal_void_enrage.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="boss_abyssal_void_death" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">30.3 KB</span>
+                  </div>
+                  <div class="label">Abyssal Void · Death Implode</div>
+                  <div class="cue-id">boss_abyssal_void_death.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('boss_abyssal_void_death', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('boss_abyssal_void_death')">■</button>
+                  </div>
+                  <audio id="audio-boss_abyssal_void_death" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/boss_abyssal_void_death.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="boss_leviathan_intro" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">29.4 KB</span>
+                  </div>
+                  <div class="label">Leviathan · Intro Roar</div>
+                  <div class="cue-id">boss_leviathan_intro.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('boss_leviathan_intro', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('boss_leviathan_intro')">■</button>
+                  </div>
+                  <audio id="audio-boss_leviathan_intro" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/boss_leviathan_intro.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="boss_leviathan_telegraph" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">14.2 KB</span>
+                  </div>
+                  <div class="label">Leviathan · Telegraph Growl</div>
+                  <div class="cue-id">boss_leviathan_telegraph.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('boss_leviathan_telegraph', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('boss_leviathan_telegraph')">■</button>
+                  </div>
+                  <audio id="audio-boss_leviathan_telegraph" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/boss_leviathan_telegraph.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="boss_leviathan_enrage" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-drv">AI-DRV</span>
+                    <span class="size">27.5 KB</span>
+                  </div>
+                  <div class="label">Leviathan · Enrage (&lt;40% HP)</div>
+                  <div class="cue-id">boss_leviathan_enrage.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('boss_leviathan_enrage', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('boss_leviathan_enrage')">■</button>
+                  </div>
+                  <audio id="audio-boss_leviathan_enrage" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/boss_leviathan_enrage.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="boss_leviathan_death" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">29.9 KB</span>
+                  </div>
+                  <div class="label">Leviathan · Death Fade</div>
+                  <div class="cue-id">boss_leviathan_death.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('boss_leviathan_death', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('boss_leviathan_death')">■</button>
+                  </div>
+                  <audio id="audio-boss_leviathan_death" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/boss_leviathan_death.m4a" ></audio>
+                </div>
+                </div>
+            </section>
+            
+            <section class="section">
+              <div class="section-head">
+                <h2>Loot Chest Choreography</h2>
+                <button class="btn-gold" onclick="playChestSequence()">▶ Play Full Chest Choreography</button>
+              </div>
+              <div class="grid">
+                <div class="card" data-cue="chest_drop_slam" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">8.7 KB</span>
+                  </div>
+                  <div class="label">1. Drop Slam</div>
+                  <div class="cue-id">chest_drop_slam.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('chest_drop_slam', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('chest_drop_slam')">■</button>
+                  </div>
+                  <audio id="audio-chest_drop_slam" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/chest_drop_slam.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="chest_tap_crack" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">13.4 KB</span>
+                  </div>
+                  <div class="label">2. Tap 1 Crack</div>
+                  <div class="cue-id">chest_tap_crack.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('chest_tap_crack', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('chest_tap_crack')">■</button>
+                  </div>
+                  <audio id="audio-chest_tap_crack" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/chest_tap_crack.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="chest_charge_riser" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">10.0 KB</span>
+                  </div>
+                  <div class="label">3. Tap 2 Charge Riser</div>
+                  <div class="cue-id">chest_charge_riser.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('chest_charge_riser', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('chest_charge_riser')">■</button>
+                  </div>
+                  <audio id="audio-chest_charge_riser" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/chest_charge_riser.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="chest_burst_open" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">18.9 KB</span>
+                  </div>
+                  <div class="label">4. Explosive Lid Burst</div>
+                  <div class="cue-id">chest_burst_open.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('chest_burst_open', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('chest_burst_open')">■</button>
+                  </div>
+                  <audio id="audio-chest_burst_open" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/chest_burst_open.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="chest_card_spin" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-dsp">DSP</span>
+                    <span class="size">10.1 KB</span>
+                  </div>
+                  <div class="label">5. 3D Mystery Card Spin</div>
+                  <div class="cue-id">chest_card_spin.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('chest_card_spin', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('chest_card_spin')">■</button>
+                  </div>
+                  <audio id="audio-chest_card_spin" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/chest_card_spin.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="chest_reveal_standard" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-dsp">DSP</span>
+                    <span class="size">14.9 KB</span>
+                  </div>
+                  <div class="label">6a. Reveal (Common/Rare)</div>
+                  <div class="cue-id">chest_reveal_standard.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('chest_reveal_standard', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('chest_reveal_standard')">■</button>
+                  </div>
+                  <audio id="audio-chest_reveal_standard" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/chest_reveal_standard.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="chest_reveal_epic" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">31.4 KB</span>
+                  </div>
+                  <div class="label">6b. Reveal (Epic/Legendary/Mythical)</div>
+                  <div class="cue-id">chest_reveal_epic.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('chest_reveal_epic', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('chest_reveal_epic')">■</button>
+                  </div>
+                  <audio id="audio-chest_reveal_epic" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/chest_reveal_epic.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="cat_presenter_chirp" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-dsp">DSP</span>
+                    <span class="size">6.5 KB</span>
+                  </div>
+                  <div class="label">7. Awakened Cat Chirp</div>
+                  <div class="cue-id">cat_presenter_chirp.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('cat_presenter_chirp', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('cat_presenter_chirp')">■</button>
+                  </div>
+                  <audio id="audio-cat_presenter_chirp" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/cat_presenter_chirp.m4a" ></audio>
+                </div>
+                </div>
+            </section>
+            
+            <section class="section">
+              <div class="section-head">
+                <h2>Combat, Heal &amp; Match Flow</h2>
+                
+              </div>
+              <div class="grid">
+                <div class="card" data-cue="combat_heal_chime" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-dsp">DSP</span>
+                    <span class="size">11.4 KB</span>
+                  </div>
+                  <div class="label">Heal Chime (3v3 / Paladin)</div>
+                  <div class="cue-id">combat_heal_chime.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('combat_heal_chime', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('combat_heal_chime')">■</button>
+                  </div>
+                  <audio id="audio-combat_heal_chime" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/combat_heal_chime.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="combat_crit_layer" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-dsp">DSP</span>
+                    <span class="size">6.5 KB</span>
+                  </div>
+                  <div class="label">Crit Sub-Impact Layer</div>
+                  <div class="cue-id">combat_crit_layer.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('combat_crit_layer', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('combat_crit_layer')">■</button>
+                  </div>
+                  <audio id="audio-combat_crit_layer" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/combat_crit_layer.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="combat_weakness_crack" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-dsp">DSP</span>
+                    <span class="size">5.2 KB</span>
+                  </div>
+                  <div class="label">Boss Weakness Armor Crack</div>
+                  <div class="cue-id">combat_weakness_crack.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('combat_weakness_crack', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('combat_weakness_crack')">■</button>
+                  </div>
+                  <audio id="audio-combat_weakness_crack" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/combat_weakness_crack.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="combat_combo_up" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-dsp">DSP</span>
+                    <span class="size">7.7 KB</span>
+                  </div>
+                  <div class="label">Combo Tier Up</div>
+                  <div class="cue-id">combat_combo_up.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('combat_combo_up', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('combat_combo_up')">■</button>
+                  </div>
+                  <audio id="audio-combat_combo_up" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/combat_combo_up.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="combat_player_hit" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-dsp">DSP</span>
+                    <span class="size">5.2 KB</span>
+                  </div>
+                  <div class="label">Incoming Player Hit</div>
+                  <div class="cue-id">combat_player_hit.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('combat_player_hit', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('combat_player_hit')">■</button>
+                  </div>
+                  <audio id="audio-combat_player_hit" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/combat_player_hit.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="combat_low_hp_pulse" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-dsp">DSP</span>
+                    <span class="size">9.4 KB</span>
+                  </div>
+                  <div class="label">Low HP Heartbeat (&lt;25%)</div>
+                  <div class="cue-id">combat_low_hp_pulse.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('combat_low_hp_pulse', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('combat_low_hp_pulse')">■</button>
+                  </div>
+                  <audio id="audio-combat_low_hp_pulse" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/combat_low_hp_pulse.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="countdown_tick" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-dsp">DSP</span>
+                    <span class="size">5.3 KB</span>
+                  </div>
+                  <div class="label">Countdown Tick (3 · 2 · 1)</div>
+                  <div class="cue-id">countdown_tick.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('countdown_tick', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('countdown_tick')">■</button>
+                  </div>
+                  <audio id="audio-countdown_tick" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/countdown_tick.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="countdown_fight" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-dsp">DSP</span>
+                    <span class="size">13.1 KB</span>
+                  </div>
+                  <div class="label">FIGHT! Taiko + Horn</div>
+                  <div class="cue-id">countdown_fight.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('countdown_fight', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('countdown_fight')">■</button>
+                  </div>
+                  <audio id="audio-countdown_fight" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/countdown_fight.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="dungeon_wave_gong" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-dsp">DSP</span>
+                    <span class="size">20.0 KB</span>
+                  </div>
+                  <div class="label">Dungeon Wave Gong</div>
+                  <div class="cue-id">dungeon_wave_gong.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('dungeon_wave_gong', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('dungeon_wave_gong')">■</button>
+                  </div>
+                  <audio id="audio-dungeon_wave_gong" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/dungeon_wave_gong.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="combat_defeat_toll" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-dsp">DSP</span>
+                    <span class="size">23.8 KB</span>
+                  </div>
+                  <div class="label">Defeat Bell</div>
+                  <div class="cue-id">combat_defeat_toll.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('combat_defeat_toll', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('combat_defeat_toll')">■</button>
+                  </div>
+                  <audio id="audio-combat_defeat_toll" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/combat_defeat_toll.m4a" ></audio>
+                </div>
+                </div>
+            </section>
+            
+            <section class="section">
+              <div class="section-head">
+                <h2>Hero, Launch &amp; Classes</h2>
+                
+              </div>
+              <div class="grid">
+                <div class="card" data-cue="app_launch_stinger" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-dsp">DSP</span>
+                    <span class="size">15.4 KB</span>
+                  </div>
+                  <div class="label">App Launch / Enter Tavern</div>
+                  <div class="cue-id">app_launch_stinger.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('app_launch_stinger', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('app_launch_stinger')">■</button>
+                  </div>
+                  <audio id="audio-app_launch_stinger" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/app_launch_stinger.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="victory_fanfare" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">33.6 KB</span>
+                  </div>
+                  <div class="label">Victory Fanfare</div>
+                  <div class="cue-id">victory_fanfare.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('victory_fanfare', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('victory_fanfare')">■</button>
+                  </div>
+                  <audio id="audio-victory_fanfare" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/victory_fanfare.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="level_up_fanfare" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">27.0 KB</span>
+                  </div>
+                  <div class="label">Level Up Fanfare</div>
+                  <div class="cue-id">level_up_fanfare.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('level_up_fanfare', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('level_up_fanfare')">■</button>
+                  </div>
+                  <audio id="audio-level_up_fanfare" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/level_up_fanfare.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="duel_challenge_horn" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">24.7 KB</span>
+                  </div>
+                  <div class="label">Duel / 3v3 Invite War Horn</div>
+                  <div class="cue-id">duel_challenge_horn.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('duel_challenge_horn', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('duel_challenge_horn')">■</button>
+                  </div>
+                  <audio id="audio-duel_challenge_horn" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/duel_challenge_horn.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="class_select_archer" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-dsp">DSP</span>
+                    <span class="size">7.7 KB</span>
+                  </div>
+                  <div class="label">Class · Archer</div>
+                  <div class="cue-id">class_select_archer.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('class_select_archer', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('class_select_archer')">■</button>
+                  </div>
+                  <audio id="audio-class_select_archer" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/class_select_archer.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="class_select_mage" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-dsp">DSP</span>
+                    <span class="size">10.6 KB</span>
+                  </div>
+                  <div class="label">Class · Mage</div>
+                  <div class="cue-id">class_select_mage.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('class_select_mage', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('class_select_mage')">■</button>
+                  </div>
+                  <audio id="audio-class_select_mage" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/class_select_mage.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="class_select_swordsman" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-dsp">DSP</span>
+                    <span class="size">8.2 KB</span>
+                  </div>
+                  <div class="label">Class · Swordsman</div>
+                  <div class="cue-id">class_select_swordsman.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('class_select_swordsman', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('class_select_swordsman')">■</button>
+                  </div>
+                  <audio id="audio-class_select_swordsman" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/class_select_swordsman.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="class_select_healer" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-dsp">DSP</span>
+                    <span class="size">12.1 KB</span>
+                  </div>
+                  <div class="label">Class · Healer</div>
+                  <div class="cue-id">class_select_healer.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('class_select_healer', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('class_select_healer')">■</button>
+                  </div>
+                  <audio id="audio-class_select_healer" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/class_select_healer.m4a" ></audio>
+                </div>
+                </div>
+            </section>
+            
+            <section class="section">
+              <div class="section-head">
+                <h2>UI &amp; Progression</h2>
+                
+              </div>
+              <div class="grid">
+                <div class="card" data-cue="ui_tap" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-dsp">DSP</span>
+                    <span class="size">2.1 KB</span>
+                  </div>
+                  <div class="label">UI Tactile Tap</div>
+                  <div class="cue-id">ui_tap.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('ui_tap', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('ui_tap')">■</button>
+                  </div>
+                  <audio id="audio-ui_tap" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/ui_tap.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="ui_tab_switch" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-dsp">DSP</span>
+                    <span class="size">3.1 KB</span>
+                  </div>
+                  <div class="label">Bottom Tab Switch</div>
+                  <div class="cue-id">ui_tab_switch.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('ui_tab_switch', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('ui_tab_switch')">■</button>
+                  </div>
+                  <audio id="audio-ui_tab_switch" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/ui_tab_switch.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="ui_error_soft" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-dsp">DSP</span>
+                    <span class="size">4.4 KB</span>
+                  </div>
+                  <div class="label">Soft Error / Warning</div>
+                  <div class="cue-id">ui_error_soft.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('ui_error_soft', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('ui_error_soft')">■</button>
+                  </div>
+                  <audio id="audio-ui_error_soft" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/ui_error_soft.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="ui_constellation_star" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-dsp">DSP</span>
+                    <span class="size">8.2 KB</span>
+                  </div>
+                  <div class="label">Constellation Star Awaken</div>
+                  <div class="cue-id">ui_constellation_star.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('ui_constellation_star', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('ui_constellation_star')">■</button>
+                  </div>
+                  <audio id="audio-ui_constellation_star" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/ui_constellation_star.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="ui_shop_coins" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-dsp">DSP</span>
+                    <span class="size">7.1 KB</span>
+                  </div>
+                  <div class="label">Armory Shop Purchase Coins</div>
+                  <div class="cue-id">ui_shop_coins.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('ui_shop_coins', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('ui_shop_coins')">■</button>
+                  </div>
+                  <audio id="audio-ui_shop_coins" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/ui_shop_coins.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="ui_equip_clank" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-dsp">DSP</span>
+                    <span class="size">5.7 KB</span>
+                  </div>
+                  <div class="label">Equip Gear Clank</div>
+                  <div class="cue-id">ui_equip_clank.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('ui_equip_clank', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('ui_equip_clank')">■</button>
+                  </div>
+                  <audio id="audio-ui_equip_clank" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/ui_equip_clank.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="ui_quest_claim" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-dsp">DSP</span>
+                    <span class="size">10.5 KB</span>
+                  </div>
+                  <div class="label">Quest / Health Reward Claim</div>
+                  <div class="cue-id">ui_quest_claim.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('ui_quest_claim', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('ui_quest_claim')">■</button>
+                  </div>
+                  <audio id="audio-ui_quest_claim" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/ui_quest_claim.m4a" ></audio>
+                </div>
+                </div>
+            </section>
+            
+            <section class="section">
+              <div class="section-head">
+                <h2>5 Tab Companions</h2>
+                
+              </div>
+              <div class="grid">
+                <div class="card" data-cue="companion_arcane_guide" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-dsp">DSP</span>
+                    <span class="size">5.6 KB</span>
+                  </div>
+                  <div class="label">Tavern · Arcane Guide</div>
+                  <div class="cue-id">companion_arcane_guide.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('companion_arcane_guide', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('companion_arcane_guide')">■</button>
+                  </div>
+                  <audio id="audio-companion_arcane_guide" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/companion_arcane_guide.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="companion_forest_sage" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-dsp">DSP</span>
+                    <span class="size">4.9 KB</span>
+                  </div>
+                  <div class="label">Training · Forest Sage</div>
+                  <div class="cue-id">companion_forest_sage.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('companion_forest_sage', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('companion_forest_sage')">■</button>
+                  </div>
+                  <audio id="audio-companion_forest_sage" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/companion_forest_sage.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="companion_ignis" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-dsp">DSP</span>
+                    <span class="size">4.6 KB</span>
+                  </div>
+                  <div class="label">Arena · Ignis</div>
+                  <div class="cue-id">companion_ignis.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('companion_ignis', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('companion_ignis')">■</button>
+                  </div>
+                  <audio id="audio-companion_ignis" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/companion_ignis.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="companion_guild_herald" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-dsp">DSP</span>
+                    <span class="size">4.4 KB</span>
+                  </div>
+                  <div class="label">Clan · Guild Herald</div>
+                  <div class="cue-id">companion_guild_herald.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('companion_guild_herald', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('companion_guild_herald')">■</button>
+                  </div>
+                  <audio id="audio-companion_guild_herald" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/companion_guild_herald.m4a" ></audio>
+                </div>
+                
+                <div class="card" data-cue="companion_frost_slime" data-loop="false">
+                  <div class="card-top">
+                    <span class="badge badge-dsp">DSP</span>
+                    <span class="size">4.9 KB</span>
+                  </div>
+                  <div class="label">World Boss · Frost Slime</div>
+                  <div class="cue-id">companion_frost_slime.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('companion_frost_slime', false)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('companion_frost_slime')">■</button>
+                  </div>
+                  <audio id="audio-companion_frost_slime" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/companion_frost_slime.m4a" ></audio>
+                </div>
+                </div>
+            </section>
+            
+            <section class="section">
+              <div class="section-head">
+                <h2>5 Living Screen Ambiences (Loopable)</h2>
+                
+              </div>
+              <div class="grid">
+                <div class="card" data-cue="amb_tavern" data-loop="true">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">85.1 KB</span>
+                  </div>
+                  <div class="label">Tavern Hearth &amp; Wood</div>
+                  <div class="cue-id">amb_tavern.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('amb_tavern', true)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('amb_tavern')">■</button>
+                  </div>
+                  <audio id="audio-amb_tavern" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/amb_tavern.m4a" loop></audio>
+                </div>
+                
+                <div class="card" data-cue="amb_training_ruins" data-loop="true">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">84.9 KB</span>
+                  </div>
+                  <div class="label">Training Ruins Wind</div>
+                  <div class="cue-id">amb_training_ruins.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('amb_training_ruins', true)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('amb_training_ruins')">■</button>
+                  </div>
+                  <audio id="audio-amb_training_ruins" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/amb_training_ruins.m4a" loop></audio>
+                </div>
+                
+                <div class="card" data-cue="amb_arena" data-loop="true">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">84.9 KB</span>
+                  </div>
+                  <div class="label">Colosseum Night Arena</div>
+                  <div class="cue-id">amb_arena.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('amb_arena', true)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('amb_arena')">■</button>
+                  </div>
+                  <audio id="audio-amb_arena" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/amb_arena.m4a" loop></audio>
+                </div>
+                
+                <div class="card" data-cue="amb_clan_hall" data-loop="true">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">84.9 KB</span>
+                  </div>
+                  <div class="label">Royal Clan Hall</div>
+                  <div class="cue-id">amb_clan_hall.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('amb_clan_hall', true)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('amb_clan_hall')">■</button>
+                  </div>
+                  <audio id="audio-amb_clan_hall" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/amb_clan_hall.m4a" loop></audio>
+                </div>
+                
+                <div class="card" data-cue="amb_mountain" data-loop="true">
+                  <div class="card-top">
+                    <span class="badge badge-ai">AI</span>
+                    <span class="size">85.1 KB</span>
+                  </div>
+                  <div class="label">World Boss Storm Peak</div>
+                  <div class="cue-id">amb_mountain.m4a</div>
+                  <div class="actions">
+                    <button class="btn-play" onclick="playCue('amb_mountain', true)">▶ Play</button>
+                    <button class="btn-stop" onclick="stopCue('amb_mountain')">■</button>
+                  </div>
+                  <audio id="audio-amb_mountain" preload="none" src="../rpg-tracker/rpg-tracker/Resources/Audio/amb_mountain.m4a" loop></audio>
+                </div>
+                </div>
+            </section>
+            
+
+  <script>
+    const AI_HIGHLIGHTS = ["boss_dragon_intro", "boss_dragon_telegraph", "boss_dragon_death", "boss_colossus_intro", "boss_colossus_telegraph", "boss_colossus_death", "boss_brute_intro", "boss_brute_telegraph", "boss_brute_death", "boss_vampire_undead_intro", "boss_vampire_undead_telegraph", "boss_vampire_undead_death", "boss_abyssal_void_intro", "boss_abyssal_void_telegraph", "boss_abyssal_void_death", "boss_leviathan_intro", "boss_leviathan_telegraph", "boss_leviathan_death", "chest_drop_slam", "chest_tap_crack", "chest_charge_riser", "chest_burst_open", "chest_reveal_epic", "victory_fanfare", "level_up_fanfare", "duel_challenge_horn"];
+    let sequenceTimers = [];
+    let highlightAbort = false;
+
+    function masterGain() {
+      const v = parseFloat(document.getElementById('masterVol').value);
+      return v * v;
+    }
+
+    function updateVolumes() {
+      const raw = parseFloat(document.getElementById('masterVol').value);
+      document.getElementById('volPct').textContent = Math.round(raw * 100) + '%';
+      const g = masterGain();
+      document.querySelectorAll('audio').forEach(a => { a.volume = g; });
+    }
+
+    function cardFor(cueId) {
+      return document.querySelector(`.card[data-cue="${cueId}"]`);
+    }
+
+    function playCue(cueId, isLoop) {
+      const el = document.getElementById('audio-' + cueId);
+      if (!el) return;
+      if (window.location.protocol.startsWith('http')) {
+        const wavUrl = '/preview/' + cueId + '.wav';
+        if (!el.getAttribute('src') || !el.getAttribute('src').startsWith('/preview/')) {
+          el.src = wavUrl;
+        }
+      }
+      el.loop = !!isLoop;
+      el.volume = masterGain();
+      el.currentTime = 0;
+      const card = cardFor(cueId);
+      if (card) card.classList.add('playing');
+      document.getElementById('nowPlaying').textContent = 'Playing: ' + cueId;
+      el.onerror = () => {
+        if (card) card.classList.remove('playing');
+        const code = el.error ? el.error.code : 'unknown';
+        document.getElementById('nowPlaying').textContent = 'Audio error (' + cueId + ', code ' + code + ')';
+      };
+      el.onended = () => { if (card && !el.loop) card.classList.remove('playing'); };
+      el.play().catch(err => {
+        if (card) card.classList.remove('playing');
+        document.getElementById('nowPlaying').textContent = 'Blocked or error: ' + err;
+      });
+    }
+
+    function stopCue(cueId) {
+      const el = document.getElementById('audio-' + cueId);
+      if (!el) return;
+      el.pause();
+      el.currentTime = 0;
+      const card = cardFor(cueId);
+      if (card) card.classList.remove('playing');
+    }
+
+    function stopAll() {
+      highlightAbort = true;
+      sequenceTimers.forEach(t => clearTimeout(t));
+      sequenceTimers = [];
+      document.querySelectorAll('audio').forEach(a => {
+        a.pause();
+        a.currentTime = 0;
+      });
+      document.querySelectorAll('.card.playing').forEach(c => c.classList.remove('playing'));
+      document.getElementById('nowPlaying').textContent = 'Stopped.';
+    }
+
+    function playChestSequence() {
+      stopAll();
+      const cues = [
+        [0, 'chest_drop_slam'],
+        [1050, 'chest_tap_crack'],
+        [1950, 'chest_charge_riser'],
+        [2350, 'chest_burst_open'],
+        [2780, 'chest_card_spin'],
+        [3500, 'chest_reveal_epic'],
+        [4350, 'cat_presenter_chirp']
+      ];
+      cues.forEach(([ms, id]) => {
+        sequenceTimers.push(setTimeout(() => playCue(id, false), ms));
+      });
+    }
+
+    async function playAIHighlights() {
+      stopAll();
+      highlightAbort = false;
+      for (const cueId of AI_HIGHLIGHTS) {
+        if (highlightAbort) break;
+        await new Promise(resolve => {
+          const el = document.getElementById('audio-' + cueId);
+          if (!el) return resolve();
+          el.onended = () => {
+            const card = cardFor(cueId);
+            if (card) card.classList.remove('playing');
+            setTimeout(resolve, 260);
+          };
+          playCue(cueId, false);
+        });
+      }
+    }
+
+    updateVolumes();
+  </script>
+</body>
+</html>

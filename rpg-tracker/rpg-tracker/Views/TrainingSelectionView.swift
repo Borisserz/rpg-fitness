@@ -114,6 +114,7 @@ struct TrainingSelectionView: View {
                                 // Redesigned Exercise-Color-Matched Sculpted GO Launch Button (NO magic wand!)
                                 Button {
                                     HapticManager.medium()
+                                    FitRPGAudioEngine.shared.play(.uiEquipClank)
                                     selectedClassForTraining = activeHeroClass
                                 } label: {
                                     HStack(spacing: 6) {
@@ -161,6 +162,7 @@ struct TrainingSelectionView: View {
                                     if next != targetRepsGoal {
                                         targetRepsGoal = next
                                         HapticManager.selection()
+                                        FitRPGAudioEngine.shared.play(.uiTap)
                                     }
                                 } label: {
                                     Image(systemName: "minus")
@@ -199,6 +201,7 @@ struct TrainingSelectionView: View {
                                     if next != targetRepsGoal {
                                         targetRepsGoal = next
                                         HapticManager.selection()
+                                        FitRPGAudioEngine.shared.play(.uiTap)
                                     }
                                 } label: {
                                     Image(systemName: "plus")
@@ -226,6 +229,12 @@ struct TrainingSelectionView: View {
                                     let isPicked = activeHeroClass == cls
                                     Button {
                                         HapticManager.selection()
+                                        switch cls {
+                                        case .archer: FitRPGAudioEngine.shared.play(.classSelectArcher)
+                                        case .mage: FitRPGAudioEngine.shared.play(.classSelectMage)
+                                        case .swordsman: FitRPGAudioEngine.shared.play(.classSelectSwordsman)
+                                        case .healer: FitRPGAudioEngine.shared.play(.classSelectHealer)
+                                        }
                                         withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
                                             chosenExerciseClass = cls
                                         }
@@ -272,6 +281,7 @@ struct TrainingSelectionView: View {
                                 isPrimary: isPrimary
                             ) {
                                 HapticManager.medium()
+                                FitRPGAudioEngine.shared.play(.uiEquipClank)
                                 chosenExerciseClass = charClass
                                 selectedClassForTraining = charClass
                             }

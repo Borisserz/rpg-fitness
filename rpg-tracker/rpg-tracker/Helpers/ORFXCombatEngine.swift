@@ -255,6 +255,8 @@ private final class ORFXBackgroundAudioLoader: @unchecked Sendable {
                     return
                 }
                 player.volume = volume
+                player.enableRate = true
+                player.rate = Float.random(in: 0.96...1.04)
                 player.prepareToPlay()
                 continuation.resume(returning: ORFXPreparedAudioBox(player: player))
             }
@@ -534,14 +536,14 @@ final class ORFXAssetStore {
     }
 
     func playAudio(for code: ORFXEffectCode, volumeMultiplier: Float = 1.0) {
-        let isEnabled = UserDefaults.standard.object(forKey: "orfxAudioEnabled") as? Bool ?? true
-        guard isEnabled, let spec = spec(for: code), !spec.audioRoutes.isEmpty else { return }
+        let combatGain = FitRPGAudioEngine.shared.effectiveCombatGain
+        guard combatGain > 0.001, let spec = spec(for: code), !spec.audioRoutes.isEmpty else { return }
         let generation = cacheGeneration
 
         for route in spec.audioRoutes {
             let delayMs = max(0, route.startMs)
             let stem = route.wavStem
-            let volume = min(1.0, max(0.08, Float(route.gain) * volumeMultiplier))
+            let volume = min(1.0, max(0.04, Float(route.gain) * volumeMultiplier * combatGain))
             let taskId = UUID()
 
             pendingAudioTasks[taskId] = Task { @MainActor [weak self] in

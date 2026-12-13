@@ -1414,6 +1414,7 @@ struct BossLootChestOverlay: View {
             try? await Task.sleep(for: .milliseconds(390))
             guard !Task.isCancelled else { return }
             HapticManager.heavy()
+            FitRPGAudioEngine.shared.play(.chestDropSlam)
             try? await Task.sleep(for: .milliseconds(330))
             guard !Task.isCancelled else { return }
             if phase == .dropping {
@@ -1460,6 +1461,7 @@ struct BossLootChestOverlay: View {
         sparkBurstTier = .tapCrack
         sparkBurstToken += 1
         HapticManager.medium()
+        FitRPGAudioEngine.shared.play(.chestTapCrack)
     }
 
     private func triggerTapTwoChargeAndOpen() {
@@ -1477,6 +1479,7 @@ struct BossLootChestOverlay: View {
         phase = .chargingOpen
         phaseStartTime = Date().timeIntervalSinceReferenceDate
         HapticManager.light()
+        FitRPGAudioEngine.shared.play(.chestChargeRiser)
 
         animationTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(120))
@@ -1499,11 +1502,13 @@ struct BossLootChestOverlay: View {
             sparkBurstTier = .finalOpen
             sparkBurstToken += 1
             HapticManager.heavy()
+            FitRPGAudioEngine.shared.play(.chestBurstOpen)
 
             // Subtle spin rhythm ticks while card whips around
             try? await Task.sleep(for: .milliseconds(420))
             guard !Task.isCancelled else { return }
             HapticManager.light()
+            FitRPGAudioEngine.shared.play(.chestCardSpin)
 
             try? await Task.sleep(for: .milliseconds(730))
             guard !Task.isCancelled else { return }
@@ -1516,6 +1521,8 @@ struct BossLootChestOverlay: View {
     private func transitionToFinalReveal() {
         stage = .open
         HapticManager.success()
+        let isHighRarity = (chestRarity == .epic || chestRarity == .legendary || chestRarity == .mythical)
+        FitRPGAudioEngine.shared.play(isHighRarity ? .chestRevealEpic : .chestRevealStandard)
 
         if !reduceMotion {
             revealFlashOpacity = 1.0
@@ -1535,6 +1542,7 @@ struct BossLootChestOverlay: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) {
             withAnimation(reduceMotion ? nil : .spring(response: 0.48, dampingFraction: 0.78)) {
                 catVisible = true
+                FitRPGAudioEngine.shared.play(.catPresenterChirp, volumeMultiplier: 0.85)
             }
         }
     }

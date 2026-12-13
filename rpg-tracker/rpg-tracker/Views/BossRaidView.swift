@@ -42,6 +42,7 @@ struct BossRaidView: View {
                                 }
                             case .failure(let error):
                                 HapticManager.warning()
+        FitRPGAudioEngine.shared.play(.combatDefeatToll)
                                 startErrorMessage = error.localizedDescription
                             }
                         }
@@ -941,6 +942,8 @@ struct BossRaidCameraView: View {
     @State private var hasRecordedSessionReps: Bool = false
     @State private var isSettlingVictory: Bool = false
     @State private var settlementFailedMessage: String? = nil
+    @State private var didPlayEnrageRoar: Bool = false
+    @State private var lastComboTier: Int = 0
     @StateObject private var vfxFeed = ORFXStrikeFeed()
 
     private let playerMaxHP: Int
@@ -1108,6 +1111,7 @@ struct BossRaidCameraView: View {
             UIApplication.shared.isIdleTimerDisabled = true
             vfxFeed.warmUp(for: characterClass, extra: [ORFXEffectCode.forBossElement(boss.element)])
             vm.cameraManager.checkPermission()
+            FitRPGAudioEngine.shared.playBossVoice(bossId: boss.id, imageName: boss.imageName, cue: .intro)
         }
         .task(id: hasLockedPlayerOnce) {
             guard hasLockedPlayerOnce else { return }
@@ -1154,6 +1158,7 @@ struct BossRaidCameraView: View {
                 withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
                     bossAttackTelegraph = true
                 }
+                FitRPGAudioEngine.shared.playBossVoice(bossId: boss.id, imageName: boss.imageName, cue: .telegraph)
                 var telegraphElapsed: TimeInterval = 0
                 while telegraphElapsed < leadTime && !Task.isCancelled && !bossDefeated && !playerDefeated {
                     try? await Task.sleep(for: .milliseconds(100))
@@ -1183,6 +1188,11 @@ struct BossRaidCameraView: View {
             }
         }
         .onChange(of: vm.bossCurrentHP) { _, hp in
+            if !isWorldBoss, !didPlayEnrageRoar, hp > 0,
+               Double(hp) / Double(max(1, boss.maxHP)) <= 0.40 {
+                didPlayEnrageRoar = true
+                FitRPGAudioEngine.shared.playBossVoice(bossId: boss.id, imageName: boss.imageName, cue: .enrage)
+            }
             if hp <= 0 && !bossDefeated && !playerDefeated {
                 showFleeConfirm = false
                 vm.isRepRegistrationPaused = true
@@ -1208,6 +1218,17 @@ struct BossRaidCameraView: View {
                 spawnHitNumber()
                 let isCrit = (newCount % 5) == 0 || vm.activeCombo >= 1.5
                 vfxFeed.firePlayerAttack(characterClass: characterClass, isCritical: isCrit, seed: newCount)
+                if isCrit {
+                    FitRPGAudioEngine.shared.play(.combatCritLayer, volumeMultiplier: 0.85)
+                }
+                if !isWorldBoss && characterClass == boss.weaknessClass && (isCrit || (newCount % 2 == 0)) {
+                    FitRPGAudioEngine.shared.play(.combatWeaknessCrack, volumeMultiplier: 0.85)
+                }
+                let comboTier = vm.activeCombo >= 2.0 ? 2 : (vm.activeCombo >= 1.5 ? 1 : 0)
+                if comboTier > lastComboTier {
+                    FitRPGAudioEngine.shared.play(.combatComboUp)
+                }
+                lastComboTier = comboTier
             }
         }
         .sensoryFeedback(.increase, trigger: vm.repCount)
@@ -1559,6 +1580,10 @@ struct BossRaidCameraView: View {
         playerHP = max(0, playerHP - dmg)
         bossAttackTrigger += 1
         HapticManager.heavy()
+        FitRPGAudioEngine.shared.play(.combatPlayerHit)
+        if Double(playerHP) / Double(max(1, playerMaxHP)) < 0.25 {
+            FitRPGAudioEngine.shared.play(.combatLowHPPulse)
+        }
         vfxFeed.fireBossAttack(element: boss.element)
 
         withAnimation(.easeOut(duration: 0.15)) {
@@ -1600,6 +1625,7 @@ struct BossRaidCameraView: View {
         vm.endWorkoutLiveActivity()
         let damageDealt = max(0, boss.maxHP - max(0, vm.bossCurrentHP))
         HapticManager.success()
+        FitRPGAudioEngine.shared.playBossVoice(bossId: boss.id, imageName: boss.imageName, cue: .death)
 
         if isWorldBoss {
             onComplete(BossRaidResult(
@@ -1665,6 +1691,7 @@ struct BossRaidCameraView: View {
         vm.endWorkoutLiveActivity()
         let damageDealt = max(0, boss.maxHP - max(0, vm.bossCurrentHP))
         HapticManager.warning()
+        FitRPGAudioEngine.shared.play(.combatDefeatToll)
 
         recordSessionRepsIfNeeded(syncStatsLocally: true)
         if !isWorldBoss {
@@ -1874,6 +1901,9 @@ struct BossRaidResultScreen: View {
         }
         .task {
             withAnimation(reduceMotion ? nil : Theme.Motion.snappy) { appear = true }
+            if result.victory && (!isWorldBoss || result.repsCompleted > 0) {
+                FitRPGAudioEngine.shared.play(.victoryFanfare)
+            }
             let shouldAutoShowChest = (!isWorldBoss && result.victory)
                 || result.droppedItemId != nil
                 || (isWorldBoss && (result.xpEarned > 0 || result.goldEarned > 0))

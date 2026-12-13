@@ -15,6 +15,7 @@ struct DungeonRunView: View {
     @State private var screenShakeTrigger: Int = 0
     @State private var activeDebuff: CharacterClass? = nil
     @State private var debuffTask: Task<Void, Never>? = nil
+    @State private var lastComboTier: Int = 0
 
     init() {
         let cls = FirebaseService.shared.currentCharacter?.selectedClass ?? .archer
@@ -144,8 +145,16 @@ struct DungeonRunView: View {
         }
         .onChange(of: vm.phase) { _, newPhase in
             switch newPhase {
-            case .combat:
+            case .combat(let wave):
                 ASCIIBackgroundEventBus.shared.activeMood = vm.playerHPPercent < 0.25 ? .lowHealth : .idle
+                FitRPGAudioEngine.shared.play(.dungeonWaveGong)
+                if wave >= 3 {
+                    FitRPGAudioEngine.shared.playBossVoice(
+                        bossId: vm.boss?.id ?? "dungeon_boss",
+                        imageName: vm.boss?.imageName ?? "boss_abyssal_world_eater",
+                        cue: .intro
+                    )
+                }
                 if let boss = vm.boss {
                     cameraVM.syncLiveActivityBoss(
                         name: boss.name,
@@ -154,13 +163,18 @@ struct DungeonRunView: View {
                         maxHP: boss.maxHP
                     )
                 }
+            case .waveClear:
+                ASCIIBackgroundEventBus.shared.activeMood = .idle
+                FitRPGAudioEngine.shared.play(.uiQuestClaim)
             case .victory:
                 cameraVM.endWorkoutLiveActivity()
                 ASCIIBackgroundEventBus.shared.activeMood = .victory
                 ASCIIBackgroundEventBus.shared.triggerStrike(intensity: 1.8)
+                FitRPGAudioEngine.shared.play(.victoryFanfare)
             case .defeat:
                 cameraVM.endWorkoutLiveActivity()
                 ASCIIBackgroundEventBus.shared.activeMood = .idle
+                FitRPGAudioEngine.shared.play(.combatDefeatToll)
             default:
                 ASCIIBackgroundEventBus.shared.activeMood = .idle
             }
@@ -185,11 +199,23 @@ struct DungeonRunView: View {
 
             let isCrit = (newVal % 5) == 0 || cameraVM.activeCombo >= 1.5
             vfxFeed.firePlayerAttack(characterClass: selectedClass, isCritical: isCrit, seed: newVal)
+            if isCrit {
+                FitRPGAudioEngine.shared.play(.combatCritLayer, volumeMultiplier: 0.8)
+            }
+            let comboTier = cameraVM.activeCombo >= 2.0 ? 2 : (cameraVM.activeCombo >= 1.5 ? 1 : 0)
+            if comboTier > lastComboTier {
+                FitRPGAudioEngine.shared.play(.combatComboUp)
+            }
+            lastComboTier = comboTier
 
             vm.onRepPerformed(combo: cameraVM.activeCombo)
         }
         .onChange(of: vm.playerFlash) { _, isFlashing in
             guard isFlashing, case .combat(let wave) = vm.phase else { return }
+            FitRPGAudioEngine.shared.play(.combatPlayerHit)
+            if vm.playerHPPercent < 0.25 {
+                FitRPGAudioEngine.shared.play(.combatLowHPPulse)
+            }
             vfxFeed.fire(ORFXCombatStrike(
                 effectCode: ORFXEffectCode.forDungeonWave(wave),
                 actorClass: nil,

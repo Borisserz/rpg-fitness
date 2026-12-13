@@ -236,15 +236,18 @@ struct HealthSyncTabView: View {
                     healthService.lastErrorMessage = firebaseService.lastActionError
                         ?? AppLanguageManager.shared.localized("Couldn't save Health rewards. Check your connection and retry.")
                     HapticManager.warning()
+                    FitRPGAudioEngine.shared.play(.uiErrorSoft)
                 } else {
                     recentResult = confirmed
                     showRewards = true
                     HapticManager.success()
+                    FitRPGAudioEngine.shared.play(.uiQuestClaim)
                 }
             } catch {
                 let nsError = error as NSError
                 if nsError.domain == "HealthKit" && nsError.code == 3 { return }
                 HapticManager.warning()
+                FitRPGAudioEngine.shared.play(.uiErrorSoft)
                 if HealthKitService.isAuthorizationError(error) {
                     showPermissionHelp = true
                 } else {

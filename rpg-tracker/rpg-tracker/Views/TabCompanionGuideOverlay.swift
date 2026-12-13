@@ -25,6 +25,16 @@ struct TabCompanionProfile: Identifiable, Sendable {
 
     var id: Int { tabIndex }
 
+    var soundCue: SoundCue {
+        switch tabIndex {
+        case 0: return .companionArcaneGuide
+        case 1: return .companionForestSage
+        case 2: return .companionIgnis
+        case 3: return .companionGuildHerald
+        default: return .companionFrostSlime
+        }
+    }
+
     func activeFrameAsset(at time: TimeInterval, isHinting: Bool) -> String {
         guard frameAssets.count > 1 else { return assetName }
         switch motionStyle {
@@ -486,6 +496,7 @@ struct TabCompanionGuideOverlay: View {
             lastCompanionTapDate = Date()
             lastInteractionDate = Date()
             HapticManager.light()
+            FitRPGAudioEngine.shared.play(profile.soundCue)
             tapBounceCount += 1
             withAnimation(reduceMotion ? nil : Theme.Motion.celebration) {
                 if isHintVisible {

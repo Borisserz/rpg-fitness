@@ -46,3 +46,9 @@ marketing/app-store-screenshots/node_modules/
 marketing/app-store-screenshots/.next/
 marketing/app-store-screenshots/exports/
 marketing/app-store-screenshots/out/
+
+# Local secrets & raw unmastered audio assets
+.env
+.env.local
+assets/audio_raw/
+assets/audio_raw_synth/

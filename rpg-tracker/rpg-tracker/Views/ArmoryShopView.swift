@@ -92,6 +92,7 @@ struct ArmoryShopView: View {
         case .buy:
             guard char.gold >= item.cost else {
                 HapticManager.warning()
+                FitRPGAudioEngine.shared.play(.uiErrorSoft)
                 showToast("Not enough gold!", success: false)
                 return
             }
@@ -110,9 +111,11 @@ struct ArmoryShopView: View {
                 if ok {
                     if message == "Already owned" {
                         HapticManager.selection()
+                        FitRPGAudioEngine.shared.play(.uiTap)
                         showToast(AppLanguageManager.shared.localized("Already owned"), success: false)
                     } else {
                         HapticManager.success()
+                        FitRPGAudioEngine.shared.play(.uiShopCoins)
                         ASCIIBackgroundEventBus.shared.triggerBurst(.forgeHammer, intensity: 1.6)
                         showToast(AppLanguageManager.shared.localizedFormat("Purchased %@!", AppLanguageManager.shared.localized(item.name)), success: true)
                         // Server purchaseItem CF already auto-equips empty class-compatible slots.
@@ -122,6 +125,7 @@ struct ArmoryShopView: View {
                     }
                 } else {
                     HapticManager.warning()
+                    FitRPGAudioEngine.shared.play(.uiErrorSoft)
                     showToast(message ?? AppLanguageManager.shared.localized("Purchase failed. Try again."), success: false)
                 }
             }
@@ -129,6 +133,7 @@ struct ArmoryShopView: View {
         case .equip:
             if let restricted = item.classRestriction, restricted != char.selectedClass {
                 HapticManager.warning()
+                FitRPGAudioEngine.shared.play(.uiErrorSoft)
                 showToast(AppLanguageManager.shared.localizedFormat("Requires %@ class", AppLanguageManager.shared.localized(restricted.rawValue)), success: false)
                 return
             }
@@ -138,9 +143,11 @@ struct ArmoryShopView: View {
                 if ok {
                     // FirebaseService.equipItem already records DailyQuestProgressStore.record(.equipItem).
                     HapticManager.medium()
+                    FitRPGAudioEngine.shared.play(.uiEquipClank)
                     showToast(AppLanguageManager.shared.localizedFormat("Equipped %@!", AppLanguageManager.shared.localized(item.name)), success: true)
                 } else {
                     HapticManager.warning()
+                    FitRPGAudioEngine.shared.play(.uiErrorSoft)
                     showToast(message ?? AppLanguageManager.shared.localized("Couldn't equip. Try again."), success: false)
                 }
             }
@@ -151,9 +158,11 @@ struct ArmoryShopView: View {
                 inFlightItemId = nil
                 if ok {
                     HapticManager.selection()
+                    FitRPGAudioEngine.shared.play(.uiTap)
                     showToast(AppLanguageManager.shared.localizedFormat("%@ unequipped", AppLanguageManager.shared.localized(item.name)), success: true)
                 } else {
                     HapticManager.warning()
+                    FitRPGAudioEngine.shared.play(.uiErrorSoft)
                     showToast(message ?? AppLanguageManager.shared.localized("Couldn't unequip. Try again."), success: false)
                 }
             }

@@ -460,6 +460,7 @@ struct WorldBossDashboardView: View {
                     } else if currentEnergy >= raidEnergyCost {
                         HapticManager.heavy()
                         let resolvedTemplate = entry.toBossTemplate()
+                        FitRPGAudioEngine.shared.play(.uiTap)
                         activeBossLaunch = WorldBossLaunchSnapshot(boss: boss, template: resolvedTemplate)
                     } else {
                         HapticManager.warning()

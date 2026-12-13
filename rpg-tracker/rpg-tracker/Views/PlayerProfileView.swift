@@ -90,7 +90,7 @@ struct PlayerProfileView: View {
 
     @AppStorage("rpg_ascii_bg_mode_v5") private var asciiModeRaw: String = ASCIIBackgroundMode.classic.rawValue
     @AppStorage("rpg_ascii_bg_look_v4") private var asciiLookRaw: String = ASCIIBackgroundLook.ascii.rawValue
-    @AppStorage("orfxAudioEnabled") private var orfxAudioEnabled: Bool = true
+    @ObservedObject private var audioEngine = FitRPGAudioEngine.shared
     @AppStorage(HapticManager.enabledKey) private var hapticsEnabled: Bool = true
     @AppStorage("fitrpg_hide_companion_guide") private var isCompanionHidden: Bool = false
 
@@ -896,32 +896,64 @@ struct PlayerProfileView: View {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .fill(Theme.kingdomGold.opacity(0.16))
                             .frame(width: 38, height: 38)
-                        Image(systemName: orfxAudioEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                        Image(systemName: audioEngine.masterEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
                             .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(orfxAudioEnabled ? Theme.kingdomGoldBright : Theme.textMuted)
+                            .foregroundStyle(audioEngine.masterEnabled ? Theme.kingdomGoldBright : Theme.textMuted)
                     }
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("COMBAT SOUND FX")
+                        Text("SOUND & AUDIO")
                             .font(.system(.caption, design: .monospaced).weight(.black))
                             .foregroundStyle(Theme.textPrimary)
                             .tracking(0.8)
-                        Text("Enable ORFX strike & impact sound effects")
+                        Text("Cinematic combat, boss roars, UI & ambience")
                             .font(.system(.caption2, design: .rounded))
                             .foregroundStyle(Theme.textSecondary)
                     }
 
                     Spacer()
 
-                    Toggle("", isOn: $orfxAudioEnabled)
+                    Toggle("", isOn: $audioEngine.masterEnabled)
                         .labelsHidden()
                         .tint(Theme.kingdomGoldBright)
-                        .onChange(of: orfxAudioEnabled) { _, enabled in
+                        .onChange(of: audioEngine.masterEnabled) { _, enabled in
                             HapticManager.selection()
-                            if !enabled {
-                                ORFXAssetStore.shared.stopAllAudio()
+                            if enabled {
+                                audioEngine.play(.uiTap)
                             }
                         }
+                }
+
+                if audioEngine.masterEnabled {
+                    Divider().background(Theme.border)
+
+                    VStack(spacing: 10) {
+                        audioCategoryRow(
+                            bus: .combat,
+                            isEnabled: $audioEngine.combatEnabled,
+                            volume: $audioEngine.combatVolume,
+                            accent: Theme.kingdomGoldBright
+                        )
+                        audioCategoryRow(
+                            bus: .bossVoice,
+                            isEnabled: $audioEngine.bossVoiceEnabled,
+                            volume: $audioEngine.bossVoiceVolume,
+                            accent: Theme.danger
+                        )
+                        audioCategoryRow(
+                            bus: .ui,
+                            isEnabled: $audioEngine.uiEnabled,
+                            volume: $audioEngine.uiVolume,
+                            accent: Theme.cyan
+                        )
+                        audioCategoryRow(
+                            bus: .ambience,
+                            isEnabled: $audioEngine.ambienceEnabled,
+                            volume: $audioEngine.ambienceVolume,
+                            accent: Theme.mossBright
+                        )
+                    }
+                    .padding(.top, 2)
                 }
 
                 Divider().background(Theme.border)
@@ -1297,6 +1329,63 @@ struct PlayerProfileView: View {
                 profileToastMessage = nil
             }
         }
+    }
+
+    @ViewBuilder
+    private func audioCategoryRow(
+        bus: AudioBus,
+        isEnabled: Binding<Bool>,
+        volume: Binding<Float>,
+        accent: Color
+    ) -> some View {
+        let doubleVolume = Binding<Double>(
+            get: { Double(volume.wrappedValue) },
+            set: { volume.wrappedValue = Float($0) }
+        )
+        HStack(spacing: 10) {
+            Button {
+                HapticManager.selection()
+                isEnabled.wrappedValue.toggle()
+                if isEnabled.wrappedValue {
+                    audioEngine.playTestPreview(for: bus)
+                }
+            } label: {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill((isEnabled.wrappedValue ? accent : Theme.textMuted).opacity(0.14))
+                        .frame(width: 30, height: 30)
+                    Image(systemName: isEnabled.wrappedValue ? bus.systemIcon : "speaker.slash")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(isEnabled.wrappedValue ? accent : Theme.textMuted)
+                }
+            }
+            .buttonStyle(.plain)
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Text(LocalizedStringKey(bus.title))
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .foregroundStyle(isEnabled.wrappedValue ? Theme.textPrimary : Theme.textMuted)
+                    Spacer()
+                    Text("\(Int((isEnabled.wrappedValue ? volume.wrappedValue : 0) * 100))%")
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .foregroundStyle(Theme.textSecondary)
+                }
+
+                Slider(
+                    value: doubleVolume,
+                    in: 0...1,
+                    onEditingChanged: { editing in
+                        if !editing && isEnabled.wrappedValue {
+                            audioEngine.playTestPreview(for: bus)
+                        }
+                    }
+                )
+                .tint(isEnabled.wrappedValue ? accent : Theme.textMuted)
+                .disabled(!isEnabled.wrappedValue)
+            }
+        }
+        .padding(.vertical, 2)
     }
 }
 

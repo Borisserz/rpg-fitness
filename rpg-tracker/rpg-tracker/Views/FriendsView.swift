@@ -660,11 +660,13 @@ struct FriendsView: View {
                     firebaseService.applyEnergyRegenIfNeeded()
                     guard (firebaseService.currentCharacter?.energy ?? 0) >= 10 else {
                         HapticManager.warning()
+                        FitRPGAudioEngine.shared.play(.uiErrorSoft)
                         showUgcToast(AppLanguageManager.shared.localized("Not enough energy for a duel (need 10)."))
                         return
                     }
                     isStartingDuel = true
                     HapticManager.medium()
+                    FitRPGAudioEngine.shared.play(.duelChallengeHorn)
                     MultiplayerService.shared.challengeFriend(friendUid: char.id, friendName: char.username)
                     if !isEmbedded {
                         dismiss()
@@ -695,10 +697,12 @@ struct FriendsView: View {
                     firebaseService.applyEnergyRegenIfNeeded()
                     guard (firebaseService.currentCharacter?.energy ?? 0) >= 10 else {
                         HapticManager.warning()
+                        FitRPGAudioEngine.shared.play(.uiErrorSoft)
                         showUgcToast(AppLanguageManager.shared.localized("Not enough energy! 3v3 requires 10 Energy."))
                         return
                     }
                     HapticManager.medium()
+                    FitRPGAudioEngine.shared.play(.duelChallengeHorn)
                     isStartingTeamLobby = true
                     pendingTeamInviteUids = [char.id]
                     Task { @MainActor in

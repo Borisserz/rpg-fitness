@@ -222,6 +222,12 @@ struct ClassSelectionView: View {
                                 isSelected: viewModel.selectedClass == charClass,
                                 action: {
                                     HapticManager.selection()
+                                    switch charClass {
+                                    case .archer: FitRPGAudioEngine.shared.play(.classSelectArcher)
+                                    case .mage: FitRPGAudioEngine.shared.play(.classSelectMage)
+                                    case .swordsman: FitRPGAudioEngine.shared.play(.classSelectSwordsman)
+                                    case .healer: FitRPGAudioEngine.shared.play(.classSelectHealer)
+                                    }
                                     withAnimation(reduceMotion ? nil : Theme.Motion.card) {
                                         viewModel.selectedClass = charClass
                                     }
@@ -364,12 +370,14 @@ struct ClassSelectionView: View {
                                 viewModel.showError = true
                             }
                             HapticManager.error()
+                            FitRPGAudioEngine.shared.play(.uiErrorSoft)
                             nameShakeTrigger += 1
                             return
                         }
                         viewModel.confirmSelection { success in
                             if success {
                                 HapticManager.success()
+                                FitRPGAudioEngine.shared.play(.levelUpFanfare)
                                 onSelectionComplete()
                                 if viewModel.isSwitchingExistingCharacter {
                                     dismiss()

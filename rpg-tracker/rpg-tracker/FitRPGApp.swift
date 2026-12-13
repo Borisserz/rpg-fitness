@@ -175,6 +175,7 @@ struct FitRPGApp: App {
                 }
             }
             .onChange(of: scenePhase) { _, newPhase in
+                FitRPGAudioEngine.shared.handleScenePhase(newPhase)
                 guard newPhase == .active else { return }
                 #if DEBUG
                 if previewRoute != nil { return }

@@ -139,6 +139,7 @@ struct RPGOnboardingView: View {
                     if currentSlide < dialogues.count - 1 {
                         Button(action: {
                             HapticManager.light()
+                            FitRPGAudioEngine.shared.play(.uiTap)
                             withAnimation(reduceMotion ? nil : Theme.Motion.card) {
                                 currentSlide = dialogues.count - 1
                             }
@@ -193,6 +194,7 @@ struct RPGOnboardingView: View {
                             if currentSlide > 0 {
                                 Button(action: {
                                     HapticManager.light()
+                                    FitRPGAudioEngine.shared.play(.uiTap)
                                     withAnimation(reduceMotion ? nil : Theme.Motion.card) {
                                         currentSlide -= 1
                                     }
@@ -211,6 +213,7 @@ struct RPGOnboardingView: View {
 
                             Button(action: {
                                 HapticManager.selection()
+                                FitRPGAudioEngine.shared.play(.uiTap)
                                 withAnimation(reduceMotion ? nil : Theme.Motion.card) {
                                     currentSlide += 1
                                 }
@@ -336,6 +339,7 @@ struct RPGOnboardingView: View {
         guard !isTransitioning else { return }
         isTransitioning = true
         HapticManager.success()
+        FitRPGAudioEngine.shared.play(.appLaunchStinger)
         onComplete()
     }
 }

@@ -144,6 +144,9 @@ struct CameraTrackingView: View {
             }
 
             let isCrit = (newVal % 5) == 0 || viewModel.activeCombo >= 1.5
+            if isCrit {
+                FitRPGAudioEngine.shared.play(.combatCritLayer, volumeMultiplier: 0.75)
+            }
             if isInCombatSession {
                 vfxFeed.firePlayerAttack(
                     characterClass: viewModel.selectedClass,
@@ -985,6 +988,7 @@ struct CameraTrackingView: View {
             if succeeded {
                 workoutSaveError = nil
                 HapticManager.success()
+                FitRPGAudioEngine.shared.play(.victoryFanfare)
                 AppReviewManager.shared.recordPositiveMilestone()
                 withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
                     workoutCompletionRewards = (xp: xp, gold: gold, energy: energy)

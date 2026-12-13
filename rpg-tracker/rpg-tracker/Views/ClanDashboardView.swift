@@ -188,6 +188,7 @@ struct NoClanView: View {
                             Button(action: {
                                 guard !isFull, joiningClanId == nil else { return }
                                 HapticManager.selection()
+                                FitRPGAudioEngine.shared.play(.uiQuestClaim)
                                 joiningClanId = clan.id
                                 viewModel.joinClan(clan)
                                 Task { @MainActor in
@@ -1294,6 +1295,7 @@ struct LeaderboardTabBtn: View {
         let isSelected = id == activeId
         Button(action: {
             HapticManager.selection()
+            FitRPGAudioEngine.shared.play(.uiTap)
             action()
         }) {
             Text(title)
@@ -1517,6 +1519,7 @@ struct ClanTreasuryCard: View {
                     guard !isDepositing, playerGold >= 100 else { return }
                     isDepositing = true
                     HapticManager.medium()
+                    FitRPGAudioEngine.shared.play(.uiShopCoins)
                     viewModel.depositGold(amount: 100)
                     Task { @MainActor in
                         try? await Task.sleep(for: .milliseconds(900))
@@ -1539,6 +1542,7 @@ struct ClanTreasuryCard: View {
                     guard !isDepositing, playerGold >= 500 else { return }
                     isDepositing = true
                     HapticManager.medium()
+                    FitRPGAudioEngine.shared.play(.uiShopCoins)
                     viewModel.depositGold(amount: 500)
                     Task { @MainActor in
                         try? await Task.sleep(for: .milliseconds(900))
@@ -1680,6 +1684,7 @@ struct ClanBuffsCard: View {
                         } else if canActivateBuffs {
                             Button(action: {
                                 HapticManager.medium()
+                                FitRPGAudioEngine.shared.play(.uiConstellationStar)
                                 activatingBuff = buff
                                 buffFeedback = nil
                                 viewModel.activateBuff(buff) { ok, err in
@@ -1835,6 +1840,7 @@ struct ClanRaidBossCard: View {
                             isClaimingChest = false
                             guard claimed else { return }
                             HapticManager.success()
+                            FitRPGAudioEngine.shared.play(.chestRevealEpic)
                             claimFeedback = AppLanguageManager.shared.localized("+500 XP · +150 Gold Claimed!")
                         }
                     }) {

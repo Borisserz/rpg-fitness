@@ -33,6 +33,23 @@ struct MainHubView: View {
     @State private var levelUpBannerDismissTask: Task<Void, Never>? = nil
     @State private var isHandlingDuelInvite: Bool = false
     @State private var isHandlingTeamInvite: Bool = false
+    @State private var didPlayLaunchStinger: Bool = false
+
+    private var desiredAmbienceBiome: AmbienceBiome? {
+        guard firebaseService.currentCharacter != nil,
+              !hideBottomNavBar,
+              !showDungeonRun else {
+            return nil
+        }
+        switch currentTab {
+        case 0: return .tavern
+        case 1: return .trainingRuins
+        case 2: return .arena
+        case 3: return .clanHall
+        case 4: return .mountain
+        default: return .tavern
+        }
+    }
 
     private var hideBottomNavBar: Bool {
         currentTab == 2 && (
@@ -418,10 +435,27 @@ struct MainHubView: View {
                     NotificationManager.shared.listenForInAppNotifications(userId: uid)
                 }
             }
+            .onAppear {
+                FitRPGAudioEngine.shared.setAmbience(desiredAmbienceBiome)
+                if firebaseService.currentCharacter != nil && !didPlayLaunchStinger {
+                    didPlayLaunchStinger = true
+                    FitRPGAudioEngine.shared.play(.appLaunchStinger, volumeMultiplier: 0.85)
+                }
+            }
+            .onDisappear {
+                FitRPGAudioEngine.shared.setAmbience(nil)
+            }
+            .onChange(of: desiredAmbienceBiome) { _, newBiome in
+                FitRPGAudioEngine.shared.setAmbience(newBiome)
+            }
             .onChange(of: firebaseService.currentCharacter?.id) { _, newId in
                 if let uid = newId {
                     NotificationManager.shared.listenForInAppNotifications(userId: uid)
                     MultiplayerService.shared.listenForIncomingDuels()
+                    if !didPlayLaunchStinger {
+                        didPlayLaunchStinger = true
+                        FitRPGAudioEngine.shared.play(.appLaunchStinger, volumeMultiplier: 0.85)
+                    }
                 } else {
                     NotificationManager.shared.stopListening()
                 }
@@ -430,6 +464,7 @@ struct MainHubView: View {
                 levelUpBannerDismissTask?.cancel()
                 guard newLevel != nil else { return }
                 HapticManager.success()
+                FitRPGAudioEngine.shared.play(.levelUpFanfare)
                 ASCIIBackgroundEventBus.shared.triggerBurst(.celebration, intensity: 1.6)
                 levelUpBannerDismissTask = Task { @MainActor in
                     try? await Task.sleep(for: .seconds(4))
@@ -515,12 +550,18 @@ struct MainHubView: View {
                 }
             }
             .onChange(of: multiplayerService.incomingDuel?.id) { _, newId in
+                if newId != nil {
+                    FitRPGAudioEngine.shared.play(.duelChallengeHorn)
+                }
                 if newId != nil, activeSheet == .friends || activeSheet == .profile || activeSheet == .notifications {
                     queuedSheet = nil
                     activeSheet = nil
                 }
             }
             .onChange(of: multiplayerService.incomingTeamInvite?.id) { _, newId in
+                if newId != nil {
+                    FitRPGAudioEngine.shared.play(.duelChallengeHorn)
+                }
                 if newId != nil, activeSheet == .friends || activeSheet == .profile || activeSheet == .notifications {
                     queuedSheet = nil
                     activeSheet = nil
@@ -672,8 +713,12 @@ struct FriendDuelCountdownOverlay: View {
                     .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.65), value: countdown)
             }
         }
+        .onAppear {
+            FitRPGAudioEngine.shared.play(countdown > 0 ? .countdownTick : .countdownFight)
+        }
         .onChange(of: countdown) { _, newValue in
             ringProgress = max(0.05, CGFloat(newValue) / 3.0)
+            FitRPGAudioEngine.shared.play(newValue > 0 ? .countdownTick : .countdownFight)
         }
     }
 }
@@ -1438,9 +1483,11 @@ private struct HomeHealthSyncStrip: View {
                         healthService.lastErrorMessage = FirebaseService.shared.lastActionError
                             ?? AppLanguageManager.shared.localized("Couldn't save Health rewards. Check your connection and retry.")
                         HapticManager.warning()
+                        FitRPGAudioEngine.shared.play(.uiErrorSoft)
                     } else {
                         recentResult = confirmed
                         HapticManager.success()
+                        FitRPGAudioEngine.shared.play(.uiQuestClaim)
                         ASCIIBackgroundEventBus.shared.triggerBurst(.celebration, intensity: 1.6)
                     }
                 }
@@ -1449,6 +1496,7 @@ private struct HomeHealthSyncStrip: View {
                 if nsError.domain == "HealthKit" && nsError.code == 3 { return }
                 await MainActor.run {
                     HapticManager.warning()
+                    FitRPGAudioEngine.shared.play(.uiErrorSoft)
                     if HealthKitService.isAuthorizationError(error) {
                         showPermissionHelp = true
                     } else {
@@ -1523,6 +1571,7 @@ struct DailyQuestsSection: View {
                         }
                         if didClaim {
                             HapticManager.success()
+                            FitRPGAudioEngine.shared.play(.uiQuestClaim)
                             ASCIIBackgroundEventBus.shared.triggerBurst(.celebration, intensity: 1.6)
                         }
                     }
@@ -1544,6 +1593,7 @@ struct DailyQuestsSection: View {
                     }
                     if didClaim {
                         HapticManager.success()
+                        FitRPGAudioEngine.shared.play(.uiQuestClaim)
                         ASCIIBackgroundEventBus.shared.triggerBurst(.celebration, intensity: 1.6)
                     }
                 }
@@ -1841,6 +1891,9 @@ struct NavBarItem: View {
     var body: some View {
         Button(action: {
             HapticManager.selection()
+            if currentTab != tab {
+                FitRPGAudioEngine.shared.play(.uiTabSwitch)
+            }
             withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
                 currentTab = tab
             }

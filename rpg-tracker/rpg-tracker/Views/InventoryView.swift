@@ -346,9 +346,11 @@ struct InventoryItemSheet: View {
                             isApplying = false
                             if ok {
                                 HapticManager.selection()
+                                FitRPGAudioEngine.shared.play(.uiTap)
                                 onClose()
                             } else {
                                 HapticManager.warning()
+                                FitRPGAudioEngine.shared.play(.uiErrorSoft)
                                 actionError = err ?? AppLanguageManager.shared.localized("Couldn't unequip item. Check your connection.")
                             }
                         }
@@ -380,9 +382,11 @@ struct InventoryItemSheet: View {
                             isApplying = false
                             if ok {
                                 HapticManager.medium()
+                                FitRPGAudioEngine.shared.play(.uiEquipClank)
                                 onClose()
                             } else {
                                 HapticManager.warning()
+                                FitRPGAudioEngine.shared.play(.uiErrorSoft)
                                 actionError = err ?? AppLanguageManager.shared.localized("Couldn't equip item. Check your connection.")
                             }
                         }

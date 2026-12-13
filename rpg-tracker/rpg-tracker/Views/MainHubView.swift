@@ -1593,7 +1593,7 @@ struct DailyQuestsSection: View {
                     }
                     if didClaim {
                         HapticManager.success()
-                        FitRPGAudioEngine.shared.play(.uiQuestClaim)
+                        FitRPGAudioEngine.shared.play(.chestRevealStandard)
                         ASCIIBackgroundEventBus.shared.triggerBurst(.celebration, intensity: 1.6)
                     }
                 }
@@ -1891,9 +1891,6 @@ struct NavBarItem: View {
     var body: some View {
         Button(action: {
             HapticManager.selection()
-            if currentTab != tab {
-                FitRPGAudioEngine.shared.play(.uiTabSwitch)
-            }
             withAnimation(reduceMotion ? nil : Theme.Motion.snappy) {
                 currentTab = tab
             }

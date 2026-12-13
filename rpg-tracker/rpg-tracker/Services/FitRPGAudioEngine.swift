@@ -210,12 +210,12 @@ enum SoundCue: String, CaseIterable, Sendable {
 
     // UI & Progression (7)
     case uiTap = "ui_tap"
-    case uiTabSwitch = "ui_tab_switch"
     case uiErrorSoft = "ui_error_soft"
     case uiConstellationStar = "ui_constellation_star"
     case uiShopCoins = "ui_shop_coins"
     case uiEquipClank = "ui_equip_clank"
     case uiQuestClaim = "ui_quest_claim"
+    case cameraTargetLock = "camera_target_lock"
 
     // 5 Tab Companions (5)
     case companionArcaneGuide = "companion_arcane_guide"
@@ -274,7 +274,7 @@ enum SoundCue: String, CaseIterable, Sendable {
 
     var cooldownMs: Int {
         switch self {
-        case .appLaunchStinger: return 2500
+        case .appLaunchStinger, .cameraTargetLock: return 2500
         case .combatLowHPPulse: return 1350
         case .combatPlayerHit, .combatCritLayer, .combatHealChime, .combatWeaknessCrack: return 60
         case .uiTap: return 40
@@ -779,7 +779,7 @@ final class FitRPGAudioEngine: ObservableObject {
                     startAmbience(biome)
                 }
             } else {
-                play(.uiTabSwitch)
+                startAmbience(.tavern)
             }
         }
     }

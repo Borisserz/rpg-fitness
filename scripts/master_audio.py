@@ -439,14 +439,18 @@ def synth_all_starter_wavs() -> list[str]:
 
     save("class_select_healer", synth_chime_chord([349.23, 440.0, 523.25, 698.46], 0.9, stagger_s=0.04))
 
-    # 5. UI & Progression (7)
-    t = t_axis(0.08)
-    click = np.sin(2 * np.pi * 520 * np.exp(-25 * t) * t) * np.exp(-42 * t)
+    # 5. UI, Progression & Camera (7)
+    t = t_axis(0.055)
+    click = np.sin(2 * np.pi * 460 * np.exp(-32 * t) * t) * np.exp(-52 * t) * 0.45
     save("ui_tap", click)
 
-    t = t_axis(0.18)
-    tab = biquad_bandpass(rng.normal(0, 1, len(t)), 350, 2200) * np.exp(-16 * t) * 0.5 + np.sin(2 * np.pi * 320 * t) * np.exp(-20 * t) * 0.3
-    save("ui_tab_switch", tab)
+    t = t_axis(0.45)
+    lock_a = np.sin(2 * np.pi * 784.0 * t) * env_ad(len(t), 0.005, 0.14) * 0.45
+    lock_b = np.sin(2 * np.pi * 1174.66 * t) * env_ad(len(t), 0.005, 0.22) * 0.45
+    lock_sig = np.zeros_like(t)
+    place(lock_sig, lock_a[: int(0.16 * SR)], 0.0)
+    place(lock_sig, lock_b[: int(0.28 * SR)], 0.09)
+    save("camera_target_lock", simple_reverb(lock_sig, decay=0.25, wet=0.2))
 
     t = t_axis(0.28)
     err = (0.6 * np.sin(2 * np.pi * 175 * t) + 0.4 * np.sin(2 * np.pi * 164 * t)) * np.exp(-10 * t)
@@ -523,7 +527,7 @@ def master_one_shot(ffmpeg: str, ffprobe: str, src: Path, dst: Path, derived_enr
             "areverse,"
             "silenceremove=start_periods=1:start_duration=0:start_threshold=-55dB,"
             "areverse,"
-            "loudnorm=I=-17:TP=-1:LRA=11,alimiter=limit=0.78:attack=0.1:release=50:level=disabled"
+            "loudnorm=I=-17:TP=-2:LRA=11,alimiter=limit=0.70:attack=0.1:release=50:level=disabled"
         )
     elif dur < 1.20 and src.parent == RAW_SYNTH_DIR:
         af = (
@@ -531,7 +535,7 @@ def master_one_shot(ffmpeg: str, ffprobe: str, src: Path, dst: Path, derived_enr
             "areverse,"
             "silenceremove=start_periods=1:start_duration=0:start_threshold=-55dB,"
             "areverse,"
-            "volume=-3dB,alimiter=limit=0.75:attack=0.1:release=50:level=disabled"
+            "volume=-3dB,alimiter=limit=0.70:attack=0.1:release=50:level=disabled"
         )
     else:
         af = (
@@ -539,7 +543,7 @@ def master_one_shot(ffmpeg: str, ffprobe: str, src: Path, dst: Path, derived_enr
             "areverse,"
             "silenceremove=start_periods=1:start_duration=0:start_threshold=-55dB,"
             "areverse,"
-            "loudnorm=I=-18:TP=-1:LRA=11,alimiter=limit=0.78:attack=0.1:release=50:level=disabled"
+            "loudnorm=I=-18:TP=-2:LRA=11,alimiter=limit=0.70:attack=0.1:release=50:level=disabled"
         )
     cmd = [
         ffmpeg, "-y", "-hide_banner", "-loglevel", "error",

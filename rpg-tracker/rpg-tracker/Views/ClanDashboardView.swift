@@ -1295,7 +1295,6 @@ struct LeaderboardTabBtn: View {
         let isSelected = id == activeId
         Button(action: {
             HapticManager.selection()
-            FitRPGAudioEngine.shared.play(.uiTap)
             action()
         }) {
             Text(title)

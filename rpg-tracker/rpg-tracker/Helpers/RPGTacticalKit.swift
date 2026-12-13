@@ -1223,6 +1223,11 @@ struct RPGTacticalCameraSurface: View {
                 cameraManager.checkPermission()
             }
         }
+        .onChange(of: isPersonDetected) { oldDetected, newDetected in
+            if !oldDetected && newDetected && !isSessionPausedForOverlay && scenePhase == .active {
+                FitRPGAudioEngine.shared.play(.cameraTargetLock, volumeMultiplier: 0.78)
+            }
+        }
     }
 }
 

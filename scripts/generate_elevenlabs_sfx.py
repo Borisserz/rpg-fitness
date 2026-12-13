@@ -57,16 +57,48 @@ CATALOG: tuple[SFXPrompt, ...] = (
     SFXPrompt("boss_leviathan_intro", "bosses", 2.4, 0.45, "Deep oceanic sea monster leviathan roar with distant thunder crack and surging water, dark fantasy, no music"),
     SFXPrompt("boss_leviathan_telegraph", "bosses", 1.1, 0.45, "Resonant underwater beast growl charged with electric storm crackle, crisp sound effect, no music"),
     SFXPrompt("boss_leviathan_death", "bosses", 2.4, 0.45, "Colossal storm leviathan bellow fading into rushing waves and dissipating thunder, no music"),
-    # Loot Chest (5)
+    # Loot Chest (8)
     SFXPrompt("chest_drop_slam", "chest", 1.2, 0.50, "Heavy iron-bound wooden treasure chest slamming onto a stone tavern floor with a resonant thud, cinematic foley, no music"),
     SFXPrompt("chest_tap_crack", "chest", 1.0, 0.50, "Heavy metal padlock snapping and wood splintering with a brief magical sparkle leak, crisp game foley, no music"),
     SFXPrompt("chest_charge_riser", "chest", 0.8, 0.50, "Short intense magical energy build-up riser with trembling wood and metallic rattle, 0.8 seconds, no music"),
     SFXPrompt("chest_burst_open", "chest", 1.5, 0.50, "Explosive treasure chest lid bursting open with golden shimmer burst and heavy iron latch fly-off, cinematic, no music"),
+    SFXPrompt("chest_card_spin", "chest", 0.8, 0.50, "Crisp magical tarot relic card flipping and spinning through air with soft mystical sparkle swoosh, RPG loot foley, no music"),
+    SFXPrompt("chest_reveal_standard", "chest", 1.5, 0.48, "Bright rewarding medieval fantasy treasure chime with warm harp arpeggio and sparkling magic dust, clean ending"),
     SFXPrompt("chest_reveal_epic", "chest", 2.6, 0.45, "Triumphant cinematic fantasy brass and celestial harp chord burst for legendary loot reveal, crisp ending"),
-    # Hero Moments (3)
+    SFXPrompt("cat_presenter_chirp", "chest", 0.9, 0.50, "Playful magical cat cute trilling chirp and tiny mystical bell jingle, charming RPG companion voice, no music"),
+    # Combat, Heal & Match Flow (10)
+    SFXPrompt("combat_heal_chime", "combat", 1.2, 0.48, "Warm radiant fantasy healing spell chime with shimmering angelic harmonic glow and soft magical whoosh, dark fantasy RPG, no music"),
+    SFXPrompt("combat_crit_layer", "combat", 0.8, 0.50, "Punchy cinematic critical hit impact sub-bass boom with sharp metallic spark crack, fantasy RPG combat, no music"),
+    SFXPrompt("combat_weakness_crack", "combat", 0.9, 0.50, "Heavy dark armor shattering and crystalline shield break crack with resonant impact, fantasy RPG, no music"),
+    SFXPrompt("combat_combo_up", "combat", 0.8, 0.48, "Crisp ascending magical blade charge shimmer and triumphant power-up spark, fantasy RPG combo milestone, no music"),
+    SFXPrompt("combat_player_hit", "combat", 0.7, 0.50, "Heavy blunt impact slamming against an iron shield and leather armor with low thud, cinematic RPG combat foley, no music"),
+    SFXPrompt("combat_low_hp_pulse", "combat", 0.9, 0.50, "Deep ominous cinematic double heartbeat thump in a dark cavern, low sub-bass pulse, tense RPG warning, no music"),
+    SFXPrompt("countdown_tick", "combat", 0.6, 0.50, "Single crisp resonant medieval taiko war drum strike with subtle stone arena reverb, punchy countdown beat, no music"),
+    SFXPrompt("countdown_fight", "combat", 1.5, 0.48, "Explosive cinematic war drum strike layered with a fierce short battle brass horn blast signaling combat start, dark fantasy RPG"),
+    SFXPrompt("dungeon_wave_gong", "combat", 2.2, 0.48, "Deep ancient bronze temple gong struck once with dramatic reverberating shimmer in a dark dungeon hall, no music"),
+    SFXPrompt("combat_defeat_toll", "combat", 2.4, 0.45, "Somber heavy dark cathedral iron bell toll fading slowly into cold dungeon wind, dark fantasy defeat cue, no music"),
+    # Hero Moments & Classes (8)
+    SFXPrompt("app_launch_stinger", "hero", 2.2, 0.45, "Atmospheric dark fantasy RPG title reveal swell with warm resonant mystical chord and faint tavern hearth shimmer, clean ending"),
     SFXPrompt("victory_fanfare", "hero", 2.8, 0.45, "Short heroic cinematic brass horn and war drum victory fanfare stinger, triumphant fantasy RPG, clean ending"),
     SFXPrompt("level_up_fanfare", "hero", 2.2, 0.45, "Uplifting radiant fantasy level up chime with warm orchestral swell and crystalline sparkle, short stinger"),
     SFXPrompt("duel_challenge_horn", "hero", 2.0, 0.50, "Deep medieval war horn single call announcing a duel challenge in an arena, reverberant, no music"),
+    SFXPrompt("class_select_swordsman", "hero", 1.1, 0.50, "Crisp steel broadsword unsheathed from a leather scabbard with sharp metallic ring, medieval RPG foley, no music"),
+    SFXPrompt("class_select_archer", "hero", 1.0, 0.50, "Wooden longbow string drawn taut and released with a crisp aerodynamic arrow whoosh, fantasy RPG foley, no music"),
+    SFXPrompt("class_select_mage", "hero", 1.2, 0.48, "Arcane spellbook surge igniting a swirling fire and lightning orb with crystalline crackle, dark fantasy RPG, no music"),
+    SFXPrompt("class_select_healer", "hero", 1.3, 0.48, "Serene golden paladin staff chime radiating warm holy bell harmonics and gentle light shimmer, fantasy RPG, no music"),
+    # UI & Camera Feedback (6)
+    SFXPrompt("ui_shop_coins", "ui", 0.9, 0.50, "Heavy gold coins clinking together in a leather pouch on a wooden tavern counter, crisp medieval RPG shop foley, no music"),
+    SFXPrompt("ui_equip_clank", "ui", 0.8, 0.50, "Satisfying steel armor buckle and sword clasp locking cleanly into place, crisp dark fantasy RPG equip foley, no music"),
+    SFXPrompt("ui_quest_claim", "ui", 1.1, 0.48, "Wax seal stamping a parchment scroll followed by a warm triumphant fantasy bell chime, crisp RPG quest reward, no music"),
+    SFXPrompt("ui_constellation_star", "ui", 1.0, 0.48, "Delicate celestial crystal star igniting in the night sky with ethereal glass harp shimmer, fantasy skill tree, no music"),
+    SFXPrompt("ui_error_soft", "ui", 0.6, 0.50, "Soft muted wooden knock and subtle low dull thud signaling unavailable action, gentle non-harsh RPG UI feedback, no music"),
+    SFXPrompt("camera_target_lock", "ui", 0.7, 0.50, "Clean subtle arcane tactical reticle lock-on ping, crisp two-note crystalline confirmation tone, modern fantasy UI, no music"),
+    # 5 Tab Companions (5)
+    SFXPrompt("companion_arcane_guide", "companions", 0.9, 0.48, "Mystical arcane owl-like chime whisper with gentle glowing crystal resonance, fantasy RPG tavern guide greeting, no music"),
+    SFXPrompt("companion_forest_sage", "companions", 0.9, 0.48, "Gentle rustling ancient forest leaves with a single soft wooden flute note, tranquil fantasy RPG sage greeting, no music"),
+    SFXPrompt("companion_ignis", "companions", 0.9, 0.48, "Playful crackling ember fire sprite whoosh and warm hearth spark chirp, fantasy RPG fire companion greeting, no music"),
+    SFXPrompt("companion_guild_herald", "companions", 1.0, 0.50, "Short crisp small brass herald fanfare two-note flourish in a stone guild hall, fantasy RPG companion greeting, no music"),
+    SFXPrompt("companion_frost_slime", "companions", 0.8, 0.50, "Cute bouncy icy crystal slime bloop with tiny frost chime sparkle, fantasy RPG companion greeting, no music"),
     # Biome Ambiences (5)
     SFXPrompt("amb_tavern", "ambience", 12.0, 0.40, "Warm cozy medieval tavern fireplace crackling gently with very subtle distant wood creaks, seamless ambient soundscape, no music"),
     SFXPrompt("amb_training_ruins", "ambience", 12.0, 0.40, "Soft wind blowing across ancient moss stone ruins with subtle mystical air resonance, seamless ambient soundscape, no music"),
@@ -121,7 +153,7 @@ def generate_clip(item: SFXPrompt, api_key: str, out_path: Path) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Generate FitRPG SFX via ElevenLabs API.")
     parser.add_argument("--list", action="store_true", help="List catalog and estimated credit usage without calling API.")
-    parser.add_argument("--group", choices=("bosses", "chest", "hero", "ambience", "all"), default="all")
+    parser.add_argument("--group", choices=("bosses", "chest", "combat", "hero", "ui", "companions", "ambience", "all"), default="all")
     parser.add_argument("--only", help="Generate a single cue ID.")
     parser.add_argument("--force", action="store_true", help="Overwrite existing raw files.")
     parser.add_argument("--dry-run", action="store_true", help="Print what would be generated without calling API.")

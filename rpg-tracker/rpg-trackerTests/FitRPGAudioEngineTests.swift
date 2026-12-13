@@ -104,6 +104,11 @@ final class FitRPGAudioEngineTests: XCTestCase {
         XCTAssertTrue(SoundCue.chestBurstOpen.ducksAmbience)
         XCTAssertTrue(SoundCue.levelUpFanfare.ducksAmbience)
         XCTAssertFalse(SoundCue.uiTap.ducksAmbience)
+        XCTAssertEqual(SoundCue.cameraTargetLock.bus, .ui)
+        XCTAssertFalse(SoundCue.cameraTargetLock.ducksAmbience)
+        XCTAssertGreaterThanOrEqual(SoundCue.cameraTargetLock.cooldownMs, 2000)
+        XCTAssertNil(SoundCue(rawValue: "ui_tab_switch"))
+        XCTAssertEqual(SoundCue.allCases.count, 67)
 
         // Verify all 67 mastered .m4a files are bundled in the app target
         for cue in SoundCue.allCases {

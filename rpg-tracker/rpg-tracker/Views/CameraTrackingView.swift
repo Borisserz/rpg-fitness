@@ -159,6 +159,9 @@ struct CameraTrackingView: View {
                     for: ORFXEffectCode.forClass(viewModel.selectedClass, isCritical: isCrit, variation: newVal),
                     volumeMultiplier: isCrit ? 0.85 : 0.65
                 )
+                if newVal > 0 && (newVal % 10) == 0 {
+                    FitRPGAudioEngine.shared.play(.combatComboUp, volumeMultiplier: 0.85)
+                }
                 // Auto-complete Free Training when the user reaches their chosen TrainingSelection targetReps goal.
                 if let target = viewModel.targetReps, target > 0, newVal >= target,
                    workoutCompletionRewards == nil, !isSubmittingWorkout {

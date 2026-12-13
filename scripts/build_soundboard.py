@@ -92,11 +92,11 @@ SECTIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
         ],
     ),
     (
-        "UI & Progression",
+        "UI, Progression & Camera",
         "ui",
         [
-            ("ui_tap", "UI Tactile Tap"),
-            ("ui_tab_switch", "Bottom Tab Switch"),
+            ("ui_tap", "UI Tactile Tap (Soft)"),
+            ("camera_target_lock", "Camera Body Lock-On"),
             ("ui_error_soft", "Soft Error / Warning"),
             ("ui_constellation_star", "Constellation Star Awaken"),
             ("ui_shop_coins", "Armory Shop Purchase Coins"),
